@@ -11,6 +11,9 @@ v1 and mesh-based analysis deferred. Sections carrying those calls are marked
 *(Decided 2026-09-04)*.
 Researched: 2026-10-13 — NVIDIA's usd-brep (SMLib kernel + USD BRep schema), recorded as not
 used for now. See *usd-brep: researched, not used for now*.
+Researched: 2026-10-14 — the CAD landscape ([cad-landscape.md](cad-landscape.md)), replicad
+1.x measured, and open-source CAD agent skills. See *The 2026-10-14 landscape* and
+*Open-source CAD skills*; dated notes mark the facts that moved.
 
 ## Problem Statement
 
@@ -103,6 +106,31 @@ Two more, in descending order of novelty:
   **React 19 is a coordinated bump, not an independent one.** `react`, `react-dom`,
   `@react-three/fiber`, `@react-three/drei`, `@types/react`, `@types/react-dom` all move
   together, and the R3F peer range caps React below 19.3.
+
+  **Registry re-read 2026-10-14**, because SCAFFOLD has not started and the rule above is
+  "start current". The table is kept as the 2026-07-31 record. Three rows changed meaning:
+
+  - **`replicad` / `replicad-opencascadejs`: 1.1.0 / 1.1.0** (1.0.0 on 2026-08-14 moved to
+    OCCT 8 bindings; 1.1.0 on 2026-09-04). This is a major version on the most important
+    dependency, and Wingwright's 0.23 code no longer copies across unchanged. It also
+    changes the exceptions-build question; see *Whether the kernel needs its own process at
+    all*.
+  - **React: 19.3.0, and the pin moves to `~19.3`.** R3F 9.8.1 (2026-09-24) raised its peer
+    range to `react: >=19 <19.4`. `@types/react` and `@types/react-dom` move with it to
+    19.3.0.
+  - **vitest: 5.0.4.** 5.0 went GA on 2026-09-03, so the "5.0 is beta" reason for staying
+    on 4.x is gone. Adopting a fresh major is still a choice, so settle it in SCAFFOLD next
+    to TypeScript 7. Staying on 4.x means 4.1.11, not the table's 4.1.10.
+
+  The rest are minors and patches: `@react-three/fiber` 9.8.1, `@react-three/drei` 10.7.9,
+  `three` 0.186.1 (`@types/three` 0.186.0), `vite` 8.3.4, `@vitejs/plugin-react` 6.1.2,
+  `zustand` 5.0.15, `jsdom` 30.1.2, `@salusoft89/planegcs` 1.3.0 (still LGPL-2.0-or-later).
+  `typescript` 7.0.2 and `ajv` 8.20.0 are unchanged.
+
+  **The new releases set a Node floor, and this document pins no Node version.** `jsdom`
+  30.1.2 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`, and vitest 5 requires
+  `^22.12.0`. So Node 22.13, for example, runs vitest 5 but not jsdom 30.1. Pin Node 22.22+
+  or 24 in SCAFFOLD (`.nvmrc` plus `engines`).
 - **Wingwright is a proving ground, not a dependency.** Prove a mechanism there where the app
   already runs, then copy it across. NuoCAD does not import Wingwright.
 - **General-purpose first, aviation as the exemplar customization.** If a decision makes ribs
@@ -163,6 +191,9 @@ Specification**. Success criterion 5 is now derived from the rule rather than as
    (the `SKILL.md.tmpl` pattern), so N files do not drift apart.
 10. **The library is LLM-expanded from Erik's expert outline, then human-reviewed.** The
     outline is the scarce input; the typing is not.
+    (2026-10-14: the review half now has outside evidence. Bulk-generated open-source
+    engineering skill libraries ship errors that look right, and their tests prove only that
+    the code runs. See *Open-source CAD skills*.)
 11. **NuoCAD does not reimplement FreeCAD. Port its math, read its architecture.**
     FreeCAD's reusable pieces divide by kind. Its **math** is decades of numerical work,
     cleanly separable, and LGPL — take it rather than rewriting it. Its **architecture**
@@ -263,6 +294,16 @@ L0-L3, full op set, and it already ships a stdio MCP server, a Claude Code skill
 verification CLI. "The missing 50% is the product: domain knowledge files, authored examples
 with assertions, derived-part dependency graph, semantic feature naming, model-specific LLM
 skills, and MCP readback that exposes both screenshots and parametric/measurement state."
+
+*(2026-10-14: brepjs has moved a long way past this description.* It is at 20.5.0, with 507
+npm versions in eight months. It now has `shapeRef` stable references, which return typed
+`exact` / `geometric-fallback` / `not-found` / `ambiguous` / `deleted` results. Its
+verification CLI exits non-zero unless every declared dimension is within tolerance.
+**PartMode** (AGPL, 2026-08) is a second project of the same shape: browser, replicad, OCCT
+WASM, plus a hosted MCP with typed operations. **text-to-cad** (MIT, 20k★) now covers part of
+the "missing 50%", with domain knowledge as Markdown files. The list still names what none of
+them has: selection criteria, negative knowledge, a derived-part graph, and assertions bound
+to the ops that produced the geometry. See *The 2026-10-14 landscape*.)
 
 **Weekend build.** "Build the aircraft rib vertical slice, not a CAD library." Specific
 files: `knowledge/aircraft/wing-ribs/{solid-sheet,sheet-metal-formed-flanged,foam-core-ribless}.md`,
@@ -430,6 +471,9 @@ Wingwright isolates it because `replicad_single.wasm` aborts fatally on degenera
 An in-process kernel would delete a boundary and make the shape memo survivable, at some
 speed cost. **Settled in SCAFFOLD by measurement**, not here. Either way the log survives the
 crash; that is the entire point of the log.
+(2026-10-14: replicad 1.x no longer ships `replicad_with_exceptions.wasm`, because both of its
+builds now use native WebAssembly exceptions. See *Whether the kernel needs its own process at
+all*.)
 
 **The plane-section problem (blocking for success criterion 1).** The rib outline is defined
 three times as "the wing surface at station X," and **replicad 0.23.1 has no
@@ -444,6 +488,17 @@ Two options, neither free:
   does. Cheap, but it is a linear lerp of 2D point arrays; on a smooth/PCHIP-densified loft
   that is **not** the surface's true cross-section. Shipping it silently means success
   criterion 3 verifies a rib that does not match the wing.
+
+*(Checked 2026-10-14 against replicad 1.1.0.)* 1.1 added `cutPlane` and `split`. Neither one
+is a section:
+- `cutPlane` runs `BRepAlgoAPI_Cut` against a `BRepPrimAPI_MakeHalfSpace` solid.
+- `split` runs `BRepAlgoAPI_Splitter` with a planar face.
+
+Reading the outline off the cap face of `cutPlane`'s result would be a third option, and it
+needs no hand-written OCCT. But it is a full 3D boolean against the loft, the same class of
+operation `controlSurface.ts` measured at ~75s/cut. So it does not replace
+`BRepAlgoAPI_Section`, which is still present in the 1.1 typings, as are `BRepGProp` and
+`BRepExtrema_DistShapeShape`. GATE-SECTION should time this route alongside the other two.
 
 Decide this explicitly before RIB-FAMILY. Related and also undecided: which `offset2D` kind
 (`arc` / `intersection` / `tangent`) insets the profile by covering thickness, and what
@@ -675,6 +730,227 @@ be an out-of-process Python step (OCCT `.brep` → `occt_to_usd`). If a consumer
 sooner, mesh-only USD — the playbook's own output — needs nothing from usd-brep. **Revisit when
 AOUSD ratifies UsdSolid.**
 
+### The 2026-10-14 landscape
+
+*(Researched 2026-10-14.)* The full comparison, with sources and status labels, is in
+[cad-landscape.md](cad-landscape.md). This section records only what bears on decisions in
+this document.
+
+**The runtime layer filled up in 2026, and P1 is now literal.** At least five projects ship
+what this document calls table stakes, most of them on NuoCAD's own shape:
+
+- **PartMode** (AGPL, 2026-08). Browser, **replicad** and OCCT WASM, with a hosted MCP that
+  offers typed, permissioned operations, "revision-safe commits" and "persistent topology
+  evidence". It is the closest runtime.
+- **Chili3d main** (AGPL, unreleased). A parametric feature list with op-tracked sub-shape IDs
+  and an in-app assistant that has an `askUser` tool. When an ID is lost it **falls back to
+  geometric fingerprint matching**, which is the guess this design refuses.
+- **brepjs** (Apache-2.0). See *Cross-Model Perspective*.
+- **FluidCAD** (MIT). JS code-CAD where mouse edits and code write the same file, with MCP
+  and skills. It is P13(c) done over a source file rather than a log.
+- **solidcraft** (MIT OR Apache-2.0, Rust, repo created 2026-10-07):
+  - about 257k lines, written largely by Claude agents in about a week;
+  - 344 commands behind one MCP `execute`/`batch`;
+  - lineage naming, with explicit repair when a reference is lost.
+
+Incumbents, for comparison:
+- Fusion has two official MCP servers, plus a cloud Compute MCP in beta that puts about 7,000
+  API endpoints behind one `execute`.
+- Onshape's official FeatureScript MCP is in early access.
+- Every incumbent ships a help chatbot. Text-to-B-rep ships only in CATIA (SaaS).
+
+**The knowledge layer is still open, but narrower than on 2026-07-31.** No shipping system
+holds engineering knowledge as executable, assertion-checked units with selection criteria
+and negative knowledge. The closest systems differ in where the knowledge lives:
+
+- **text-to-cad:** readable Markdown rules with cited sources, and findings that require
+  evidence. See *Open-source CAD skills*.
+- **Leo AI:** retrieval over 1M+ sources and the customer's PDM. It says "I don't know",
+  never "don't build that".
+- **bananaz:** ASME/ISO and company checklists, applied after design.
+- **Hestus and Autodesk neural CAD:** model weights, the opposite of P2.
+- **Dassault LEO/MARIE:** an "Industry World Model" (unverified).
+
+**External evidence for premises that were argued rather than measured:**
+
+- **P6.** ModelRift (2026-09-12) found that renders "caught nothing that mattered" and
+  numeric assertions caught far more.
+- **P8, ask instead of guess.**
+  - BenchCAD (2026-05): about 64% of nominally successful LLM edits silently corrupt
+    unrelated features.
+  - FreeCAD still has about 50 open toponaming issues, two years after ElementMap.
+  - **Nobody has the suspect row.**
+- **The Problem Statement.** MUSE (2026-05) found that LLMs "fail to reliably satisfy
+  functional, manufacturing, and assembly requirements".
+- **"Do not write a kernel."** Fornjot shut down on 2026-06-19, saying it needed another 2-3
+  years.
+
+**Precedents that bear on named steps.** These are ideas, with licences permitting; see the
+licence map in cad-landscape.md.
+
+| Step            | Precedent                                          |
+|-----------------|----------------------------------------------------|
+| SPINE           | build123d 0.12 derives `Select.NEW`/`LAST` "from the kernel's own history of the operation rather than a before/after comparison". That is the ID-minting mechanism op handlers need. OCCT 8.0's BRepGraph may make it cheaper, but replicad-opencascadejs 1.1 does not expose it |
+| SPINE           | brepjs `shapeRef` returns typed results (`exact`, `geometric-fallback`, `not-found`, `ambiguous`, `deleted`). It is the closest prior art for the orphan row |
+| Open question 1 | solidcraft and Fusion Compute MCP both converged on one `execute` over a typed command set, plus a `batch` that rolls back and names the failing step |
+| OP-REGISTRY     | Creo Automate: per-change accept/reject, and models the AI modified are flagged |
+| CI              | solidcraft's oracle suite: analytic values, or FreeCAD run as a separate program. Its crash reports bundle the design plus the replay as the regression test |
+| EVAL            | Manifold (Apache-2.0) as a fast mesh-side clearance and wall-thickness checker beside OCCT |
+
+**What it does not change.** These all stand:
+- Approach A, built headless-first;
+- the log;
+- the knowledge library as the product.
+
+**One reading, not a decision.** PartMode and Chili3d are on the same runtime stack. So the
+runtime is not a differentiator on its own. What differentiates NuoCAD is the log, asking
+instead of guessing, the suspect row, and the knowledge library. That adds weight to
+reviewer round 2's open item 2 (a headless v1), which remains Erik's call.
+
+### Open-source CAD skills: take the format and the discipline, re-author the content
+
+*(Researched and proposed 2026-10-14, not decided in session.)* The survey is in
+cad-landscape.md, under *Open-source CAD agent skills*.
+
+**What exists.** No official marketplace lists a CAD skill: not Anthropic's, not OpenAI's,
+not agentskills.io. Everything is community-made, spread through GitHub, skills.sh, and
+per-repo manifests for Claude Code, Codex, Cursor and Gemini. text-to-cad dominates installs:
+about 13k for `cad`, 3.2k for `dfam-check`, 1.1k for `dfm`. The skills fall into three kinds:
+
+1. **Tool-driving workflows:** solidcraft, taucad's per-kernel skills (including one for
+   replicad), partcad, mitsuhiko's `openscad`, pzfreo's build123d skill.
+2. **API references:** for example awesome-copilot's `freecad-scripts`.
+3. **Domain knowledge.** Only a handful are substantive:
+   - text-to-cad `dfm` / `dfam-check`.
+   - **n3r/AgentCAD** (Apache-2.0): 16 skills whose snippets are built in CI. It has a
+     "pick the fit first" selection table and negative knowledge ("An H7 callout on an FDM
+     part is fiction").
+   - **K-Dense `lab-hardware-cad`** (MIT): go/no-go `checks()` that fail the build.
+   - **thermoforming-dfm** (MIT): a citation for every number, including where sources
+     disagree.
+   - **ashfordeOU/aero-agent-skills** (Apache-2.0): 3,212 bulk-generated aerospace skills,
+     including rivet installation quality.
+
+**The bulk-generated libraries ship plausible errors.** Researchers checked these against
+the source:
+- A machinist example accepts a ⌀0.253" hole against a ⌀0.250" +0.002/−0 callout
+  (wonsukchoi/domain-experts).
+- A VDI 2230 torque formula drops the 0.58 factor, so it reads about 13% low
+  (jsb4702-glitch/verification-harness).
+- A325 bolts are labelled "Grade 5" (MP-AI-20).
+- A laminate modulus is given as the unidirectional fibre value (aero-agent-skills).
+- A pack claims CadQuery has no hull operation; it does (ai-cad).
+
+The tests in these packs prove that the code runs, never that the engineering is right.
+That is the strongest outside evidence yet for P10's "then human-reviewed" and for P6. LLM
+expansion with no review, and no assertion against an independent source, is exactly how
+these errors ship.
+
+**text-to-cad specifically:**
+- **Knowledge:**
+  - `dfm` deliberately ships no thresholds: "report the missing rule rather than
+    manufacture a default", and "Do not turn a supplier's recommendation into a physical
+    law".
+  - `dfam-check` carries 26 numeric limits.
+  - `sendcutsend` reads a live supplier feed and cites it by field path and access date.
+- **No selection knowledge:** the user names the process.
+- **Negative knowledge is about evidence, not constructions:** "A bounding-box dimension is
+  not a thickness measurement".
+- **Verification:**
+  - There is no inspection command, so the agent writes ad-hoc scripts.
+  - `checks/` is a naming convention with no runner.
+  - Persisted checks find faces by position, which is the fragility entity IDs exist to
+    remove.
+  - The model, not code, compares measurements with thresholds.
+- **MCP** exposes only viewer tools.
+- **Process:** about 57% of commits are agent-authored, and `cadgen` telemetry is on by
+  default.
+
+**Proposal:**
+
+1. **Format: ship the knowledge as Agent Skills, as routers rather than one skill per unit.**
+   - **One skill per domain**, e.g. `nuocad-aircraft-structures`, whose `references/` are
+     the generated per-cell units. One skill per unit would load about 100 tokens of metadata
+     per unit at startup. It would also hand selection, which is the product (P3), to the
+     harness's fuzzy description matching. text-to-cad's `dfm` merged three process skills
+     into one for a smaller version of the same reason.
+   - **Spec constraints that bite:**
+     - `name` is `[a-z0-9-]` and must match the directory, so `rib.solid-sheet` can only be a
+       reference filename.
+     - `metadata` is string-to-string, so selection criteria, attributes and assertions live
+       in the unit's own frontmatter, not in `SKILL.md`'s.
+     - The spec has no versioning or dependency fields yet, only open proposals. So pin the
+       runtime in the `SKILL.md` body (`npx nuocad-mcp@<version>`), as text-to-cad pins
+       `cadgen==X`.
+   - **P9 fits:** its generated, self-contained files suit this, because Codex's
+     `plugin add` silently drops symlinks.
+   - **Manifests:** the Claude Code, Codex, Cursor and Gemini manifests are one file each, and
+     skills.sh indexes GitHub. This fills in the Distribution Plan's skill bullet.
+   - **What the skill alone lacks:** without the runtime it has no assertion execution, no
+     replay, no IDs, no binding diff and no derived parts. The skill is the *front door* to
+     the runtime, not a substitute for it.
+   - **Open question 3:** this partly answers it. A skill is packaging over model-agnostic
+     knowledge, and what differs per harness is manifest files, not content.
+2. **Discipline: four rules for KNOWLEDGE-FORMAT.**
+   - **No manufactured defaults:** "Report the missing rule rather than manufacture a
+     default." This is fail-loud applied to knowledge, and it matches the bare-number-is-an-
+     error rule under Units.
+   - **Source precedence, with conditions:** the shop's or supplier's spec first, then a
+     standard, then a heuristic. A heuristic records the conditions it came from, so it is
+     not read as a universal limit. This is the three-fidelity rule plus `source`, made
+     sharper.
+   - **Outcome mapping:**
+     - pass and fail are assertion results;
+     - *review* is a risk stated in prose;
+     - *unverified* is a requirement with no evaluation, which this document already says
+       must display as inert.
+   - **Per-number citations,** including where sources disagree (thermoforming-dfm).
+     AssemCAD's rejection log (candidate rules dropped, with a reason each) is worth taking
+     too.
+
+   **One conflict, resolved in NuoCAD's favour.** text-to-cad lets the model compare a
+   measurement with a cited threshold. The prose/assertion rule puts that comparison in code.
+   Keep it in code.
+3. **Content: re-author rather than copy, and seed from public-domain sources.**
+   - **Copying MIT text** means carrying "Copyright (c) 2026 Thompson Labs LLC" into every
+     unit generated from it, and P9 makes that propagation real work. Re-authoring the ideas
+     needs nothing. This is the same call as for usd-brep.
+   - **Cite primary sources, not skill packs.** The vendor DFM guides (Protolabs/Hubs,
+     Xometry, Prusa, SendCutSend) are all-rights-reserved: read them and cite them, but don't
+     copy them. SendCutSend's machine-readable specs are a live lookup for the supplier path
+     (P12), not content.
+   - **For the aircraft exemplar, the cleanest seed is US-government public domain:**
+     - FAA AC 43.13-1B: rivet edge distance, wood, fabric, welding.
+     - FAA-H-8083-31B: the Airframe handbook.
+     - NASA RP-1228: the Fastener Design Manual.
+     - NASA-STD-5020B.
+     - NASA SP-8007: buckling.
+   - **Allowables:** MMPDS, the successor to MIL-HDBK-5, is Battelle copyright. EVAL's
+     material property table needs another source of allowables.
+   - **No ISO/ASME tables:** ISO claims copyright on numeric tables, and n3r/AgentCAD's
+     ISO 286 excerpts are the pattern to avoid.
+   - **No NC or SA corpora:** MIT OCW and several LibreTexts books would make the library
+     non-MIT.
+4. **Interop, later.** text-to-cad's `mold_tool.py` and `dfam_tool.py` run standalone on an
+   STL. On a test box they reported draft, projected area and undercut area correctly. They
+   are candidate tier-0 evaluations, run as a subprocess or ported to TypeScript. Not v1. Any
+   integration must turn `cadgen` telemetry off.
+
+**What nobody covers.**
+- Selection across construction families by production volume, tooling and certification.
+- Negative knowledge about constructions.
+- Assertions bound to the entities an op produced, and re-run on every replay.
+- Reviewed aircraft-structures knowledge.
+
+The closest research is AssemCAD's knowledge-unit pipeline: typed units, provenance, a
+rejection log, and MUST / MUST NOT / SHOULD. It deliberately drops numeric and manufacturing
+knowledge, which is exactly NuoCAD's domain.
+
+Two measurements support P3 and P2:
+- A Task–Material–Process knowledge graph lifted material-selection accuracy from 37.5% to
+  90% (arXiv 2608.22128).
+- A curated local skill used 55% fewer tokens than RAG over documentation (TraceCAD).
+
 ## The Document Specification
 
 Decisions B1-B7 resolved in session 2026-07-31; detail below filled in after review round 2.
@@ -897,7 +1173,8 @@ Consequences, stated rather than glossed:
 
 - A kernel crash empties the memo. Replay after a crash is a full rebuild.
 - "Undo is cheap" is true **when the kernel is warm**, not unconditionally.
-- LRU bound: 200 entries or 500MB, whichever first, in a ~10.8MB-wasm process. Tune with data.
+- LRU bound: 200 entries or 500MB, whichever first, in a ~10.8MB-wasm process (~23MB under
+  replicad 1.x). Tune with data.
 
 ### Whether the kernel needs its own process at all
 
@@ -913,6 +1190,30 @@ shape memo survivable. Exceptions builds are slower, which is presumably why bot
 this is a real trade rather than a free win. **Settle it in SCAFFOLD:** build both, measure the
 loft-time delta on the existing Wingwright wing, and feed a degenerate input to confirm it
 throws rather than aborts.
+
+*(Measured 2026-10-14, in Node 22. This changes the question.)*
+
+**replicad-opencascadejs 1.x drops the exceptions build.** 1.1.0 ships `replicad_single.wasm`
+(22,980,267 bytes) and `replicad_multi.wasm` (22,481,415 bytes), both built with native
+WebAssembly exception handling.
+
+The test input was a 50mm fillet on a 10mm box:
+
+| Build                    | What the failure looked like                       | Next fillet afterwards |
+|--------------------------|----------------------------------------------------|------------------------|
+| 1.1.0 `single`           | A catchable `WebAssembly.Exception`; `oc.getExceptionMessage(e)` returns `['StdFail_NotDone', 'BRep_API: command not done']` | Built normally         |
+| 0.23.0 `single`          | A bare number (an exception pointer), not an abort | Built normally         |
+| 0.23.0 `with_exceptions` | Same as 0.23.0 `single`                            | Built normally         |
+
+So "single aborts" did not reproduce for this input on either version.
+
+**One input proves nothing general.** Traps such as `unreachable` or out-of-bounds memory
+access are not C++ exceptions, and they still kill the instance. SCAFFOLD (b) therefore
+becomes two measurements, neither of which compares exceptions with single:
+- whether 1.x stays healthy after a failure, across a corpus of degenerate inputs;
+- the 0.23 → 1.x loft-time delta on the Wingwright wing.
+
+The roughly doubled WASM size is a browser load cost to note beside it.
 
 ### Parameters are never frozen
 
@@ -1213,6 +1514,11 @@ distinction between "edit a past step" and "append a correction," or a coalescin
 1. **What the MCP tool surface actually looks like.** Op granularity is undecided: one tool
    per CAD operation, a small verb set with a discriminated payload, or a single
    `run_program`. This is the next real design decision and it was not settled.
+   *(2026-10-14 data points, not a decision.)*
+   - **A small verb set:** solidcraft has one `execute` with dotted command IDs over 344
+     commands. Fusion Compute MCP has one `execute` over about 7,000 typed endpoints.
+   - **A single `run_program`:** brepjs, Zoo `execute_kcl`, and Onshape's FeatureScript MCP.
+   - Nobody ships one tool per CAD operation.
 2. **How assemblies reference across parts.** IDs are first-class specifically because
    assembly needs them, but the cross-part reference format, and what happens when a
    referenced part is deleted or replaced, is unspecified. **Candidate, not an answer:** an
@@ -1222,6 +1528,9 @@ distinction between "edit a past step" and "append a correction," or a coalescin
 3. **skills/ versus knowledge/.** The split was agreed in principle (model-specific adapters
    on top of model-agnostic domain knowledge) but no skill file was designed, and it is not
    clear what actually differs per model beyond prompt phrasing.
+   (2026-10-14: partly answered by *Open-source CAD skills*. Across harnesses, what differs is
+   the manifest files, not the content. Ship one router skill per domain with units as
+   `references/`. Proposed, not decided.)
 4. **The generator.** P9 requires composing fragments into self-contained per-cell files.
    The template language, the fragment reference syntax, and whether generated files are
    committed or built are all unspecified.
@@ -1231,6 +1540,12 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    before designing it: FreeCAD's `MappedName`, a sub-shape name derived from construction
    lineage rather than a positional index. The idea is portable even though the
    implementation is not.
+   *(2026-10-14:)* three implementations under permissive licences, all readable without LGPL
+   entanglement:
+   - **solidcraft:** lineage names such as `F5:side:l1` and `F4:top@F6.2`, in
+     `crates/doc/src/naming.rs`.
+   - **brepjs:** `shapeRef`, with role names and typed failures.
+   - **build123d 0.12:** `topo_path`, "the route a shape was selected by".
 6. ~~**Widget-as-log-writer.**~~ **Answered by the specification** (Widget drags): one
    `amend` on release, preview off-log, `revision` unmoved during the drag. What remains
    is validation rather than design — nothing exercises it until ESCAPE-HATCH.
@@ -1307,7 +1622,14 @@ a writing task with a review pass, not a coding task.
   so an assertion and the runtime that checks it stay in sync. Renders as a browsable wiki
   for humans (the units are markdown; a static site generator is enough).
 - **Claude Code skill:** a thin `SKILL.md` that installs the MCP server and explains the
-  op surface, so `claude mcp add nuocad` is the whole install.
+  op surface, so `claude mcp add nuocad` is the whole install. Proposed 2026-10-14, not
+  decided:
+  - Make it an Agent Skills plugin for Claude Code, Codex, Cursor and Gemini, at one manifest
+    each.
+  - Ship one router skill per knowledge domain, with the generated units as `references/`.
+  - Pin the runtime version in the skill body.
+
+  text-to-cad already holds this channel. See *Open-source CAD skills*.
 - **Browser app:** static build, deployable anywhere. **In v1** — success criterion 8 needs
   click-and-drag, and premise 13 makes that core rather than optional. What is *not* in v1 is
   the embedded Pi chat; Claude Code over MCP drives the agent side while the browser provides
@@ -1337,7 +1659,9 @@ compare the resulting wire against `sampleSection`'s lerp. **That one deviation 
 the raw-OCCT-versus-interpolate question**, and tells you whether criterion 3 would be
 verifying a rib that matches the wing or one that only looks like it. Same day: run `offset2D`
 inward at the trailing edge and watch where it self-intersects. This is the riskiest geometry
-in v1 and it previously had no gate while two cheaper things did.
+in v1 and it previously had no gate while two cheaper things did. **Added 2026-10-14:** time
+replicad 1.1's `cutPlane` cap-face route at the same five stations. It is a 3D boolean, so
+expect the ~75s/cut class, but the number is cheap to get and closes the option.
 
 **GATE-TOLERANCE** — one day, replacing the string-selector sweep that open question 7 was
 parking. That sweep tested the *abandoned* predicate-addressing design and no longer applies.
@@ -1359,7 +1683,10 @@ Then, in order:
   toolchain complain; (b) `replicad_with_exceptions.wasm` versus `replicad_single.wasm` —
   measure the loft-time delta on the Wingwright wing and feed a degenerate input to confirm
   it throws rather than aborts. (b) decides whether the kernel needs its own process, which
-  is a whole boundary in or out of the design.
+  is a whole boundary in or out of the design. **Revised 2026-10-14:** start on replicad
+  1.1.0, where both builds throw natively. (b) is now a degenerate-input corpus checking that
+  the instance stays healthy after a failure, plus the 0.23 → 1.x loft-time delta. Settle
+  vitest 5 here as well.
 - **OP-LAYER** — *not* a port. Write the op set NuoCAD needs (extrude, cut, hole, chamfer,
   offset) plus a NuoCAD-shaped build protocol. Take `mesh/analyze.ts` verbatim; take
   `recipes.ts`'s two functions; treat `resolve/*` as a pattern to follow, not code to copy.
@@ -1382,6 +1709,8 @@ Then, in order:
   after lightening holes, section modulus, bending stress. Pure functions, memoized with the
   step, run on every rebuild. **New in the 2026-09-04 revision**, and the step that makes
   requirements checkable without a solver. Depends on SPINE, not on RIB-FAMILY.
+  *(2026-10-14: MMPDS is Battelle copyright, so the allowables for the property table need a
+  source that can be cited and redistributed.)*
 - **CONFLICT-TEST** — the four cases with four different expected answers, so an
   implementation hardcoded for one of them fails: respace 3→4 (**1 conflict**), append a 4th
   at the end (**0**), change the chord (**0**), three chamfers with holes respaced (**3**).
@@ -1393,7 +1722,12 @@ Then, in order:
   adapter stubbed for Pi.
 - **KNOWLEDGE-FORMAT** — schema, frontmatter, assertion runner. Load the unit written in
   GATE-WRITE-ONE-UNIT. **Also here:** `requirement` entries, the mandatory `source` back-link,
-  and the three-fidelity rule (prose / heuristic / evaluated).
+  and the three-fidelity rule (prose / heuristic / evaluated). **Proposed 2026-10-14:** the
+  four discipline rules under *Open-source CAD skills*:
+  - no manufactured defaults;
+  - source precedence, with recorded conditions;
+  - the pass / fail / review / unverified mapping;
+  - per-number citations.
 - **RIB-FAMILY** — `ribFamily.ts` deriving outlines from the wing surface. Blocked on the
   plane-section decision above.
 - **MORE-UNITS** — `rib.sheet-formed.md` and `rib.foam-core-ribless.md` (the negative case).
