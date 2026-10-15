@@ -14,6 +14,9 @@ used for now. See *usd-brep: researched, not used for now*.
 Researched: 2026-10-14 — the CAD landscape ([cad-landscape.md](cad-landscape.md)), replicad
 1.x measured, and open-source CAD agent skills. See *The 2026-10-14 landscape* and
 *Open-source CAD skills*; dated notes mark the facts that moved.
+Revised: 2026-10-15 — local MCP for both the normal browser app and an Electron app, with
+the active UI syncing committed document entries to the NuoCAD server. See *Local MCP in
+browser and Electron*.
 
 ## Problem Statement
 
@@ -407,12 +410,14 @@ knowledge/
                    processes/flat-cut-sheet.md, bent-profile-rivet.md, fdm-print.md
                    details/split-vs-onepiece.md, skin-joint.md, lightening-holes.md
 
-op registry      one definition per op, TRANSPORT-AGNOSTIC:
-                   schema + required `intent` param + handler
-  └─ MCP adapter → Claude Code, Cursor, any external harness
-
-runtime          append-only log → memoized replay → replicad/OCCT → mesh
-                                          └→ evaluations (tier 0-1) → assertions
+local agent      Claude Code / local Codex / Claude Desktop
+  └─ MCP over Streamable HTTP on 127.0.0.1 (or stdio)
+       ├─ normal browser: small local bridge → outbound browser WebSocket
+       └─ Electron app: built-in MCP listener → narrow main/preload/renderer IPC
+            ↓
+       shared UI runtime: transport-agnostic op registry, active document,
+         replay, replicad/OCCT worker, evaluations and assertions
+            └─ authenticated document-entry sync → NuoCAD server
 ```
 
 **Not in the v1 diagram, deliberately** (both were, and both were unscoped):
@@ -421,10 +426,8 @@ runtime          append-only log → memoized replay → replicad/OCCT → mesh
   Claude Code, which already has its own skill mechanism, so a NuoCAD-specific skills layer
   only earns its keep once an embedded harness is driving several models. Same phase as Pi.
 - **The in-process adapter.** What is load-bearing is that the op registry is
-  *transport-agnostic*, which costs nothing today. A second adapter is roughly twenty lines
-  whenever Pi arrives. Building it now would be scaffolding for a consumer that does not
-  exist — the reviewer was right about this and the earlier "build both now" framing was
-  arguing against itself.
+  *transport-agnostic*. Pi's eventual process placement is unresolved in the browser and
+  Electron topology, so its adapter stays deferred until that harness exists.
 
 **The document is a log.** Three entry kinds, three writers, one log:
 
@@ -461,8 +464,97 @@ with no graph and no propagation.
    failure mode is a chamfer landing on the hole the model remembers while every assertion
    still passes.
 
-**Process topology.** One Node process owns the log and exposes two client interfaces: MCP
-over stdio, and local HTTP/WebSocket for the browser. Single writer, no locking.
+**Process topology, revised 2026-10-15.** The open UI owns the active runtime and executes
+MCP tools: a normal browser tab via a small local bridge, or an Electron renderer via an MCP
+listener built into Electron's main process. The NuoCAD server durably stores accepted log
+entries; the UI syncs them using the user's normal authenticated session. The server does
+not proxy MCP calls or run the CAD kernel for these local paths. See *Local MCP in browser
+and Electron* for the write acknowledgment and concurrency rules. The earlier
+Node-owned-log topology is superseded, though headless tests can still run the same domain
+code.
+
+### Local MCP in browser and Electron
+
+*(Decided 2026-10-15.)* The shared UI runtime is the CAD executor when a local agent edits
+an open document. Both editions use the same op registry, document log, replay, readback,
+and sync protocol. The MCP front end knows protocol and connection routing, but no CAD
+operation semantics.
+
+**Normal browser edition:**
+
+1. The user opens the hosted NuoCAD app over HTTPS and chooses a document. The app connects
+   outward to `ws://127.0.0.1:8765` after the user enables local MCP for that document.
+2. A local Claude Code, Codex, or compatible desktop MCP client connects to
+   `http://127.0.0.1:8765/mcp` using Streamable HTTP.
+3. The bridge forwards tool discovery/calls and responses over the paired WebSocket. The
+   browser validates tool arguments and `expected_revision`, runs the shared op registry,
+   replay and assertions, and renders/reads measurements there.
+4. For a mutation, the browser proposes the resolved log entry to the NuoCAD server with
+   the last acknowledged server revision and an idempotency key. The server atomically
+   accepts or rejects it. Only after acceptance does the browser report MCP success and
+   publish the new committed revision to its UI. A rejection returns a structured conflict
+   with current state; an offline or timed-out sync leaves the edit pending/failed, never
+   reported as committed. Read tools operate on the last committed browser state.
+
+**Electron edition:** package the same UI as an Electron renderer. Electron's main process
+uses the shared MCP listener module itself, so no separate bridge installation or browser
+WebSocket is needed. Main forwards correlated MCP requests to the active renderer
+through a narrow preload/IPC API, and returns its responses to the client. The renderer
+executes the same handlers and syncs document entries to NuoCAD. Keep Node integration off,
+context isolation and sandboxing on, validate IPC senders and payloads, and load only the
+packaged or trusted app content. Electron's [IPC guide](https://www.electronjs.org/docs/latest/tutorial/ipc)
+and [security checklist](https://www.electronjs.org/docs/latest/tutorial/security/) govern
+that boundary. A closed window or unavailable renderer returns an explicit MCP error.
+
+This preserves one append-only document, with the server as its durable copy and the open
+UI as the active executor. `expected_revision` still protects concurrent MCP and UI writers;
+the server compare-and-append check protects against another browser changing the document.
+On reconnect, the UI fetches entries since its last acknowledged revision before it accepts
+more writes. A short server-issued lease names the active MCP executor for a document across
+browser tabs and Electron windows; another UI must explicitly take over, and an expired
+lease can be reclaimed after a crash. The MCP front end returns an unavailable error
+if no eligible UI is open, and never queues a mutation for blind replay when one reappears.
+MCP calls and render payloads stay local; committed document entries still travel to the
+NuoCAD server as normal application sync. If the browser bridge and Electron app are both
+running, only one may bind the configured MCP port; the setup UI must detect the occupied
+port and offer a different one rather than silently targeting the other edition.
+
+**Bridge security and browser gate.** Bind both editions' MCP listeners only to
+`127.0.0.1`. For the browser edition, allow only the configured NuoCAD web origin on the
+WebSocket upgrade, validate `Host` and `Origin`, and require an explicit short-lived pairing
+code for the browser session. Both editions require a client credential for HTTP MCP and
+never accept arbitrary JavaScript for execution. The browser authenticates document sync
+with its existing NuoCAD session; the bridge never receives that credential. The hosted app
+needs a visible local-connection state and a useful error when browser permission is denied,
+the bridge is absent, or the tab closes. Chrome's Local Network Access permission now covers
+public-site-to-loopback requests; WebSocket enforcement has a separate rollout, so verify
+the exact `https` → `ws://127.0.0.1` behavior on supported Chrome versions before freezing
+this transport. [Chrome's Local Network Access guidance](https://developer.chrome.com/blog/local-network-access)
+and the [MCP transport security rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+are the implementation references.
+
+**Client setup.** The examples below work with either edition's loopback listener, using
+the port shown in its local MCP settings. Setup must also provision the listener's client
+credential; the commands demonstrate transport selection, and the setup utility must add
+the credential. Claude Code supports Streamable HTTP and local stdio MCP servers:
+`claude mcp add --transport http nuocad http://127.0.0.1:8765/mcp`.
+Codex supports both too: `codex mcp add nuocad --url http://127.0.0.1:8765/mcp --bearer-token-env-var NUOCAD_MCP_TOKEN`,
+or `[mcp_servers.nuocad]` with
+`url = "http://127.0.0.1:8765/mcp"` and `bearer_token_env_var = "NUOCAD_MCP_TOKEN"` in
+`config.toml`. This Codex flag is also present in the installed CLI's `codex mcp add --help`.
+Local Codex CLI/IDE and Claude Code are the target clients; a cloud-hosted agent cannot
+reach the user's `127.0.0.1`. Claude Desktop can use a local MCP desktop extension, to be
+packaged and tested separately. Sources: [Claude Code MCP](https://code.claude.com/docs/en/mcp),
+[official OpenAI Codex MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli),
+[Claude Desktop local MCP](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop).
+
+**Stdio alternative for the browser edition.** `claude mcp add --transport stdio nuocad -- /path/to/nuocad-mcp-bridge`
+or `codex mcp add nuocad -- /path/to/nuocad-mcp-bridge` can let the agent launch the bridge.
+The executable still has to listen on loopback for the browser's outbound WebSocket; stdio
+alone cannot connect to an ordinary browser tab. Its lifecycle is tied to that client, and
+two clients cannot both bind port 8765, so it is an optional single-client packaging mode,
+not the primary multi-client path. A normal Chrome page cannot itself expose a local MCP
+listener; some local helper remains required.
 
 **Whether the kernel needs its own process is open**, and cheaper to measure than to argue.
 Wingwright isolates it because `replicad_single.wasm` aborts fatally on degenerate input and
@@ -505,14 +597,13 @@ Decide this explicitly before RIB-FAMILY. Related and also undecided: which `off
 happens at the trailing-edge cusp where an inward offset self-intersects. That is the single
 most failure-prone geometric step in v1.
 
-**Harness.** Claude Code over MCP for v1. Pi (https://pi.dev/, MIT TypeScript embeddable
-agent harness, 15+ providers, OAuth, mid-session model switching, customizable compaction,
-context-injecting extensions) is the intended embedded chat later. Pi deliberately ships
-without MCP, which is fine: embedded Pi is in-process, so ops register directly through the
-in-process adapter and MCP stays the boundary-crossing transport for external harnesses.
-**Build the registry transport-agnostic now; build only the MCP adapter.** The in-process one
-is ~20 lines when Pi actually arrives, and building it earlier is scaffolding for a consumer
-that does not exist.
+**Harness.** Local Claude Code or Codex over MCP for v1. Pi (https://pi.dev/, MIT TypeScript
+embeddable agent harness, 15+ providers, OAuth, mid-session model switching, customizable
+compaction, context-injecting extensions) is the intended embedded chat later. Pi deliberately
+ships without MCP. Its process placement and connection to the browser/Electron renderer need
+a separate decision when embedded chat is built; the former assumption that it can simply
+call an in-process Node op adapter no longer follows from this topology. Keep the op registry
+transport-agnostic now and build only the MCP path for v1.
 
 Three Claude API mechanisms map onto this design. **None of them is v1 scope** — they apply
 to the embedded-harness phase, and are recorded here so the research is not lost. Verified
@@ -880,8 +971,8 @@ these errors ship.
      - `metadata` is string-to-string, so selection criteria, attributes and assertions live
        in the unit's own frontmatter, not in `SKILL.md`'s.
      - The spec has no versioning or dependency fields yet, only open proposals. So pin the
-       runtime in the `SKILL.md` body (`npx nuocad-mcp@<version>`), as text-to-cad pins
-       `cadgen==X`.
+       bridge version in the `SKILL.md` body (`nuocad-mcp-bridge@<version>`), as text-to-cad
+       pins `cadgen==X`. Electron bundles its compatible listener version.
    - **P9 fits:** its generated, self-contained files suit this, because Codex's
      `plugin add` silently drops symlinks.
    - **Manifests:** the Claude Code, Codex, Cursor and Gemini manifests are one file each, and
@@ -955,6 +1046,10 @@ Two measurements support P3 and P2:
 
 Decisions B1-B7 resolved in session 2026-07-31; detail below filled in after review round 2.
 Where a rule was chosen rather than derived it says so.
+*(Storage clarification 2026-10-15.)* The entry stream is the document format, independent
+of storage. Headless fixtures may serialize it as JSONL; browser/Electron UI state is rebuilt
+from the server's committed entry stream. The server may store that stream in a database or
+file, provided append order and monotonic revision are preserved.
 
 ### Log entries — seven kinds, appended, never mutated
 
@@ -971,7 +1066,7 @@ Where a rule was chosen rather than derived it says so.
 `edit` and `amend` are one entry: a widget drag on the spar station *is* an amendment to the
 spar step's parameters. That is premise 13(c) realized rather than asserted.
 
-Head moves are **also entries** (`{kind: "head", to: <entryId>}`), so the file stays genuinely
+Head moves are **also entries** (`{kind: "head", to: <entryId>}`), so the document stays genuinely
 append-only and criterion 9's resume-tomorrow story works. This is why there is no mutable
 cursor field anywhere. Once `branch` exists, `head` points into a tree rather than along a
 line, and the entry form is unchanged — a head move names an entry, and which branch that
@@ -1012,7 +1107,7 @@ transport-agnostic before there is a second transport.
 
 A `branch(name, from)` entry opens a variant rooted at any entry on the path. `head` becomes a
 pointer into a tree instead of an index into a line. **`revision` is unchanged** — it counts
-every mutation across the whole file and stays monotonic, which is all MCP optimistic
+every mutation across the whole document and stays monotonic, which is all MCP optimistic
 concurrency needs, so nothing in that mechanism moves.
 
 **The memo key needs no change either, and this is the payoff for a decision made for another
@@ -1611,38 +1706,57 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    ancestor steps are computed once, and a lookup on one branch never sees the other's
    amendments or resolutions. A test is sufficient — no branch UI is required.
 
+13. **A local MCP edit works in a normal browser and in Electron, and survives reload without
+    an MCP relay on the NuoCAD server.** With either edition open, Claude Code and local Codex
+    can each call `get_state`, append an operation, and read back measurements through its
+    loopback MCP listener. The UI reflects the committed revision, and a reload restores it
+    from the NuoCAD server. A stale `expected_revision`, server rejection, closed tab/window,
+    or lost connection returns an explicit error; none reports an uncommitted edit as
+    successful. Another tab or window cannot silently take ownership of that document's MCP
+    session. The Electron edition needs no separately installed bridge.
+
 **The project is working when:** writing a new knowledge unit for a part in a new domain is
 a writing task with a review pass, not a coding task.
 
 ## Distribution Plan
 
-- **Library + runtime:** npm package, MIT (matching replicad). `nuocad` for the runtime,
-  `nuocad-mcp` for the stdio MCP server, same layout brepjs uses.
+- **Library + runtime:** npm package, MIT (matching replicad). `nuocad` supplies the shared
+  domain code and UI runtime; a small `nuocad-mcp-bridge` package supplies the local MCP
+  listener for browsers, and Electron bundles its MCP listener module. The earlier
+  stdio-server-only packaging is superseded for the browser app.
 - **Knowledge library:** ships in the same repo under `knowledge/`, versioned with the code
   so an assertion and the runtime that checks it stay in sync. Renders as a browsable wiki
   for humans (the units are markdown; a static site generator is enough).
-- **Claude Code skill:** a thin `SKILL.md` that installs the MCP server and explains the
-  op surface, so `claude mcp add nuocad` is the whole install. Proposed 2026-10-14, not
-  decided:
+- **Claude Code/Codex skill:** a thin `SKILL.md` that explains the op surface and how to
+  connect either edition's local listener. Browser users install the bridge; Electron users
+  already have it bundled. Proposed 2026-10-14, updated 2026-10-15:
   - Make it an Agent Skills plugin for Claude Code, Codex, Cursor and Gemini, at one manifest
     each.
   - Ship one router skill per knowledge domain, with the generated units as `references/`.
   - Pin the runtime version in the skill body.
 
   text-to-cad already holds this channel. See *Open-source CAD skills*.
-- **Browser app:** static build, deployable anywhere. **In v1** — success criterion 8 needs
-  click-and-drag, and premise 13 makes that core rather than optional. What is *not* in v1 is
-  the embedded Pi chat; Claude Code over MCP drives the agent side while the browser provides
-  the viewport and widgets.
+- **Normal browser app:** static build, deployable anywhere. **In v1** — success criterion 8 needs
+  click-and-drag, and premise 13 makes that core rather than optional. The active CAD runtime
+  and MCP handlers run in the browser, which syncs accepted log entries to the NuoCAD server.
+  Local Claude Code or Codex drives the agent side through the loopback bridge; the embedded
+  Pi chat is later.
+- **Electron app:** package the same UI with a main-process MCP listener and narrow IPC
+  adapter. The renderer owns CAD execution and normal document sync. No standalone bridge
+  or loopback WebSocket is needed for this edition.
+- **Browser bridge:** a small separately installed executable or package that listens on
+  `127.0.0.1` for MCP Streamable HTTP and for the browser's outbound WebSocket. Ship one
+  bridge with client-specific setup instructions, including a Claude Desktop extension path.
+  Stdio launch is optional. No NuoCAD server MCP endpoint is needed for this local mode.
 - **CI:** GitHub Actions running `tsc`, `vitest`, and — the interesting one — the knowledge
   library's own assertions, so a knowledge unit whose worked example stops building is a
   red build. This is what stops the library rotting.
 
 ## Next Steps
 
-Ordered. Roughly the first two weeks are headless and test-driven. **Steps 0 and 0b are
-gates: do not start step 1 until both are done**, because both can invalidate the design more
-cheaply than code can.
+Ordered. Roughly the first two weeks are headless and test-driven. **GATE-WRITE-ONE-UNIT,
+GATE-SECTION, and GATE-LOCAL-BRIDGE precede SCAFFOLD**, because each can invalidate part of
+the design more cheaply than implementing the runtime. GATE-TOLERANCE can run alongside SPINE.
 
 Steps are referenced by **name**, not number, so the order can change without breaking
 cross-references elsewhere in this document.
@@ -1662,6 +1776,13 @@ inward at the trailing edge and watch where it self-intersects. This is the risk
 in v1 and it previously had no gate while two cheaper things did. **Added 2026-10-14:** time
 replicad 1.1's `cutPlane` cap-face route at the same five stations. It is a 3D boolean, so
 expect the ~75s/cut class, but the number is cheap to get and closes the option.
+
+**GATE-LOCAL-BRIDGE** — prove one hosted HTTPS page can pair to a loopback WebSocket in
+current Chrome, while Claude Code and Codex each initialize and call a stub Streamable HTTP
+MCP tool through it. Check the local-network permission path, mixed-content behavior, origin
+rejection, disconnects, timeouts, and whether two client connections can coexist. If the
+browser transport fails, evaluate a browser extension or a locally served companion page
+before changing the MCP contract.
 
 **GATE-TOLERANCE** — one day, replacing the string-selector sweep that open question 7 was
 parking. That sweep tested the *abandoned* predicate-addressing design and no longer applies.
@@ -1690,8 +1811,11 @@ Then, in order:
 - **OP-LAYER** — *not* a port. Write the op set NuoCAD needs (extrude, cut, hole, chamfer,
   offset) plus a NuoCAD-shaped build protocol. Take `mesh/analyze.ts` verbatim; take
   `recipes.ts`'s two functions; treat `resolve/*` as a pattern to follow, not code to copy.
-  Rewrite `kernel.ts` for a supervised Node worker rather than a browser Worker.
-- **SPINE** — implement The Document Specification: append-only JSONL log with `op` /
+  Keep the browser Worker as the interactive kernel boundary; make the domain op layer usable
+  by the headless Node test runner as well. Measure whether browser Worker recovery is still
+  needed with replicad 1.1 rather than assuming a supervised Node worker is the product path.
+- **SPINE** — implement The Document Specification: an append-only entry stream (JSONL in
+  headless fixtures) with `op` /
   `amend` / `retract` / `resolution` / `head` entries; ULID `stepId`; `(stepId, index, role?)`
   entity IDs; **`head` cursor plus a monotonic `revision`**; memoized replay keyed on
   `(stepId, resolved params, resolved binding refs, active resolution set, input hashes)`;
@@ -1718,8 +1842,9 @@ Then, in order:
   delete the hole step (pre-flight count, then 3 conflicts); delete the chamfer step; apply a
   stale resolution in a changed context. Then undo/redo: undo an amendment restores prior
   params; redo works; append something and assert redo is now refused.
-- **OP-REGISTRY** — `intent` required on every mutating op; MCP adapter built; in-process
-  adapter stubbed for Pi.
+- **OP-REGISTRY** — `intent` required on every mutating op; browser handlers built over the
+  transport-agnostic registry. The local bridge forwards calls without duplicating schemas
+  or CAD logic. The in-process adapter for Pi remains deferred.
 - **KNOWLEDGE-FORMAT** — schema, frontmatter, assertion runner. Load the unit written in
   GATE-WRITE-ONE-UNIT. **Also here:** `requirement` entries, the mandatory `source` back-link,
   and the three-fidelity rule (prose / heuristic / evaluated). **Proposed 2026-10-14:** the
@@ -1738,12 +1863,26 @@ Then, in order:
   it**, and it is the criterion protecting the general-purpose-first constraint. Without this
   the constraint is unfalsifiable and the aircraft example quietly becomes the scope.
 - **MCP-READBACK** — renders plus exact measurements, per premise 6.
+- **LOCAL-BRIDGE** — build the loopback HTTP/WebSocket bridge with request correlation,
+  bounded payloads, pairing, single-tab document routing, health/status, and structured
+  unavailable errors. Package the persistent listener first; offer the stdio executable
+  only after the same browser protocol works.
+- **ELECTRON-MCP** — package the shared UI in Electron and host the shared Streamable HTTP MCP
+  listener module in its main process. Add a constrained main/preload/renderer request
+  channel, client credential handling, window/document selection, and port-collision
+  feedback. Verify that the same Claude Code and Codex calls work without the standalone
+  bridge, including close/reopen and a server sync rejection.
+- **DOCUMENT-SYNC** — implement authenticated compare-and-append of resolved log entries to
+  the NuoCAD server, idempotent retries, reconnect catch-up, a short active-executor lease,
+  and refusal of conflicting revisions. A local MCP mutation is successful only after server
+  acceptance. Exercise concurrent browser/UI/MCP writers and a dropped connection during
+  an in-flight write.
 - **VIEWPORT** — same stack as Wingwright, **generic CAD UI**. Wingwright's UI is
   aircraft-shaped throughout (`SceneGraphPanel` knows wings and stabilizers,
   `AirfoilEditorScreen`, `DistributionEditor` over span), so this borrows patterns rather
   than code: generic scene tree over generic parts, prompt bar, viewport. `Viewport.tsx` is
-  427 lines of react-three-fiber bound to Wingwright's zustand stores and would additionally
-  need re-targeting at a Node process over local HTTP/WS. Budget it as a rewrite.
+  427 lines of react-three-fiber bound to Wingwright's zustand stores and needs integration
+  with the shared UI log and Worker. Budget it as a rewrite.
 - **RIB-CUTOUTS** — the premise-13 slice, and the reason a rib is the right v1 artifact.
   Draw and edit a closed profile on the rib's own 2D plane, subtract it before extrusion, log
   the edit. **Coupled to RIB-FAMILY, not sequential after it**: the outline is derived and the
