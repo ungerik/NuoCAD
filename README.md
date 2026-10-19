@@ -12,8 +12,9 @@ the product design is `docs/design.md`.
 
 ```sh
 bun install --frozen-lockfile   # pinned tsc, ajv, tsx and the Anthropic SDK
-bun run check                   # type-checks spec/cad-api.ts and spec/examples/plate.ts
-scripts/test.sh                 # the doc and script checks (no cargo, no network)
+bun run check                   # tsc over src/, tests/ and spec/
+bun run test                    # vitest: the pilot slice against upstream's oracle cases
+scripts/test.sh                 # the doc and script checks (no cargo, no network); lands with D10
 ```
 
 Supported tool versions: bash ≥ 3.2 (macOS's works; no `mapfile`, no associative arrays),
