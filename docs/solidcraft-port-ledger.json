@@ -214,7 +214,13 @@
     "docs/book/src/dev/naming.md"
   ],
   "renames": {},
-  "pending": [],
+  "pending": [
+    {
+      "unit": "command:solid.extrude",
+      "what": "symmetric extent: the pilot applies distance per side (upstream v0.2.0 semantics); upstream now defaults to total_distance. Decide: preserve per side, adapt to total, or document the draft-contract break.",
+      "seenAt": "f9342aa8b6346716f67b43a993e9026d3084142e"
+    }
+  ],
   "units": [
     {
       "id": "body.rename",

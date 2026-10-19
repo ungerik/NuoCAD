@@ -1,7 +1,7 @@
 {
   "sha": "f9342aa8b6346716f67b43a993e9026d3084142e",
   "rev": "f9342aa8",
-  "extractorVersion": 1,
+  "extractorVersion": 2,
   "extractedAt": "2026-10-19T05:39:02Z",
   "cliPackage": "solidcraft-cli",
   "rustVersion": "1.95",

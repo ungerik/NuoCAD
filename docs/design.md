@@ -1247,6 +1247,11 @@ Fold amendments and retractions over ops in log order along the ancestor path ro
 (stepId, resolved params, resolved binding refs, active resolution set, input hashes)
 ```
 
+*Note 2026-10-19 (pilot, `src/ops/replay.ts`):* the pilot keys each step on its **own** resolutions
+rather than the whole active set: the step's resolved binding refs and its producers' hashes are already
+in the key, so a resolution elsewhere in the document never invalidates it. The memo is keyed by the full
+key (both sides of an undo stay cached) and bounded at 200 entries the latest replay did not use.
+
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
 pre-resolution chamfer. Same for the active resolution set under an undo.

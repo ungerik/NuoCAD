@@ -7,9 +7,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const check = process.argv.includes("--check");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const USAGE = "usage: bun scripts/gen-ledger-units.ts [--check]\n";
+const args = process.argv.slice(2);
+for (const a of args) {
+  if (a === "-h" || a === "--help") { process.stdout.write(USAGE); process.exit(0); }
+  if (a !== "--check") { process.stderr.write(`unknown argument: ${a}\n${USAGE}`); process.exit(2); }
+}
+const check = args.includes("--check");
 const ledgerPath = path.join(ROOT, "docs/solidcraft-port-ledger.json");
 
 interface Unit { id: string; kind: string; source: string | null; target: string | null; status: string; lastReconciled: string | null; workflowTag: string; notes: string }
@@ -45,6 +52,6 @@ const order: Record<string, number> = { command: 0, featureKind: 1, sketchModule
 units.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 const out = JSON.stringify({ ...ledger, units }, null, 2) + "\n";
 const changed = out !== fs.readFileSync(ledgerPath, "utf8");
-process.stderr.write(`${units.length} units (${added} added, ${units.filter((u) => u.status === "ported").length} ported, ${stray.length} out of scope)${changed ? (check ? ": ledger is stale" : ": ledger written") : ": no change"}\n`);
+process.stderr.write(`${units.length} units (${added} added, ${units.filter((u) => u.status === "ported" || u.status === "reconciled").length} ported or reconciled, ${stray.length} out of scope)${changed ? (check ? ": ledger is stale" : ": ledger written") : ": no change"}\n`);
 if (changed && !check) fs.writeFileSync(ledgerPath, out);
 if (changed && check) process.exit(1);

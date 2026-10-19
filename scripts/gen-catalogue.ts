@@ -4,17 +4,27 @@
 //   docs/cad-catalogue.overlay.json   one entry per in-scope id keyed by upstreamId; authored fields kept
 //   docs/generated/cad-tools.md       the method → MCP tool table that docs/cad-api.md links
 // Inputs: docs/solidcraft-port-ledger.json (scope block) and docs/generated/solidcraft-commands.json (D8).
-// Deterministic: sorted by id; re-running without upstream or overlay changes rewrites nothing.
-// Usage: bun scripts/gen-catalogue.ts [--check]   (--check: exit 1 when any output would change)
+// Deterministic: sorted by id; re-running without upstream or overlay changes rewrites nothing. An authored
+// overlay entry whose id left the scope is carried to its new id when the ledger's `renames` names one;
+// otherwise the run stops (exit 1) unless --allow-drop says the hand-written fields may go.
+// Usage: bun scripts/gen-catalogue.ts [--check] [--allow-drop]   (--check: exit 1 when any output would change)
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const check = process.argv.includes("--check");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const USAGE = "usage: bun scripts/gen-catalogue.ts [--check] [--allow-drop]\n";
+const args = process.argv.slice(2);
+for (const a of args) {
+  if (a === "-h" || a === "--help") { process.stdout.write(USAGE); process.exit(0); }
+  if (a !== "--check" && a !== "--allow-drop") { process.stderr.write(`unknown argument: ${a}\n${USAGE}`); process.exit(2); }
+}
+const check = args.includes("--check");
+const allowDrop = args.includes("--allow-drop");
 
 interface UpstreamCommand { id: string; label: string; tab: string; panel: string; shortcut: string | null; params: string; planned?: string | null; source: string | null }
-interface Ledger { pin: string; scope: { ids: string[]; prefixes: string[]; exclude: string[] } }
+interface Ledger { pin: string; renames?: Record<string, string>; scope: { ids: string[]; prefixes: string[]; exclude: string[] } }
 export interface OverlayEntry {
   canonicalId: string;
   toolName: string;
@@ -44,6 +54,13 @@ const inScope = registry.commands
 const READ_ONLY = new Set(["sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "model.faces", "model.edges"]);
 const FILE_IO = new Set(["file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf", "parameters.import", "parameters.export"]);
 
+// History, evaluation-cutoff, camera and document-lifecycle commands never go in a batch: a batch evaluates in
+// isolation and publishes at one boundary, so moving the head, the cutoff or the camera inside it means nothing.
+const NOT_BATCHABLE = new Set(["file.new", "timeline.roll_to", "timeline.rollback", "timeline.compute_all"]);
+function batchableOf(id: string, effects: OverlayEntry["effects"]): boolean {
+  return effects === "mutating" && !NOT_BATCHABLE.has(id) && !id.startsWith("edit.") && !id.startsWith("view.");
+}
+
 function effectsOf(id: string): OverlayEntry["effects"] {
   if (FILE_IO.has(id)) return "file-io";
   if (READ_ONLY.has(id) || id.startsWith("inspect.")) return "read-only";
@@ -67,7 +84,7 @@ for (const c of inScope) {
     method: methodOf(c.id),
     namespace: c.id.split(".")[0]!,
     effects: effectsOf(c.id),
-    batchable: effectsOf(c.id) === "mutating",
+    batchable: batchableOf(c.id, effectsOf(c.id)),
     supportedVariants: [],
     rejectedModes: [],
     dependencies: [],
@@ -76,8 +93,26 @@ for (const c of inScope) {
     authored: false,
   };
   // Authored fields survive regeneration; derived fields are recomputed unless the entry is authored.
-  entries[c.id] = prev?.authored ? { ...base, ...prev, method: base.method, namespace: base.namespace } : { ...base, ...(prev ? { supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, note: prev.note } : {}) };
-  if (entries[c.id]!.note === undefined) delete entries[c.id]!.note;
+  const e: OverlayEntry = prev?.authored ? { ...base, ...prev, method: base.method, namespace: base.namespace } : { ...base, ...(prev ? { supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, note: prev.note } : {}) };
+  e.batchable = batchableOf(c.id, e.effects); // always derived, authored or not
+  if (e.note === undefined) delete e.note;
+  entries[c.id] = e;
+}
+// Authored entries that left the scope: carried through a rename, else the run stops.
+const dropped: string[] = [];
+for (const [id, prev] of Object.entries(existing)) {
+  if (!prev.authored || entries[id]) continue;
+  const to = ledger.renames?.[id];
+  const target = to ? entries[to] : undefined;
+  if (target && !target.authored) {
+    const carried: OverlayEntry = { ...target, supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, paramsSchema: prev.paramsSchema, resultSchema: prev.resultSchema, authored: true, note: [prev.note, `renamed upstream from ${id}`].filter(Boolean).join(" ") };
+    entries[to!] = carried;
+    process.stderr.write(`carried authored entry ${id} → ${to} (ledger renames)\n`);
+  } else dropped.push(id);
+}
+if (dropped.length && !allowDrop) {
+  for (const id of dropped) process.stderr.write(`authored overlay entry ${id} is no longer in scope and no rename carries it: add it to the ledger's renames map, restore it to the scope, or rerun with --allow-drop\n`);
+  process.exit(1);
 }
 const toolNames = new Map<string, string>();
 for (const [id, e] of Object.entries(entries)) {
@@ -88,11 +123,12 @@ for (const [id, e] of Object.entries(entries)) {
 
 const overlayOut = JSON.stringify({ $comment: "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.", pin: ledger.pin, entries }, null, 2) + "\n";
 
-const union = inScope.map((c) => `  | "${c.id}"`).join("\n");
+// Ids and every derived string go through JSON.stringify: the generated file is code, the registry is data.
+const union = inScope.map((c) => `  | ${JSON.stringify(c.id)}`).join("\n");
 const catalogue = inScope
   .map((c) => {
     const e = entries[c.id]!;
-    return `  "${c.id}": { upstreamId: "${c.id}", canonicalId: "${e.canonicalId}", toolName: "${e.toolName}", method: "${e.method}", namespace: "${e.namespace}", effects: "${e.effects}", batchable: ${e.batchable}, label: ${JSON.stringify(c.label)}, tab: ${JSON.stringify(c.tab)}, panel: ${JSON.stringify(c.panel)}, shortcut: ${JSON.stringify(c.shortcut)}, planned: ${JSON.stringify(c.planned ?? null)}, paramsDoc: ${JSON.stringify(c.params)}, source: ${JSON.stringify(c.source)} },`;
+    return `  ${JSON.stringify(c.id)}: { upstreamId: ${JSON.stringify(c.id)}, canonicalId: ${JSON.stringify(e.canonicalId)}, toolName: ${JSON.stringify(e.toolName)}, method: ${JSON.stringify(e.method)}, namespace: ${JSON.stringify(e.namespace)}, effects: ${JSON.stringify(e.effects)}, batchable: ${e.batchable}, label: ${JSON.stringify(c.label)}, tab: ${JSON.stringify(c.tab)}, panel: ${JSON.stringify(c.panel)}, shortcut: ${JSON.stringify(c.shortcut)}, planned: ${JSON.stringify(c.planned ?? null)}, paramsDoc: ${JSON.stringify(c.params)}, source: ${JSON.stringify(c.source)} },`;
   })
   .join("\n");
 const tsOut = `// GENERATED by scripts/gen-catalogue.ts from docs/generated/solidcraft-commands.json (upstream ${registry.sha.slice(0, 12)})
@@ -132,13 +168,14 @@ ${catalogue}
 export const COMMAND_IDS: readonly CommandId[] = Object.keys(COMMAND_CATALOGUE) as CommandId[];
 `;
 
-const byNs = new Map<string, OverlayEntry[]>();
-for (const e of Object.values(entries)) byNs.set(e.namespace, [...(byNs.get(e.namespace) ?? []), e]);
+// Rows are keyed by the upstream id (the overlay key); the canonical id may diverge from it later.
+const byNs = new Map<string, [string, OverlayEntry][]>();
+for (const [id, e] of Object.entries(entries)) byNs.set(e.namespace, [...(byNs.get(e.namespace) ?? []), [id, e]]);
 let md = `# Method → MCP tool table\n\nGenerated by \`scripts/gen-catalogue.ts\` from the catalogue overlay at upstream \`${ledger.pin.slice(0, 12)}\`; ${inScope.length} in-scope commands. Do not edit. Columns: upstream id, CadOps method, MCP tool, effects, batchable, authored params schema.\n`;
 for (const ns of [...byNs.keys()].sort()) {
   md += `\n## ${ns} (${byNs.get(ns)!.length})\n\n| Upstream id | Method | Tool | Effects | Batchable | Schema |\n|---|---|---|---|---|---|\n`;
-  for (const e of byNs.get(ns)!.sort((a, b) => (a.canonicalId < b.canonicalId ? -1 : 1))) {
-    md += `| \`${e.canonicalId}\` | \`${e.method}\` | \`${e.toolName}\` | ${e.effects} | ${e.batchable ? "yes" : "no"} | ${e.paramsSchema ? "authored" : "draft from params doc"} |\n`;
+  for (const [id, e] of byNs.get(ns)!.sort(([a], [b]) => (a < b ? -1 : 1))) {
+    md += `| \`${id}\` | \`${e.method}\` | \`${e.toolName}\` | ${e.effects} | ${e.batchable ? "yes" : "no"} | ${e.paramsSchema ? "authored" : "draft from params doc"} |\n`;
   }
 }
 
@@ -158,5 +195,5 @@ for (const [file, content] of outputs) {
     fs.writeFileSync(file, content);
   }
 }
-process.stderr.write(`${inScope.length} in-scope commands, ${Object.values(entries).filter((e) => e.authored).length} authored schemas, ${changed} file(s) ${check ? "stale" : "written"}\n`);
+process.stderr.write(`${inScope.length} in-scope commands, ${Object.values(entries).filter((e) => e.authored).length} authored entries, ${changed} file(s) ${check ? "stale" : "written"}\n`);
 if (check && changed) process.exit(1);

@@ -10,7 +10,7 @@
   "scripts": {
     "check": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:docs": "scripts/test.sh"
+    "test:docs": "scripts/test.sh --docs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.135.0",

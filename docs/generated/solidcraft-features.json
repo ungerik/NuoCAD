@@ -4611,28 +4611,67 @@
           "kind": "struct",
           "doc": "A line of the profile's sketch.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "curve",
+              "type": "String",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "SketchAxis",
           "kind": "struct",
           "doc": "Sketch x or y axis through the sketch origin (`x` / `y`).",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "axis",
+              "type": "String",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "World",
           "kind": "struct",
           "doc": "World X / Y / Z axis through the origin.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "axis",
+              "type": "String",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Line",
           "kind": "struct",
           "doc": "Any line in the sketch plane, in world coordinates.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "origin",
+              "type": "Position",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "dir",
+              "type": "Dir",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         }
       ]
     },
@@ -6084,14 +6123,30 @@
           "kind": "struct",
           "doc": "`XY`, `XZ` or `YZ`.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "name",
+              "type": "String",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Custom",
           "kind": "struct",
           "doc": "An explicit plane (e.g. picked from a planar face).",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "plane",
+              "type": "Plane",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Placed",
@@ -6132,21 +6187,73 @@
           "kind": "struct",
           "doc": "Another plane offset along its normal by an expression.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "base",
+              "type": "Box<PlaneRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "distance",
+              "type": "Expr",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "AtAngle",
           "kind": "struct",
           "doc": "Another plane rotated about a line (in world coordinates) by an angle expression.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "base",
+              "type": "Box<PlaneRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "axis_origin",
+              "type": "Vec3",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "axis_dir",
+              "type": "Vec3",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "angle",
+              "type": "Expr",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Construction",
           "kind": "struct",
           "doc": "A construction plane feature (by name).",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "name",
+              "type": "FeatureName",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Flipped",
@@ -6180,42 +6287,139 @@
           "kind": "struct",
           "doc": "Halfway between two planes (or planar faces); bisecting them when they meet at an angle.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "a",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "b",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "TwoEdges",
           "kind": "struct",
           "doc": "Through two straight edges (lines) that lie in one plane.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "a",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "b",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "ThreePoints",
           "kind": "struct",
           "doc": "Through three points.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "a",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "b",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "c",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Tangent",
           "kind": "struct",
           "doc": "Tangent to a face (cylinder, cone, sphere, torus) where the point `at` lies over it.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "face",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "at",
+              "type": "Vec3",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "AlongPath",
           "kind": "struct",
           "doc": "Square to an edge or sketch curve, a fraction `t` (expression, 0…1) of the way along it.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "path",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "t",
+              "type": "Expr",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Perpendicular",
           "kind": "struct",
           "doc": "Through a straight edge (or line, axis) and square to a plane (or planar face).",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "plane",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            },
+            {
+              "name": "line",
+              "type": "Box<GeoRef>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Face",
@@ -6299,35 +6503,75 @@
           "kind": "struct",
           "doc": "Profiles by index in the solved sketch's profile list.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "indices",
+              "type": "Vec<usize>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Curves",
           "kind": "struct",
           "doc": "Profiles whose outer loop is made of exactly these curves, or pieces of them where other curves cut them (order and repeats don't matter; see `sketch::profile_by_curves`). Found again on every evaluation, so stable across parameter changes; no match or several is an error, never another profile.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "loops",
+              "type": "Vec<Vec<String>>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "OffsetBoundaries",
           "kind": "struct",
           "doc": "Complete current boundaries of topology-aware analytic offset associations. The local association identity survives retirement and resurrection of arc roles.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "associations",
+              "type": "Vec<String>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "WholeBoundaries",
           "kind": "struct",
           "doc": "Exact whole source coverage, including holes; partial source curves do not match.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "profiles",
+              "type": "Vec<WholeProfileBoundary>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         },
         {
           "name": "Points",
           "kind": "struct",
           "doc": "The profile containing each sketch point.",
           "attrs": [],
-          "fields": []
+          "fields": [
+            {
+              "name": "points",
+              "type": "Vec<Vec2>",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         }
       ]
     },
@@ -6799,6 +7043,37 @@
           "serdeDefault": "Default::default"
         }
       ]
+    },
+    "WholeProfileBoundary": {
+      "kind": "struct",
+      "line": 100,
+      "doc": "Complete source curves of an outer boundary and each of its holes. Unlike a span multiset, this identity is independent of adaptive spline subdivision.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Eq, Serialize, Deserialize"
+        },
+        {
+          "name": "serde",
+          "args": "deny_unknown_fields"
+        }
+      ],
+      "fields": [
+        {
+          "name": "outer",
+          "type": "Vec<String>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "holes",
+          "type": "Vec<Vec<String>>",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        }
+      ]
     }
   },
   "externalTypes": [
@@ -6810,6 +7085,7 @@
     "FaceAnchor",
     "FacePick",
     "FeatureName",
+    "GeoRef",
     "Mat",
     "PatternAlignment",
     "Plane",
@@ -6818,6 +7094,7 @@
     "Sketch",
     "SketchId",
     "StepNode",
+    "Vec2",
     "Vec3"
   ],
   "sha": "f9342aa8b6346716f67b43a993e9026d3084142e"

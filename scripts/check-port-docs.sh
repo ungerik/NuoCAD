@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --root) [ $# -ge 2 ] || { printf 'usage: scripts/check-port-docs.sh [--root <dir>] [--quiet]\n' >&2; exit 2; }; ROOT=$(cd "$2" && pwd); shift 2 ;;
     --quiet) QUIET=yes; shift ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown argument: %s\nusage: scripts/check-port-docs.sh [--root <dir>] [--quiet]\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -41,7 +41,7 @@ ALLOW="$ROOT/scripts/port-docs-allowlist.txt"
 for f in "$GEN/solidcraft-commands.json" "$GEN/solidcraft-features.json" "$GEN/manifest.json" "$LEDGER" "$GUIDE" "$OVERLAY"; do
   [ -f "$f" ] || fail E_PREREQ "the port docs are incomplete; see the plan's steps" "$f"
 done
-TMP=$(mktemp -d -t check-port-docs)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/check-port-docs.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 143' INT TERM
 FAILS=0
@@ -52,7 +52,8 @@ bad() { printf '%s\n' "$1" >&2; FAILS=$((FAILS + 1)); }
 jq -r '.commands[].id' "$GEN/solidcraft-commands.json" | sort > "$TMP/ids"
 NAMESPACES=$(cut -d. -f1 "$TMP/ids" | sort -u | tr '\n' '|' | sed 's/|$//')
 ID_DOCS="docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md spec/cad-api.ts"
-python3 -I - "$ROOT" "$TMP/ids" "$ALLOW" "$NAMESPACES" $ID_DOCS <<'PY' > "$TMP/idcheck" || true
+# A crashing check (a traceback on stderr) exits 1 like one that found problems: stderr tells them apart.
+python3 -I - "$ROOT" "$TMP/ids" "$ALLOW" "$NAMESPACES" $ID_DOCS <<'PY' > "$TMP/idcheck" 2> "$TMP/idcheck.err" || true
 import re, sys, os, difflib
 root, idsfile, allowfile, namespaces, *docs = sys.argv[1:]
 ids = set(open(idsfile).read().split())
@@ -64,7 +65,9 @@ if os.path.exists(allowfile):
 ns = namespaces.split("|")
 # grammar: starts after start-of-line, whitespace, backtick, ( " or ' (never after / or .), ns in set,
 # segments [a-z0-9_]+, ends at a non-identifier boundary; a last segment that is a file extension is a file name.
-pat = re.compile(r'(?:(?<=^)|(?<=[\s`("\']))(' + "|".join(map(re.escape, ns)) + r')((?:\.[a-z][a-z0-9_]*)+)(\.\*|\.(?![A-Za-z0-9_*]))?(?![A-Za-z0-9_])')
+# The prefix form is `<prefix>.*`, or a trailing `.` right before a backtick or `<` (`sketch.constraint.`,
+# `construct.plane.<kind>`); any other full stop after an id ends the sentence.
+pat = re.compile(r'(?:(?<=^)|(?<=[\s`("\']))(' + "|".join(map(re.escape, ns)) + r')((?:\.[a-z][a-z0-9_]*)+)(\.\*|\.(?=[`<]))?(?![A-Za-z0-9_])')
 EXT = {"rs","md","json","ts","sh","toml","py","js","lock","yml"}
 bad = 0
 for doc in docs:
@@ -84,6 +87,7 @@ for doc in docs:
             print(f"{doc}:{n}: unknown command id \"{cid}\" (nearest: \"{near[0] if near else ''}\") [E_UNKNOWN_ID]"); bad += 1
 sys.exit(1 if bad else 0)
 PY
+if [ -s "$TMP/idcheck.err" ]; then cat "$TMP/idcheck.err" >&2; bad "the command id check crashed (traceback above) [E_PREREQ]"; fi
 if [ -s "$TMP/idcheck" ]; then
   while IFS= read -r l; do bad "$l"; done < "$TMP/idcheck"
   note "fix: a typo → use the nearest id; upstream-only → add to scripts/port-docs-allowlist.txt; new upstream id → run scripts/solidcraft-sync.sh"
@@ -93,7 +97,7 @@ fi
 
 # ---- 2. relative links and fragments --------------------------------------------------------------
 LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md README.md"
-python3 -I - "$ROOT" $LINK_DOCS <<'PY' > "$TMP/links" || true
+python3 -I - "$ROOT" $LINK_DOCS <<'PY' > "$TMP/links" 2> "$TMP/links.err" || true
 import re, sys, os
 root, *docs = sys.argv[1:]
 link = re.compile(r'\]\(([^)\s]+)\)')
@@ -102,8 +106,9 @@ def slugs(path):
     for line in open(path, encoding="utf-8"):
         if line.startswith("#"):
             text = line.lstrip("#").strip()
-            text = re.sub(r"[`*_]", "", text)
-            s = re.sub(r"[^a-z0-9 \-]", "", text.lower()).strip().replace(" ", "-")
+            # GitHub's slug: lower case, punctuation dropped except - and _, spaces become hyphens.
+            text = re.sub(r"[`*]", "", text)
+            s = re.sub(r"[^a-z0-9 _\-]", "", text.lower()).strip().replace(" ", "-")
             out.add(s)
     return out
 bad = 0
@@ -123,6 +128,7 @@ for doc in docs:
                     print(f"{doc}:{n}: link target {t} does not exist (no heading for #{frag}) [E_BROKEN_LINK]"); bad += 1
 sys.exit(1 if bad else 0)
 PY
+if [ -s "$TMP/links.err" ]; then cat "$TMP/links.err" >&2; bad "the link check crashed (traceback above) [E_PREREQ]"; fi
 if [ -s "$TMP/links" ]; then while IFS= read -r l; do bad "$l"; done < "$TMP/links"; else note "links: ok"; fi
 
 # ---- 3. stale renders ------------------------------------------------------------------------------
@@ -156,6 +162,14 @@ NOTVAR=$(comm -23 "$TMP/ledger.kinds" "$TMP/all.kinds" | tr '\n' ' ')
 [ -z "$NOTVAR" ] || bad "ledger featureKinds not variants at the pin: ${NOTVAR% } [E_FEATUREKINDS]"
 
 # ---- 6. overlay structure ---------------------------------------------------------------------------
+F0=$FAILS
+# A scope entry that names no registry id (a typo, or an id removed upstream) silently shrinks the scope.
+for id in $(jq -r '.scope.ids[], .scope.exclude[]' "$LEDGER"); do
+  grep -qxF "$id" "$TMP/ids" || bad "ledger scope names \"$id\", which is not in the catalogue at the pin [E_UNKNOWN_ID]"
+done
+for p in $(jq -r '.scope.prefixes[]' "$LEDGER"); do
+  grep -q "^$(printf '%s' "$p" | sed 's/\./\\./g')" "$TMP/ids" || bad "ledger scope prefix \"$p\" matches no catalogue id at the pin [E_UNKNOWN_ID]"
+done
 jq -r '.entries | keys[]' "$OVERLAY" | sort > "$TMP/overlay.keys"
 jq -r --slurpfile l "$LEDGER" '($l[0].scope) as $s | .commands[] | .id | select(. as $id | any($s.ids[]; . == $id) or any($s.prefixes[]; . as $p | $id | startswith($p))) | select(. as $id | any($s.exclude[]; . == $id) | not)' "$GEN/solidcraft-commands.json" | sort -u > "$TMP/scope.ids"
 if ! diff -q "$TMP/overlay.keys" "$TMP/scope.ids" >/dev/null; then bad "catalogue overlay: keys differ from the scope: $(comm -3 "$TMP/overlay.keys" "$TMP/scope.ids" | tr -s '\t\n' ' ') [E_OVERLAY]"; note "fix: bun scripts/gen-catalogue.ts"; fi
@@ -167,7 +181,7 @@ if [ -f "$ROOT/spec/cad-catalogue.generated.ts" ]; then
   NOTIN=$(comm -23 "$TMP/canon" "$TMP/union" | tr '\n' ' ')
   [ -z "$NOTIN" ] || bad "catalogue overlay: canonicalId not in the generated union: ${NOTIN% } [E_OVERLAY]"
 fi
-[ "$FAILS" -gt 0 ] || note "overlay: ok"
+[ "$FAILS" -gt "$F0" ] || note "overlay: ok"
 if [ -f "$ROOT/spec/examples/plate.batch.json" ]; then
   if (cd "$ROOT" && bun scripts/lib/validate-batch.ts spec/examples/plate.batch.json --overlay "$OVERLAY" 2>"$TMP/batch.err"); then note "example batch: ok"; else while IFS= read -r l; do bad "$l [E_OVERLAY]"; done < "$TMP/batch.err"; fi
 fi
@@ -177,6 +191,7 @@ MSHA=$(jq -r '.sha // empty' "$GEN/manifest.json"); PIN=$(jq -r '.pin // empty' 
 if [ "$MSHA" != "$PIN" ]; then bad "generated manifest ${MSHA:-none} does not match ledger pin ${PIN:-none} [E_MANIFEST]"; note "fix: the move-the-pin runbook (guide §13.4)"; else note "manifest: ok"; fi
 
 # ---- 8. error codes: every code used by a script has an anchor; the TypeScript mirror agrees ------
+F0=$FAILS
 error_codes | sort > "$TMP/codes"
 for code in $(cat "$TMP/codes"); do
   anchor=$(error_lookup "$code" anchor)
@@ -191,7 +206,7 @@ if [ -f "$ROOT/scripts/count-tool-tokens.ts" ]; then
   sed -n '/ERROR_CODES = \[/,/\] as const/p' "$ROOT/scripts/count-tool-tokens.ts" | grep -oE 'E_[A-Z_]+' | sort -u > "$TMP/mirror"
   if ! diff -q "$TMP/mirror" "$TMP/codes" >/dev/null; then bad "error code set in scripts/count-tool-tokens.ts differs from scripts/lib/errors.sh: $(comm -3 "$TMP/mirror" "$TMP/codes" | tr -s '\t\n' ' ') [E_CODE_UNANCHORED]"; fi
 fi
-[ "$FAILS" -gt 0 ] || note "error codes: ok ($(wc -l < "$TMP/codes" | tr -d ' '))"
+[ "$FAILS" -gt "$F0" ] || note "error codes: ok ($(wc -l < "$TMP/codes" | tr -d ' '))"
 
 if [ "$FAILS" -gt 0 ]; then
   printf 'see: docs/solidcraft-porting-guide.md#135-error-code-reference\nfix: address the %s finding(s) above; this script changed nothing\n' "$FAILS" >&2

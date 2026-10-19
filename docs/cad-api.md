@@ -14,9 +14,10 @@ One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the gene
 filtered by the ledger's `scope` block (167 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id (`sketch`, `solid`,
-  `face`, `construct`, `parameters`, `expr`, `timeline`, `inspect`, `model`, `file`, `doc`, `edit`,
-  `view`), method name = upstream id camel-cased after the namespace
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
+  `solid`, `face`, `construct`, `parameters`, `expr`, `timeline`, `inspect`, `model`, `file`, `doc`,
+  `edit`, `view`, and the single-command `body`, `document`, `engine`), method name = upstream id
+  camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
   and never parsed back into an id;
@@ -26,10 +27,14 @@ filtered by the ledger's `scope` block (167 ids), with the overlay on top. From 
 - `batch(steps)` for batchable commands only.
 
 `upstreamId` and `canonicalId` are separate fields so a later divergence is a mapping change, not a
-rename. They are equal for every entry today.
+rename. They are equal for every entry today, and the tooling still assumes it: `check-port-docs.sh`
+checks a `canonicalId` against the upstream id union, and `gen-catalogue.ts` derives `method` and
+`toolName` from the upstream id. The first divergence therefore also adds a canonical id union to the
+generator and points both at it.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
-`batchable` (mutating only), `supportedVariants` and `rejectedModes` (what the port covers and what
+`batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
+`view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
 `file.insert_step` without FCStd or 3dm, `solid.fillet` without point picks), `dependencies`, and
 the schemas.
@@ -41,15 +46,20 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 ```
 
 - `intent` is the author's sentence. It is stored in the log and is the phrase a conflict is
-  resolved with. Required, non-empty.
+  resolved with. Required, non-empty, at most 1,000 characters (a warning quotes it cut to 120).
 - `expected_revision` is required and compared with `revision`, the counter every append advances
   (undo and redo included). It is never compared with `head`, which moves backwards on undo. A
-  stale value is refused with `Conflict` carrying `currentRevision` and the changelog since the
-  stale revision, so the client re-reads and retries in one round trip.
-- `operationId` is a client-minted idempotency key. A retry with the same id returns the committed
-  result and appends nothing; `get_operation(id)` answers `pending | committed(revision) |
-  rejected(error) | unknown`, which is how an unknown transport outcome is reconciled before a
-  resend.
+  stale value is refused with `Conflict` (before any other check that reads the document) carrying
+  `currentRevision` and the changelog since the stale revision (`HistoryEntry` rows, the latest 20, with
+  `omitted` counting older ones), so the client re-reads and retries in one round trip.
+- `operationId` is a client-minted idempotency key of at most 200 characters, fresh per logical request
+  (a UUID or ULID, never a counter that restarts with a session). A retry with the same id and the same
+  request (command, params, `intent` and `expected_revision`, compared in canonical JSON, key order
+  ignored) returns the committed result and appends nothing; the same id with anything else is
+  `BadParams`. `get_operation(id)` answers `pending | committed(revision) | rejected(error) | unknown`,
+  which is how an unknown transport outcome is reconciled before a resend. The pilot keeps the results
+  of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
+  any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
 Reads (`inspect.measure`, `get_state`, `get_history`, `get_operation`, `list_commands`) take no
 `Meta` and append nothing.
@@ -61,7 +71,8 @@ Reads (`inspect.measure`, `get_state`, `get_history`, `get_operation`, `list_com
 (`revision`, `head`, `operationId`), what the step exposes for later references (`faces[]`,
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
-conflicts and unbuildable steps elsewhere on the path).
+conflicts and unbuildable steps elsewhere on the path, at most 20 plus a line counting the rest;
+`get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
 
 Errors extend `ErrorBase { code, what, fix?, recovery, sideEffects, context, traceId? }` and are
 never thrown across the interface or the MCP boundary:
@@ -71,7 +82,7 @@ never thrown across the interface or the MCP boundary:
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
 | `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema` |
-| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog` |
+| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
 | `UnresolvedReference` | a reference names no entity of that step at call time | none | `ref`, `step`, `candidates` (the roles that exist) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
@@ -93,7 +104,8 @@ fallback. The guide, §6, has the vocabulary and the open points (cap roles, ble
 
 `batch({ steps, operationId, expected_revision })`:
 
-- Only `batchable` commands (mutating; no `file-io`, no `external`, no reads).
+- Only `batchable` commands (mutating; no `file-io`, no `external`, no reads, no undo/redo, rollback,
+  camera or `file.new`).
 - A step may reference an earlier step's result symbolically:
   `{"$ref": "#/steps/2/result/feature"}`; a forward reference is rejected at validation.
 - The batch evaluates in isolation and publishes at one boundary: any step failure, evaluation
@@ -118,11 +130,11 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-19 with `--dry-run`
 (no API key was available in the implementation session): 173 tools (167 catalogue + 6 non-catalogue),
-7 authored params schemas, 160 of 167 fell back to a draft from the params doc (205 params were opaque
-and carry only a description), 120,326 bytes of serialised tool definitions. The `messages.count_tokens`
+7 authored params schemas, 160 of 167 fell back to a draft from the params doc (108 params were opaque
+and carry only a description; every draft validates as JSON Schema), 130,266 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 120 KB of
+paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 130 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -162,7 +174,7 @@ the batch.
 //   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":4,"solver":"planegcs"}}}
 // tools/call solid_extrude          {"distance":20,"name":"Plate","intent":"give the plate its thickness","expected_revision":3,"operationId":"op-4"}
 //   → {"feature":"01M8…","revision":4,"name":"Plate","created_bodies":["Plate"],
-//      "faces":[{"index":0,"role":"bottom"},{"index":1,"role":"side:l1"},…,{"index":5,"role":"top"}],
+//      "faces":[{"index":0,"role":"side:l1"},…,{"index":3,"role":"side:l4"},{"index":4,"role":"bottom"},{"index":5,"role":"top"}],
 //      "edges":[{"index":0,"role":"bottom|side:l1"},…,{"index":4,"role":"side:l1|side:l2"},…]}
 // tools/call solid_fillet           {"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5,"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
 //   → {"feature":"01M9…","revision":5,"changed_bodies":["Plate"],"evaluation":{"status":"ok"}}
@@ -177,12 +189,25 @@ changes neither.
 
 ## 9. What the pilot settled and what is still draft
 
-Settled by `tests/pilot.test.ts`: the `Meta` triad, results as values, the eight error codes with
-their `sideEffects`, roles for an extrude's faces and edges, conflicts as entries with a
-`conflictKey`, a rebind to a later producer (dependency-ordered replay), committed evaluation
-failures, idempotent retries, undo as a head entry.
+Settled by `tests/pilot.test.ts`, `tests/cadops-edges.test.ts`, `tests/replay.test.ts` and
+`tests/replicad.test.ts`: the `Meta` triad, results as values, six of the eight error codes with their
+`sideEffects` (`KernelFailed` and `Internal` have no pilot path: a kernel exception in a committed step
+is `EvaluationFailed`), strict params on the typed methods and on `amend` (an unknown key, an unknown
+enum value, a non-number, a coordinate outside ±1,000,000 mm, a length or radius outside
+0.000001–1,000,000 mm, or a rectangle side under 0.000001 mm is `BadParams`; the pilot checks its own key sets, and validation against
+the overlay's `paramsSchema` arrives with the runtime), `amend` checked against the merged params (a
+key set to `null` is removed, so an extrude's `direction` can give way to a symmetric extent; a body
+name cannot be removed, and a fillet cannot be amended to build on itself), idempotent retries answered
+before any guard (an `operationId` reused for another request is refused), the open sketch read from
+the path (undo and retract reopen it), roles for an extrude's faces and edges, conflicts as entries
+with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
+(dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
+step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
+earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
+every build after a WebAssembly trap, undo as a head entry over every entry kind.
 
 Draft until their units are ported: every `paramsSchema: null` entry (160 of 167), the cap-role
-rule, blend-face roles, batch (no runtime yet), `parameters.*` and the `ExpressionEvaluator`, the
+rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
+reader yet), `parameters.*` and the `ExpressionEvaluator`, the
 `to`/`through_all` extents, the symmetric-extent convention (the pilot's is per side, upstream's
 default is now total distance: a recorded compatibility decision is pending in the ledger).

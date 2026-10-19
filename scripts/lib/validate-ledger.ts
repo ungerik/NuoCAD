@@ -6,12 +6,26 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 
+const USAGE = "usage: bun scripts/lib/validate-ledger.ts [<ledger.json>] [--root <dir>]\n";
+function usage(message: string): never {
+  process.stderr.write(`${message}\n${USAGE}`);
+  process.exit(2);
+}
+let rootArg: string | undefined, fileArg: string | undefined;
 const args = process.argv.slice(2);
-const rootIdx = args.indexOf("--root");
-const ROOT = rootIdx >= 0 ? path.resolve(args[rootIdx + 1]!) : path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const file = args.find((a, i) => !a.startsWith("--") && i !== rootIdx + 1) ?? path.join(ROOT, "docs/solidcraft-port-ledger.json");
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]!;
+  if (a === "-h" || a === "--help") { process.stdout.write(USAGE); process.exit(0); }
+  else if (a === "--root") { rootArg = args[++i]; if (!rootArg) usage("--root needs a directory"); }
+  else if (a.startsWith("-")) usage(`unknown argument: ${a}`);
+  else if (fileArg) usage(`unexpected argument: ${a}`);
+  else fileArg = a;
+}
+const ROOT = rootArg ? path.resolve(rootArg) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const file = fileArg ?? path.join(ROOT, "docs/solidcraft-port-ledger.json");
 const schemaPath = path.join(ROOT, "docs/solidcraft-port-ledger.schema.json");
 
 const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));

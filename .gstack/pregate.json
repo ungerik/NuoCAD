@@ -1,0 +1,32 @@
+{
+  "runner": "bunx vitest run {files}",
+  "dependencies": {
+    "src/**": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    "tests/support.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/replicad.test.ts"],
+    "vitest.config.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    "tsconfig.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    "package.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    "bun.lock": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    ".gitignore": [],
+    ".github/workflows/**": [],
+    ".gstack/pregate.json": [],
+    "scripts/**": [],
+    "spec/**": [],
+    "docs/generated/**": [],
+    "docs/*.json": [],
+    "docs/plans/**": []
+  },
+  "empty_lanes": [".claude/skills/**/SKILL.md"],
+  "guards": [
+    { "id": "typecheck", "when": ["src/**", "spec/**", "tests/**", "tsconfig.json", "scripts/**/*.ts", "package.json", "bun.lock"],
+      "command": "bun run check",
+      "fix": "fix the type errors tsc reports", "timeout_s": 300 },
+    { "id": "doc-checks", "when": ["docs/**", "scripts/**", "spec/**", "README.md", "AGENTS.md"],
+      "command": "scripts/test.sh --docs",
+      "fix": "run the re-render command the checker names, or correct the doc", "timeout_s": 600 },
+    { "id": "fixtures", "when": ["scripts/**"],
+      "command": "scripts/test.sh --fixtures",
+      "fix": "repair the script or the fixture; scripts/tests/run.sh prints the failing case", "timeout_s": 900 }
+  ],
+  "strays": { "allow": ["src", "spec", "tests", "scripts", ".github", ".gstack", ".claude", "AGENTS.md", "CLAUDE.md", "ATTRIBUTION.md", "NOTICE", "LICENSE", "README.md", "TODOS.md", "CHANGELOG.md", "package.json", "bun.lock", "tsconfig.json", "vitest.config.ts"] }
+}

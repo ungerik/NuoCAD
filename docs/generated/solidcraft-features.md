@@ -852,10 +852,10 @@ Revolve axis.
 
 | Variant | Fields | Doc |
 |---|---|---|
-| `SketchLine` |  | A line of the profile's sketch. |
-| `SketchAxis` |  | Sketch x or y axis through the sketch origin (`x` / `y`). |
-| `World` |  | World X / Y / Z axis through the origin. |
-| `Line` |  | Any line in the sketch plane, in world coordinates. |
+| `SketchLine` | `curve: String` | A line of the profile's sketch. |
+| `SketchAxis` | `axis: String` | Sketch x or y axis through the sketch origin (`x` / `y`). |
+| `World` | `axis: String` | World X / Y / Z axis through the origin. |
+| `Line` | `origin: Position`, `dir: Dir` | Any line in the sketch plane, in world coordinates. |
 
 ### BlendSide (struct, line 1703)
 
@@ -1102,19 +1102,19 @@ Where a sketch lies.
 
 | Variant | Fields | Doc |
 |---|---|---|
-| `Origin` |  | `XY`, `XZ` or `YZ`. |
-| `Custom` |  | An explicit plane (e.g. picked from a planar face). |
+| `Origin` | `name: String` | `XY`, `XZ` or `YZ`. |
+| `Custom` | `plane: Plane` | An explicit plane (e.g. picked from a planar face). |
 | `Placed` | `origin: PointExpr`, `x_dir: Vec3`, `y_dir: Vec3` | An explicit plane whose origin is given as length expressions (`{origin: ["half", 0, 0], normal: [1, 0, 0]}`), so it follows parameter changes. |
-| `Offset` |  | Another plane offset along its normal by an expression. |
-| `AtAngle` |  | Another plane rotated about a line (in world coordinates) by an angle expression. |
-| `Construction` |  | A construction plane feature (by name). |
+| `Offset` | `base: Box<PlaneRef>`, `distance: Expr` | Another plane offset along its normal by an expression. |
+| `AtAngle` | `base: Box<PlaneRef>`, `axis_origin: Vec3`, `axis_dir: Vec3`, `angle: Expr` | Another plane rotated about a line (in world coordinates) by an angle expression. |
+| `Construction` | `name: FeatureName` | A construction plane feature (by name). |
 | `Flipped` | `base: Box<PlaneRef>`, `about_y: bool` | `base` seen from its other side: the normal reversed by a half turn about the base's own x axis (y reversed), or about its y axis (x reversed) when `about_y`. A sketch started from behind a plane faces the viewer this way. |
-| `Midplane` |  | Halfway between two planes (or planar faces); bisecting them when they meet at an angle. |
-| `TwoEdges` |  | Through two straight edges (lines) that lie in one plane. |
-| `ThreePoints` |  | Through three points. |
-| `Tangent` |  | Tangent to a face (cylinder, cone, sphere, torus) where the point `at` lies over it. |
-| `AlongPath` |  | Square to an edge or sketch curve, a fraction `t` (expression, 0…1) of the way along it. |
-| `Perpendicular` |  | Through a straight edge (or line, axis) and square to a plane (or planar face). |
+| `Midplane` | `a: Box<GeoRef>`, `b: Box<GeoRef>` | Halfway between two planes (or planar faces); bisecting them when they meet at an angle. |
+| `TwoEdges` | `a: Box<GeoRef>`, `b: Box<GeoRef>` | Through two straight edges (lines) that lie in one plane. |
+| `ThreePoints` | `a: Box<GeoRef>`, `b: Box<GeoRef>`, `c: Box<GeoRef>` | Through three points. |
+| `Tangent` | `face: Box<GeoRef>`, `at: Vec3` | Tangent to a face (cylinder, cone, sphere, torus) where the point `at` lies over it. |
+| `AlongPath` | `path: Box<GeoRef>`, `t: Expr` | Square to an edge or sketch curve, a fraction `t` (expression, 0…1) of the way along it. |
+| `Perpendicular` | `plane: Box<GeoRef>`, `line: Box<GeoRef>` | Through a straight edge (or line, axis) and square to a plane (or planar face). |
 | `Face` | `plane: Plane`, `at: Vec3`, `name: Option<String>`, `anchor: Option<Box<crate::FaceAnchor>>` | A planar body face. Certified attachments resolve only their exact source and report an error when it is lost; `plane` then supplies a repair guide. Legacy references without an anchor try the persistent `name`, then the nearest parallel face at `at`, and retain the picked `plane` as their historical fallback. |
 
 ### PointExpr (type, line 1995)
@@ -1132,11 +1132,11 @@ Which closed profiles of a sketch a feature uses.
 | Variant | Fields | Doc |
 |---|---|---|
 | `All` |  | Every profile. |
-| `Indices` |  | Profiles by index in the solved sketch's profile list. |
-| `Curves` |  | Profiles whose outer loop is made of exactly these curves, or pieces of them where other curves cut them (order and repeats don't matter; see `sketch::profile_by_curves`). Found again on every evaluation, so stable across parameter changes; no match or several is an error, never another profile. |
-| `OffsetBoundaries` |  | Complete current boundaries of topology-aware analytic offset associations. The local association identity survives retirement and resurrection of arc roles. |
-| `WholeBoundaries` |  | Exact whole source coverage, including holes; partial source curves do not match. |
-| `Points` |  | The profile containing each sketch point. |
+| `Indices` | `indices: Vec<usize>` | Profiles by index in the solved sketch's profile list. |
+| `Curves` | `loops: Vec<Vec<String>>` | Profiles whose outer loop is made of exactly these curves, or pieces of them where other curves cut them (order and repeats don't matter; see `sketch::profile_by_curves`). Found again on every evaluation, so stable across parameter changes; no match or several is an error, never another profile. |
+| `OffsetBoundaries` | `associations: Vec<String>` | Complete current boundaries of topology-aware analytic offset associations. The local association identity survives retirement and resurrection of arc roles. |
+| `WholeBoundaries` | `profiles: Vec<WholeProfileBoundary>` | Exact whole source coverage, including holes; partial source curves do not match. |
+| `Points` | `points: Vec<Vec2>` | The profile containing each sketch point. |
 
 ### RailFit (enum, line 313)
 
@@ -1252,7 +1252,18 @@ Thin Extrude: a wall of constant thickness along sketch curves instead of the pr
 | `side` | `ThinSide` | `Default::default` |  |
 | `thickness2` | `Option<Expr>` | `Default::default` | With `side: two_sides`, the thickness outside (expression). |
 
+### WholeProfileBoundary (struct, line 100)
+
+Complete source curves of an outer boundary and each of its holes. Unlike a span multiset, this identity is independent of adaptive spline subdivision.
+
+`#[serde(deny_unknown_fields)]`
+
+| Field | Type | Default | Doc |
+|---|---|---|---|
+| `outer` | `Vec<String>` |  |  |
+| `holes` | `Vec<Vec<String>>` |  |  |
+
 ## Types from other files
 
-`AxisDef`, `BodyName`, `Continuity`, `Dir`, `Expr`, `FaceAnchor`, `FacePick`, `FeatureName`, `Mat`, `PatternAlignment`, `Plane`, `PointDef`, `Position`, `Sketch`, `SketchId`, `StepNode`, `Vec3`
+`AxisDef`, `BodyName`, `Continuity`, `Dir`, `Expr`, `FaceAnchor`, `FacePick`, `FeatureName`, `GeoRef`, `Mat`, `PatternAlignment`, `Plane`, `PointDef`, `Position`, `Sketch`, `SketchId`, `StepNode`, `Vec2`, `Vec3`
 

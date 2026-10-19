@@ -7,7 +7,6 @@
 #   render_features    <features.json> <out.md>
 #   render_ledger      <ledger.json>   <out.md>
 
-RENDER_SH_VERSION=1
 
 # Area order and headings mirror upstream's xtask/src/features.rs AREAS; other prefixes follow alphabetically.
 RENDER_AREAS='sketch|Sketch

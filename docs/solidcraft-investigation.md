@@ -130,8 +130,9 @@ from the UI, which §17 relies on.
 - `pub enum FeatureKind` (`:523-1566`), `#[serde(tag = "type", rename_all = "snake_case")]`
   (`:522`), derives `Walk` (`:521`); **71 struct variants [measured by D8 and by hand]**, from
   `BodyTransfer` to `MeshImport`. The full list with fields, referenced types and serde defaults is
-  `docs/generated/solidcraft-features.md`; 35 referenced types are defined in the same file, 17
-  elsewhere (`AxisDef`, `BodyName`, `Expr`, `Mat`, `Plane`, `Sketch`, `SketchId`, `Vec3`, …).
+  `docs/generated/solidcraft-features.md`; 36 referenced types are defined in the same file, 19
+  elsewhere (`AxisDef`, `BodyName`, `Expr`, `GeoRef`, `Mat`, `Plane`, `Sketch`, `SketchId`, `Vec3`, …);
+  extractor version 1, which skipped the fields of one-line struct variants, found 35 and 17.
 - `Document.features: Vec<Feature>` (`:2318,2335`) and `marker: Option<usize>`, "features at or
   after this index are rolled back (not evaluated)" (`:2336-2338`).
 - Format: `pub const FORMAT: u32 = FORMATS.current()` (`crates/doc/src/format.rs:241`), computed
@@ -224,7 +225,7 @@ from the UI, which §17 relies on.
   […]: the nearest edge is … mm away" (#783) (`crates/engine/src/cmd/features.rs:938-975`).
 - NuoCAD takes the role vocabulary inside `(stepId, index, role?)` and drops the geometric
   fallback: an unresolvable reference is a conflict (gate d3a). The vocabulary is provisional
-  until the §6.15 acceptance scenario has run on OCCT, whose face decomposition differs from
+  until the acceptance scenario (plan §6.15, guide §15) has run on OCCT, whose face decomposition differs from
   truck's.
 
 ## 8. Kernel boundary
@@ -301,8 +302,8 @@ from the UI, which §17 relies on.
 - `Remote::call` retries a lost request once on a fresh connection for every method except
   `engine.batch`, which is never resent (`backend.rs:153-162,183-189`); the MCP crate never sends
   `control.pending` [counted: zero matches], so a timed-out single command surfaces as an error
-  the agent must reconcile by inspection. Guide §6.12 writes NuoCAD's recipe for this
-  (`get_state`, compare `revision`, replay only if unchanged).
+  the agent must reconcile by inspection. Guide §12 writes NuoCAD's recipe for this
+  (`get_operation`, else `get_state`, compare `revision`, resend only if unchanged).
 - Requests run on the UI thread between frames: at most 64 per frame, 256 held while a file loads
   (`crates/ui-egui/src/lib.rs:1287,1450-1484`); `engine.batch` runs inside one request, hence one
   frame (#743) (`control.rs:125-131`). A person and an agent never race.
@@ -530,9 +531,8 @@ Filled from two D8 runs; see the end of this file.
 
 | Run | Source tree | Build | Result |
 |---|---|---|---|
-| `f9342aa8` (pin) | in place (clean checkout at the pin) | cold `cargo build --locked -p solidcraft-cli`: 2 min 13 s wall, 23 min user, into a shared `CARGO_TARGET_DIR` | 396 commands, 1 planned, 0 without a source line; 71 variants, 35 same-file types, 17 external; `docs/features.md` 396 rows; rust-version 1.95 |
+| `f9342aa8` (pin) | in place (clean checkout at the pin) | cold `cargo build --locked -p solidcraft-cli`: 2 min 13 s wall, 23 min user, into a shared `CARGO_TARGET_DIR` | 396 commands, 1 planned, 0 without a source line; 71 variants, 35 same-file types, 17 external (36 and 19 with extractor version 2); `docs/features.md` 396 rows; rust-version 1.95 |
 | `f9342aa8` again | in place | cached: 1.3 s wall | identical; published to `docs/generated/` |
-
 | `v0.2.0` (`5affff30`, 2026-10-11, the first tag after the 173-id rename `d10312b7`; v0.1.x still built `apps/solvecraft-cli` and had no `docs/features.md`) | throwaway detached worktree, removed and pruned on exit (`git worktree list` shows only the checkout afterwards) | `cargo build --locked --offline -p solvecraft-cli`: 38 s wall, 5 min 41 s user (dependencies cached in the shared target dir) | 313 commands, 0 planned, 0 without a source line; 55 variants; rust-version 1.90 |
 
 ### Registry diff v0.2.0 → f9342aa8 [measured, `comm` and `jq` over the two snapshots]
@@ -554,5 +554,5 @@ commits, one id was renamed and none removed; no feature variant was removed and
 removed from a variant. The vocabulary grew (84 ids, 16 variants) and parameters gained optional
 keys. Ids and variant names are stable enough to key the ledger on; the work a sync run produces is
 the additive params diff on ported ids (43 of 211 basic ids in this window, about five per day),
-which is exactly what D5 reports per unit and §6.13's triage absorbs. The one rename shows why
+which is exactly what D5 reports per unit and the guide's §13.3 triage absorbs. The one rename shows why
 renames are recorded by hand.

@@ -52,11 +52,13 @@ export interface EntityRef {
 // ---------------------------------------------------------------------------------------------------
 
 export interface Meta {
-  /** The author's sentence for this step; stored in the log, used to propose conflict resolutions. */
+  /** The author's sentence for this step (at most 1,000 characters); stored in the log, used to propose conflict resolutions. */
   readonly intent: string;
   /** Optimistic concurrency against `revision` (monotonic), never against `head`. Required. */
   readonly expected_revision: number;
-  /** Client-minted idempotency key; a retry with the same id returns the committed result and appends nothing. */
+  /** Client-minted idempotency key (at most 200 characters), fresh per logical request (a UUID or ULID). A retry with the
+   *  same id and the same request (command, params, intent and expected_revision, in canonical JSON) returns the committed
+   *  result and appends nothing; the same id with anything else is BadParams. */
   readonly operationId: string;
 }
 
@@ -77,7 +79,8 @@ export type ErrorCode = "UnknownCommand" | "Disabled" | "BadParams" | "Conflict"
 export interface UnknownCommandError extends ErrorBase<"UnknownCommand"> { readonly context: { readonly id: string; readonly nearest: string | null }; readonly sideEffects: "none" }
 export interface DisabledError extends ErrorBase<"Disabled"> { readonly context: { readonly id: string; readonly precondition: string; readonly satisfiedBy: string }; readonly sideEffects: "none" }
 export interface BadParamsError extends ErrorBase<"BadParams"> { readonly context: { readonly id: string; readonly pointer: string; readonly expected: string; readonly got: unknown; readonly schema?: unknown }; readonly sideEffects: "none" }
-export interface ConflictError extends ErrorBase<"Conflict"> { readonly context: { readonly expectedRevision: number; readonly currentRevision: number; readonly changelog: readonly HistoryEntry[] }; readonly sideEffects: "none" }
+/** `changelog` holds the latest 20 entries since the stale revision; `omitted` counts the older ones. */
+export interface ConflictError extends ErrorBase<"Conflict"> { readonly context: { readonly expectedRevision: number; readonly currentRevision: number; readonly changelog: readonly HistoryEntry[]; readonly omitted?: number }; readonly sideEffects: "none" }
 export interface UnresolvedReferenceError extends ErrorBase<"UnresolvedReference"> { readonly context: { readonly ref: EntityRef; readonly step: string; readonly candidates: readonly string[] }; readonly sideEffects: "none" }
 export interface KernelFailedError extends ErrorBase<"KernelFailed"> { readonly context: { readonly operation: string; readonly inputSummary: string; readonly detail: string }; readonly sideEffects: "none"; readonly traceId: string }
 export interface EvaluationFailedError extends ErrorBase<"EvaluationFailed"> { readonly context: { readonly stepId: string; readonly command: string; readonly detail: string }; readonly sideEffects: "committed" }
@@ -110,10 +113,12 @@ export interface OpResult {
   readonly changed_bodies: readonly string[];
   readonly removed_bodies: readonly string[];
   readonly created?: { readonly points: readonly string[]; readonly curves: readonly string[]; readonly constraints: readonly string[]; readonly dimensions: readonly string[] };
-  /** What the step exposes for later references, by role. */
+  /** What the step exposes for later references, by role: on every solid.* result, empty when the step did not build. */
   readonly faces?: readonly { readonly index: number; readonly role: string }[];
   readonly edges?: readonly { readonly index: number; readonly role: string }[];
-  readonly evaluation: { readonly status: StepStatus; readonly error?: EvaluationFailedError; readonly conflict?: Conflict; readonly sketch?: SolveReport };
+  /** `reason` says why a step is `skipped` (which producer did not build). */
+  readonly evaluation: { readonly status: StepStatus; readonly error?: EvaluationFailedError; readonly conflict?: Conflict; readonly sketch?: SolveReport; readonly reason?: string };
+  /** Open conflicts and unbuilt steps elsewhere on the path: at most 20, then one line counting the rest. */
   readonly warnings: readonly string[];
   readonly operationId: string;
 }
@@ -166,7 +171,8 @@ export type HistoryEntry =
 
 export type OperationStatus =
   | { readonly status: "pending" }
-  | { readonly status: "committed"; readonly revision: number; readonly result: OpResult }
+  /** `result` is absent once it is too old to keep (the pilot keeps the latest 1,000); the revision stays known. */
+  | { readonly status: "committed"; readonly revision: number; readonly result?: OpResult }
   | { readonly status: "rejected"; readonly error: CadError }
   | { readonly status: "unknown" };
 
@@ -215,6 +221,7 @@ export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: 
 export interface SketchRectangleTwoPointParams { readonly p0: Vec2; readonly p1: Vec2; readonly sketch?: string }
 export interface SketchFinishParams { readonly sketch?: string }
 export interface SolidExtrudeParams { readonly distance: Millimetres; readonly extent?: "distance" | "symmetric"; readonly direction?: "positive" | "negative"; readonly sketch?: string; readonly name?: string }
+/** `edges`: each edge once (a role and an index naming one edge count as a repeat), at most 1,000 references. */
 export interface SolidFilletParams { readonly edges: readonly EntityRef[] | { readonly all: string }; readonly radius: Millimetres }
 export interface InspectMeasureParams { readonly body?: string }
 export interface ParametersChangeParams { readonly name: string; readonly expression: Expr; readonly unit?: "mm" | "deg" | ""; readonly comment?: string; readonly new_name?: string }
@@ -261,6 +268,9 @@ export type FileOps = NamespaceOps<"file">;
 export type DocOps = NamespaceOps<"doc">;
 export type EditOps = NamespaceOps<"edit">;
 export type ViewOps = NamespaceOps<"view">;
+export type BodyOps = NamespaceOps<"body">;
+export type DocumentOps = NamespaceOps<"document">;
+export type EngineOps = NamespaceOps<"engine">;
 
 export interface CadOps {
   readonly sketch: SketchOps;
@@ -276,12 +286,16 @@ export interface CadOps {
   readonly doc: DocOps;
   readonly edit: EditOps;
   readonly view: ViewOps;
+  readonly body: BodyOps;
+  readonly document: DocumentOps;
+  readonly engine: EngineOps;
 
   /** The long tail: any in-scope id, validated against the overlay's paramsSchema. */
   execute<Id extends CommandId>(id: Id, params: ParamsOf<Id>, meta: Meta): Result<OpResult>;
   /** All-or-nothing: batchable commands only, evaluated in isolation, published at one boundary. */
   batch(params: BatchParams): Result<BatchResult>;
 
+  /** Sets the given keys on the step's params; a key set to null is removed. Checked like the typed call on the merged params. */
   amend(stepId: string, params: Readonly<Record<string, unknown>>, meta: Meta): Result<OpResult>;
   retract(stepId: string, meta: Meta): Result<OpResult>;
   resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;

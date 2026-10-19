@@ -289,12 +289,17 @@
       "namespace": "doc",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path: a NuoCAD log container, or a STEP/IGES/3MF/STL/OBJ file (opened as a new design holding the file as an import step)"
+      ],
+      "rejectedModes": [
+        "FreeCAD, Rhino and glTF files",
+        "names: solid|product|instance (no components)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "document.inspect": {
       "canonicalId": "document.inspect",
@@ -316,7 +321,7 @@
       "method": "ops.edit.checkpoint",
       "namespace": "edit",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -330,7 +335,7 @@
       "method": "ops.edit.redo",
       "namespace": "edit",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -344,7 +349,7 @@
       "method": "ops.edit.restoreCheckpoint",
       "namespace": "edit",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -358,7 +363,7 @@
       "method": "ops.edit.undo",
       "namespace": "edit",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -415,12 +420,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "format: step|stl|stla|obj|3mf|3mf-tagged (default from the extension)",
+        "bodies: [names] (default all)"
+      ],
+      "rejectedModes": [
+        "format: urdf (assemblies are out of scope)",
+        "format: json (the native document is NuoCAD's log, exported by get_history)",
+        "mesh_prefix / effort / velocity (URDF only)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true,
+      "note": "Rejected modes stated so a client never discovers them by trial (plan D3)."
     },
     "file.insert_mesh": {
       "canonicalId": "file.insert_mesh",
@@ -429,12 +442,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path: .3mf, .stl, .obj file",
+        "name",
+        "up: z|y"
+      ],
+      "rejectedModes": [
+        "glTF .glb/.gltf (node trees become components; out of scope)",
+        "materials as appearances"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true,
+      "note": "Immutable asset by content hash (guide §3)."
     },
     "file.insert_step": {
       "canonicalId": "file.insert_step",
@@ -443,12 +464,22 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path: STEP or IGES file",
+        "name",
+        "up: z|y",
+        "names: solid|product|instance"
+      ],
+      "rejectedModes": [
+        "FreeCAD .FCStd and Rhino .3dm files (no cadmpeg; out of scope)",
+        "assembly structure: products become one body set in the active design, no nested components or occurrences (components are out of scope); a repeated part is flattened",
+        "matrix / tolerance (occurrence placement is out of scope)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true,
+      "note": "The asset is recorded by content hash and travels with the log (guide §3); E_ASSET_MISSING when absent."
     },
     "file.new": {
       "canonicalId": "file.new",
@@ -456,13 +487,16 @@
       "method": "ops.file.new",
       "namespace": "file",
       "effects": "mutating",
-      "batchable": true,
-      "supportedVariants": [],
+      "batchable": false,
+      "supportedVariants": [
+        "name"
+      ],
       "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true,
+      "note": "Opens an empty log."
     },
     "file.save": {
       "canonicalId": "file.save",
@@ -471,12 +505,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path"
+      ],
+      "rejectedModes": [
+        "format: container|json (NuoCAD writes its log container only)",
+        "compression",
+        "cache",
+        "preview"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true,
+      "note": "Maps to persisting the log; the native document is the entry stream."
     },
     "file.save_mesh": {
       "canonicalId": "file.save_mesh",
@@ -485,12 +527,19 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path",
+        "format: stl|3mf|3mf-tagged",
+        "bodies",
+        "ascii"
+      ],
+      "rejectedModes": [
+        "slicer (opening the file in an installed slicer is a desktop feature)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "inspect.center_of_mass": {
       "canonicalId": "inspect.center_of_mass",
@@ -567,7 +616,9 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         }
       },
@@ -1288,7 +1339,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "origin": {
-                    "$ref": "#/$defs/vec3"
+                    "$ref": "#/$defs/point3"
                   },
                   "x_dir": {
                     "$ref": "#/$defs/vec3"
@@ -1302,7 +1353,8 @@
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "$defs": {
@@ -1313,6 +1365,17 @@
             },
             "minItems": 3,
             "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
           }
         }
       },
@@ -1452,7 +1515,9 @@
         "additionalProperties": false,
         "properties": {
           "sketch": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         }
       },
@@ -1769,17 +1834,22 @@
           },
           "sketch": {
             "type": "string",
-            "description": "stepId of the sketch; default the active sketch"
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "$defs": {
           "vec2": {
             "type": "array",
             "items": {
-              "type": "number"
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
             },
             "minItems": 2,
-            "maxItems": 2
+            "maxItems": 2,
+            "description": "mm, within the modelling range; the corners differ by at least 0.000001 in x and in y"
           }
         }
       },
@@ -2108,8 +2178,9 @@
         "properties": {
           "distance": {
             "type": "number",
-            "exclusiveMinimum": 0,
-            "description": "mm; with extent symmetric the distance on each side (upstream's total_distance convention is a later unit)"
+            "description": "mm; with extent symmetric the distance on each side (upstream's total_distance convention is a later unit)",
+            "maximum": 1000000,
+            "minimum": 0.000001
           },
           "extent": {
             "enum": [
@@ -2126,10 +2197,31 @@
             "default": "positive"
           },
           "sketch": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "if": {
+          "properties": {
+            "extent": {
+              "const": "symmetric"
+            }
+          },
+          "required": [
+            "extent"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "direction"
+            ]
           }
         }
       },
@@ -2237,8 +2329,24 @@
                     "role": {
                       "type": "string"
                     }
-                  }
-                }
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "step",
+                        "role"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "step",
+                        "index"
+                      ]
+                    }
+                  ]
+                },
+                "maxItems": 1000,
+                "uniqueItems": true
               },
               {
                 "type": "object",
@@ -2257,7 +2365,8 @@
           },
           "radius": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "maximum": 1000000,
+            "minimum": 0.000001
           }
         }
       },
@@ -2599,7 +2708,7 @@
       "method": "ops.timeline.computeAll",
       "namespace": "timeline",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2725,7 +2834,7 @@
       "method": "ops.timeline.rollTo",
       "namespace": "timeline",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2739,7 +2848,7 @@
       "method": "ops.timeline.rollback",
       "namespace": "timeline",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2767,7 +2876,7 @@
       "method": "ops.view.apply",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2795,7 +2904,7 @@
       "method": "ops.view.navigate",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2809,7 +2918,7 @@
       "method": "ops.view.save",
       "namespace": "view",
       "effects": "mutating",
-      "batchable": true,
+      "batchable": false,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],

@@ -3,9 +3,9 @@
 #
 # Read-only except --render. The head side of the catalogue diff is extracted into a temp dir by
 # scripts/solidcraft-extract.sh (a cargo build, minutes the first time); when --head resolves to the
-# pin the committed docs/generated/ JSON is used and nothing is built. Each ported|reconciled unit is
-# compared against its own lastReconciled commit, so advancing the pin never hides an outstanding
-# change. Compatibility events are printed for the triage to move into the ledger's pending[]
+# pin the committed docs/generated/ JSON is used and nothing is built. Each ported|reconciled unit's
+# source file is compared against the unit's own lastReconciled commit, so advancing the pin never hides
+# an outstanding change to that file (changes elsewhere show only in the watched-area table). Compatibility events are printed for the triage to move into the ledger's pending[]
 # (docs/solidcraft-porting-guide.md §13.3); this script never edits the ledger.
 set -eu
 
@@ -71,7 +71,7 @@ MANIFEST_SHA=$(jq -r '.sha // empty' "$GEN/manifest.json" 2>/dev/null || true)
 SINCE_SHA=$(git -C "$REPO" rev-parse --verify --quiet "${SINCE:-$PIN}^{commit}") || fail E_PIN_MISSING "pass an existing --since" "revision ${SINCE} is not in $REPO"
 HEAD_SHA=$(git -C "$REPO" rev-parse --verify --quiet "${HEAD_REV:-HEAD}^{commit}") || fail E_PIN_MISSING "pass an existing --head" "revision ${HEAD_REV} is not in $REPO"
 
-TMP=$(mktemp -d -t solidcraft-sync)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/solidcraft-sync.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 143' INT TERM
 
@@ -102,7 +102,9 @@ fi
 # Per-unit check against each unit's own baseline.
 CHECKED=0 CHANGED=0 SKIPPED=0
 : > "$TMP/units.md"
-jq -r '.units[] | select(.status == "ported" or .status == "reconciled") | [.kind, .id, (.source // ""), (.lastReconciled // "")] | @tsv' "$LEDGER" | while IFS=$'\t' read -r kind id source base; do
+# Fields are joined with "|" (never tab: bash's read collapses consecutive tabs and an empty source would
+# swallow the next field). Upstream paths and SHAs contain no "|".
+jq -r '.units[] | select(.status == "ported" or .status == "reconciled") | [.kind, .id, (.source // ""), (.lastReconciled // "")] | join("|")' "$LEDGER" | while IFS='|' read -r kind id source base; do
   if [ -z "$source" ]; then
     printf -- '- `%s:%s`: skipped (source unknown)\n' "$kind" "$id" >> "$TMP/units.md"
     printf 'skip\n' >> "$TMP/unit.counts"
@@ -113,6 +115,18 @@ jq -r '.units[] | select(.status == "ported" or .status == "reconciled") | [.kin
   if ! git -C "$REPO" rev-parse --verify --quiet "$from^{commit}" >/dev/null; then
     printf -- '- `%s:%s`: skipped (lastReconciled %s not in the checkout)\n' "$kind" "$id" "${from:0:12}" >> "$TMP/units.md"
     printf 'skip\n' >> "$TMP/unit.counts"
+    continue
+  fi
+  # A path that is not there (a typo, or deleted upstream) or a baseline head does not descend from would
+  # count zero commits and read as unchanged: report both instead.
+  if ! git -C "$REPO" cat-file -e "$HEAD_SHA:$path" 2>/dev/null; then
+    printf -- '- `%s:%s`: **source `%s` does not exist at `%s`**: fix the ledger row or find where it moved\n' "$kind" "$id" "$path" "${HEAD_SHA:0:12}" >> "$TMP/units.md"
+    printf 'changed\n' >> "$TMP/unit.counts"
+    continue
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$from" "$HEAD_SHA"; then
+    printf -- '- `%s:%s`: **lastReconciled `%s` is not an ancestor of `%s`**: compare by hand (git diff %s %s -- %s)\n' "$kind" "$id" "${from:0:12}" "${HEAD_SHA:0:12}" "${from:0:12}" "${HEAD_SHA:0:12}" "$path" >> "$TMP/units.md"
+    printf 'changed\n' >> "$TMP/unit.counts"
     continue
   fi
   n=$(git -C "$REPO" rev-list --count "$from..$HEAD_SHA" -- "$path")
@@ -130,7 +144,11 @@ CHANGED=$(grep -c '^changed$' "$TMP/unit.counts" || true)
 SKIPPED=$(grep -c '^skip$' "$TMP/unit.counts" || true)
 
 # Catalogue diff pin → head (ids, params docs, variants, fields) and compatibility events.
-python3 -I "$HERE/lib/catalogue_diff.py" --ledger "$LEDGER" --base "$GEN" --head "$HEAD_DIR" --out-events "$TMP/events.json" > "$TMP/diff.md" 2> "$TMP/diff.json"
+# catalogue_diff.py prints its summary JSON on stderr; a crash prints a traceback there instead.
+if ! python3 -I "$HERE/lib/catalogue_diff.py" --ledger "$LEDGER" --base "$GEN" --head "$HEAD_DIR" --out-events "$TMP/events.json" > "$TMP/diff.md" 2> "$TMP/diff.json"; then
+  cat "$TMP/diff.json" >&2
+  fail E_CLI_SHAPE "inspect the head snapshot in $HEAD_DIR against scripts/lib/catalogue_diff.py; the registry may have changed shape" "the catalogue diff failed"
+fi
 PARAMS=$(jq -r '.params_changed' "$TMP/diff.json")
 WORDING=$(jq -r '.wording_only' "$TMP/diff.json")
 NEW_EVENTS=$(jq -r '.events' "$TMP/diff.json")
@@ -138,7 +156,7 @@ PENDING=$(jq -r '.pending | length' "$LEDGER")
 
 WINDOW=$(git -C "$REPO" rev-list --count "$SINCE_SHA..$HEAD_SHA")
 NOTHING=no
-if [ "$WINDOW" -eq 0 ] && [ "$CHANGED" -eq 0 ] && [ "$NEW_EVENTS" -eq 0 ] && [ "$PENDING" -eq 0 ] && [ "$(jq -r '[.ids_added, .ids_removed, .renamed, .params_changed, .wording_only, .variants_added, .variants_removed, .fields_changed] | add' "$TMP/diff.json")" -eq 0 ]; then
+if [ "$WINDOW" -eq 0 ] && [ "$CHANGED" -eq 0 ] && [ "$NEW_EVENTS" -eq 0 ] && [ "$PENDING" -eq 0 ] && [ "$(jq -r '[.ids_added, .ids_removed, .renamed, .params_changed, .wording_only, .variants_added, .variants_removed, .fields_changed, (.types_changed // 0)] | add' "$TMP/diff.json")" -eq 0 ]; then
   NOTHING=yes
 fi
 [ "$NOTHING" = yes ] || {

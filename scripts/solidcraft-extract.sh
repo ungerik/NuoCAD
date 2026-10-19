@@ -33,7 +33,7 @@ Environment: CARGO_TARGET_DIR (default ~/.cache/nuocad/solidcraft-target, shared
 Exit codes: 0 ok · 1 check failed · 2 usage · 3 environment. stdout: the snapshot path (extract) or nothing
 (--render). stderr: one summary line plus diagnostics; failures end with `fix: …`.'
 
-EXTRACTOR_VERSION=1
+EXTRACTOR_VERSION=2
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
@@ -45,7 +45,9 @@ GEN="$ROOT/docs/generated"
 LEDGER="$ROOT/docs/solidcraft-port-ledger.json"
 REPO="" REV="" OUT="" PUBLISH=no CLI_PKG=solidcraft-cli FEATURES_FILE=crates/doc/src/document.rs
 FEATURES_MD=docs/features.md EXPECT_CMDS="" EXPECT_FEATS="" RENDER=no VERBOSE=no
+# NUOCAD_FAKE_CLI is the fixtures' stub hook (scripts/tests/run.sh); --cli-bin overrides it, and --publish refuses it.
 CLI_BIN="${NUOCAD_FAKE_CLI:-}"
+CLI_FROM_ENV=$([ -n "$CLI_BIN" ] && printf yes || printf no)
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -60,13 +62,16 @@ while [ $# -gt 0 ]; do
     --expect-features) [ $# -ge 2 ] || usage_fail "$USAGE"; EXPECT_FEATS=$2; shift 2 ;;
     --render) RENDER=yes; shift ;;
     --verbose) VERBOSE=yes; shift ;;
-    --cli-bin) [ $# -ge 2 ] || usage_fail "$USAGE"; CLI_BIN=$2; shift 2 ;;
+    --cli-bin) [ $# -ge 2 ] || usage_fail "$USAGE"; CLI_BIN=$2; CLI_FROM_ENV=no; shift 2 ;;
     -h|--help) printf '%s\n' "$USAGE"; exit 0 ;;
     *) usage_fail "$USAGE" "unknown argument: $1" ;;
   esac
 done
 
 need_tool jq "brew install jq (≥ 1.7)"
+if [ "$PUBLISH" = yes ] && [ "$CLI_FROM_ENV" = yes ]; then
+  fail E_PREREQ "unset NUOCAD_FAKE_CLI (a test hook), or pass --cli-bin explicitly" "a real CLI build for --publish (NUOCAD_FAKE_CLI is set)"
+fi
 
 if [ "$RENDER" = yes ]; then
   [ -z "$REPO" ] || usage_fail "$USAGE" "--render takes no --repo: it reads the committed JSON"
@@ -97,7 +102,7 @@ if [ -z "$REV" ]; then
 fi
 SHA=$(git -C "$REPO" rev-parse --verify --quiet "$REV^{commit}") || fail E_PIN_MISSING "fetch the revision into $REPO (git -C $REPO fetch) or pass an existing --rev" "revision $REV is not in $REPO"
 
-TMP=$(mktemp -d -t solidcraft-extract)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/solidcraft-extract.XXXXXX")
 WT=""
 cleanup() {
   if [ -n "$WT" ]; then
@@ -110,7 +115,7 @@ trap cleanup EXIT
 trap 'exit 143' INT TERM
 
 if [ -z "$OUT" ]; then
-  OUT=$(mktemp -d -t solidcraft-snapshot)
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/solidcraft-snapshot.XXXXXX")
 fi
 mkdir -p "$OUT"
 
@@ -147,6 +152,7 @@ fi
 
 # Build the CLI: one audited fetch (prints what it downloads), then an offline, lockfile-pinned build.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/nuocad/solidcraft-target}"
+BUILD_RC=0 # cargo's exit status; never read from the environment
 if [ -n "$CLI_BIN" ]; then
   [ -x "$CLI_BIN" ] || fail E_PREREQ "pass --cli-bin <executable>" "$CLI_BIN is not executable"
   printf 'using %s instead of a cargo build\n' "$CLI_BIN" >&2
@@ -154,16 +160,19 @@ if [ -n "$CLI_BIN" ]; then
 else
 mkdir -p "$CARGO_TARGET_DIR"
 printf 'building %s at %s (CARGO_TARGET_DIR=%s)\n' "$CLI_PKG" "${SHA:0:12}" "$CARGO_TARGET_DIR" >&2
+# The target dir is shared across revisions: a binary another revision left behind must never stand in
+# for this one, so remove it and require cargo's own exit status as well as its "Finished" line.
+rm -f "$CARGO_TARGET_DIR/debug/$CLI_PKG"
 if [ "$VERBOSE" = yes ]; then
   (cd "$SRC" && cargo fetch --locked) 2>&1 | tee "$TMP/fetch.log" >&2 || true
-  (cd "$SRC" && cargo build --locked --offline -p "$CLI_PKG") 2>&1 | tee "$TMP/build.log" >&2 || true
+  (cd "$SRC" && cargo build --locked --offline -p "$CLI_PKG") 2>&1 | tee "$TMP/build.log" >&2; BUILD_RC=${PIPESTATUS[0]}
 else
   (cd "$SRC" && cargo fetch --locked) >"$TMP/fetch.log" 2>&1 || true
-  (cd "$SRC" && cargo build --locked --offline -p "$CLI_PKG") >"$TMP/build.log" 2>&1 || true
+  (cd "$SRC" && cargo build --locked --offline -p "$CLI_PKG") >"$TMP/build.log" 2>&1 || BUILD_RC=$?
 fi
 fi
 BIN="${CLI_BIN:-$CARGO_TARGET_DIR/debug/$CLI_PKG}"
-if ! grep -q "^ *Finished" "$TMP/build.log" || [ ! -x "$BIN" ]; then
+if [ "$BUILD_RC" -ne 0 ] || ! grep -q "^ *Finished" "$TMP/build.log" || [ ! -x "$BIN" ]; then
   tail -20 "$TMP/build.log" >&2
   fail E_BUILD "check the cargo output above; pass --cli-package if the package was renamed at this rev, or install the rev's rust-version" "$CLI_PKG" "${SHA:0:12}"
 fi
@@ -177,7 +186,8 @@ SHAPE=$(jq -r '
   if type != "array" then "top level is " + type
   elif length == 0 then "empty array"
   else (first(.[] | select((.id | type) != "string")) | "an entry without a string id: " + (keys | join(","))) //
-       (first(.[] | select((.label | type) != "string" or (.params | type) != "string")) | "entry " + .id + " lacks a string label or params") //
+       (first(.[] | select(.id | test("^[a-z0-9_]+(\\.[a-z0-9_]+)+$") | not)) | "an id outside the dotted grammar: " + (.id | tojson)) //
+       (first(.[] | select((.label | type) != "string" or (.params | type) != "string" or (.tab | type) != "string" or (.panel | type) != "string")) | "entry " + .id + " lacks a string label, params, tab or panel") //
        "ok"
   end' "$TMP/raw.json" 2>/dev/null || printf 'not JSON')
 [ "$SHAPE" = ok ] || fail E_CLI_SHAPE "the registry changed shape upstream: update scripts/solidcraft-extract.sh and the guide §13" "$SHAPE"

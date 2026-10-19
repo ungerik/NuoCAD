@@ -15,8 +15,8 @@ upstream extractor):
 
 ```sh
 bun install --frozen-lockfile
-bun run check      # tsc over src/, tests/ and (once written) spec/
-bun run test       # vitest: the pilot slice against three upstream oracle cases, ≈0.5 s
+bun run check      # tsc over src/, spec/, tests/ and scripts/
+bun run test       # vitest: three upstream oracle cases plus edge-case, replay, kernel and solver tests, ≈1.6 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -173,7 +173,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
-| `engine/cmd/*` (393 command specs) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
 | `ui-egui` (egui front end) | 97.7k | React UI written from the **UX command map** (§11) | no egui code is read; the registry's `tab`/`panel`/`shortcut`/`label` and the interaction patterns are the map |
@@ -186,10 +186,13 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 
 1. **The id grammar is kept.** `<namespace>.<name>[.<variant>]`, every segment `[a-z0-9_]+`, is
    NuoCAD's canonical id. `upstreamId` and `canonicalId` are separate fields in the catalogue so a
-   deliberate divergence is a mapping change, not a rename; they are equal today.
+   deliberate divergence is a mapping change, not a rename; they are equal today. The tooling still
+   assumes equality (`check-port-docs.sh` checks `canonicalId` against the upstream union,
+   `gen-catalogue.ts` derives `method` and `toolName` from the upstream id), so the first divergence
+   also adds a canonical id union to the generator.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (thirteen; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (sixteen; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
 3. **Tool = id with dots as underscores.** `solid_extrude`, `sketch_rectangle_two_point`. The name is
    looked up in the overlay's `toolName`, never parsed back into an id. No alias tools: upstream's
@@ -207,7 +210,8 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 100 of 396 false)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
-   overlay; `batchable` = mutating; MCP annotations follow (`docs/cad-api.md` §6).
+   overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
+   `view.*`, `file.new`, `timeline.roll_to|rollback|compute_all`); MCP annotations follow (`docs/cad-api.md` §6).
 9. **Supported variants and rejected modes are stated per command** in the overlay, so a client
    learns `file.export` has no URDF and `solid.fillet` takes no point picks from the catalogue,
    not from an error.
@@ -257,8 +261,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 
 - A reference is `{ step, index?, role? }`. The pilot resolves by `role` when given, else by `index`.
   Roles are what survive a replay: indices are stable only for one build.
-- **Roles an extrude exposes** (`src/kernel/replicad.ts`, `extrudeTopology`): faces `top` (the cap at
-  the far end of the extrusion), `bottom` (the cap on the sketch plane), `side:<curveId>` (the wall
+- **Roles an extrude exposes** (`src/kernel/replicad.ts`, `extrudeTopology`): faces `top` (the cap whose
+  outward normal is the sketch normal), `bottom` (the cap facing the other way; a positive extent starts `bottom` on
+  the sketch plane, a negative one `top`, a symmetric one neither), `side:<curveId>` (the wall
   grown from that profile curve); edges `<roleA>|<roleB>` with the two face roles sorted, so the
   vertical edge between `side:l1` and `side:l2` is `side:l1|side:l2` and a top rim edge is
   `side:l1|top`. Upstream's cap rule (`start|top|bottom` chosen by cap height,
@@ -273,7 +278,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   amendment removed the role) becomes a `conflict` on the owning step: `reason: "orphan"`,
   `conflictKey = owner:producer:role`, `phrase` = the owner's `intent`, `candidates` = the roles the
   producer exposes now. The step stays `conflict`, its body is not produced, `get_state` lists it,
-  and every later mutation carries it as a warning until a `resolution` entry answers it.
+  and every later mutation carries it as a warning until a `resolution` entry answers it. A producer
+  that is still on the path but did not build (its own evaluation failed) orphans nothing: its
+  dependents are `skipped` and come back when it is repaired. The same rules hold for `{all: step}`
+  fillets, whose one reference is the producing step.
 - **Resolutions are entries**: `{ rebind: ref }` or `{ retract: true }`, keyed by `conflictKey`,
   latest on the path wins. A rebind may name a producer that sits **later** on the path than the
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
@@ -293,7 +301,7 @@ The four outcomes, as `tests/pilot.test.ts` exercises them:
 | (a) **rejected command** | `UnknownCommand` (with the nearest id), `Disabled` (the precondition and the command that satisfies it), `BadParams` (JSON pointer, expected form), `UnresolvedReference` (candidate roles) are returned as values; **nothing is appended**, `revision` is unchanged | fix the arguments, retry |
 | (b) **committed evaluation failure** | a fillet of 50 mm on a 10 mm box: the entry lands, the step is `failed` with `EvaluationFailed { sideEffects: "committed" }` carrying OCCT's message (`StdFail_NotDone: BRep_API: command not done`), `revision` advanced, the extrude's body is still there (partial geometry), dependents are skipped | `amend` the step (the test amends the radius to 2) or `retract` it |
 | (c) **rolled-back batch** | not in the pilot (no `batch` yet) | – |
-| (d) **unknown transport outcome** | every mutation carries a client `operationId`; a retry with the same id returns the committed result and appends nothing; `getOperation(id)` answers `committed(revision)` or `unknown` | call `get_operation` before resending |
+| (d) **unknown transport outcome** | every mutation carries a client `operationId`; a retry with the same id and request returns the committed result before any guard runs and appends nothing (the same id with a different request is `BadParams`); `getOperation(id)` answers `committed(revision)` or `unknown` | call `get_operation` before resending |
 
 Also measured in the pilot, worth stating as rules:
 
@@ -301,10 +309,19 @@ Also measured in the pilot, worth stating as rules:
   exceptions on) throws a catchable `WebAssembly.Exception` for an impossible fillet and the next
   build on the same instance succeeds. The adapter turns the exception into `KernelFailure` with
   the OCCT message; no process boundary is needed for this failure class (design.md's SCAFFOLD
-  question; traps such as `unreachable` remain untested).
+  question).
+- **A WebAssembly trap is not an OCCT exception.** A `WebAssembly.RuntimeError` (signature mismatch,
+  out-of-bounds access) may leave the shared heap corrupt: the /ship security review (2026-10-19)
+  corrupted it with ~400 repeated traps until a plain box failed in another document. The adapter
+  latches on the first trap and refuses every later build with a `KernelFailure` that says to restart
+  the process (`tests/replicad.test.ts`), and replay caches failed builds so a trapping step does not
+  run again on every append. Re-instantiating the module instead is open.
+- **OCCT does not return on some in-range inputs.** An extrusion of about 1e-162 mm or of 2 × 1e308 mm
+  spins forever. Lengths, radii and rectangle sides below 1e-6 mm are refused at the API, in replay
+  and in the adapter (`MIN_LENGTH_MM`), and non-finite lengths in the adapter.
 - **`expected_revision` is required and compared to `revision`, never to `head`.** A stale value is
   refused with `Conflict { currentRevision, changelog }` where the changelog lists the entries since
-  the stale revision with their intents.
+  the stale revision with their intents: the latest 20, with `omitted` counting the rest.
 - **Reads are not entries.** `inspect.measure` and `get_state` take no `meta` and append nothing.
 - **Undo and redo are `head` entries**: `revision` advances, `head` moves, the log never loses an
   entry. A redo after a new append is refused (`Disabled`).
@@ -349,7 +366,7 @@ rectangle solves in under a millisecond.
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 71 variants, 35 same-file types);
+the generated table** `generated/solidcraft-features.md` (D8; 71 variants, 36 same-file types);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -573,14 +590,21 @@ generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept
 
 The pin is the upstream commit the committed `docs/generated/` snapshot was extracted from;
 `docs/generated/manifest.json` must agree (`E_MANIFEST`). `scripts/solidcraft-sync.sh --repo <path>
-[--since <rev>] [--head <rev>] [--render]` lists upstream commits and files per watched area from
+[--since <rev>] [--head <rev>] [--verbose]` (or `--render` alone, which takes no `--repo`) lists upstream commits and files per watched area from
 `--since` (default the pin) to `--head` (default the checkout's HEAD), flags units whose `source`
 path changed, diffs the catalogue between the pin's committed JSON and a head-side extraction into
 a temp dir (ids and feature fields added or removed; a rename only when `renames` names it, else
-remove plus add), and compares `params` docs tokenised (`name:` keys: a type-level change) apart
-from wording. Each `ported | reconciled` unit is compared against its **own** `lastReconciled`, so
-advancing the global pin never hides an outstanding change; unresolved events are persisted in
-`pending[]` until a compatibility decision clears them.
+remove plus add), and compares `params` docs tokenised (`name:` and `name?:` keys, the `?` included: a
+type-level change) apart from wording; a wording-only change on a `ported | reconciled` unit is still an
+event, because the prose carries units and conventions. Each `ported | reconciled` unit's `source` file
+is compared against the unit's **own** `lastReconciled`, so advancing the global pin never hides an
+outstanding change to that file (a change elsewhere, say in `eval.rs`, shows only in the watched-area
+table); a `source` path that does not exist at head, or a `lastReconciled` head does not descend from,
+is reported as changed rather than counted as zero commits. Unresolved events are persisted in
+`pending[]` until a compatibility decision clears them. The head-side build removes the CLI binary a
+previous revision left in the shared `CARGO_TARGET_DIR` and requires cargo's exit status, so a failed
+build never runs a stale binary; `NUOCAD_FAKE_CLI` (the fixtures' stub hook) is refused with
+`--publish`.
 
 Output contract: stdout carries only the paste-ready markdown; stderr always one summary line
 `checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending`
@@ -594,7 +618,8 @@ Run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/S
 script by hand, then for every reported item:
 
 1. **New command in scope?** Add it to the scope block if it belongs to basic CAD; a row appears
-   `not_started`; else note it in `excludePrefixes` or leave it out of scope.
+   `not_started`; else add it to `exclude` (an id under an included prefix) or leave it out of scope.
+   `excludePrefixes` only documents what is out of scope by design; no script reads it.
 2. **Changed params on a ported id?** A type-level change (a key appeared or vanished) is a
    compatibility event: decide *preserve behaviour* (NuoCAD keeps its contract, note it in the
    overlay's `rejectedModes`/`supportedVariants`), *adapt internally* (update the schema and the
@@ -609,6 +634,12 @@ script by hand, then for every reported item:
    change that alters what a feature *means* matters; note it against the affected variants.
 7. A ported unit's row is updated **in the same commit** as its code.
 
+Two things no script enforces, so the reviewer checks them in the ledger diff: a row never goes back
+from `ported|reconciled` to `not_started` (drop it instead), and a `dropped` row is never revived (add a
+new row). And a decided event recurs: the catalogue diff always runs from the pin, so an event that was
+decided and cleared from `pending[]` is printed again under "New events" on every run until the pin moves
+past it; the row's `notes` carry the decision, the reprint is expected.
+
 ### 13.4 Move-the-pin runbook
 
 1. Skim upstream's `Cargo.lock` and `build.rs` diff between the pin and the new rev (toolchain,
@@ -621,7 +652,9 @@ script by hand, then for every reported item:
    `pinVersion` in the ledger; `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`;
    `scripts/solidcraft-sync.sh --render`.
 7. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema).
-8. Commit pin, snapshot, catalogue, ledger and any affected examples **together**.
+8. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
+   (AGENTS.md: every port iteration names its solidcraft commit).
+9. Commit pin, snapshot, catalogue, ledger, changelog and any affected examples **together**.
 
 ### 13.5 Error code reference
 
@@ -677,7 +710,7 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 **What:** the overlay's keys do not equal the scope, a `canonicalId` is not in the generated union, a `toolName` is duplicated, or a batch example fails validation. **Fix:** `bun scripts/gen-catalogue.ts`, or correct the authored entry or the batch. Exit 1.
 
 #### E_MANIFEST
-**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`. **Fix:** the move-the-pin runbook (13.4), steps 6–8. Exit 1.
+**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`. **Fix:** the move-the-pin runbook (13.4), steps 6–9. Exit 1.
 
 #### E_LEDGER_DISCIPLINE
 **What:** a `ported | reconciled` row lacks `lastReconciled` or an existing `target`, or a `dropped` row has no note. **Fix:** complete the row in the same commit as the code. Exit 1.
@@ -756,8 +789,8 @@ retry; undo and redo as head entries.
   constraints in under a millisecond after an 8 ms module load; the report carries `dof`,
   `redundant`, `conflicting` and the solver's name. Oracle values that depend on a solver are
   tagged `solver: "planegcs"` in the report; none of the three pilot cases depends on one.
-- *Cost of the kernel in the agent loop.* OCCT loads in ≈80 ms (bun, Apple Silicon); the whole
-  suite, with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
+- *Cost of the kernel in the agent loop.* OCCT loads in ≈80 ms (bun, Apple Silicon); the pilot's
+  suite (`tests/pilot.test.ts`), with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
   the pilot rebuilds the whole path on every mutation and relies on the memo only for correctness.
 
 **Still open before the broad API is committed:** the `start|top|bottom` cap rule; roles for blend

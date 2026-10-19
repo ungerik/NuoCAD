@@ -30,10 +30,24 @@ BUILTIN_TYPES = {
     "f32", "f64", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "Rc", "Arc",
     "Result", "Self", "PhantomData", "Cow", "Value",
 }
-ITEM_RE = re.compile(r"^pub(?:\(crate\))? (enum|struct|type) (\w+)(<[^{=(]*>)?\s*(\{|\(|=)?")
+ITEM_RE = re.compile(r"^pub(?:\(crate\))? (enum|struct|type) (\w+)")
+
+
+def after_generics(rest):
+    """The header text after a balanced `<...>` (defaults and `Fn(..) -> R` bounds included); "" if it does not close."""
+    if not rest.startswith("<"):
+        return rest
+    depth = 0
+    for i, c in enumerate(rest):
+        if c == "<":
+            depth += 1
+        elif c == ">" and (i == 0 or rest[i - 1] != "-"):
+            depth -= 1
+            if depth == 0:
+                return rest[i + 1:]
+    return ""
 VARIANT_RE = re.compile(r"^    (\w+)\s*(\{|\(|,|$)")
-FIELD_START_RE = re.compile(r"^\s{8}(?:pub(?:\(crate\))? )?(\w+): (.*)$")
-TUPLE_FIELD_RE = re.compile(r"^\s{4,}(?:pub(?:\(crate\))? )?(.*)$")
+INLINE_FIELD_RE = re.compile(r"^(?:pub(?:\(crate\))? )?(\w+):\s*(.+)$")
 ATTR_RE = re.compile(r"^\s*#\[(\w+)(.*)\]\s*$")
 DOC_RE = re.compile(r"^\s*///\s?(.*)$")
 IDENT_RE = re.compile(r"\b(?:[a-z_][a-z0-9_]*::)*([A-Z]\w*)\b")
@@ -121,12 +135,12 @@ def collect_items(lines, path):
             continue
         m = ITEM_RE.match(line)
         if not m:
-            if line.strip() == "" or not line.startswith(("pub ", "impl", "fn ", "mod ", "use ", "const ", "static ", "macro_rules", "}")):
-                pass
             pending_attrs, pending_doc = [], []
             i += 1
             continue
-        kind, name, generics, opener = m.group(1), m.group(2), m.group(3), m.group(4)
+        kind, name = m.group(1), m.group(2)
+        tail = after_generics(line[m.end():]).lstrip()
+        opener = tail[0] if tail and tail[0] in "{(=" else None
         start = i + 1
         if kind == "type":
             body = [line]
@@ -154,12 +168,23 @@ def collect_items(lines, path):
             i += 1
             continue
         if opener != "{":
-            # `pub struct Unit;` or a where-clause on the next line: treat as empty body
-            items[name] = (kind, start, pending_attrs, pending_doc, [], line)
+            # `pub struct Unit;`, or a body that opens on a later line (a where clause, a brace on its own line):
+            # None marks the latter unparsed, refused by parse_item only if FeatureKind reaches the type.
+            unit = strip_comment(line).rstrip().endswith(";")
+            items[name] = (kind, start, pending_attrs, pending_doc, [] if unit else None, line)
             pending_attrs, pending_doc = [], []
             i += 1
             continue
         depth = brace_delta(line)[0]
+        if depth == 0:
+            # One line, `pub struct Foo { a: A, b: B }`: one synthetic line per member, at body indent.
+            text = strip_comment(line)
+            inner = text[text.index("{") + 1: text.rindex("}")]
+            body = [f"    {part.strip()}," for part in split_top_level(inner) if part.strip()]
+            items[name] = (kind, start, pending_attrs, pending_doc, body, line)
+            pending_attrs, pending_doc = [], []
+            i += 1
+            continue
         body = []
         while depth > 0:
             i += 1
@@ -231,15 +256,26 @@ def parse_enum_body(body, base_lineno, path):
             name, opener = m.group(1), m.group(2)
             if opener == "{":
                 depth = brace_delta(line)[0]
-                inner = []
-                while depth > 0:
-                    i += 1
-                    if i >= len(body):
-                        raise ParseError(f"{path}:{lineno}", f"variant {name} has an unbalanced brace", "check the file compiles")
-                    inner.append(body[i])
-                    depth += brace_delta(body[i])[0]
-                inner = inner[:-1]
-                fields = parse_fields(inner, lineno + 1, path)
+                if depth == 0:
+                    # one-line struct variant: `Offset { base: Box<PlaneRef>, distance: Expr },`
+                    text = strip_comment(line)
+                    inline = text[text.index("{") + 1: text.rindex("}")].strip()
+                    fields = []
+                    for part in (split_top_level(inline) if inline else []):
+                        fm = INLINE_FIELD_RE.match(part.strip())
+                        if not fm:
+                            raise ParseError(f"{path}:{lineno}", f"unexpected field in one-line variant {name}: {part.strip()!r}", "the parser handles `Name { a: T, b: U }` on one line; extend it or fix the source")
+                        fields.append({"name": fm.group(1), "type": fm.group(2).strip(), "doc": "", "attrs": [], "serdeDefault": None})
+                else:
+                    inner = []
+                    while depth > 0:
+                        i += 1
+                        if i >= len(body):
+                            raise ParseError(f"{path}:{lineno}", f"variant {name} has an unbalanced brace", "check the file compiles")
+                        inner.append(body[i])
+                        depth += brace_delta(body[i])[0]
+                    inner = inner[:-1]
+                    fields = parse_fields(inner, lineno + 1, path)
                 variants.append({"name": name, "kind": "struct", "doc": " ".join(doc).strip(), "attrs": [{k: v for k, v in a.items() if k != "line"} for a in attrs], "fields": fields})
             elif opener == "(":
                 text = line
@@ -265,9 +301,9 @@ def parse_enum_body(body, base_lineno, path):
 def split_top_level(s):
     parts, depth, cur = [], 0, []
     for c in s:
-        if c in "<([":
+        if c in "<([{":
             depth += 1
-        elif c in ">)]":
+        elif c in ">)]}":
             depth -= 1
         if c == "," and depth == 0:
             parts.append("".join(cur))
@@ -281,6 +317,8 @@ def split_top_level(s):
 
 def parse_item(name, items, path):
     kind, start, attrs, doc, body, header = items[name]
+    if body is None:
+        raise ParseError(f"{path}:{start}", f"{kind} {name} does not open its body on the declaration line", "extend the parser (where clauses, a brace on the next line) or fix the source")
     for a in attrs:
         if a["name"] not in KNOWN_ATTRS:
             raise ParseError(f"{path}:{a['line']}", f"unknown attribute #[{a['name']}{a['args']}] on {kind} {name}",

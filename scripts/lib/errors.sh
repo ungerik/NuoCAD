@@ -11,7 +11,6 @@
 #
 # bash 3.2 compatible: no associative arrays, no mapfile.
 
-ERRORS_SH_VERSION=1
 
 # code|exit|anchor|message template
 # Templates use %s for the values the caller passes.

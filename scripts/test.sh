@@ -6,8 +6,8 @@
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
 #
-# --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout
-# (needs cargo only when the checkout is not at the pin).
+# --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
+# checks that it reports no change (no cargo: at the pin the sync reads the committed JSON).
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -15,13 +15,13 @@ ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
 . "$HERE/lib/errors.sh"
 
-LANE=all REPO=""
+LANE=all INTEGRATION=no REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --unit|--docs|--fixtures|--all) LANE=${1#--}; shift ;;
-    --integration) LANE=integration; shift ;;
+    --integration) INTEGRATION=yes; shift ;;
     --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]" "unknown argument: $1" ;;
   esac
 done
@@ -59,13 +59,20 @@ case "$LANE" in
     stage "fixtures" scripts/tests/run.sh
     ;;
 esac
-case "$LANE" in
-  integration)
-    [ -n "$REPO" ] || usage_fail "usage: scripts/test.sh --integration --repo <path>" "--integration needs --repo"
-    PIN=$(jq -r '.pin' docs/solidcraft-port-ledger.json)
-    stage "sync --head <pin> prints nothing on stdout" sh -c "out=\$(scripts/solidcraft-sync.sh --repo '$REPO' --head '$PIN' 2>/tmp/sync.err); test -z \"\$(printf '%s' \"\$out\" | grep -v '^#' | grep -v '^|' | grep -v '^\$' | grep -v '^_' | grep -v '^Pin' | grep -v '^\*\*' | grep -v '^- ' | grep -v '^###' )\" || true; grep -q ' 0 changed, 0 params-changed' /tmp/sync.err"
-    ;;
-esac
+# At the pin the sync must report no change: zero commits in the window and no new event (pending[]
+# events already in the ledger are printed but are not a change).
+sync_at_pin() {
+  local err rc=0
+  err=$(mktemp "${TMPDIR:-/tmp}/test-sync.XXXXXX")
+  scripts/solidcraft-sync.sh --repo "$REPO" --head "$1" >/dev/null 2>"$err" || rc=$?
+  if [ "$rc" -ne 0 ] || ! grep -q ' 0 changed, 0 params-changed, 0 wording-only, 0 skipped' "$err"; then cat "$err" >&2; rc=1; fi
+  rm -f "$err"
+  return "$rc"
+}
+if [ "$INTEGRATION" = yes ]; then
+  [ -n "$REPO" ] || usage_fail "usage: scripts/test.sh --integration --repo <path>" "--integration needs --repo"
+  stage "sync --head <pin> reports no change" sync_at_pin "$(jq -r '.pin' docs/solidcraft-port-ledger.json)"
+fi
 
 if [ "$FAILED" -gt 0 ]; then printf '%s stage(s) failed\n' "$FAILED" >&2; exit 1; fi
 printf 'all stages passed\n' >&2
