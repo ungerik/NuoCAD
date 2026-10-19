@@ -1,0 +1,2821 @@
+{
+  "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
+  "pin": "f9342aa8b6346716f67b43a993e9026d3084142e",
+  "entries": {
+    "body.rename": {
+      "canonicalId": "body.rename",
+      "toolName": "body_rename",
+      "method": "ops.body.rename",
+      "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis.edge": {
+      "canonicalId": "construct.axis.edge",
+      "toolName": "construct_axis_edge",
+      "method": "ops.construct.axisEdge",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis.normal_to_face": {
+      "canonicalId": "construct.axis.normal_to_face",
+      "toolName": "construct_axis_normal_to_face",
+      "method": "ops.construct.axisNormalToFace",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis.through_cylinder": {
+      "canonicalId": "construct.axis.through_cylinder",
+      "toolName": "construct_axis_through_cylinder",
+      "method": "ops.construct.axisThroughCylinder",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis.two_planes": {
+      "canonicalId": "construct.axis.two_planes",
+      "toolName": "construct_axis_two_planes",
+      "method": "ops.construct.axisTwoPlanes",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis.two_points": {
+      "canonicalId": "construct.axis.two_points",
+      "toolName": "construct_axis_two_points",
+      "method": "ops.construct.axisTwoPoints",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.along_path": {
+      "canonicalId": "construct.plane.along_path",
+      "toolName": "construct_plane_along_path",
+      "method": "ops.construct.planeAlongPath",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.at_angle": {
+      "canonicalId": "construct.plane.at_angle",
+      "toolName": "construct_plane_at_angle",
+      "method": "ops.construct.planeAtAngle",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.midplane": {
+      "canonicalId": "construct.plane.midplane",
+      "toolName": "construct_plane_midplane",
+      "method": "ops.construct.planeMidplane",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.offset": {
+      "canonicalId": "construct.plane.offset",
+      "toolName": "construct_plane_offset",
+      "method": "ops.construct.planeOffset",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.perpendicular": {
+      "canonicalId": "construct.plane.perpendicular",
+      "toolName": "construct_plane_perpendicular",
+      "method": "ops.construct.planePerpendicular",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.tangent": {
+      "canonicalId": "construct.plane.tangent",
+      "toolName": "construct_plane_tangent",
+      "method": "ops.construct.planeTangent",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.three_points": {
+      "canonicalId": "construct.plane.three_points",
+      "toolName": "construct_plane_three_points",
+      "method": "ops.construct.planeThreePoints",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.two_edges": {
+      "canonicalId": "construct.plane.two_edges",
+      "toolName": "construct_plane_two_edges",
+      "method": "ops.construct.planeTwoEdges",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.along_path": {
+      "canonicalId": "construct.point.along_path",
+      "toolName": "construct_point_along_path",
+      "method": "ops.construct.pointAlongPath",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.center": {
+      "canonicalId": "construct.point.center",
+      "toolName": "construct_point_center",
+      "method": "ops.construct.pointCenter",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.edge_plane": {
+      "canonicalId": "construct.point.edge_plane",
+      "toolName": "construct_point_edge_plane",
+      "method": "ops.construct.pointEdgePlane",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.three_planes": {
+      "canonicalId": "construct.point.three_planes",
+      "toolName": "construct_point_three_planes",
+      "method": "ops.construct.pointThreePlanes",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.two_edges": {
+      "canonicalId": "construct.point.two_edges",
+      "toolName": "construct_point_two_edges",
+      "method": "ops.construct.pointTwoEdges",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.vertex": {
+      "canonicalId": "construct.point.vertex",
+      "toolName": "construct_point_vertex",
+      "method": "ops.construct.pointVertex",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "doc.open": {
+      "canonicalId": "doc.open",
+      "toolName": "doc_open",
+      "method": "ops.doc.open",
+      "namespace": "doc",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "document.inspect": {
+      "canonicalId": "document.inspect",
+      "toolName": "document_inspect",
+      "method": "ops.document.inspect",
+      "namespace": "document",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "edit.checkpoint": {
+      "canonicalId": "edit.checkpoint",
+      "toolName": "edit_checkpoint",
+      "method": "ops.edit.checkpoint",
+      "namespace": "edit",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "edit.redo": {
+      "canonicalId": "edit.redo",
+      "toolName": "edit_redo",
+      "method": "ops.edit.redo",
+      "namespace": "edit",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "edit.restore_checkpoint": {
+      "canonicalId": "edit.restore_checkpoint",
+      "toolName": "edit_restore_checkpoint",
+      "method": "ops.edit.restoreCheckpoint",
+      "namespace": "edit",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "edit.undo": {
+      "canonicalId": "edit.undo",
+      "toolName": "edit_undo",
+      "method": "ops.edit.undo",
+      "namespace": "edit",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "engine.commands": {
+      "canonicalId": "engine.commands",
+      "toolName": "engine_commands",
+      "method": "ops.engine.commands",
+      "namespace": "engine",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "expr.evaluate": {
+      "canonicalId": "expr.evaluate",
+      "toolName": "expr_evaluate",
+      "method": "ops.expr.evaluate",
+      "namespace": "expr",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "face.delete": {
+      "canonicalId": "face.delete",
+      "toolName": "face_delete",
+      "method": "ops.face.delete",
+      "namespace": "face",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.export": {
+      "canonicalId": "file.export",
+      "toolName": "file_export",
+      "method": "ops.file.export",
+      "namespace": "file",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.insert_mesh": {
+      "canonicalId": "file.insert_mesh",
+      "toolName": "file_insert_mesh",
+      "method": "ops.file.insertMesh",
+      "namespace": "file",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.insert_step": {
+      "canonicalId": "file.insert_step",
+      "toolName": "file_insert_step",
+      "method": "ops.file.insertStep",
+      "namespace": "file",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.new": {
+      "canonicalId": "file.new",
+      "toolName": "file_new",
+      "method": "ops.file.new",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.save": {
+      "canonicalId": "file.save",
+      "toolName": "file_save",
+      "method": "ops.file.save",
+      "namespace": "file",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.save_mesh": {
+      "canonicalId": "file.save_mesh",
+      "toolName": "file_save_mesh",
+      "method": "ops.file.saveMesh",
+      "namespace": "file",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.center_of_mass": {
+      "canonicalId": "inspect.center_of_mass",
+      "toolName": "inspect_center_of_mass",
+      "method": "ops.inspect.centerOfMass",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.clearance": {
+      "canonicalId": "inspect.clearance",
+      "toolName": "inspect_clearance",
+      "method": "ops.inspect.clearance",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.compare": {
+      "canonicalId": "inspect.compare",
+      "toolName": "inspect_compare",
+      "method": "ops.inspect.compare",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.interference": {
+      "canonicalId": "inspect.interference",
+      "toolName": "inspect_interference",
+      "method": "ops.inspect.interference",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.measure": {
+      "canonicalId": "inspect.measure",
+      "toolName": "inspect_measure",
+      "method": "ops.inspect.measure",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "body (one body by name; default all)"
+      ],
+      "rejectedModes": [
+        "items (one or two selections: length, diameter, min/max distance, angle; a later unit)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "bodies"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "measures"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "measures": {
+                  "type": "object",
+                  "required": [
+                    "volume_mm3",
+                    "area_mm2",
+                    "center_of_mass",
+                    "bbox",
+                    "faces",
+                    "edges"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true
+    },
+    "inspect.section": {
+      "canonicalId": "inspect.section",
+      "toolName": "inspect_section",
+      "method": "ops.inspect.section",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "model.edges": {
+      "canonicalId": "model.edges",
+      "toolName": "model_edges",
+      "method": "ops.model.edges",
+      "namespace": "model",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "model.faces": {
+      "canonicalId": "model.faces",
+      "toolName": "model_faces",
+      "method": "ops.model.faces",
+      "namespace": "model",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.add": {
+      "canonicalId": "parameters.add",
+      "toolName": "parameters_add",
+      "method": "ops.parameters.add",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.change": {
+      "canonicalId": "parameters.change",
+      "toolName": "parameters_change",
+      "method": "ops.parameters.change",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "name, expression",
+        "unit: mm|deg|\"\"",
+        "comment",
+        "new_name"
+      ],
+      "rejectedModes": [
+        "unit: cm|m|in|ft|rad (NuoCAD is mm and degrees; conversions are the client's)",
+        "favorite",
+        "delete (use parameters.delete)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "expression"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "expression": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "unit": {
+            "enum": [
+              "mm",
+              "deg",
+              ""
+            ]
+          },
+          "comment": {
+            "type": "string"
+          },
+          "new_name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "recomputed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "restored": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Not in the pilot; authored because the example sequence ends with a parameter edit. Needs the ExpressionEvaluator seam."
+    },
+    "parameters.comment": {
+      "canonicalId": "parameters.comment",
+      "toolName": "parameters_comment",
+      "method": "ops.parameters.comment",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.complete": {
+      "canonicalId": "parameters.complete",
+      "toolName": "parameters_complete",
+      "method": "ops.parameters.complete",
+      "namespace": "parameters",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.delete": {
+      "canonicalId": "parameters.delete",
+      "toolName": "parameters_delete",
+      "method": "ops.parameters.delete",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.export": {
+      "canonicalId": "parameters.export",
+      "toolName": "parameters_export",
+      "method": "ops.parameters.export",
+      "namespace": "parameters",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.favorite": {
+      "canonicalId": "parameters.favorite",
+      "toolName": "parameters_favorite",
+      "method": "ops.parameters.favorite",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.graph": {
+      "canonicalId": "parameters.graph",
+      "toolName": "parameters_graph",
+      "method": "ops.parameters.graph",
+      "namespace": "parameters",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.import": {
+      "canonicalId": "parameters.import",
+      "toolName": "parameters_import",
+      "method": "ops.parameters.import",
+      "namespace": "parameters",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.list": {
+      "canonicalId": "parameters.list",
+      "toolName": "parameters_list",
+      "method": "ops.parameters.list",
+      "namespace": "parameters",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.move": {
+      "canonicalId": "parameters.move",
+      "toolName": "parameters_move",
+      "method": "ops.parameters.move",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.rename": {
+      "canonicalId": "parameters.rename",
+      "toolName": "parameters_rename",
+      "method": "ops.parameters.rename",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.users": {
+      "canonicalId": "parameters.users",
+      "toolName": "parameters_users",
+      "method": "ops.parameters.users",
+      "namespace": "parameters",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.arc.center_point": {
+      "canonicalId": "sketch.arc.center_point",
+      "toolName": "sketch_arc_center_point",
+      "method": "ops.sketch.arcCenterPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.arc.tangent": {
+      "canonicalId": "sketch.arc.tangent",
+      "toolName": "sketch_arc_tangent",
+      "method": "ops.sketch.arcTangent",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.arc.three_point": {
+      "canonicalId": "sketch.arc.three_point",
+      "toolName": "sketch_arc_three_point",
+      "method": "ops.sketch.arcThreePoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.auto_constrain": {
+      "canonicalId": "sketch.auto_constrain",
+      "toolName": "sketch_auto_constrain",
+      "method": "ops.sketch.autoConstrain",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.break": {
+      "canonicalId": "sketch.break",
+      "toolName": "sketch_break",
+      "method": "ops.sketch.break",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.chamfer.distance_angle": {
+      "canonicalId": "sketch.chamfer.distance_angle",
+      "toolName": "sketch_chamfer_distance_angle",
+      "method": "ops.sketch.chamferDistanceAngle",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.chamfer.equal_distance": {
+      "canonicalId": "sketch.chamfer.equal_distance",
+      "toolName": "sketch_chamfer_equal_distance",
+      "method": "ops.sketch.chamferEqualDistance",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.chamfer.two_distance": {
+      "canonicalId": "sketch.chamfer.two_distance",
+      "toolName": "sketch_chamfer_two_distance",
+      "method": "ops.sketch.chamferTwoDistance",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.circle.center": {
+      "canonicalId": "sketch.circle.center",
+      "toolName": "sketch_circle_center",
+      "method": "ops.sketch.circleCenter",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.circle.three_point": {
+      "canonicalId": "sketch.circle.three_point",
+      "toolName": "sketch_circle_three_point",
+      "method": "ops.sketch.circleThreePoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.circle.two_point": {
+      "canonicalId": "sketch.circle.two_point",
+      "toolName": "sketch_circle_two_point",
+      "method": "ops.sketch.circleTwoPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.coincident": {
+      "canonicalId": "sketch.constraint.coincident",
+      "toolName": "sketch_constraint_coincident",
+      "method": "ops.sketch.constraintCoincident",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.collinear": {
+      "canonicalId": "sketch.constraint.collinear",
+      "toolName": "sketch_constraint_collinear",
+      "method": "ops.sketch.constraintCollinear",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.concentric": {
+      "canonicalId": "sketch.constraint.concentric",
+      "toolName": "sketch_constraint_concentric",
+      "method": "ops.sketch.constraintConcentric",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.curvature": {
+      "canonicalId": "sketch.constraint.curvature",
+      "toolName": "sketch_constraint_curvature",
+      "method": "ops.sketch.constraintCurvature",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.equal": {
+      "canonicalId": "sketch.constraint.equal",
+      "toolName": "sketch_constraint_equal",
+      "method": "ops.sketch.constraintEqual",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.fix": {
+      "canonicalId": "sketch.constraint.fix",
+      "toolName": "sketch_constraint_fix",
+      "method": "ops.sketch.constraintFix",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.horizontal_vertical": {
+      "canonicalId": "sketch.constraint.horizontal_vertical",
+      "toolName": "sketch_constraint_horizontal_vertical",
+      "method": "ops.sketch.constraintHorizontalVertical",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.midpoint": {
+      "canonicalId": "sketch.constraint.midpoint",
+      "toolName": "sketch_constraint_midpoint",
+      "method": "ops.sketch.constraintMidpoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.parallel": {
+      "canonicalId": "sketch.constraint.parallel",
+      "toolName": "sketch_constraint_parallel",
+      "method": "ops.sketch.constraintParallel",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.perpendicular": {
+      "canonicalId": "sketch.constraint.perpendicular",
+      "toolName": "sketch_constraint_perpendicular",
+      "method": "ops.sketch.constraintPerpendicular",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.polygon": {
+      "canonicalId": "sketch.constraint.polygon",
+      "toolName": "sketch_constraint_polygon",
+      "method": "ops.sketch.constraintPolygon",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.symmetry": {
+      "canonicalId": "sketch.constraint.symmetry",
+      "toolName": "sketch_constraint_symmetry",
+      "method": "ops.sketch.constraintSymmetry",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.constraint.tangent": {
+      "canonicalId": "sketch.constraint.tangent",
+      "toolName": "sketch_constraint_tangent",
+      "method": "ops.sketch.constraintTangent",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.construction": {
+      "canonicalId": "sketch.construction",
+      "toolName": "sketch_construction",
+      "method": "ops.sketch.construction",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.create": {
+      "canonicalId": "sketch.create",
+      "toolName": "sketch_create",
+      "method": "ops.sketch.create",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "plane: XY|XZ|YZ",
+        "plane: {origin, x_dir, y_dir}",
+        "name"
+      ],
+      "rejectedModes": [
+        "plane: {face, body, index, path, fixed} (face attachment: a later unit)",
+        "offset",
+        "flip",
+        "project_edges",
+        "construction plane by name or id (needs construct.* first)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plane"
+        ],
+        "properties": {
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "$defs": {
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "revision",
+          "head"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true,
+      "note": "The pilot implements the supported variants (src/ops/cadops.ts)."
+    },
+    "sketch.delete": {
+      "canonicalId": "sketch.delete",
+      "toolName": "sketch_delete",
+      "method": "ops.sketch.delete",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.dimension": {
+      "canonicalId": "sketch.dimension",
+      "toolName": "sketch_dimension",
+      "method": "ops.sketch.dimension",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.edit": {
+      "canonicalId": "sketch.edit",
+      "toolName": "sketch_edit",
+      "method": "ops.sketch.edit",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.ellipse": {
+      "canonicalId": "sketch.ellipse",
+      "toolName": "sketch_ellipse",
+      "method": "ops.sketch.ellipse",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.export_dxf": {
+      "canonicalId": "sketch.export_dxf",
+      "toolName": "sketch_export_dxf",
+      "method": "ops.sketch.exportDxf",
+      "namespace": "sketch",
+      "effects": "file-io",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.extend": {
+      "canonicalId": "sketch.extend",
+      "toolName": "sketch_extend",
+      "method": "ops.sketch.extend",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.fillet": {
+      "canonicalId": "sketch.fillet",
+      "toolName": "sketch_fillet",
+      "method": "ops.sketch.fillet",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.finish": {
+      "canonicalId": "sketch.finish",
+      "toolName": "sketch_finish",
+      "method": "ops.sketch.finish",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "sketch (defaults to the active sketch)"
+      ],
+      "rejectedModes": [],
+      "dependencies": [
+        "sketch.create"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "evaluation"
+        ],
+        "properties": {
+          "evaluation": {
+            "type": "object",
+            "properties": {
+              "sketch": {
+                "type": "object",
+                "properties": {
+                  "dof": {
+                    "type": "integer"
+                  },
+                  "solver": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true
+    },
+    "sketch.include_3d": {
+      "canonicalId": "sketch.include_3d",
+      "toolName": "sketch_include_3d",
+      "method": "ops.sketch.include3d",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.inspect": {
+      "canonicalId": "sketch.inspect",
+      "toolName": "sketch_inspect",
+      "method": "ops.sketch.inspect",
+      "namespace": "sketch",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.intersect": {
+      "canonicalId": "sketch.intersect",
+      "toolName": "sketch_intersect",
+      "method": "ops.sketch.intersect",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.line": {
+      "canonicalId": "sketch.line",
+      "toolName": "sketch_line",
+      "method": "ops.sketch.line",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.line.midpoint": {
+      "canonicalId": "sketch.line.midpoint",
+      "toolName": "sketch_line_midpoint",
+      "method": "ops.sketch.lineMidpoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.mirror": {
+      "canonicalId": "sketch.mirror",
+      "toolName": "sketch_mirror",
+      "method": "ops.sketch.mirror",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.move": {
+      "canonicalId": "sketch.move",
+      "toolName": "sketch_move",
+      "method": "ops.sketch.move",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.offset": {
+      "canonicalId": "sketch.offset",
+      "toolName": "sketch_offset",
+      "method": "ops.sketch.offset",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.pattern.circular": {
+      "canonicalId": "sketch.pattern.circular",
+      "toolName": "sketch_pattern_circular",
+      "method": "ops.sketch.patternCircular",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.pattern.rectangular": {
+      "canonicalId": "sketch.pattern.rectangular",
+      "toolName": "sketch_pattern_rectangular",
+      "method": "ops.sketch.patternRectangular",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.point": {
+      "canonicalId": "sketch.point",
+      "toolName": "sketch_point",
+      "method": "ops.sketch.point",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.polygon.circumscribed": {
+      "canonicalId": "sketch.polygon.circumscribed",
+      "toolName": "sketch_polygon_circumscribed",
+      "method": "ops.sketch.polygonCircumscribed",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.polygon.edge": {
+      "canonicalId": "sketch.polygon.edge",
+      "toolName": "sketch_polygon_edge",
+      "method": "ops.sketch.polygonEdge",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.polygon.inscribed": {
+      "canonicalId": "sketch.polygon.inscribed",
+      "toolName": "sketch_polygon_inscribed",
+      "method": "ops.sketch.polygonInscribed",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.project": {
+      "canonicalId": "sketch.project",
+      "toolName": "sketch_project",
+      "method": "ops.sketch.project",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.rectangle.center": {
+      "canonicalId": "sketch.rectangle.center",
+      "toolName": "sketch_rectangle_center",
+      "method": "ops.sketch.rectangleCenter",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.rectangle.rounded": {
+      "canonicalId": "sketch.rectangle.rounded",
+      "toolName": "sketch_rectangle_rounded",
+      "method": "ops.sketch.rectangleRounded",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.rectangle.three_point": {
+      "canonicalId": "sketch.rectangle.three_point",
+      "toolName": "sketch_rectangle_three_point",
+      "method": "ops.sketch.rectangleThreePoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.rectangle.two_point": {
+      "canonicalId": "sketch.rectangle.two_point",
+      "toolName": "sketch_rectangle_two_point",
+      "method": "ops.sketch.rectangleTwoPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "p0, p1",
+        "sketch (defaults to the active sketch)"
+      ],
+      "rejectedModes": [
+        "construction",
+        "connect (snapping a new corner onto an existing point)"
+      ],
+      "dependencies": [
+        "sketch.create"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created"
+        ],
+        "properties": {
+          "created": {
+            "type": "object",
+            "required": [
+              "points",
+              "curves",
+              "constraints",
+              "dimensions"
+            ],
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "curves": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true
+    },
+    "sketch.redefine": {
+      "canonicalId": "sketch.redefine",
+      "toolName": "sketch_redefine",
+      "method": "ops.sketch.redefine",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.slot.center_point": {
+      "canonicalId": "sketch.slot.center_point",
+      "toolName": "sketch_slot_center_point",
+      "method": "ops.sketch.slotCenterPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.slot.center_to_center": {
+      "canonicalId": "sketch.slot.center_to_center",
+      "toolName": "sketch_slot_center_to_center",
+      "method": "ops.sketch.slotCenterToCenter",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.slot.overall": {
+      "canonicalId": "sketch.slot.overall",
+      "toolName": "sketch_slot_overall",
+      "method": "ops.sketch.slotOverall",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.solve": {
+      "canonicalId": "sketch.solve",
+      "toolName": "sketch_solve",
+      "method": "ops.sketch.solve",
+      "namespace": "sketch",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.spline.control_point": {
+      "canonicalId": "sketch.spline.control_point",
+      "toolName": "sketch_spline_control_point",
+      "method": "ops.sketch.splineControlPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.spline.fit_point": {
+      "canonicalId": "sketch.spline.fit_point",
+      "toolName": "sketch_spline_fit_point",
+      "method": "ops.sketch.splineFitPoint",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.text": {
+      "canonicalId": "sketch.text",
+      "toolName": "sketch_text",
+      "method": "ops.sketch.text",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.toggle_driven": {
+      "canonicalId": "sketch.toggle_driven",
+      "toolName": "sketch_toggle_driven",
+      "method": "ops.sketch.toggleDriven",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.trim": {
+      "canonicalId": "sketch.trim",
+      "toolName": "sketch_trim",
+      "method": "ops.sketch.trim",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.boundary_fill": {
+      "canonicalId": "solid.boundary_fill",
+      "toolName": "solid_boundary_fill",
+      "method": "ops.solid.boundaryFill",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.box": {
+      "canonicalId": "solid.box",
+      "toolName": "solid_box",
+      "method": "ops.solid.box",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.chamfer": {
+      "canonicalId": "solid.chamfer",
+      "toolName": "solid_chamfer",
+      "method": "ops.solid.chamfer",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.coil": {
+      "canonicalId": "solid.coil",
+      "toolName": "solid_coil",
+      "method": "ops.solid.coil",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.combine": {
+      "canonicalId": "solid.combine",
+      "toolName": "solid_combine",
+      "method": "ops.solid.combine",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.cylinder": {
+      "canonicalId": "solid.cylinder",
+      "toolName": "solid_cylinder",
+      "method": "ops.solid.cylinder",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.draft": {
+      "canonicalId": "solid.draft",
+      "toolName": "solid_draft",
+      "method": "ops.solid.draft",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.extrude": {
+      "canonicalId": "solid.extrude",
+      "toolName": "solid_extrude",
+      "method": "ops.solid.extrude",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "distance (number, mm)",
+        "extent: distance|symmetric",
+        "direction: positive|negative",
+        "sketch (defaults to the last finished sketch)",
+        "name"
+      ],
+      "rejectedModes": [
+        "distance as an expression string (needs the ExpressionEvaluator seam)",
+        "through_all",
+        "taper",
+        "profiles selection (the pilot takes the single closed loop)",
+        "face / faces / face_body (extrude a body face)",
+        "convention: legacy_per_side",
+        "distance2",
+        "start_offset",
+        "to / to_offset / from (To Object, From Object)",
+        "operation: join|cut|intersect|auto",
+        "targets",
+        "body_name",
+        "thin / curves / thickness / side / thickness2"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distance"
+        ],
+        "properties": {
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "mm; with extent symmetric the distance on each side (upstream's total_distance convention is a later unit)"
+          },
+          "extent": {
+            "enum": [
+              "distance",
+              "symmetric"
+            ],
+            "default": "distance"
+          },
+          "direction": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "default": "positive"
+          },
+          "sketch": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "The pilot's symmetric extent is per side (upstream v0.2.0 semantics); upstream now defaults to total_distance. Compatibility decision pending: see the ledger."
+    },
+    "solid.fillet": {
+      "canonicalId": "solid.fillet",
+      "toolName": "solid_fillet",
+      "method": "ops.solid.fillet",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "edges: [{step, role}] (references by role)",
+        "edges: {all: <step>}",
+        "radius (number, mm)",
+        "type: constant (implicit)"
+      ],
+      "rejectedModes": [
+        "edges as [x,y,z] points or {body, index} picks (NuoCAD references entities by (stepId, index, role), never by a point)",
+        "type: curvature|chord|variable|spline",
+        "radius2 / start / radii / knots / mid / smooth",
+        "corner: g2",
+        "fit: reduce|taper (the pilot is exact: a radius that does not fit is a committed EvaluationFailed)"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edges",
+          "radius"
+        ],
+        "properties": {
+          "edges": {
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "step"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "role": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "all"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "all": {
+                    "type": "string",
+                    "description": "stepId of the body's producing step"
+                  }
+                }
+              }
+            ]
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
+    },
+    "solid.hole": {
+      "canonicalId": "solid.hole",
+      "toolName": "solid_hole",
+      "method": "ops.solid.hole",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.loft": {
+      "canonicalId": "solid.loft",
+      "toolName": "solid_loft",
+      "method": "ops.solid.loft",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.mirror": {
+      "canonicalId": "solid.mirror",
+      "toolName": "solid_mirror",
+      "method": "ops.solid.mirror",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.move": {
+      "canonicalId": "solid.move",
+      "toolName": "solid_move",
+      "method": "ops.solid.move",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.offset_face": {
+      "canonicalId": "solid.offset_face",
+      "toolName": "solid_offset_face",
+      "method": "ops.solid.offsetFace",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.pattern.circular": {
+      "canonicalId": "solid.pattern.circular",
+      "toolName": "solid_pattern_circular",
+      "method": "ops.solid.patternCircular",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.pattern.path": {
+      "canonicalId": "solid.pattern.path",
+      "toolName": "solid_pattern_path",
+      "method": "ops.solid.patternPath",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.pattern.rectangular": {
+      "canonicalId": "solid.pattern.rectangular",
+      "toolName": "solid_pattern_rectangular",
+      "method": "ops.solid.patternRectangular",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.pipe": {
+      "canonicalId": "solid.pipe",
+      "toolName": "solid_pipe",
+      "method": "ops.solid.pipe",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.press_pull": {
+      "canonicalId": "solid.press_pull",
+      "toolName": "solid_press_pull",
+      "method": "ops.solid.pressPull",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.remove": {
+      "canonicalId": "solid.remove",
+      "toolName": "solid_remove",
+      "method": "ops.solid.remove",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.replace_face": {
+      "canonicalId": "solid.replace_face",
+      "toolName": "solid_replace_face",
+      "method": "ops.solid.replaceFace",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.revolve": {
+      "canonicalId": "solid.revolve",
+      "toolName": "solid_revolve",
+      "method": "ops.solid.revolve",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.rib": {
+      "canonicalId": "solid.rib",
+      "toolName": "solid_rib",
+      "method": "ops.solid.rib",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.scale": {
+      "canonicalId": "solid.scale",
+      "toolName": "solid_scale",
+      "method": "ops.solid.scale",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.shell": {
+      "canonicalId": "solid.shell",
+      "toolName": "solid_shell",
+      "method": "ops.solid.shell",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.sphere": {
+      "canonicalId": "solid.sphere",
+      "toolName": "solid_sphere",
+      "method": "ops.solid.sphere",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.split_body": {
+      "canonicalId": "solid.split_body",
+      "toolName": "solid_split_body",
+      "method": "ops.solid.splitBody",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.split_face": {
+      "canonicalId": "solid.split_face",
+      "toolName": "solid_split_face",
+      "method": "ops.solid.splitFace",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.sweep": {
+      "canonicalId": "solid.sweep",
+      "toolName": "solid_sweep",
+      "method": "ops.solid.sweep",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.thread": {
+      "canonicalId": "solid.thread",
+      "toolName": "solid_thread",
+      "method": "ops.solid.thread",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.torus": {
+      "canonicalId": "solid.torus",
+      "toolName": "solid_torus",
+      "method": "ops.solid.torus",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.web": {
+      "canonicalId": "solid.web",
+      "toolName": "solid_web",
+      "method": "ops.solid.web",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.compute_all": {
+      "canonicalId": "timeline.compute_all",
+      "toolName": "timeline_compute_all",
+      "method": "ops.timeline.computeAll",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.delete": {
+      "canonicalId": "timeline.delete",
+      "toolName": "timeline_delete",
+      "method": "ops.timeline.delete",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.dependents": {
+      "canonicalId": "timeline.dependents",
+      "toolName": "timeline_dependents",
+      "method": "ops.timeline.dependents",
+      "namespace": "timeline",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.edit": {
+      "canonicalId": "timeline.edit",
+      "toolName": "timeline_edit",
+      "method": "ops.timeline.edit",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.inspect": {
+      "canonicalId": "timeline.inspect",
+      "toolName": "timeline_inspect",
+      "method": "ops.timeline.inspect",
+      "namespace": "timeline",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.redefine": {
+      "canonicalId": "timeline.redefine",
+      "toolName": "timeline_redefine",
+      "method": "ops.timeline.redefine",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.rename": {
+      "canonicalId": "timeline.rename",
+      "toolName": "timeline_rename",
+      "method": "ops.timeline.rename",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.reorder": {
+      "canonicalId": "timeline.reorder",
+      "toolName": "timeline_reorder",
+      "method": "ops.timeline.reorder",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.reorder_many": {
+      "canonicalId": "timeline.reorder_many",
+      "toolName": "timeline_reorder_many",
+      "method": "ops.timeline.reorderMany",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.roll_to": {
+      "canonicalId": "timeline.roll_to",
+      "toolName": "timeline_roll_to",
+      "method": "ops.timeline.rollTo",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.rollback": {
+      "canonicalId": "timeline.rollback",
+      "toolName": "timeline_rollback",
+      "method": "ops.timeline.rollback",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "timeline.suppress": {
+      "canonicalId": "timeline.suppress",
+      "toolName": "timeline_suppress",
+      "method": "ops.timeline.suppress",
+      "namespace": "timeline",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.apply": {
+      "canonicalId": "view.apply",
+      "toolName": "view_apply",
+      "method": "ops.view.apply",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.list": {
+      "canonicalId": "view.list",
+      "toolName": "view_list",
+      "method": "ops.view.list",
+      "namespace": "view",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.navigate": {
+      "canonicalId": "view.navigate",
+      "toolName": "view_navigate",
+      "method": "ops.view.navigate",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.save": {
+      "canonicalId": "view.save",
+      "toolName": "view_save",
+      "method": "ops.view.save",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    }
+  }
+}

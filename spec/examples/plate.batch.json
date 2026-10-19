@@ -1,0 +1,24 @@
+{
+  "$comment": "The example sequence (plan D3) as one batch. FUTURE RUNTIME: validated by scripts/lib/validate-batch.ts against docs/cad-catalogue.overlay.json (every command batchable, params against the authored schema, $ref only to earlier steps), not executed. inspect.measure is read-only and therefore not batchable: it is called after the batch, outside it.",
+  "operationId": "batch-plate-1",
+  "expected_revision": 0,
+  "steps": [
+    { "command": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" }, "intent": "sketch the plate outline on the ground plane" },
+    { "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30], "sketch": { "$ref": "#/steps/0/result/feature" } }, "intent": "a 40 by 30 plate" },
+    { "command": "sketch.finish", "params": { "sketch": { "$ref": "#/steps/0/result/feature" } }, "intent": "done with the outline" },
+    { "command": "solid.extrude", "params": { "distance": 20, "name": "Plate", "sketch": { "$ref": "#/steps/0/result/feature" } }, "intent": "give the plate its thickness" },
+    {
+      "command": "solid.fillet",
+      "params": {
+        "edges": [
+          { "step": { "$ref": "#/steps/3/result/feature" }, "role": "side:l1|side:l2" },
+          { "step": { "$ref": "#/steps/3/result/feature" }, "role": "side:l2|side:l3" },
+          { "step": { "$ref": "#/steps/3/result/feature" }, "role": "side:l3|side:l4" },
+          { "step": { "$ref": "#/steps/3/result/feature" }, "role": "side:l1|side:l4" }
+        ],
+        "radius": 5
+      },
+      "intent": "round the vertical corners"
+    }
+  ]
+}

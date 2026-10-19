@@ -1,0 +1,181 @@
+# The CAD interface and its MCP mapping
+
+Deliverable D3 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **draft** (the first
+implementation step may amend it with a dated note). The types are `spec/cad-api.ts`; the
+catalogue data is `spec/cad-catalogue.generated.ts` and `docs/cad-catalogue.overlay.json`, both
+produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
+`generated/cad-tools.md`. The pilot in `src/` implements the example path against these shapes
+(`tests/pilot.test.ts`).
+
+## 1. Catalogue-first
+
+One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 396 commands at the pin)
+filtered by the ledger's `scope` block (167 ids), with the overlay on top. From it are derived:
+
+- the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id (`sketch`, `solid`,
+  `face`, `construct`, `parameters`, `expr`, `timeline`, `inspect`, `model`, `file`, `doc`, `edit`,
+  `view`), method name = upstream id camel-cased after the namespace
+  (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
+- the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
+  and never parsed back into an id;
+- the generic `execute(id, params, meta)` for every id without a typed method, validated against
+  the overlay's `paramsSchema` once authored (`null` until its port unit authors it; upstream's
+  prose `params` doc is documentation, never the contract);
+- `batch(steps)` for batchable commands only.
+
+`upstreamId` and `canonicalId` are separate fields so a later divergence is a mapping change, not a
+rename. They are equal for every entry today.
+
+The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
+`batchable` (mutating only), `supportedVariants` and `rejectedModes` (what the port covers and what
+it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
+`file.insert_step` without FCStd or 3dm, `solid.fillet` without point picks), `dependencies`, and
+the schemas.
+
+## 2. Every mutation: `intent`, `expected_revision`, `operationId`
+
+```ts
+interface Meta { intent: string; expected_revision: number; operationId: string }
+```
+
+- `intent` is the author's sentence. It is stored in the log and is the phrase a conflict is
+  resolved with. Required, non-empty.
+- `expected_revision` is required and compared with `revision`, the counter every append advances
+  (undo and redo included). It is never compared with `head`, which moves backwards on undo. A
+  stale value is refused with `Conflict` carrying `currentRevision` and the changelog since the
+  stale revision, so the client re-reads and retries in one round trip.
+- `operationId` is a client-minted idempotency key. A retry with the same id returns the committed
+  result and appends nothing; `get_operation(id)` answers `pending | committed(revision) |
+  rejected(error) | unknown`, which is how an unknown transport outcome is reconciled before a
+  resend.
+
+Reads (`inspect.measure`, `get_state`, `get_history`, `get_operation`, `list_commands`) take no
+`Meta` and append nothing.
+
+## 3. Results and errors are values
+
+`OpResult` keeps upstream's reply fields (`feature`, `name`, `created_bodies`, `changed_bodies`,
+`removed_bodies`, `created.{points,curves,constraints,dimensions}`) and adds NuoCAD's stamps
+(`revision`, `head`, `operationId`), what the step exposes for later references (`faces[]`,
+`edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
+the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
+conflicts and unbuildable steps elsewhere on the path).
+
+Errors extend `ErrorBase { code, what, fix?, recovery, sideEffects, context, traceId? }` and are
+never thrown across the interface or the MCP boundary:
+
+| Code | When | `sideEffects` | `context` |
+|---|---|---|---|
+| `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
+| `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
+| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema` |
+| `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog` |
+| `UnresolvedReference` | a reference names no entity of that step at call time | none | `ref`, `step`, `candidates` (the roles that exist) |
+| `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
+| `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
+| `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
+
+The four failure outcomes and their next safe actions are in the guide, §7.
+
+## 4. Entities: `(stepId, index, role?)`
+
+A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
+its edges (`<roleA>|<roleB>`, sorted). References resolve by `role` when given, else by `index`.
+A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
+that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
+`conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
+`resolve(conflictKey, { rebind } | { retract })`, an entry on the path. There is no geometric
+fallback. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
+
+## 5. Batch
+
+`batch({ steps, operationId, expected_revision })`:
+
+- Only `batchable` commands (mutating; no `file-io`, no `external`, no reads).
+- A step may reference an earlier step's result symbolically:
+  `{"$ref": "#/steps/2/result/feature"}`; a forward reference is rejected at validation.
+- The batch evaluates in isolation and publishes at one boundary: any step failure, evaluation
+  failures included, aborts it with the failing step's `index` and `command`, `completed`,
+  `rolled_back: true`, and `revision` unchanged.
+- One `operationId` for the whole batch.
+
+`spec/examples/plate.batch.json` is the example in this form; `scripts/lib/validate-batch.ts`
+checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
+
+## 6. MCP exposure (gate decision d1a)
+
+Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
+from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
+non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_history`,
+`get_operation`. Tool annotations follow upstream's rule that auto-approving clients must not be
+told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for `file-io`,
+`openWorldHint` for `external`.
+
+Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
+maps a profile name to tool ids and is selected per client. The server is not built in this plan.
+
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`): _pending; recorded here with the date,
+the model id and the count of params schemas that fell back to a draft from the params doc._
+
+## 7. Seams
+
+- `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
+  draft, offsetFaces, split, transform, section, measure, tessellate, topology. Degrees and mm on
+  both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
+  pilot subset).
+- `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
+  solver }`. Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
+- `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the
+  memo's input set. Not in the pilot.
+
+## 8. The example sequence on three surfaces
+
+The same six steps: sketch → rectangle → finish → extrude → fillet → measure, then a parameter edit.
+
+**TypeScript** (`spec/examples/plate.ts`, type-checked, future runtime): `buildPlate(ops)`. Each
+call passes `meta`; `rect.created.curves` gives `l1…l4`; `plate.edges` gives the twelve edge roles,
+of which the four `side:lN|side:lM` are bound into the fillet; `amend` widens the plate and the
+bindings survive; a retry with the same `operationId` appends nothing; a stale revision is a
+`Conflict`.
+
+**Batch JSON** (`spec/examples/plate.batch.json`, validated): five batchable steps with `$ref`s to
+step 0 (the sketch) and step 3 (the extrude); `inspect.measure` is read-only and is called after
+the batch.
+
+**MCP tool calls** (future runtime; the tool names are the overlay's):
+
+```jsonc
+// tools/call sketch_create        {"plane":"XY","name":"PlateSketch","intent":"sketch the plate outline","expected_revision":0,"operationId":"op-1"}
+//   → {"feature":"01M5…","revision":1,"head":0,"created_bodies":[],"evaluation":{"status":"ok"}}
+// tools/call sketch_rectangle_two_point {"p0":[0,0],"p1":[40,30],"intent":"a 40 by 30 plate","expected_revision":1,"operationId":"op-2"}
+//   → {"feature":"01M6…","revision":2,"created":{"points":["p1","p2","p3","p4"],"curves":["l1","l2","l3","l4"],"constraints":["c1","c2","c3","c4"],"dimensions":[]}}
+// tools/call sketch_finish          {"intent":"done with the outline","expected_revision":2,"operationId":"op-3"}
+//   → {"feature":"01M7…","revision":3,"evaluation":{"status":"ok","sketch":{"status":"ok","dof":4,"solver":"planegcs"}}}
+// tools/call solid_extrude          {"distance":20,"name":"Plate","intent":"give the plate its thickness","expected_revision":3,"operationId":"op-4"}
+//   → {"feature":"01M8…","revision":4,"name":"Plate","created_bodies":["Plate"],
+//      "faces":[{"index":0,"role":"bottom"},{"index":1,"role":"side:l1"},…,{"index":5,"role":"top"}],
+//      "edges":[{"index":0,"role":"bottom|side:l1"},…,{"index":4,"role":"side:l1|side:l2"},…]}
+// tools/call solid_fillet           {"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5,"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
+//   → {"feature":"01M9…","revision":5,"changed_bodies":["Plate"],"evaluation":{"status":"ok"}}
+// tools/call inspect_measure        {"body":"Plate"}
+//   → {"bodies":[{"name":"Plate","measures":{"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
+// tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
+//   → (future: the rectangle's p1 bound to w) {"revision":6,"recomputed":["01M8…","01M9…"]}
+```
+
+Note `revision` advancing by one per mutation and `head` following the last entry; `inspect_measure`
+changes neither.
+
+## 9. What the pilot settled and what is still draft
+
+Settled by `tests/pilot.test.ts`: the `Meta` triad, results as values, the eight error codes with
+their `sideEffects`, roles for an extrude's faces and edges, conflicts as entries with a
+`conflictKey`, a rebind to a later producer (dependency-ordered replay), committed evaluation
+failures, idempotent retries, undo as a head entry.
+
+Draft until their units are ported: every `paramsSchema: null` entry (160 of 167), the cap-role
+rule, blend-face roles, batch (no runtime yet), `parameters.*` and the `ExpressionEvaluator`, the
+`to`/`through_all` extents, the symmetric-extent convention (the pilot's is per side, upstream's
+default is now total distance: a recorded compatibility decision is pending in the ledger).
