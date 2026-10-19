@@ -25,8 +25,9 @@ stays runnable without Claude (`scripts/solidcraft-sync.sh --help`).
    schema or overlay reflects it.
 4. For each unit you reconcile, set `lastReconciled` to the head commit's full SHA and `status` to
    `reconciled` (or keep `ported` if nothing changed). Never set it for a unit you did not look at.
-5. Moving the pin: follow §13.4 exactly; pin, snapshot, catalogue, ledger and affected examples go
-   in one commit.
+5. Moving the pin, or porting units: follow §13.4 exactly and add a `CHANGELOG.md` entry with the
+   solidcraft commit (full SHA) the iteration was ported from; pin, snapshot, catalogue, ledger,
+   changelog and affected examples go in one commit.
 6. Before committing: `bun scripts/gen-catalogue.ts`, `bun scripts/gen-ledger-units.ts`,
    `scripts/solidcraft-sync.sh --render`, then `scripts/test.sh` must pass.
 
@@ -35,4 +36,6 @@ stays runnable without Claude (`scripts/solidcraft-sync.sh --help`).
 - A ported unit's ledger row changes in the same commit as its code.
 - "No structural difference detected" is not "reconciled"; only a human-read diff is.
 - Never re-run the sync with `--render` to silence a stale-render check without re-reading the diff.
-- The script never fetches; pull the checkout yourself and say which commit you pulled to.
+- The script never runs `git fetch`; pull the checkout yourself and say which commit you pulled to.
+  At a head other than the pin, the extractor runs `cargo fetch --locked` and builds upstream's CLI
+  (third-party code, run with your rights; see the sandbox item in `TODOS.md`).

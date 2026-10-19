@@ -1,5 +1,10 @@
 # AGENTS.md
 
+# Porting solidcraft
+
+For every port iteration of solidcraft to NuoCAD note the solidcraft git commit hash in the CHANGELOG.md
+to mark what version was ported and what needs to be ported when a newer solidcraft version is pulled.
+
 ## Skill routing
 
 When the user's request matches an available skill, invoke it via the Skill tool. Route only to skills in the session's available-skills list; answer directly for quick questions or small scoped edits.
@@ -18,3 +23,10 @@ Key routing rules:
 - Save progress → invoke /context-save
 - Resume context → invoke /context-restore
 - Author a backlog-ready spec/issue → invoke /spec
+
+## Testing
+
+- `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, doc checks, fixtures; no cargo, no network.
+- Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`.
+- Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
+- A port unit lands with its test (porting guide §10); never commit a failing test.
