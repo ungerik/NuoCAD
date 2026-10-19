@@ -217,6 +217,816 @@
   "pending": [],
   "units": [
     {
+      "id": "body.rename",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/browser.rs:16",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis.edge",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:38",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis.normal_to_face",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:26",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis.through_cylinder",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:22",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis.two_planes",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:30",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis.two_points",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:34",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.along_path",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:82",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.at_angle",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:96",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.midplane",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:66",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.offset",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:92",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.perpendicular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:86",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.tangent",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:78",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.three_points",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:74",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.two_edges",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:70",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.along_path",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:62",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:54",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.edge_plane",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:58",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.three_planes",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:50",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.two_edges",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:46",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point.vertex",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:42",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "doc.open",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:19",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "document.inspect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:17",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "edit.checkpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:15",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "edit.redo",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:14",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "edit.restore_checkpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:19",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "edit.undo",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:13",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "engine.commands",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:44",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "expr.evaluate",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:49",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "face.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:72",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.export",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:48",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.insert_mesh",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:28",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.insert_step",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:24",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.new",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:18",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.save",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:32",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "file.save_mesh",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/file.rs:52",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "inspect.center_of_mass",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_inspect.rs:27",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "inspect.clearance",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/clearance.rs:20",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "inspect.compare",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/compare.rs:15",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "inspect.interference",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/joints.rs:79",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "inspect.measure",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs",
+      "target": "src/ops/cadops.ts#inspect.measure",
+      "status": "ported",
+      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "workflowTag": "unresolved",
+      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body"
+    },
+    {
+      "id": "inspect.section",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/section.rs:12",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "model.edges",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:19",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "model.faces",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:20",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.add",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:22",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.change",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:13",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.comment",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:33",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.complete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:54",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:26",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.export",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:42",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.favorite",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:29",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.graph",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:38",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.import",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:46",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.list",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:18",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.move",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:30",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.rename",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:23",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "parameters.users",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/parameters.rs:34",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.arc.center_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:82",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.arc.tangent",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:34",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.arc.three_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:81",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.auto_constrain",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:24",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.break",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:67",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.chamfer.distance_angle",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:32",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.chamfer.equal_distance",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:27",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.chamfer.two_distance",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:37",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.circle.center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:65",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.circle.three_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:76",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.circle.two_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:71",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.coincident",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:121",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.collinear",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:161",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.concentric",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:156",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.curvature",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:14",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.equal",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:131",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.fix",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:146",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.horizontal_vertical",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:116",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.midpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:151",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.parallel",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:136",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.perpendicular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:141",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.polygon",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:19",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.symmetry",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:166",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.tangent",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:126",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.construction",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:171",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
       "id": "sketch.create",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:32",
@@ -225,6 +1035,266 @@
       "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
       "workflowTag": "unresolved",
       "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported"
+    },
+    {
+      "id": "sketch.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:177",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.dimension",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:113",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.edit",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:33",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.ellipse",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:63",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.export_dxf",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_import.rs:24",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.extend",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:62",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.fillet",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:22",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.finish",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs",
+      "target": "src/ops/cadops.ts#sketch.finish",
+      "status": "ported",
+      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "workflowTag": "unresolved",
+      "notes": "pilot: closes the sketch and solves it through SketchSolver"
+    },
+    {
+      "id": "sketch.include_3d",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:27",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.inspect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:18",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.intersect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:24",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.line",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:35",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.line.midpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:29",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.mirror",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:82",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.move",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:77",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.offset",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:42",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.pattern.circular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:87",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.pattern.rectangular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:92",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:112",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.polygon.circumscribed",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:92",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.polygon.edge",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:97",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.polygon.inscribed",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:87",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.project",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:23",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:60",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.rounded",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:55",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.three_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:50",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
     },
     {
       "id": "sketch.rectangle.two_point",
@@ -237,14 +1307,174 @@
       "notes": "pilot: four points, four lines, horizontal/vertical constraints; returns created{points,curves,constraints,dimensions}"
     },
     {
-      "id": "sketch.finish",
+      "id": "sketch.redefine",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs",
-      "target": "src/ops/cadops.ts#sketch.finish",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "source": "crates/engine/src/cmd/browser.rs:17",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
       "workflowTag": "unresolved",
-      "notes": "pilot: closes the sketch and solves it through SketchSolver"
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.center_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:48",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.center_to_center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:102",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.overall",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:107",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.solve",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:197",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.spline.control_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:72",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.spline.fit_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:67",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.text",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:103",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.toggle_driven",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:44",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.trim",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:56",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.boundary_fill",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:18",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.box",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:31",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.chamfer",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:40",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.coil",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:21",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.combine",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:41",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.cylinder",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:32",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.draft",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:88",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
     },
     {
       "id": "solid.extrude",
@@ -267,24 +1497,504 @@
       "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported"
     },
     {
-      "id": "inspect.measure",
+      "id": "solid.hole",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs",
-      "target": "src/ops/cadops.ts#inspect.measure",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "source": "crates/engine/src/cmd/features.rs:55",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
       "workflowTag": "unresolved",
-      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body"
+      "notes": ""
     },
     {
-      "id": "Sketch",
+      "id": "solid.loft",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:30",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.mirror",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:54",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.move",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:115",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.offset_face",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:76",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.pattern.circular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:46",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.pattern.path",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:50",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.pattern.rectangular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:42",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.pipe",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:60",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.press_pull",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:110",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.remove",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:45",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.replace_face",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:37",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.revolve",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:22",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.rib",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:25",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.scale",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:68",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.shell",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:84",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.sphere",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:33",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.split_body",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:106",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.split_face",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:100",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.sweep",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:26",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.thread",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:80",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.torus",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features.rs:34",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "solid.web",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/features_more.rs:29",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.compute_all",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:23",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:24",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.dependents",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:54",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.edit",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:58",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.inspect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:63",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.redefine",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:52",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.rename",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:29",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.reorder",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:47",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.reorder_many",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:49",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.roll_to",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:45",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.rollback",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:44",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "timeline.suppress",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/edit.rs:57",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "view.apply",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/browser.rs:36",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "view.list",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/browser.rs:35",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "view.navigate",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/view_navigation.rs:14",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "view.save",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/browser.rs:30",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "BoundaryFill",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:523",
-      "target": "src/sketch/model.ts",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
       "workflowTag": "unresolved",
-      "notes": "pilot subset: points, lines, five constraint kinds; curves other than lines, links, patterns, offsets, wires not ported"
+      "notes": ""
+    },
+    {
+      "id": "Box",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Chamfer",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Coil",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Combine",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "ConstructionAxis",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "ConstructionPlane",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "ConstructionPoint",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Cylinder",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "DeleteFace",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Draft",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
     },
     {
       "id": "Extrude",
@@ -305,6 +2015,226 @@
       "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
       "workflowTag": "unresolved",
       "notes": "pilot subset: constant radius; style/fit/corner fields not ported"
+    },
+    {
+      "id": "Hole",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Import",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Loft",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "MeshImport",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Mirror",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Move",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "OffsetFace",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Pattern",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Pipe",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Remove",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "ReplaceFace",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Revolve",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Rib",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Scale",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Shell",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Sketch",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": "src/sketch/model.ts",
+      "status": "ported",
+      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "workflowTag": "unresolved",
+      "notes": "pilot subset: points, lines, five constraint kinds; curves other than lines, links, patterns, offsets, wires not ported"
+    },
+    {
+      "id": "Sphere",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Split",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "SplitFace",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Sweep",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Thread",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "Torus",
+      "kind": "featureKind",
+      "source": "crates/doc/src/document.rs:523",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
     },
     {
       "id": "tests/oracle/01-box",

@@ -1,0 +1,25 @@
+name: docs-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3"
+      - name: Prerequisites (jq, python3, git are on the runner)
+        run: |
+          jq --version
+          python3 --version
+          git --version
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Type check, vitest, doc checks, fixtures (no cargo, no network)
+        run: scripts/test.sh --all

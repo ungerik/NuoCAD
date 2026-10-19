@@ -1,0 +1,8 @@
+# Command-looking identifiers the docs may name although they are not in the committed D8 registry.
+# One `<id> # <reason>` per line. Checked by scripts/check-port-docs.sh (E_UNKNOWN_ID).
+control.pending # upstream control-channel method, not a command (apps/solidcraft/src/control_server.rs)
+engine.execute # upstream control-channel method wrapping Session::execute
+engine.batch # upstream control-channel method (batch fast path)
+ui.render # upstream control-channel method behind the screenshot tool
+document.inspect # in the registry; listed so the prose form `document.inspect` passes when the pin moves
+view.screenshot # NuoCAD canonical id for upstream's screenshot tool (no upstream command)

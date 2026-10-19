@@ -1,16 +1,14 @@
 # solidcraft porting guide
 
-Deliverable D2 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **in progress**.
-Section 2 (Legal) is written; the other sections are placeholders until their plan step lands
-(§0 and §3–§8 with the bounded guide before the pilot slice, the rest after it). The findings this
-guide rests on are in `docs/solidcraft-investigation.md`; the generated tables it links are in
-`docs/generated/`; the ledger is `docs/solidcraft-port-ledger.json`.
+Deliverable D2 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **complete for the
+pilot scope, draft for the rest** (2026-10-19). The findings this guide rests on are in
+`docs/solidcraft-investigation.md` (D1); the generated tables it links are in `docs/generated/`
+(D8); the ledger is `docs/solidcraft-port-ledger.json` (D4); the interface is `spec/cad-api.ts`
+and `docs/cad-api.md` (D3). Receipts `path:line` are relative to the solidcraft repo at the pin.
 
 Pin: solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2).
 
 ## 0. First ten minutes
-
-_Partial: the pilot's lessons are in; the cheat sheet and links fill in with plan step 4._
 
 Three commands, from a clean checkout (bun ≥ 1.3, python3 ≥ 3.11, jq ≥ 1.7; cargo only for the
 upstream extractor):
@@ -20,6 +18,11 @@ bun install --frozen-lockfile
 bun run check      # tsc over src/, tests/ and (once written) spec/
 bun run test       # vitest: the pilot slice against three upstream oracle cases, ≈0.5 s
 ```
+
+Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
+`spec/examples/plate.batch.json`); a sample ledger row (§13.1); the error code reference (§13.5);
+the move-the-pin runbook (§13.4); the companion feature table (§9); the command map
+(`generated/solidcraft-command-map.md`).
 
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
@@ -43,7 +46,25 @@ call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sk
 
 ## 1. Purpose, scope, and the one-sentence rule
 
-_Pending (plan step 4)._ The rule: **port behaviour and data, not Rust.**
+**Port behaviour and data, not Rust.** solidcraft is the reference for *what* a basic CAD command
+does, what it is called, what it takes and what it answers; NuoCAD re-implements that on its own
+stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracking upstream as it
+moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
+how it is recorded.
+
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 167 of upstream's 396
+command ids (sketch 63, solid 34 incl. `face.delete` and `body.rename`, construction 19,
+parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 10) and 35 of its 71 `FeatureKind`
+variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
+configurations, render, materials, canvases, libraries, drawings) is out of scope by design; a new
+area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
+
+**Order** (gate decision uc4c): a human-usable CAD app first, for human testing, before any AI
+workflow; §16 has the roadmap.
+
+**Who this is for**: an agent or a person porting one unit at a time. The unit of work is a ledger
+row (a command id, a feature kind, a sketch module, a fixture or a skill); a port commit touches the
+code, its tests, the ledger row and, if code was adapted, `ATTRIBUTION.md`, together.
 
 ## 2. Legal
 
@@ -141,19 +162,98 @@ means an asset.
 
 ## 3. Layer map
 
-_Pending (plan step 4)._
+Rust crate → TypeScript home. The npm scope `@<org>` is a placeholder: no identifier carries the
+product name while a rename is under consideration (gate uc5a). Line counts are at the pin
+(`docs/solidcraft-investigation.md` §2).
+
+| Upstream crate | Lines | NuoCAD | How |
+|---|---|---|---|
+| `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/kernel/types.ts` today) |
+| `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); solver behind the `SketchSolver` seam, planegcs first (`src/sketch/planegcs.ts`), the LM solver later as a second implementation (§8) |
+| `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
+| `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
+| `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
+| `engine/cmd/*` (393 command specs) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
+| `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
+| `ui-egui` (egui front end) | 97.7k | React UI written from the **UX command map** (§11) | no egui code is read; the registry's `tab`/`panel`/`shortcut`/`label` and the interaction patterns are the map |
+| `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
+| tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
+| `skills/` | – | re-authored Agent Skills against NuoCAD's tools (§12) | discipline kept, text rewritten |
+| `xtask`, packaging, locales, icons, fonts, vendor | – | – | not ported (§2.6) |
 
 ## 4. Command → interface → MCP mapping rules
 
-_Pending (plan step 4)._
+1. **The id grammar is kept.** `<namespace>.<name>[.<variant>]`, every segment `[a-z0-9_]+`, is
+   NuoCAD's canonical id. `upstreamId` and `canonicalId` are separate fields in the catalogue so a
+   deliberate divergence is a mapping change, not a rename; they are equal today.
+2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
+   meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
+   upstream namespace with an in-scope id (thirteen; `docs/cad-api.md` §1). Ids without a typed
+   method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
+3. **Tool = id with dots as underscores.** `solid_extrude`, `sketch_rectangle_two_point`. The name is
+   looked up in the overlay's `toolName`, never parsed back into an id. No alias tools: upstream's
+   `measure` tool is `inspect_measure`, its `screenshot` is `view_screenshot` when that unit lands.
+4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
+   `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
+   string`). The contract is the overlay's `paramsSchema`; upstream's one-line `params` doc is
+   documentation and the source of the draft schema until a unit authors the real one.
+5. **Replies keep upstream's field names** (`feature`, `name`, `created_bodies`, `changed_bodies`,
+   `removed_bodies`, `created.{points, curves, constraints, dimensions}`) and add NuoCAD's
+   `revision`, `head`, `operationId`, `faces[]`/`edges[]` by role, `evaluation`, `warnings[]`.
+6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
+   nothing extra and append nothing.
+7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 100 of 396 false)
+   is never the contract.
+8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
+   overlay; `batchable` = mutating; MCP annotations follow (`docs/cad-api.md` §6).
+9. **Supported variants and rejected modes are stated per command** in the overlay, so a client
+   learns `file.export` has no URDF and `solid.fillet` takes no point picks from the catalogue,
+   not from an error.
+10. **Selections are references, never points.** Upstream's `[x,y,z]` picks and `{body, index}`
+    become `(stepId, index, role?)` (§6). A command whose upstream params are only picks gets a
+    reference-taking shape in NuoCAD.
 
 ## 5. Unit conventions
 
-_Pending (plan step 4)._
+NuoCAD stores and exchanges **millimetres and degrees everywhere** (design.md; gate d4a), with no
+radians exception, the camera included. solidcraft is mm and **radians internally**, reads bare
+numbers in params as degrees, and returns some angles in radians. The adapters convert at the
+boundary; nothing above the kernel adapter or the upstream-compatibility layer ever sees a radian.
+
+Every angle-bearing parameter in scope at the pin [measured over the registry's params docs]:
+
+| Command | Parameter(s) | Upstream unit | NuoCAD |
+|---|---|---|---|
+| `sketch.arc.center_point` | `sweep` | signed degrees | degrees |
+| `sketch.polygon.inscribed`, `sketch.polygon.circumscribed` | `angle` | degrees | degrees |
+| `sketch.text` | `angle` | degrees | degrees |
+| `sketch.chamfer.distance_angle` | `angle` | degrees from `a` | degrees |
+| `sketch.move` | `angle` | degrees | degrees |
+| `sketch.pattern.circular` | `angle` (total, default 360) | degrees | degrees |
+| `sketch.auto_constrain` | `angle_tolerance` (default 1) | degrees | degrees |
+| `sketch.dimension` | `type: angle`, `value` | design units (bare number) | degrees |
+| `solid.extrude` | `taper` | angle expr | degrees |
+| `solid.revolve` | `angle` (default 360), `angle2` | expr, degrees | degrees |
+| `solid.chamfer` | `angle` | expr | degrees |
+| `solid.draft` | `angle` | expr | degrees |
+| `solid.move` | `angle` | expr | degrees |
+| `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
+| `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
+| `construct.plane.at_angle` | `angle` | expr | degrees |
+| `view.apply` | `camera.yaw`, `camera.pitch`, `camera.fov` | **radians** (`view.apply` params doc) | degrees; the adapter converts |
+| `view.navigate` | `degrees` (0..180, default 90) | degrees | degrees |
+| `expr.evaluate` | result `value` for `kind: angle` | **radians** (`→ ok, value (mm/rad)`) | degrees in `ExpressionEvaluator.evaluate`'s result, with `unit: "deg"` |
+| `parameters.change` | `unit: deg|rad` | either | `deg` only; `rad` is a rejected mode |
+| `timeline.edit` | `set: {"angle": "90 deg"}` | expression with unit | degrees |
+
+Lengths: mm on both sides; `parameters.change`'s `cm|m|in|ft` are rejected modes (conversion is
+the client's). Dimensionless values pass through. The mm-N-MPa set for evaluations is design.md's.
 
 ## 6. Entity references
 
-_Partial: what the pilot settled; the full vocabulary table comes with plan step 4._
+The vocabulary below is what the pilot settled; the open points are listed at the end of the section and in §15.
 
 - A reference is `{ step, index?, role? }`. The pilot resolves by `role` when given, else by `index`.
   Roles are what survive a replay: indices are stable only for one build.
@@ -184,7 +284,7 @@ _Partial: what the pilot settled; the full vocabulary table comes with plan step
 
 ## 7. Behavioural invariants to port as rules
 
-_Partial: the pilot's four failure outcomes are implemented and tested; the rest comes with plan step 4._
+Invariants ported as rules, and how the pilot implements them. Beyond the four outcomes: commands never open dialogs (a programmatic call either runs or returns a typed refusal); a rejected call changes nothing; hostile parameters return errors and never throw (§10's pattern); replies are compact; `measure` after every stage is the skills' discipline (§12).
 
 The four outcomes, as `tests/pilot.test.ts` exercises them:
 
@@ -215,36 +315,421 @@ Also measured in the pilot, worth stating as rules:
 
 ## 8. Sketch model and solver seam
 
-_Pending (plan step 4)._
+**Module map of `crates/sketch/src`** (21,598 lines, 40 files; `docs/solidcraft-investigation.md` §6)
+and what happens to each:
+
+| Upstream module | Lines | NuoCAD |
+|---|---|---|
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported first** as the model: `src/sketch/model.ts` has points, lines, five constraint kinds; the full vocabulary (6 curve kinds, 32 constraint kinds of which 14 are dimensions, `Constraint {id, kind, param, driven, text}`, `Sketch {points, curves, constraints, patterns, links, offsets, …}`, the 20,000-point and 40,000-constraint limits) is the next unit |
+| `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
+| `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
+| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | port with the first non-rectangle profile unit (`closedLoop` in `model.ts` is the single-loop pilot version) |
+| `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
+| `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
+| `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | deferred: patterns, dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
+| tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
+
+**The `SketchSolver` seam** (`spec/cad-api.ts`; pilot `src/sketch/solver.ts`): `solve(model) →
+SolveReport { status, dof, redundant[], conflicting[], solver }` and `solveAfterValueEdit(model,
+dimensionId)` (upstream's dimension continuation, `continuation_tests.rs`). Positions are updated
+in place on success and left alone on failure. The report's `solver` name tags any oracle value
+that depends on which solver produced it, because planegcs (DogLeg/LM/BFGS, FreeCAD's) and the LM
+port converge differently on under-constrained sketches.
+
+**What to port first**: the model and vocabulary; the DOF and redundancy report shape; the test
+corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ from 1e-3, `TOL
+1e-9`, `ACCEPT 1e-6`), the constructive seed. **What to defer**: text, splines, conics, 3D wires.
+
+**Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
+{p1_id, p2_id}`; horizontal/vertical → `horizontal_l`/`vertical_l`; coincident → `p2p_coincident`;
+distance → `p2p_distance`; fix → `coordinate_x` + `coordinate_y`; `driven` → `driving: false`.
+The wrapper is created per solve and destroyed after (WASM memory). Measured: 8 ms module load, a
+rectangle solves in under a millisecond.
 
 ## 9. Feature semantics
 
-_Pending (plan step 4)._ Fields column: `generated/solidcraft-features.md`.
+For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
+the generated table** `generated/solidcraft-features.md` (D8; 71 variants, 35 same-file types);
+this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
+construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
+it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
+the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the ledger's
+`featureKinds`; `scripts/check-port-docs.sh` checks that (`E_FEATUREKINDS`).
+
+| Variant | Created by (commands; upstream file) | Kernel calls (seam method) | NuoCAD op entry |
+|---|---|---|---|
+| `Sketch` | `sketch.create` … `sketch.finish`, `sketch.project`, `sketch.include_3d`, `sketch.intersect` (`sketch.rs`, `sketch_project.rs`, `edit.rs`) | none (solver) | `op sketch.create` plus child ops per entity command; solved at `sketch.finish` |
+| `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, operation, targets}` |
+| `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolve`) | `op solid.revolve {sketch, axis, angle, angle2, operation}` |
+| `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
+| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges, distance, distance2 | angle}` |
+| `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) | `op solid.box` |
+| `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) | `op solid.cylinder` |
+| `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) | `op solid.sphere` |
+| `Torus` | `solid.torus` (`features.rs`) | `torus` (`primitive`) | `op solid.torus` |
+| `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {targets, tools, operation, keep_tools}` |
+| `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
+| `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
+| `Hole` | `solid.hole` (`features.rs`) | `cylinder`/`revolve` tool + `boolean cut` | `op solid.hole {position: ref, diameter, depth, hole: simple|counterbore|countersink|…}` |
+| `Thread` | `solid.thread` (`features.rs`) | cosmetic or modelled (`sweep` + `boolean`) | `op solid.thread` |
+| `Loft` | `solid.loft` (`features.rs`) | `loft` (`loft`) | `op solid.loft {sections: [sketch refs], ruled}` |
+| `Sweep` | `solid.sweep`, `solid.pipe`, `solid.coil` via `Pipe`/`Coil` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweep`) | `op solid.sweep {sketch, path, orientation, twist, scale, rails}` |
+| `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`) | `op solid.shell {faces: refs, thickness}` |
+| `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
+| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane` |
+| `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
+| `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
+| `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane | tool | sketch, line}` |
+| `SplitFace` | `solid.split_face` (`features.rs`) | `split_faces` (later seam method) | `op solid.split_face` |
+| `Scale` | `solid.scale` (`features.rs`) | `transform` (scale matrix) | `op solid.scale {bodies, factor, center}` |
+| `OffsetFace` | `solid.offset_face` (`features.rs`) | `offset_faces` (`offsetFaces`) | `op solid.offset_face {faces: refs, distance}` |
+| `DeleteFace` | `face.delete` (`features.rs`) | `delete_faces` (later seam method) | `op face.delete {faces: refs, heal}` |
+| `ReplaceFace` | `solid.replace_face` (`features_more.rs`) | `delete_faces` + `boolean` | `op solid.replace_face` |
+| `Pipe` | `solid.pipe` (`features.rs`) | `sweep_path` with a circular section | `op solid.pipe {path, diameter, hollow}` |
+| `Rib` | `solid.rib`, `solid.web` (`features_more.rs`) | `extrude` of a thin profile + `boolean join` | `op solid.rib {sketch, curves, thickness, depth, flip, web}` |
+| `Coil` | `solid.coil` (`features_more.rs`) | `sweep_path` along a helix | `op solid.coil` |
+| `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
+| `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies}`; the body leaves the state, the step stays on the path |
+| `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, translate, axis, angle, copy}` |
+| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (OCCT STEP reader via replicad) | `op file.insert_step {asset: hash, up, names}`; the asset is immutable and travels with the log (§3) |
+| `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body | `op file.insert_mesh {asset: hash, up}` |
+
+Rules for every variant: the op entry's params are the command's params (never the variant's
+internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
+from roles); a feature that fails on replay is `failed` with its error, later features keep
+evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outcome b); suppression
+(`timeline.suppress`) is an `amend {suppressed: true}` and skips the step like upstream
+(`eval.rs:1232-1246`).
 
 ## 10. Tests
 
-_Pending (plan step 4)._
+- **Oracle recipes as fixtures.** Copy `tests/oracle/<case>/recipe.json` and `expected.json` as
+  data (a row in `ATTRIBUTION.md` per case or batch of cases, `source` fields kept). Translate the
+  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:288-568`:
+  `parameters[]` → `parameters.change`; feature `op` → command, thirty ops known; sketch entities
+  `line | circle | arc_three_point | arc_center_start_sweep | arc | point`; sixteen constraint types;
+  each sketch ends with `sketch.dimension` steps then `sketch.finish`). The pilot wrote the three
+  rectangle cases by hand (`tests/pilot.test.ts`); the translator is the next test unit and is the
+  gate for the other 80. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
+  `body_count` with `tolerance.rel` (default 1e-6) and `tolerance.abs_mm` from the case
+  (`apps/solidcraft-cli/src/oracle.rs:108-136`).
+- **FreeCAD-computed values are data.** 21 of 83 cases carry `"source": "freecad 1.1.4"`; reuse
+  the numbers, keep the field, never run or read FreeCAD (§2.4).
+- **The hostile-params pattern** (`crates/engine/src/tests.rs:672-854`): for every in-scope command,
+  for every key the schema names, for every hostile value (`null`, `±1e308`, `"1/0"`,
+  `"((((((((((1"`, `[]`, `{}`), on a session with a box, an open sketch and a rectangle, send
+  `{key: value}` and the bare value; the result must be a typed error, never a throw and never
+  `Internal`. Write it once over the catalogue; it runs for every unit as it lands.
+- **The action-matrix idea as a ratchet**: every applicable command on every exposed face, edge
+  and body of a corpus of designs, through the same ops the UI sends; a baseline JSON of passes;
+  a run that fails something the baseline passed is a regression. Upstream is at 85.9% with faces
+  at 60.9% (`docs/action-matrix.md:110-138`); NuoCAD starts its own baseline with the pilot corpus.
+- **Crash report = replay fixture**: upstream bundles `design.solidcraft` + `replay.json`
+  (`crates/engine/src/crash.rs:27-28`) and replays it (`crashes replay`). NuoCAD's equivalent is the
+  log itself: a failing session's entry stream is the regression test, no separate design file.
+- **A test before a port.** No unit's ledger row moves to `ported` without a vitest case that
+  pins its behaviour against an oracle value or an upstream test's expectation (§14).
 
 ## 11. UX command map
 
-_Pending (plan step 4)._ Registry columns: `generated/solidcraft-command-map.md`.
+The React UI is written from this map, never from egui code. **The registry columns** (`label`,
+`tab`, `panel`, `shortcut`, source line, params doc) are the generated table
+`generated/solidcraft-command-map.md` (396 rows; the in-scope rows are the ones the ledger's scope
+selects). Tabs and panels at the pin: SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
+INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
+INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;
+182 commands are not on the toolbar. Twenty-two default shortcuts (`docs/book/src/guide/shortcuts.md`):
+L R C D X O T P E Q F H M J I A, Ctrl+Z/Y/N/O/S, Delete; window keys S (command search), V (hide),
+F2 (rename), F6 (fit), arrows (turn 15°, Shift a quarter turn), Esc (cancel, then clear selection).
+
+**Workspaces and tabs.** One workspace (DESIGN) in scope; tabs SOLID, SKETCH (shown while a sketch
+is open), with SURFACE, SHEET METAL, PLASTIC, UTILITIES out of scope. Panels in the order the
+registry lists them; commands in toolbar order (the registry's own order, `command_specs()`).
+Panels are customisable upstream (drag a command onto a panel; layout saved); NuoCAD keeps the
+default layout only.
+
+**Interaction patterns** (prose, from `docs/book/src/guide/ui-tour.md`, `sketching.md` and the
+`ui-egui` module headers at the pin):
+
+- **Picking.** Click selects; Shift or Ctrl adds; drag makes a window or crossing box. A
+  **selection filter** decides what a click may pick with no dialog open (sketch points and curves
+  of the active sketch first, then vertices, edges, faces, planes, axes; `viewport.rs:1721-1733`).
+  **Select Other**: hold the left button for half a second, or right-click › Select Other…, for a
+  list of everything under the cursor, the active sketch first; hovering a row highlights it;
+  clicking again on the same spot cycles (`select_other.rs:1-8`). In NuoCAD a pick resolves to a
+  reference `(stepId, index, role)` through the roles the producing step exposes; the UI never
+  stores a point. Picking performance is upstream's concern (`pick_index.rs`, GPU pick buffer);
+  NuoCAD's is the browser's.
+- **The dialog pattern.** A command's dialog docks on the right, collects values and selection
+  inputs (geometry picked in the viewport, never typed), and runs its command on OK; it never
+  changes the design itself; things selected before the command starts become its input
+  (`dialogs.rs:1-3`). Drag handles and a value box in the viewport mirror the dialog's main value.
+  NuoCAD: a dialog builds the params object of one op and calls it once with `intent` filled from
+  the dialog's title or the user's note; the preview is the next item.
+- **Live preview.** A command given `live: true` runs its `LiveRun` for one frame of a gesture and
+  shows the result without evaluating the rest of the model (`crates/engine/src/cmd/mod.rs:94-114`;
+  `lib.rs:270`). NuoCAD: a live preview is a replay of the path with the dialog's draft params
+  substituted for the step, never an entry; the entry is appended on OK (design.md "Widget drags"
+  and `expected_revision` keep a drag from writing sixty entries a second).
+- **Timeline editing.** The bar at the bottom lists features in order with the rollback marker,
+  errors and warnings (`timeline.rs:1`); double-click edits, dragging the marker rolls back,
+  dragging a feature reorders; the left panel adds names, folders and drag-and-drop
+  (`timeline_left.rs:1`). NuoCAD: double-click → `amend`; drag to reorder → `timeline.reorder`
+  (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
+  decides); errors and conflicts come from `get_state`.
+- **The browser.** The design as a tree (document, named views, origin, bodies, sketches,
+  construction planes); click selects, a double-click on a sketch edits it, right-click opens the
+  item's menu, the eye hides (`browser.rs:1-6`). Hiding is UI state, saved with the design but not
+  an undo step upstream (`document.rs:2403-2410`); NuoCAD keeps visibility out of the log too.
+- **The S box.** S opens a fuzzy command search at the cursor over every command by name, id, tab
+  and panel; recent first, pinned on top; Up/Down, Enter, Esc (`shortcut_box.rs:1-5`). NuoCAD:
+  the same over the catalogue, which is why labels, tabs and panels are catalogue fields.
+- **The marking menu.** Right-click opens a context list for the thing under the cursor; the
+  optional radial menu adds eight commands around the cursor with Repeat at the top, a flick picks
+  one (`context_menu.rs:1-6`); near an edge it opens inward (`ui-tour.md`). NuoCAD: the eight slots
+  are a profile setting, the list is the catalogue filtered by what the reference under the cursor
+  supports (`dependencies` in the overlay).
+- **Navigation.** Wheel zooms at the cursor, middle pans, right-drag orbits; presets for other
+  CAD packages; Shift snaps to standard views; the axis view's tips look along axes; Home frames
+  the model (`navigation.rs:1-7`, `ui-tour.md`). NuoCAD: `view.navigate` and `view.apply` are the
+  catalogue's view commands with degrees, not radians (§5).
 
 ## 12. MCP, control protocol and skills
 
-_Pending (plan step 4)._
+**Keep from upstream's MCP** (`docs/solidcraft-investigation.md` §9):
+
+- Tool annotations that tell the whole truth (`readOnlyHint`/`destructiveHint`/`openWorldHint` by
+  effect class; `idempotentHint` for reads), with a test that pins them.
+- `batch` as one entry boundary with a named failing step (`failed {index, command, error}`),
+  rollback by default.
+- Compact replies: drop `bodies` when `created_bodies` is present, drop sketch keys that equal
+  the `created` copy (`tools.rs:600-616`).
+- Per-call file scope: file-io tools work inside an explicit allow-list of folders, never the
+  working or home folder by default.
+- `list_commands` as a real tool, and instructions and skills that name only real tools, checked
+  by a test (`crates/mcp/src/tests.rs:1173-1226`): NuoCAD's test loads every skill file, extracts
+  backticked `name {…}` calls and `"command": "id"` strings, and checks them against the tool list
+  and the catalogue; it refuses to pass with fewer than 30 names checked.
+
+**Keep from the control protocol** (`docs/control-protocol.md` and
+`apps/solidcraft/src/control_server.rs`): a per-launch token, `0600` on disk, required on the first
+request, constant-time compared; per-request `allow_paths`; a 60 s request timeout that answers
+`{running: true}` and a `control.pending` call to fetch the late reply, with `busy` refused meanwhile
+(per connection); **never re-send a `batch` after a transport error** (upstream's `Remote::call`
+retries everything but `engine.batch` once, `backend.rs:153-189`); a 16 MiB line limit; requests
+handled on the UI thread between frames (64 per frame) so a person and an agent never race.
+
+**NuoCAD's recipe after a lost reply** (written into the skills too): call `get_operation(operationId)`;
+`committed` → use the result; `unknown` → `get_state`, compare `revision` with the value before the
+call, resend only if unchanged. For a batch, the same with the batch's `operationId`.
+
+**What NuoCAD adds** (design.md, `docs/cad-api.md`): `intent` on every mutation; `expected_revision`;
+`revision`/`head` stamps on every result; structured conflicts with a resolution path; `get_state`,
+`get_history`, `get_operation`; Streamable HTTP on loopback (a browser tab through a local bridge, or
+Electron's built-in listener) instead of stdio-only.
+
+**Skills, re-authored.** Upstream's four skills teach: plan the part as numbers (parameters,
+placement, every pick point, expected volume and bounding box); build in a few batches, one per
+stage, risky steps alone; verify every stage with `measure` ("only a measure that matches the
+computed values counts"); a traps list (XZ maps sketch y to −Z; picks snap; a cut that leaves the
+volume unchanged has missed). NuoCAD keeps the discipline and rewrites the text against its own
+tools: references by role instead of pick points; `get_state` instead of `inspect_design`; the
+`operationId` recipe above; `intent` as a required sentence; the four failure outcomes (§7) and
+what to do after each. The skill files are NuoCAD's, with no upstream text copied (§2.6).
 
 ## 13. Upstream tracking protocol
 
-_Pending (plan step 4)._ The error code reference lives here; anchors `#e_prereq` … `#e_network`
-are reserved for the codes in `scripts/lib/errors.sh`.
+### 13.1 The ledger and a sample row
+
+`docs/solidcraft-port-ledger.json` is the source of truth (schema
+`docs/solidcraft-port-ledger.schema.json`, validated by `scripts/check-port-docs.sh`);
+`docs/solidcraft-port-ledger.md` is rendered from it by `scripts/solidcraft-sync.sh --render` and
+is stale if edited by hand. Top level: `pin` (full SHA), `pinDate`, `scope` (§1), `watch` (upstream
+paths the sync reports commits for), `renames` (old id → new id, hand-maintained: upstream keeps no
+alias table), `pending[]` (unresolved compatibility events), `units[]`.
+
+One unit, one row:
+
+```json
+{
+  "id": "solid.extrude",
+  "kind": "command",
+  "source": "crates/engine/src/cmd/features.rs",
+  "target": "src/ops/cadops.ts#solid.extrude",
+  "status": "ported",
+  "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+  "workflowTag": "unresolved",
+  "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported"
+}
+```
+
+`kind` ∈ `command | featureKind | sketchModule | fixture | skill`; `status` ∈ `not_started | ported
+| reconciled | dropped`; a `ported` or `reconciled` row must carry `lastReconciled` and an existing
+`target`, a `dropped` row a note (`E_LEDGER_DISCIPLINE`). `workflowTag` ∈ `required | helpful |
+unrelated | unresolved` for the rib workflow (§16). Rows for every in-scope id and feature kind are
+generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept).
+
+### 13.2 The pin and the sync script
+
+The pin is the upstream commit the committed `docs/generated/` snapshot was extracted from;
+`docs/generated/manifest.json` must agree (`E_MANIFEST`). `scripts/solidcraft-sync.sh --repo <path>
+[--since <rev>] [--head <rev>] [--render]` lists upstream commits and files per watched area from
+`--since` (default the pin) to `--head` (default the checkout's HEAD), flags units whose `source`
+path changed, diffs the catalogue between the pin's committed JSON and a head-side extraction into
+a temp dir (ids and feature fields added or removed; a rename only when `renames` names it, else
+remove plus add), and compares `params` docs tokenised (`name:` keys: a type-level change) apart
+from wording. Each `ported | reconciled` unit is compared against its **own** `lastReconciled`, so
+advancing the global pin never hides an outstanding change; unresolved events are persisted in
+`pending[]` until a compatibility decision clears them.
+
+Output contract: stdout carries only the paste-ready markdown; stderr always one summary line
+`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending`
+plus diagnostics; exit 0 when the run completed (changes or not), 1 check failure, 2 usage, 3
+environment; zero units checked is exit 1; "no structural difference detected" is never reported as
+"reconciled". `--render` is the only mode that writes (the ledger markdown).
+
+### 13.3 The weekly triage checklist
+
+Run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`) or the
+script by hand, then for every reported item:
+
+1. **New command in scope?** Add it to the scope block if it belongs to basic CAD; a row appears
+   `not_started`; else note it in `excludePrefixes` or leave it out of scope.
+2. **Changed params on a ported id?** A type-level change (a key appeared or vanished) is a
+   compatibility event: decide *preserve behaviour* (NuoCAD keeps its contract, note it in the
+   overlay's `rejectedModes`/`supportedVariants`), *adapt internally* (update the schema and the
+   implementation, bump nothing public), or *document a breaking draft-contract change* (the overlay
+   and `docs/cad-api.md` change; the example sequence still type-checks). Record the decision in
+   the row's `notes` and clear the `pending[]` event.
+3. **Changed `FeatureKind` field?** Same three choices for the op entry's params.
+4. **New oracle case using in-scope commands?** Copy it as a fixture (§10) with an attribution row.
+5. **Renamed id?** Add `old → new` to `renames`, rename the row's `id`, keep `upstreamId` history
+   in `notes`.
+6. **Format bump that changes semantics?** Upstream's `FORMAT` moves often (28 at the pin); only a
+   change that alters what a feature *means* matters; note it against the affected variants.
+7. A ported unit's row is updated **in the same commit** as its code.
+
+### 13.4 Move-the-pin runbook
+
+1. Skim upstream's `Cargo.lock` and `build.rs` diff between the pin and the new rev (toolchain,
+   `rust-version`, new build steps that the extractor must know about).
+2. `scripts/solidcraft-extract.sh --repo <path> --rev <new>` into a temp dir (no `--publish`).
+3. `scripts/solidcraft-sync.sh --repo <path> --head <new>`; read the markdown.
+4. For each changed parameter on a ported id: a recorded compatibility decision (13.3 step 2).
+5. Unresolved events stay in `pending[]`; the pin can still move.
+6. `scripts/solidcraft-extract.sh --repo <path> --rev <new> --publish`; set `pin`, `pinDate`,
+   `pinVersion` in the ledger; `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`;
+   `scripts/solidcraft-sync.sh --render`.
+7. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema).
+8. Commit pin, snapshot, catalogue, ledger and any affected examples **together**.
+
+### 13.5 Error code reference
+
+Every code is defined once in `scripts/lib/errors.sh` (code → exit status → anchor → message
+template), sourced by the bash scripts and mirrored as a constant in
+`scripts/count-tool-tokens.ts`; `scripts/check-port-docs.sh` fails when a code is used without an
+anchor here (`E_CODE_UNANCHORED`). A failure prints `CODE: what`, a `see:` line with the anchor,
+and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
+
+#### E_PREREQ
+**What:** a required tool is missing (git ≥ 2.40, jq ≥ 1.7, python3 ≥ 3.11, bun ≥ 1.3, cargo and rustup for upstream builds). **Fix:** the message names the install command. **Recovery:** install, rerun. Exit 3.
+
+#### E_PIN_MISSING
+**What:** no `--rev` and no `pin` in the ledger, or the revision is not in the checkout. **Fix:** pass `--rev`, create the ledger, or `git fetch` the checkout. Exit 2.
+
+#### E_TOOLCHAIN
+**What:** the rev's `rust-version` is newer than the installed `rustc`. **Fix:** `rustup toolchain install <ver> && rustup default <ver>` (named in the message). Exit 3.
+
+#### E_ENUM_NOT_FOUND
+**What:** `pub enum FeatureKind {` is not in the features file at the rev. **Fix:** `--features-file <path>`; if the enum moved or was renamed upstream, ask a human before changing the ledger. Exit 1.
+
+#### E_ENUM_PARSE
+**What:** the enum parser met an unbalanced brace, an unknown attribute or an unexpected line; the file and line are named. **Fix:** extend `scripts/lib/parse_feature_kinds.py` (the `syn`-based dumper is the recorded upgrade path). Exit 1.
+
+#### E_CLI_SHAPE
+**What:** `solidcraft-cli commands` did not print an array of `{id, label, params, …}`; the first unexpected shape is named. **Fix:** inspect the output by hand; update the extractor and this guide. Exit 1.
+
+#### E_COUNT_MISMATCH
+**What:** `--expect-commands` / `--expect-features` disagree with the extraction. **Fix:** run the sync, then update the expectation. Exit 1.
+
+#### E_WORKTREE_EXISTS
+**What:** the throwaway worktree path is already registered. **Fix:** `git -C <repo> worktree remove --force <path>; git -C <repo> worktree prune`. Exit 3.
+
+#### E_BUILD
+**What:** `cargo build --locked --offline -p <cli-package>` failed at the rev; the cargo tail is printed. **Fix:** `--cli-package` if the package was renamed at that rev (v0.1.x: `solvecraft-cli`), or install the rev's `rust-version`. Exit 3.
+
+#### E_UNKNOWN_ID
+**What:** a doc names a command id absent from the committed D8 JSON; the nearest id is given. **Fix:** a typo → use the nearest id; upstream-only → add to `scripts/port-docs-allowlist.txt`; a new upstream id → run `scripts/solidcraft-sync.sh`. Exit 1.
+
+#### E_BROKEN_LINK
+**What:** a relative link or `#fragment` in D1–D6 or `README.md` does not resolve. **Fix:** fix the path or the heading. Exit 1.
+
+#### E_STALE_RENDER
+**What:** a rendered file (`docs/generated/*.md`, `docs/solidcraft-port-ledger.md`, `docs/generated/cad-tools.md`) differs from a fresh render of its JSON; the diff and the re-render command are printed. **Fix:** run the command. Exit 1.
+
+#### E_LEDGER_SCHEMA
+**What:** the ledger JSON fails its schema; the row and JSON pointer are named. **Fix:** correct the row. Exit 1.
+
+#### E_FEATUREKINDS
+**What:** the §9 companion table's keys and the ledger's `featureKinds` differ; both set differences are printed. **Fix:** add or remove the row or the scope entry. Exit 1.
+
+#### E_OVERLAY
+**What:** the overlay's keys do not equal the scope, a `canonicalId` is not in the generated union, a `toolName` is duplicated, or a batch example fails validation. **Fix:** `bun scripts/gen-catalogue.ts`, or correct the authored entry or the batch. Exit 1.
+
+#### E_MANIFEST
+**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`. **Fix:** the move-the-pin runbook (13.4), steps 6–8. Exit 1.
+
+#### E_LEDGER_DISCIPLINE
+**What:** a `ported | reconciled` row lacks `lastReconciled` or an existing `target`, or a `dropped` row has no note. **Fix:** complete the row in the same commit as the code. Exit 1.
+
+#### E_CODE_UNANCHORED
+**What:** a script uses an `E_*` code that has no heading in this section, or the TypeScript mirror disagrees with `errors.sh`. **Fix:** add the heading or regenerate the mirror. Exit 1.
+
+#### E_ASSET_MISSING
+**What:** an import op's asset (by content hash) is not in the log's container. **Fix:** restore the container; never re-read the original path silently. Exit 1.
+
+#### E_NO_API_KEY
+**What:** `scripts/count-tool-tokens.ts` needs `ANTHROPIC_API_KEY`. **Fix:** set it (never printed); or `--dry-run`. Exit 3, no retry.
+
+#### E_AUTH
+**What:** the API answered 401; the `request-id` is printed, never the key or any header. **Fix:** re-export the key. Exit 3, no retry.
+
+#### E_MODEL
+**What:** the API answered 404 for the model id. **Fix:** `--model <id>`. Exit 2.
+
+#### E_RATE_LIMIT
+**What:** 429 or 529 after the SDK's three retries with backoff. **Fix:** wait, rerun. Exit 3.
+
+#### E_NETWORK
+**What:** the request did not reach the API. **Fix:** check the connection or proxy. Exit 3.
 
 ## 14. Known upstream problems not to inherit
 
-_Pending (plan step 4)._ The list is `docs/solidcraft-investigation.md` §16.
+The list, with receipts, is `docs/solidcraft-investigation.md` §16; filing them upstream is a
+`TODOS.md` item. What each means for a port:
+
+1. **Descriptions that lie about the renderer** ("CPU render" for a GPU path): NuoCAD's tool
+   descriptions are generated from the catalogue and tested against the implementation's declared
+   effects, never hand-written in two places.
+2. **A retry that may apply a mutation twice** (`Remote::call`): NuoCAD's `operationId` makes every
+   retry idempotent; the recipe in §12 replaces upstream's "inspect the design before sending it
+   again".
+3. **Unvalidated command params**: the overlay's `paramsSchema` is the contract; `execute` validates
+   against it; `BadParams` names the JSON pointer.
+4. **Stale skill text** (edge picks "no distance limit" while the code refuses far picks): skills
+   are tested against the catalogue and the implementation; picks do not exist (references do).
+5. **Two batch caps** (1,000 JSON-RPC messages vs 10,000 steps): one cap, declared in the overlay.
+6. **Stale `NOTICE`, broken `LICENSE` link, two repository URLs**: `scripts/check-port-docs.sh`
+   checks links; `ATTRIBUTION.md` and `NOTICE` are updated in the same commit as any port.
+7. **`cmd.<dotted id>` vs `cmd.<underscored>` keys in the i18n tool**: NuoCAD's labels are catalogue
+   fields, not catalogue-adjacent files.
+8. **Whitespace runs in tool descriptions**: generated descriptions are normalised.
+9. **An unreachable `control.pending` path from MCP**: NuoCAD has `get_operation`.
+
+Quality floor to beat, not to inherit: action matrix 85.9% (faces 60.9%), robustness 53.8% clean. A
+test before a port (§10) is how a bug stays upstream.
 
 ## 15. Unresolved feasibility questions and the acceptance scenario
-
-_Partial: the reduced scenario has run; the full scenario list comes with plan step 4._
 
 **Reduced scenario, passed 2026-10-19** (`tests/pilot.test.ts`, "reduced §6.15 acceptance scenario"):
 a downstream edge reference by role (the four vertical edges of an extrude, filleted r=5: 10 faces,
@@ -279,7 +764,37 @@ retry; undo and redo as head entries.
 faces; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
 original file is deleted before reload; the exposure-policy eval (`TODOS.md`).
 
+**The full acceptance scenario** the first implementation must pass before the broad API is
+committed (plan §6.15), measured by correct geometry, repair frequency, silent-error rate, latency
+and model cost: a patterned feature with a downstream reference into one instance; a downstream
+edge reference; a parameter edit; a conflict repair; undo; reload from the log (a fresh process
+replays the entry stream to the same measures); a rollback with a later amendment (the
+marker/head mismatch: upstream keeps the amendment, a `head` move would hide it, so NuoCAD needs
+the session-level cutoff or a decision); an import whose original file is deleted before reload
+(`E_ASSET_MISSING`, never a silent re-read). The cheat sheet's pairs (feature → op, marker → `head`,
+snapshot undo → `head` move, face name → `role`) hide different state and identity semantics;
+solidcraft's roles and oracle numbers come from truck while NuoCAD runs OCCT (different face
+decomposition for blends over blends, different tolerances); "no geometric fallback" turns every
+naming mismatch into a conflict, which is the point, and also the cost to measure.
+
 ## 16. Roadmap
 
-_Pending (plan step 4)._ Order decided at the gate (uc4c): a human-usable CAD app first, the rib
-workflow after it.
+Decided at the gate (uc4c): **a human-usable CAD app first, for human testing, before any AI
+workflow such as the rib construction.** The order follows the UX command map (§11), so a person
+can sketch, build, edit the timeline and export by hand and find it trustworthy; the knowledge-driven
+workflow comes after that milestone. Each in-scope command keeps a `workflowTag` for the rib
+workflow (`parts/aircraft/rib.solid-sheet.md`; the file is empty today, so every tag is
+`unresolved` until GATE-WRITE-ONE-UNIT lands or the owner approves a provisional workflow spec) as
+ledger metadata, not as the order. Broader coverage stays in this guide as compatibility scope, not
+as an implementation commitment.
+
+| Milestone | Units (ledger rows) | Done when |
+|---|---|---|
+| 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
+| 1. Sketch by hand | the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10) | the 8 sketch-focused oracle cases pass; DOF and redundancy reported; a person draws a dimensioned profile in the React sketcher |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
+| 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |
+| 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
+| 6. Agent surface | the MCP server over the catalogue, `batch`, profiles, the re-authored skills (§12), the token floor (D12), the exposure-policy eval (`TODOS.md`) | the example sequence runs over MCP from Claude Code and Codex |
+| 7. The rib workflow | GATE-WRITE-ONE-UNIT, the knowledge unit, tags resolved | a knowledge unit changes an engineering decision on replay |

@@ -26,6 +26,8 @@ USAGE='usage: scripts/solidcraft-extract.sh --repo <path> [--rev <sha>] [--out <
   --expect-features N    fail with E_COUNT_MISMATCH unless the enum has N variants
   --render               re-render docs/generated/*.md from the committed JSON; no checkout, no build
   --verbose              show cargo output
+  --cli-bin <path>       use this `solidcraft-cli` binary instead of building one (the fixture stub; also
+                         read from $NUOCAD_FAKE_CLI); cargo and rustup are then not required
 
 Environment: CARGO_TARGET_DIR (default ~/.cache/nuocad/solidcraft-target, shared across revisions).
 Exit codes: 0 ok · 1 check failed · 2 usage · 3 environment. stdout: the snapshot path (extract) or nothing
@@ -43,6 +45,7 @@ GEN="$ROOT/docs/generated"
 LEDGER="$ROOT/docs/solidcraft-port-ledger.json"
 REPO="" REV="" OUT="" PUBLISH=no CLI_PKG=solidcraft-cli FEATURES_FILE=crates/doc/src/document.rs
 FEATURES_MD=docs/features.md EXPECT_CMDS="" EXPECT_FEATS="" RENDER=no VERBOSE=no
+CLI_BIN="${NUOCAD_FAKE_CLI:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -57,6 +60,7 @@ while [ $# -gt 0 ]; do
     --expect-features) [ $# -ge 2 ] || usage_fail "$USAGE"; EXPECT_FEATS=$2; shift 2 ;;
     --render) RENDER=yes; shift ;;
     --verbose) VERBOSE=yes; shift ;;
+    --cli-bin) [ $# -ge 2 ] || usage_fail "$USAGE"; CLI_BIN=$2; shift 2 ;;
     -h|--help) printf '%s\n' "$USAGE"; exit 0 ;;
     *) usage_fail "$USAGE" "unknown argument: $1" ;;
   esac
@@ -78,8 +82,10 @@ fi
 [ -n "$REPO" ] || usage_fail "$USAGE" "--repo is required (or use --render)"
 need_tool git "brew install git (≥ 2.40)"
 need_tool python3 "brew install python (≥ 3.11)"
-need_tool cargo "curl https://sh.rustup.rs -sSf | sh"
-need_tool rustup "curl https://sh.rustup.rs -sSf | sh"
+if [ -z "$CLI_BIN" ]; then
+  need_tool cargo "curl https://sh.rustup.rs -sSf | sh"
+  need_tool rustup "curl https://sh.rustup.rs -sSf | sh"
+fi
 need_tool shasum "part of macOS / perl; on Linux use the coreutils package"
 [ -d "$REPO/.git" ] || [ -f "$REPO/.git" ] || fail E_PREREQ "pass --repo <path to a solidcraft git checkout>" "git checkout at $REPO"
 
@@ -100,7 +106,8 @@ cleanup() {
   fi
   rm -rf "$TMP"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' INT TERM
 
 if [ -z "$OUT" ]; then
   OUT=$(mktemp -d -t solidcraft-snapshot)
@@ -125,9 +132,9 @@ else
   printf 'checked out %s into a throwaway worktree\n' "${SHA:0:12}" >&2
 fi
 
-# Toolchain: the rev's rust-version must be ≤ the installed rustc.
+# Toolchain: the rev's rust-version must be ≤ the installed rustc (skipped with --cli-bin).
 REQ=$(sed -n 's/^rust-version *= *"\([0-9.]*\)".*/\1/p' "$SRC/Cargo.toml" | head -1)
-HAVE=$(rustc --version | awk '{print $2}')
+HAVE=$( [ -n "$CLI_BIN" ] && printf '999.0' || rustc --version | awk '{print $2}')
 ver_ge() { # $1 >= $2 on major.minor
   local a1 a2 b1 b2
   a1=${1%%.*}; a2=${1#*.}; a2=${a2%%.*}
@@ -140,6 +147,11 @@ fi
 
 # Build the CLI: one audited fetch (prints what it downloads), then an offline, lockfile-pinned build.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/nuocad/solidcraft-target}"
+if [ -n "$CLI_BIN" ]; then
+  [ -x "$CLI_BIN" ] || fail E_PREREQ "pass --cli-bin <executable>" "$CLI_BIN is not executable"
+  printf 'using %s instead of a cargo build\n' "$CLI_BIN" >&2
+  printf '   Finished (skipped: --cli-bin)\n' > "$TMP/build.log"
+else
 mkdir -p "$CARGO_TARGET_DIR"
 printf 'building %s at %s (CARGO_TARGET_DIR=%s)\n' "$CLI_PKG" "${SHA:0:12}" "$CARGO_TARGET_DIR" >&2
 if [ "$VERBOSE" = yes ]; then
@@ -149,14 +161,15 @@ else
   (cd "$SRC" && cargo fetch --locked) >"$TMP/fetch.log" 2>&1 || true
   (cd "$SRC" && cargo build --locked --offline -p "$CLI_PKG") >"$TMP/build.log" 2>&1 || true
 fi
-BIN="$CARGO_TARGET_DIR/debug/$CLI_PKG"
+fi
+BIN="${CLI_BIN:-$CARGO_TARGET_DIR/debug/$CLI_PKG}"
 if ! grep -q "^ *Finished" "$TMP/build.log" || [ ! -x "$BIN" ]; then
   tail -20 "$TMP/build.log" >&2
   fail E_BUILD "check the cargo output above; pass --cli-package if the package was renamed at this rev, or install the rev's rust-version" "$CLI_PKG" "${SHA:0:12}"
 fi
 
 # Registry.
-if ! "$BIN" commands >"$TMP/raw.json" 2>"$TMP/commands.err"; then
+if ! (cd "$SRC" && "$BIN" commands) >"$TMP/raw.json" 2>"$TMP/commands.err"; then
   cat "$TMP/commands.err" >&2
   fail E_CLI_SHAPE "run $BIN commands by hand and inspect its output" "the CLI exited non-zero"
 fi
