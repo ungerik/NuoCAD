@@ -2,6 +2,9 @@
 // the full seam (revolve, loft, sweep, boolean, shell, draft, …) is authored with D3. No kernel
 // type leaks through this interface: a Body is opaque to everything above the kernel adapter.
 
+/** Lengths and rectangle sides below this are refused at every layer: OCCT never returns on an extrusion of ~1e-162 mm. */
+export const MIN_LENGTH_MM = 1e-6;
+
 export type Vec3 = readonly [number, number, number];
 export type Vec2 = readonly [number, number];
 

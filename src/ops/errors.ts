@@ -30,16 +30,44 @@ export type ErrorCode =
 export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorBase };
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+
+/** JSON text of a value for an error message, at most SHOW_CHARS long; a value JSON cannot hold (BigInt, a cycle)
+ *  is named, never thrown. A refusal never repeats a large input back. */
+const SHOW_CHARS = 200;
+function show(v: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(v) ?? String(v);
+  } catch {
+    return `(${typeof v === "bigint" ? "BigInt" : "not serialisable"})`;
+  }
+  return clip(text);
+}
+
+function clip(text: string): string {
+  return text.length > SHOW_CHARS ? `${text.slice(0, SHOW_CHARS)}… (${text.length} characters)` : text;
+}
+
+/** What an error's context keeps of an input: the value when its JSON is short, else the clipped text. */
+function preview(v: unknown): unknown {
+  try {
+    const text = JSON.stringify(v);
+    if (text !== undefined && text.length <= SHOW_CHARS) return v;
+  } catch {
+    /* named by show() */
+  }
+  return show(v);
+}
 export const fail = (error: ErrorBase): Result<never> => ({ ok: false, error });
 
 export function unknownCommand(id: string, nearest: string | null): ErrorBase {
   return {
     code: "UnknownCommand",
-    what: `no command ${id}`,
+    what: `no command ${show(id)}`,
     ...(nearest ? { fix: `did you mean ${nearest}?` } : {}),
     recovery: "call list_commands and use an id from it",
     sideEffects: "none",
-    context: { id, nearest },
+    context: { id: preview(id), nearest },
   };
 }
 
@@ -54,46 +82,38 @@ export function disabled(id: string, precondition: string, satisfiedBy: string):
   };
 }
 
-export function badParams(id: string, pointer: string, expected: string, got: unknown): ErrorBase {
+export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
+  const pointer = clip(path); // an unknown key is part of the pointer
   return {
     code: "BadParams",
-    what: `${id}: ${pointer} must be ${expected}, got ${JSON.stringify(got)}`,
+    what: `${id}: ${pointer} must be ${expected}, got ${show(got)}`,
     fix: `set ${pointer} to ${expected}`,
     recovery: "fix the arguments and retry; nothing was changed",
     sideEffects: "none",
-    context: { id, pointer, expected, got },
+    context: { id, pointer, expected, got: preview(got) },
   };
 }
 
-export function conflict(expectedRevision: number, currentRevision: number, changelog: readonly unknown[]): ErrorBase {
+/** `changelog` holds the latest entries since expectedRevision; `omitted` counts the older ones left out. */
+export function conflict(expectedRevision: number, currentRevision: number, changelog: readonly unknown[], omitted = 0): ErrorBase {
   return {
     code: "Conflict",
     what: `expected_revision ${expectedRevision} is stale; the document is at revision ${currentRevision}`,
     recovery: "re-read with get_state, then retry once with the current revision",
     sideEffects: "none",
-    context: { expectedRevision, currentRevision, changelog },
+    context: { expectedRevision, currentRevision, changelog, ...(omitted ? { omitted } : {}) },
   };
 }
 
-export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[]): ErrorBase {
+/** `noun` names what the candidates are: the roles a step exposes (default), or the sketches a reference may name. */
+export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" = "roles"): ErrorBase {
   return {
     code: "UnresolvedReference",
-    what: `${JSON.stringify(ref)} does not name an entity of step ${step}`,
-    fix: candidates.length ? `use one of the roles ${candidates.join(", ")}` : "the step exposes no entities",
+    what: noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : `${show(ref)} names no sketch on the path that built`,
+    fix: candidates.length ? `use one of the ${noun} ${candidates.join(", ")}` : noun === "roles" ? "the step exposes no entities" : "create and finish a sketch first",
     recovery: "pick a reference from get_state and retry; nothing was changed",
     sideEffects: "none",
-    context: { ref, step, candidates },
-  };
-}
-
-export function kernelFailed(operation: string, inputSummary: string, detail: string, traceId: string): ErrorBase {
-  return {
-    code: "KernelFailed",
-    what: `${operation} failed in the kernel: ${detail}`,
-    recovery: "change the parameters (smaller radius, non-degenerate profile) and retry; nothing was committed",
-    sideEffects: "none",
-    context: { operation, inputSummary, detail },
-    traceId,
+    context: { ref: preview(ref), step: clip(step), candidates },
   };
 }
 
@@ -104,16 +124,5 @@ export function evaluationFailed(stepId: string, command: string, detail: string
     recovery: "the entry landed; amend the step's parameters or retract the step; downstream steps are skipped until then",
     sideEffects: "committed",
     context: { stepId, command, detail },
-  };
-}
-
-export function internal(correlationId: string, detail: string): ErrorBase {
-  return {
-    code: "Internal",
-    what: `internal error ${correlationId}: ${detail}`,
-    recovery: "reconcile with get_operation(operationId) before retrying",
-    sideEffects: "unknown",
-    context: { correlationId, detail },
-    traceId: correlationId,
   };
 }

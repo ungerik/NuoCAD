@@ -1,20 +1,22 @@
 // ReplicadKernel: the GeometryKernel seam over replicad / OCCT (WASM). This is the only file that
 // imports replicad. Kernel exceptions (WebAssembly.Exception from OCCT) are caught here and turned
 // into KernelFailure with the OCCT message; the instance stays usable afterwards (measured in the
-// pilot: a 50 mm fillet on a 10 mm box throws StdFail_NotDone and the next build succeeds).
+// pilot: a 50 mm fillet on a 10 mm box throws StdFail_NotDone and the next build succeeds). A
+// WebAssembly trap is different: it latches the adapter, and every later build is refused.
 
 import opencascade from "replicad-opencascadejs";
 import {
   draw,
+  EdgeFinder,
   measureArea,
   measureShapeVolumeProperties,
-  measureVolume,
   Plane,
   setOC,
   type Shape3D,
 } from "replicad";
 import {
   KernelFailure,
+  MIN_LENGTH_MM,
   type Body,
   type EdgeInfo,
   type Extent,
@@ -64,7 +66,16 @@ function tuple(v: { x: number; y: number; z: number } | readonly number[]): Vec3
   return [o.x, o.y, o.z];
 }
 
+/** Set by the first WebAssembly trap: the module's heap may be corrupt, so no later build may use it. */
+let trapped: string | null = null;
+
+function refuseIfTrapped(operation: string): void {
+  if (trapped) throw new KernelFailure(operation, `the OCCT module trapped earlier (${trapped}); restart the process before building again`, "module state");
+}
+
 function explain(operation: string, e: unknown, input: string): KernelFailure {
+  // A trap (call_indirect mismatch, out-of-bounds access) is not an OCCT exception: the instance is suspect from here on.
+  if (e instanceof WebAssembly.RuntimeError) trapped = e.message;
   let detail = e instanceof Error ? e.message : String(e);
   try {
     const msg = oc?.getExceptionMessage?.(e);
@@ -77,6 +88,7 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
 
 export class ReplicadKernel implements GeometryKernel {
   extrude(profile: PolylineProfile, frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    refuseIfTrapped("extrude");
     const n = profile.points.length;
     if (n < 3) throw new KernelFailure("extrude", "profile needs at least three points", `${n} points`);
     // Distance along the normal to start from, and the length to extrude: the plane carries the offset.
@@ -84,12 +96,15 @@ export class ReplicadKernel implements GeometryKernel {
     let length = extent.distance;
     if (extent.type === "symmetric") start = -extent.distance, length = 2 * extent.distance;
     else if (extent.direction === "negative") start = -extent.distance;
-    if (!(length > 0)) throw new KernelFailure("extrude", "extent must be positive", JSON.stringify(extent));
+    if (!(length >= MIN_LENGTH_MM)) throw new KernelFailure("extrude", `extent must be at least ${MIN_LENGTH_MM} mm`, JSON.stringify(extent));
     const origin = add(frame.origin, frame.normal, start);
-    const plane = new Plane(origin as unknown as [number, number, number], [...frame.xDir], [...frame.normal]);
-    // replicad's Plane derives yDir = normal × xDir; our frames are right-handed with the same rule.
+    // OCCT does not return on an infinite extrusion (2 × 1e308 overflows): refuse before it is called.
+    if (![length, ...origin, ...profile.points.flat()].every(Number.isFinite)) throw new KernelFailure("extrude", "extent, origin and profile must be finite", JSON.stringify(extent));
     let shape: Shape3D;
     try {
+      // replicad's Plane allocates OCCT objects, so it is built inside the trap handling; it derives
+      // yDir = normal × xDir, and our frames are right-handed with the same rule.
+      const plane = new Plane(origin as unknown as [number, number, number], [...frame.xDir], [...frame.normal]);
       let pen = draw().movePointerTo([profile.points[0]![0], profile.points[0]![1]]);
       for (let i = 1; i < n; i++) pen = pen.lineTo([profile.points[i]![0], profile.points[i]![1]]);
       // replicad types the extrusion as any shape; a closed profile extruded is a solid.
@@ -98,10 +113,21 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("extrude", e, `${n}-point profile, extent ${JSON.stringify(extent)}`);
     }
     const body: ReplicadBody = { __brand: "Body", shape };
-    return { body, topology: this.extrudeTopology(shape, profile, frame, origin, length) };
+    let topology: Topology;
+    try {
+      topology = this.extrudeTopology(shape, profile, frame, origin, length);
+    } catch (e) {
+      throw explain("extrude", e, `topology of a ${n}-point profile extrusion`);
+    }
+    // A profile below OCCT's tolerance collapses: fewer faces than walls + caps, or one role on two faces.
+    const roles = topology.faces.map((f) => f.role);
+    if (roles.length !== n + 2 || new Set(roles).size !== roles.length) {
+      throw new KernelFailure("extrude", `the extrusion has faces [${roles.join(", ")}], not ${n} walls and two caps (a profile side below tolerance?)`, `${n}-point profile`);
+    }
+    return { body, topology };
   }
 
-  /** Roles: `top` is the cap at the far end of the extrusion, `bottom` the cap on the start plane,
+  /** Roles: `top` is the cap whose outward normal is +frame.normal, `bottom` the cap facing -frame.normal,
    *  `side:<curveId>` the wall grown from that profile segment. Edges: `<roleA>|<roleB>` of the two faces
    *  that share them, roles sorted. Upstream's `start|top|bottom` cap rule is recorded as an open point in
    *  the guide (§6); the pilot uses two cap roles. */
@@ -145,9 +171,16 @@ export class ReplicadKernel implements GeometryKernel {
   }
 
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body {
+    refuseIfTrapped("fillet");
     const { shape } = body as ReplicadBody;
-    if (!(radius > 0)) throw new KernelFailure("fillet", "radius must be positive", `radius ${radius}`);
+    if (!(radius >= MIN_LENGTH_MM) || !Number.isFinite(radius)) throw new KernelFailure("fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, `radius ${radius}`);
     try {
+      // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a
+      // silent drop would build a different part than the one asked for.
+      if (edgeMidpoints !== "all") {
+        const missing = edgeMidpoints.findIndex((m) => new EdgeFinder().containsPoint([...m]).find(shape as never).length === 0);
+        if (missing >= 0) throw new KernelFailure("fillet", `reference ${missing + 1} of ${edgeMidpoints.length} names an edge the body no longer has (rounded by an earlier fillet?)`, `edge at ${JSON.stringify(edgeMidpoints[missing])}`);
+      }
       const filtered =
         edgeMidpoints === "all"
           ? shape.fillet(radius)
@@ -156,29 +189,41 @@ export class ReplicadKernel implements GeometryKernel {
       const result: ReplicadBody = { __brand: "Body", shape: filtered as unknown as Shape3D };
       return result;
     } catch (e) {
+      if (e instanceof KernelFailure) throw e;
       throw explain("fillet", e, `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`);
     }
   }
 
+  // Measuring and reading topology run OCCT code too: a trap there latches like one in a build.
   measure(body: Body): Measures {
+    refuseIfTrapped("measure");
     const { shape } = body as ReplicadBody;
-    const props = measureShapeVolumeProperties(shape);
-    const [min, max] = shape.boundingBox.bounds;
-    return {
-      volume_mm3: measureVolume(shape),
-      area_mm2: measureArea(shape),
-      center_of_mass: [...props.centerOfMass] as unknown as Vec3,
-      bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
-      faces: shape.faces.length,
-      edges: shape.edges.length,
-    };
+    try {
+      const props = measureShapeVolumeProperties(shape);
+      const [min, max] = shape.boundingBox.bounds;
+      return {
+        volume_mm3: props.volume,
+        area_mm2: measureArea(shape),
+        center_of_mass: [...props.centerOfMass] as unknown as Vec3,
+        bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
+        faces: shape.faces.length,
+        edges: shape.edges.length,
+      };
+    } catch (e) {
+      throw explain("measure", e, "body measures");
+    }
   }
 
   topology(body: Body): Topology {
+    refuseIfTrapped("topology");
     const { shape } = body as ReplicadBody;
-    return {
-      faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })),
-      edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.boundingBox.center) })),
-    };
+    try {
+      return {
+        faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })),
+        edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.boundingBox.center) })),
+      };
+    } catch (e) {
+      throw explain("topology", e, "body topology");
+    }
   }
 }

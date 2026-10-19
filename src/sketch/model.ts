@@ -30,7 +30,7 @@ export type ConstraintKind =
 export interface SketchConstraint {
   readonly id: string;
   readonly kind: ConstraintKind;
-  /** A dimension is a value-carrying constraint (upstream: `is_dimension = value().is_some()`). */
+  /** A reference (non-driving) constraint: sent to the solver with `driving: false`. */
   readonly driven: boolean;
 }
 
@@ -52,8 +52,9 @@ export function emptySketch(): SketchModel {
   return { points: [], curves: [], constraints: [], counters: { p: 0, l: 0, c: 0, d: 0 } };
 }
 
-export function isDimension(c: SketchConstraint): boolean {
-  return c.kind.kind === "distance";
+/** A dimension is a value-carrying constraint (upstream: `is_dimension = value().is_some()`). */
+export function isDimension(kind: ConstraintKind): boolean {
+  return kind.kind === "distance";
 }
 
 function mint(m: SketchModel, kind: "p" | "l" | "c" | "d"): string {
@@ -74,8 +75,7 @@ export function addLine(m: SketchModel, start: string, end: string, construction
 }
 
 export function addConstraint(m: SketchModel, kind: ConstraintKind, driven = false): SketchConstraint {
-  const isDim = kind.kind === "distance";
-  const c: SketchConstraint = { id: mint(m, isDim ? "d" : "c"), kind, driven };
+  const c: SketchConstraint = { id: mint(m, isDimension(kind) ? "d" : "c"), kind, driven };
   m.constraints.push(c);
   return c;
 }
@@ -104,7 +104,8 @@ export function pointById(m: SketchModel, id: string): SketchPoint {
   return p;
 }
 
-/** The single closed loop of a pilot sketch: every non-construction line, chained start→end. */
+/** The single closed loop of a pilot sketch: every non-construction line, chained start→end. A sketch with
+ *  more than one loop is refused (the pilot extrudes one profile; holes and multi-profile sketches are not ported). */
 export function closedLoop(m: SketchModel): { points: Vec2[]; curveIds: string[] } {
   const lines = m.curves.filter((c) => !c.construction);
   if (lines.length < 3) throw new RangeError(`profile needs at least three curves, has ${lines.length}`);
@@ -112,22 +113,16 @@ export function closedLoop(m: SketchModel): { points: Vec2[]; curveIds: string[]
   const first = lines[0]!;
   const points: Vec2[] = [], curveIds: string[] = [];
   let cur = first;
-  for (let i = 0; i < lines.length; i++) {
+  do {
     points.push(pointById(m, cur.start).pos);
     curveIds.push(cur.id);
     const next = byStart.get(cur.end);
     if (!next) throw new RangeError(`profile is open at ${cur.id}.end`);
     cur = next;
+    if (curveIds.length > lines.length) throw new RangeError("profile does not close");
+  } while (cur !== first);
+  if (curveIds.length !== lines.length) {
+    throw new RangeError(`sketch has ${lines.length} curves but the loop through ${first.id} uses ${curveIds.length}: the pilot extrudes a sketch with exactly one closed loop`);
   }
-  if (cur !== first) throw new RangeError("profile does not close");
   return { points, curveIds };
-}
-
-export function cloneSketch(m: SketchModel): SketchModel {
-  return {
-    points: m.points.map((p) => ({ ...p, pos: [p.pos[0], p.pos[1]] })),
-    curves: m.curves.map((c) => ({ ...c })),
-    constraints: m.constraints.map((c) => ({ ...c })),
-    counters: { ...m.counters },
-  };
 }

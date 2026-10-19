@@ -34,7 +34,6 @@ export interface FoldedStep {
   readonly command: string;
   readonly params: Record<string, unknown>;
   readonly intent: string;
-  readonly entryIndex: number;
 }
 
 export interface Folded {
@@ -49,6 +48,7 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
 
 export class DocumentLog {
   private readonly entries: LogEntry[] = [];
+  private readonly byOperation = new Map<string, LogEntry>();
   private _head = -1;
   private _revision = 0;
 
@@ -58,14 +58,13 @@ export class DocumentLog {
   get head(): number {
     return this._head;
   }
-  get length(): number {
-    return this.entries.length;
-  }
-  at(index: number): LogEntry | undefined {
-    return this.entries[index];
-  }
   all(): readonly LogEntry[] {
     return this.entries;
+  }
+
+  /** The entry an operationId committed, kept as long as the log (the committed results are not). */
+  findOperation(operationId: string): LogEntry | undefined {
+    return this.byOperation.get(operationId);
   }
 
   /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. */
@@ -73,6 +72,7 @@ export class DocumentLog {
     const index = this.entries.length;
     const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
     this.entries.push(record);
+    this.byOperation.set(entry.operationId, record);
     this._revision = record.revision;
     this._head = entry.kind === "head" ? entry.to : index;
     return record;
@@ -101,10 +101,6 @@ export class DocumentLog {
     return this.entries.filter((e) => e.revision > revision);
   }
 
-  findOperation(operationId: string): LogEntry | undefined {
-    return this.entries.find((e) => e.entry.operationId === operationId);
-  }
-
   fold(): Folded {
     const steps: FoldedStep[] = [];
     const byStep = new Map<string, number>();
@@ -115,13 +111,17 @@ export class DocumentLog {
       switch (e.kind) {
         case "op":
           byStep.set(e.stepId, steps.length);
-          steps.push({ stepId: e.stepId, command: e.command, params: { ...e.params }, intent: e.intent, entryIndex: rec.index });
+          // A JSON copy: what replay and its results hand out never aliases the log.
+          steps.push({ stepId: e.stepId, command: e.command, params: JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>, intent: e.intent });
           break;
         case "amend": {
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
             const s = steps[i]!;
-            steps[i] = { ...s, params: { ...s.params, ...e.params } };
+            // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
+            const params: Record<string, unknown> = { ...s.params, ...(JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>) };
+            for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
+            steps[i] = { ...s, params };
           }
           break;
         }

@@ -2,7 +2,7 @@
 // LGPL, loaded as a module; accepted by docs/design.md). Gate decision uc2b: this is the first solver;
 // solidcraft's LM solver is ported later as a second one.
 
-import { GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
+import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import type { SketchModel } from "./model.js";
 import type { SketchSolver, SolveReport } from "./solver.js";
 
@@ -43,6 +43,7 @@ export class PlanegcsSolver implements SketchSolver {
     }
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
+    gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford
     try {
       gcs.push_primitives_and_params(prims as never);
       const status = gcs.solve();

@@ -1,0 +1,60 @@
+// Shared test helpers for the pilot slice: the kernel and solver (loaded once per test file), the Meta triad,
+// Result unwrapping, refusals, tolerant comparison, and the sketch → rectangle → finish → extrude box.
+
+import { beforeAll, expect } from "vitest";
+import { initReplicadKernel } from "../src/kernel/replicad.js";
+import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
+import type { Meta, OpResult, PilotCadOps } from "../src/ops/cadops.js";
+import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
+
+export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
+export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
+
+beforeAll(async () => {
+  kernel = await initReplicadKernel();
+  solver = await initPlanegcsSolver();
+});
+
+let opCounter = 0;
+/** Meta at the document's current revision with a fresh operationId. */
+export function meta(ops: PilotCadOps, intent: string): Meta {
+  return { intent, expected_revision: ops.getState().revision, operationId: `op-${++opCounter}` };
+}
+
+export function must<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}\n${r.error.recovery}`);
+  return r.value;
+}
+
+/** The refusal of a failed Result: the expected code and nothing committed; throws when the call succeeded. */
+export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
+  if (r.ok) throw new Error(`expected a ${code} refusal, got a committed result at revision ${(r.value as { revision?: number }).revision}`);
+  expect(r.error.code).toBe(code);
+  expect(r.error.sideEffects).toBe("none");
+  return r.error;
+}
+
+export function expectClose(actual: readonly number[] | number, expected: readonly number[] | number, tol = 1e-6) {
+  const a = Array.isArray(actual) ? actual : [actual as number];
+  const e = Array.isArray(expected) ? expected : [expected as number];
+  a.forEach((x, i) => expect(Math.abs(x - e[i]!)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(e[i]!))));
+}
+
+export interface BoxOptions {
+  plane?: unknown;
+  p0?: [number, number];
+  p1?: [number, number];
+  distance?: number;
+  extent?: "symmetric";
+  direction?: "positive" | "negative";
+  name?: string;
+}
+
+/** A rectangle on a plane (default XY, 40 × 30 from the origin) extruded `distance` (default 20 mm) into a body (default "Box"). */
+export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; rect: OpResult; extrude: OpResult } {
+  const sketch = must(ops.sketch.create({ plane: o.plane ?? "XY" }, meta(ops, "a sketch")));
+  const rect = must(ops.sketch.rectangleTwoPoint({ p0: o.p0 ?? [0, 0], p1: o.p1 ?? [40, 30] }, meta(ops, "the outline")));
+  must(ops.sketch.finish({}, meta(ops, "done sketching")));
+  const extrude = must(ops.solid.extrude({ distance: o.distance ?? 20, ...(o.extent ? { extent: o.extent } : {}), ...(o.direction ? { direction: o.direction } : {}), name: o.name ?? "Box" }, meta(ops, "thickness")));
+  return { sketch, rect, extrude };
+}

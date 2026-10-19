@@ -3,11 +3,9 @@
 // are expressed as sketch.rectangle.two_point. The scenario tests are the reduced §6.15 acceptance
 // scenario the gate asked for before the full contract is written.
 
-import { beforeAll, describe, expect, it } from "vitest";
-import { initReplicadKernel } from "../src/kernel/replicad.js";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { PilotCadOps, type Meta, type OpResult } from "../src/ops/cadops.js";
-import type { Result } from "../src/ops/errors.js";
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { box, expectClose, kernel, meta, must, solver } from "./support.js";
 
 const ORACLE = {
   "01-box": { source: "analytic", volume_mm3: 24000.0, area_mm2: 5200.0, center_of_mass: [20, 15, 10], bbox: { min: [0, 0, 0], max: [40, 30, 20] }, faces: 6 },
@@ -15,39 +13,10 @@ const ORACLE = {
   "07-fillet-all-edges": { source: "analytic", volume_mm3: 23340.84937505542, area_mm2: 4726.265361880023, center_of_mass: [20, 15, 10], bbox: { min: [0, 0, 0], max: [40, 30, 20] }, faces: 26 },
 } as const;
 
-let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
-let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
-
-beforeAll(async () => {
-  kernel = await initReplicadKernel();
-  solver = await initPlanegcsSolver();
-});
-
-let opCounter = 0;
-function meta(ops: PilotCadOps, intent: string): Meta {
-  return { intent, expected_revision: ops.getState().revision, operationId: `op-${++opCounter}` };
-}
-function must<T>(r: Result<T>): T {
-  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}\n${r.error.recovery}`);
-  return r.value;
-}
-function expectClose(actual: readonly number[] | number, expected: readonly number[] | number, tol = 1e-6) {
-  const a = Array.isArray(actual) ? actual : [actual as number];
-  const e = Array.isArray(expected) ? expected : [expected as number];
-  a.forEach((x, i) => expect(Math.abs(x - e[i]!)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(e[i]!))));
-}
-function box(ops: PilotCadOps, plane: string, p0: [number, number], p1: [number, number], distance: number, extent?: "symmetric"): { sketch: OpResult; extrude: OpResult } {
-  const sketch = must(ops.sketch.create({ plane }, meta(ops, `sketch on ${plane}`)));
-  must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "the plate outline")));
-  must(ops.sketch.finish({}, meta(ops, "done sketching")));
-  const extrude = must(ops.solid.extrude({ distance, ...(extent ? { extent } : {}), name: "Box" }, meta(ops, "give it thickness")));
-  return { sketch, extrude };
-}
-
 describe("oracle cases through the pilot slice", () => {
   it("01-box: 40 x 30 rectangle on XY extruded 20 mm", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const { extrude } = box(ops, "XY", [0, 0], [40, 30], 20);
+    const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     expect(extrude.evaluation.status).toBe("ok");
     expect(extrude.created_bodies).toEqual(["Box"]);
     expect(extrude.faces!.map((f) => f.role).sort()).toEqual(["bottom", "side:l1", "side:l2", "side:l3", "side:l4", "top"]);
@@ -61,7 +30,7 @@ describe("oracle cases through the pilot slice", () => {
 
   it("06-symmetric-extrude: rectangle on XZ extruded ±15 along Y", () => {
     const ops = new PilotCadOps(kernel, solver);
-    box(ops, "XZ", [-25, -10], [25, 10], 15, "symmetric");
+    box(ops, { plane: "XZ", p0: [-25, -10], p1: [25, 10], distance: 15, extent: "symmetric" });
     const m = must(ops.inspect.measure({})).bodies[0]!.measures;
     const e = ORACLE["06-symmetric-extrude"];
     expectClose(m.volume_mm3, e.volume_mm3); expectClose(m.area_mm2, e.area_mm2);
@@ -71,7 +40,7 @@ describe("oracle cases through the pilot slice", () => {
 
   it("07-fillet-all-edges: every edge of the box rounded r=3", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const { extrude } = box(ops, "XY", [0, 0], [40, 30], 20);
+    const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const fillet = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 3 }, meta(ops, "soften every edge")));
     expect(fillet.evaluation.status).toBe("ok");
     expect(fillet.changed_bodies).toEqual(["Box"]);
@@ -85,7 +54,7 @@ describe("oracle cases through the pilot slice", () => {
 describe("reduced §6.15 acceptance scenario", () => {
   it("a downstream edge reference by role, a parameter edit that replays, and a conflict repair", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const { sketch, extrude } = box(ops, "XY", [0, 0], [40, 30], 20);
+    const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     // (a) downstream edge reference: the four vertical edges, named by the two side faces they join
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     expect(extrude.edges!.map((e) => e.role)).toEqual(expect.arrayContaining(vertical));
@@ -96,7 +65,8 @@ describe("reduced §6.15 acceptance scenario", () => {
     expectClose(before.volume_mm3, 40 * 30 * 20 - (4 - Math.PI) * 25 * 20, 1e-9);
 
     // (b) a parameter edit that replays: widen the rectangle; the fillet's role bindings survive
-    const rectStep = ops.getState().steps.find((s) => s.command === "sketch.rectangle.two_point")!;
+    const before0 = ops.getState().steps;
+    const rectStep = before0.find((s) => s.command === "sketch.rectangle.two_point")!;
     const amended = must(ops.amend(rectStep.stepId, { p1: [50, 30] }, meta(ops, "make the plate 50 wide")));
     expect(amended.warnings).toEqual([]);
     const state1 = ops.getState();
@@ -105,7 +75,8 @@ describe("reduced §6.15 acceptance scenario", () => {
     const after = must(ops.inspect.measure({})).bodies[0]!.measures;
     expect(after.faces).toBe(10);
     expectClose(after.volume_mm3, 50 * 30 * 20 - (4 - Math.PI) * 25 * 20, 1e-9);
-    expect(sketch.feature).toBe(rectStep.stepId === sketch.feature ? sketch.feature : sketch.feature);
+    // an amend keeps every step id: the replay rebuilt the same steps, it did not mint new ones
+    expect(state1.steps.map((s) => s.stepId)).toEqual(before0.map((s) => s.stepId));
 
     // (c) a conflict repair: retract the extrude, the fillet's bindings are orphaned (loud, not guessed)
     const retracted = must(ops.retract(extrude.feature, meta(ops, "drop the first extrude")));
@@ -138,7 +109,7 @@ describe("reduced §6.15 acceptance scenario", () => {
 
   it("a committed evaluation failure lands, skips dependents, advances revision, and is repaired by amend", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const { extrude } = box(ops, "XY", [0, 0], [10, 10], 10);
+    const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [10, 10], distance: 10 });
     const rev = ops.getState().revision;
     const bad = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 50 }, meta(ops, "a fillet that cannot fit")));
     expect(bad.evaluation.status).toBe("failed");
@@ -166,13 +137,37 @@ describe("reduced §6.15 acceptance scenario", () => {
     const retry = must(ops.sketch.create({ plane: "XY" }, { intent: "start a sketch", expected_revision: 0, operationId: "same-op" }));
     expect(retry).toEqual(first);
     expect(ops.entries().length).toBe(1);
+    expect(ops.getState().activeSketch).toBe(first.feature); // the retry changed nothing, the committed sketch stays open
     expect(ops.getOperation("same-op")).toMatchObject({ status: "committed", revision: 1 });
     expect(ops.getOperation("never-sent")).toEqual({ status: "unknown" });
+
+    // Value: protects=a stale write is refused with the changelog of the entries since expected_revision, records
+    // nothing, and the same operationId commits after a re-read; fails_when=since() is called with the wrong revision,
+    // the changelog drops kind/intent, or a refusal is recorded as committed; why_new=the stale case above runs on an
+    // empty log, so its changelog is empty and never asserted; seam=none; no_claim=none beyond protects.
+    // Added by the /ship test coverage audit.
+    const doc = new PilotCadOps(kernel, solver);
+    must(doc.sketch.create({ plane: "XY" }, { intent: "start a sketch", expected_revision: 0, operationId: "create" }));
+    must(doc.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, { intent: "the plate outline", expected_revision: 1, operationId: "rect" }));
+    const late = doc.sketch.finish({}, { intent: "finish from a stale read", expected_revision: 0, operationId: "late" });
+    expect(late.ok).toBe(false);
+    if (!late.ok) {
+      expect(late.error.code).toBe("Conflict");
+      expect(late.error.sideEffects).toBe("none");
+      expect(late.error.context["changelog"]).toEqual([
+        { revision: 1, kind: "op", stepId: expect.any(String), command: "sketch.create", intent: "start a sketch" },
+        { revision: 2, kind: "op", stepId: expect.any(String), command: "sketch.rectangle.two_point", intent: "the plate outline" },
+      ]);
+    }
+    expect(doc.getOperation("late")).toEqual({ status: "unknown" });
+    const reread = must(doc.sketch.finish({}, { intent: "finish from a stale read", expected_revision: doc.getState().revision, operationId: "late" }));
+    expect(reread.revision).toBe(3);
+    expect(reread.evaluation.status).toBe("ok");
   });
 
   it("undo is a head entry: revision advances, head moves back, redo restores", () => {
     const ops = new PilotCadOps(kernel, solver);
-    const { extrude } = box(ops, "XY", [0, 0], [40, 30], 20);
+    const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 3 }, meta(ops, "round everything")));
     expect(ops.getState().bodies[0]!.measures.faces).toBe(26);
     const r = ops.getState().revision;
