@@ -1,0 +1,21 @@
+{
+  "sha": "f9342aa8b6346716f67b43a993e9026d3084142e",
+  "rev": "f9342aa8",
+  "extractorVersion": 1,
+  "extractedAt": "2026-10-19T05:39:02Z",
+  "cliPackage": "solidcraft-cli",
+  "rustVersion": "1.95",
+  "commandCount": 396,
+  "plannedCount": 1,
+  "sourceNullCount": 0,
+  "featureCount": 71,
+  "featuresFile": "crates/doc/src/document.rs",
+  "featuresMd": "docs/features.md",
+  "featuresMdRows": 396,
+  "sources": {
+    "crates/doc/src/document.rs": "ff610373223ddf2bd44b82b56458586b8bb80f054f8bbee5bf8847e3a07f4375",
+    "Cargo.toml": "dafd4ce56158054deecb3a11b1b0f6f39eb8918867af1900f39064af95a9d940",
+    "Cargo.lock": "badc65b4491c41c123c2ea620138f7cf68995ccf3de5565afe9db325bfd50a29",
+    "solidcraft-cli commands": "5189c134e90b59f65c637d871e6a3f0e55218c73f40fd9bc87644cd5a5f28095"
+  }
+}

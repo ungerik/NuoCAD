@@ -1,0 +1,25 @@
+# NuoCAD
+
+A repository of components that AI agents use for CAD workflows: a TypeScript CAD interface whose
+every method is also an MCP tool, an append-only design log with the author's intent on every
+step, and a library of engineering knowledge. Today it holds the design doc and the porting guide
+under which solidcraft's basic CAD vocabulary is ported, repeatedly, as upstream moves.
+
+Start with `docs/solidcraft-porting-guide.md` §0 (the first ten minutes), then `docs/cad-api.md`
+(the interface and its MCP mapping), then `docs/solidcraft-port-ledger.md` (what is ported and
+at which upstream commit). The investigation behind them is `docs/solidcraft-investigation.md`;
+the product design is `docs/design.md`.
+
+```sh
+bun install --frozen-lockfile   # pinned tsc, ajv, tsx and the Anthropic SDK
+bun run check                   # type-checks spec/cad-api.ts and spec/examples/plate.ts
+scripts/test.sh                 # the doc and script checks (no cargo, no network)
+```
+
+Supported tool versions: bash ≥ 3.2 (macOS's works; no `mapfile`, no associative arrays),
+git ≥ 2.40, jq ≥ 1.7, bun ≥ 1.3, python3 ≥ 3.11 (for `scripts/lib/parse_feature_kinds.py`).
+cargo and rustup are needed only by `scripts/solidcraft-extract.sh` and the sync script's
+upstream build, which read the pinned revision's `rust-version` and name the `rustup` command to
+run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
+
+Licence: MIT (`LICENSE`); upstream notices in `NOTICE`; adapted files in `ATTRIBUTION.md`.
