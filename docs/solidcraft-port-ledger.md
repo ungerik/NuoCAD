@@ -28,6 +28,9 @@ Included ids: 114; prefix rules: `sketch.constraint.`, `sketch.chamfer.`, `sketc
 - `docs/mcp.md`
 - `docs/control-protocol.md`
 - `docs/book/src/dev/naming.md`
+- `crates/ui-egui/src`
+- `assets/styles/ui`
+- `assets/icons/ui/design`
 
 ## Renames
 

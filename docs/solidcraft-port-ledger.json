@@ -212,7 +212,10 @@
     "docs/features.md",
     "docs/mcp.md",
     "docs/control-protocol.md",
-    "docs/book/src/dev/naming.md"
+    "docs/book/src/dev/naming.md",
+    "crates/ui-egui/src",
+    "assets/styles/ui",
+    "assets/icons/ui/design"
   ],
   "renames": {},
   "pending": [],

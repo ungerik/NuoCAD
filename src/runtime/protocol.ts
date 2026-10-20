@@ -1,0 +1,94 @@
+// The UI runtime's message protocol (docs/design.md "shared UI runtime": a transport-agnostic op registry). The UI
+// sends requests; the runtime owns the document, the kernel and the solver and answers with values. A Web Worker
+// carries the messages in the browser; tests call CadRuntime directly.
+
+import type { EntityRef, ResolutionChoice } from "../log/document.js";
+import type { BodyMesh, Measures } from "../kernel/types.js";
+import type { OpResult, SketchView, State } from "../ops/cadops.js";
+import type { ErrorBase } from "../ops/errors.js";
+
+/** One mutation, named as the CadOps method it calls. `intent` is required (design.md: every mutation carries it). */
+export type OpCall =
+  | { readonly op: "sketch.create"; readonly params: { plane: unknown; name?: string } }
+  | { readonly op: "sketch.rectangle.two_point"; readonly params: { p0: [number, number]; p1: [number, number]; sketch?: string } }
+  | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
+  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string } }
+  | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
+  | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
+  | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }
+  | { readonly op: "retract"; readonly stepId: string }
+  | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }
+  | { readonly op: "undo" }
+  | { readonly op: "redo" };
+
+export interface Mutation {
+  readonly call: OpCall;
+  readonly intent: string;
+  /** The revision the UI last saw: a stale write is a Conflict, as for any writer. */
+  readonly expectedRevision: number;
+}
+
+/** What a viewport pick on face or edge `k` of a body's mesh refers to, as a fillet or a later command takes it. */
+export interface PickRef {
+  readonly ref: EntityRef | null;
+  /** Shown in the dialog's selection chip and the status bar ("Body1 · edge 3"). */
+  readonly label: string;
+}
+
+/** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */
+export interface BodyView {
+  readonly name: string;
+  readonly step: string;
+  readonly meshId: string;
+  readonly faces: readonly PickRef[];
+  readonly edges: readonly PickRef[];
+}
+
+/** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */
+export interface StepParams {
+  readonly stepId: string;
+  readonly command: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly intent: string;
+  readonly retracted: boolean;
+}
+
+export interface Snapshot {
+  readonly state: State;
+  readonly steps: readonly StepParams[];
+  readonly sketches: readonly SketchView[];
+  readonly bodies: readonly BodyView[];
+  /** Meshes the client does not have yet, by id. */
+  readonly meshes: Readonly<Record<string, BodyMesh>>;
+}
+
+export interface PreviewSnapshot {
+  readonly result: OpResult;
+  readonly sketches: readonly SketchView[];
+  readonly bodies: readonly BodyView[];
+  readonly meshes: Readonly<Record<string, BodyMesh>>;
+}
+
+export type Request =
+  | { readonly kind: "snapshot" }
+  | { readonly kind: "mutate"; readonly mutation: Mutation }
+  | { readonly kind: "preview"; readonly call: OpCall }
+  | { readonly kind: "measure"; readonly body?: string };
+
+export type Response =
+  | { readonly kind: "snapshot"; readonly snapshot: Snapshot }
+  | { readonly kind: "mutated"; readonly ok: true; readonly result: OpResult; readonly snapshot: Snapshot }
+  | { readonly kind: "mutated"; readonly ok: false; readonly error: ErrorBase; readonly snapshot: Snapshot }
+  | { readonly kind: "preview"; readonly ok: true; readonly preview: PreviewSnapshot }
+  | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
+  | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase };
+
+/** Worker envelope: a request id so concurrent calls resolve to their own answers. */
+export interface Envelope<T> {
+  readonly id: number;
+  readonly body: T;
+}
+
+/** The worker's first message: ready, or why the WASM modules did not load. */
+export type Hello = { readonly kind: "ready" } | { readonly kind: "failed"; readonly error: string };

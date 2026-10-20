@@ -126,3 +126,16 @@ export function evaluationFailed(stepId: string, command: string, detail: string
     context: { stepId, command, detail },
   };
 }
+
+/** A defect, not a refusal: whether the call landed is unknown, so the caller reconciles before retrying. */
+export function internal(detail: string): ErrorBase {
+  const traceId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return {
+    code: "Internal",
+    what: `internal error: ${clip(detail)}`,
+    recovery: "re-read the state with get_state and reconcile by operationId (get_operation) before retrying",
+    sideEffects: "unknown",
+    context: { detail: clip(detail) },
+    traceId,
+  };
+}

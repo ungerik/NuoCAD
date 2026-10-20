@@ -179,7 +179,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `engine/cmd/*` (396 command specs) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
-| `ui-egui` (egui front end) | 97.7k | React UI written from the **UX command map** (§11) | no egui code is read; the registry's `tab`/`panel`/`shortcut`/`label` and the interaction patterns are the map |
+| `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
 | `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
 | tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
 | `skills/` | – | re-authored Agent Skills against NuoCAD's tools (§12) | discipline kept, text rewritten |
@@ -452,7 +452,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 ## 11. UX command map
 
-The React UI is written from this map, never from egui code. **The registry columns** (`label`,
+The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. After a pin move, `bun scripts/gen-ui-assets.ts --repo <solidcraft>` re-vendors the icons and regenerates the toolbar's command list. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
 `generated/solidcraft-command-map.md` (396 rows; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the pin: SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
@@ -827,7 +827,7 @@ as an implementation commitment.
 | Milestone | Units (ledger rows) | Done when |
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
-| 1. Sketch by hand | the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10) | the 8 sketch-focused oracle cases pass; DOF and redundancy reported; a person draws a dimensioned profile in the React sketcher |
+| 1. Sketch by hand | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10) | the 8 sketch-focused oracle cases pass; DOF and redundancy reported; a person draws a dimensioned profile in the React sketcher |
 | 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |

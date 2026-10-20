@@ -39,11 +39,12 @@ const EPS = 1e-6;
 let ocReady: Promise<void> | null = null;
 let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
 
-/** Loads the OCCT module once per process (≈80 ms in bun for the 23 MB wasm, measured 2026-10-19). */
-export async function initReplicadKernel(): Promise<ReplicadKernel> {
+/** Loads the OCCT module once per process (≈80 ms in bun for the 23 MB wasm, measured 2026-10-19). A browser
+ *  bundle passes `locateFile` with the wasm URL its bundler emitted. */
+export async function initReplicadKernel(options?: { locateFile?: (file: string) => string }): Promise<ReplicadKernel> {
   if (!ocReady) {
     ocReady = (async () => {
-      const instance = await opencascade();
+      const instance = await (options ? opencascade(options as never) : opencascade());
       setOC(instance);
       oc = instance as typeof oc;
     })();

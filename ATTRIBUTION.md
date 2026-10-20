@@ -23,6 +23,12 @@ Pin and per-unit commits are in `docs/solidcraft-port-ledger.json`.
 | `docs/generated/solidcraft-command-map.md`, `docs/generated/solidcraft-features.md` | rendered from the two files above | `e9b1a077d7e33420791791c651f2e293962a2da1` | same | generated |
 | `tests/pilot.test.ts` (`ORACLE` constant) | `tests/oracle/01-box/expected.json`, `tests/oracle/06-symmetric-extrude/expected.json`, `tests/oracle/07-fillet-all-edges/expected.json` | `f9342aa8b6346716f67b43a993e9026d3084142e` | analytic expected values (volume, area, centre of mass, bbox, face count) | data; `source: analytic` kept in the ledger notes |
 
+| `src/ui/assets/icons/svg/**` (271 files), `src/ui/assets/icons/palette.toml`, `src/ui/assets/icons/aliases.toml` | `assets/icons/ui/design/` | `e9b1a077d7e33420791791c651f2e293962a2da1` | icon masters, colour roles, aliases (SolidCraft's original artwork) | vendored unmodified by `scripts/gen-ui-assets.ts`; provenance in `src/ui/assets/icons/SOURCE.md` |
+| `src/ui/generated/command-icons.json`, `src/ui/generated/commands.json` | the `.icon()` of each `CommandSpec` in `crates/engine/src/cmd/*`; `docs/generated/solidcraft-commands.json` | `e9b1a077d7e33420791791c651f2e293962a2da1` | command → icon id; in-scope commands in registry (toolbar) order | generated; data |
+| `src/ui/theme.ts`, `src/ui/icons/render.ts` | `assets/styles/ui/palettes.rs`, `assets/icons/ui/design/palette.toml` | `e9b1a077d7e33420791791c651f2e293962a2da1` | colour tokens, icon role and accent tables | data |
+| `src/ui/viewport/materials.ts` | `assets/shaders/viewport.wgsl:291-306` | `e9b1a077d7e33420791791c651f2e293962a2da1` | the body lighting formula (key, fill, Blinn highlight, ambient) | maths re-implemented in GLSL |
+| `src/ui/**` (shell, viewport, sketch tool, dialogs) | `crates/ui-egui/src/*`, `crates/render/src/camera.rs` | `e9b1a077d7e33420791791c651f2e293962a2da1` | layout, measurements and interaction behaviour | behaviour re-implemented from reading (guide §2.2); `path:line` receipts in each file's header |
+
 _No source file has been adapted verbatim yet; the pilot's code is a re-implementation from the investigation's findings (guide §2.2, "behaviour re-implemented from reading")._
 
 ## Other third-party material

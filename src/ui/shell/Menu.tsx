@@ -1,0 +1,87 @@
+// The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
+// shortcut, separators and headings; opens below-right of the anchor and flips to stay in the window; Up/Down and
+// Enter; Esc or a press outside closes it.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "../icons/Icon";
+
+export type MenuItem =
+  | "sep"
+  | { readonly heading: string }
+  | {
+      readonly label: string;
+      readonly icon?: string;
+      readonly key?: string;
+      /** The reason a disabled item cannot run (shown as its tooltip). */
+      readonly disabled?: string | null;
+      readonly checked?: boolean;
+      readonly run?: () => void;
+    };
+
+export function Menu({ x, y, items, onClose }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  const [lit, setLit] = useState(-1);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos({ x: Math.max(4, Math.min(x, innerWidth - r.width - 4)), y: y + r.height > innerHeight - 4 ? Math.max(4, y - r.height) : y });
+  }, [x, y]);
+
+  useEffect(() => {
+    const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled ? i : -1)).filter((i) => i >= 0);
+    const down = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const at = enabled.indexOf(lit);
+        const next = e.key === "ArrowDown" ? enabled[(at + 1) % enabled.length] : enabled[(at - 1 + enabled.length) % enabled.length];
+        if (next !== undefined) setLit(next);
+      } else if (e.key === "Enter" && lit >= 0) {
+        const it = items[lit];
+        if (typeof it === "object" && "label" in it && !it.disabled) {
+          onClose();
+          it.run?.();
+        }
+      }
+    };
+    addEventListener("pointerdown", down, true);
+    addEventListener("keydown", key, true);
+    return () => {
+      removeEventListener("pointerdown", down, true);
+      removeEventListener("keydown", key, true);
+    };
+  }, [items, lit, onClose]);
+
+  return (
+    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it, i) => {
+        if (it === "sep") return <div key={i} className="sep" />;
+        if ("heading" in it) return <div key={i} className="heading">{it.heading}</div>;
+        return (
+          <div
+            key={i}
+            className={`row ${it.disabled ? "disabled" : ""}`}
+            style={lit === i ? { background: "var(--hover)" } : undefined}
+            title={it.disabled ?? undefined}
+            onPointerEnter={() => setLit(i)}
+            onClick={() => {
+              if (it.disabled) return;
+              onClose();
+              it.run?.();
+            }}
+          >
+            <span style={{ width: 16, display: "flex" }}>{it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
+            <span>{it.label}</span>
+            {it.key && <span className="key">{it.key}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

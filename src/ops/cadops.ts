@@ -351,6 +351,11 @@ export class PilotCadOps implements CadOps {
     return structuredClone([...this.log.all()]);
   }
 
+  /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs. */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean }[] {
+    return this.folded.steps.map((s) => ({ ...structuredClone(s), retracted: this.folded.retracted.has(s.stepId) }));
+  }
+
   /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
   displayBodies(): readonly DisplayBody[] {
     return displayBodiesOf(this.state);

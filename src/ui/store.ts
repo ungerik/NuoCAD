@@ -1,0 +1,305 @@
+// The app's state (zustand): the runtime connection, the latest committed snapshot and the meshes it references, the
+// selection and hover, the active sketch tool and command dialog, the live preview, and the status line. Every
+// mutation goes through the runtime worker with an intent and the revision the UI last saw.
+
+import { create } from "zustand";
+import type { BodyMesh } from "../kernel/types";
+import type { EntityRef } from "../log/document";
+import type { OpResult } from "../ops/cadops";
+import type { ErrorBase } from "../ops/errors";
+import { RuntimeClient, type Transport } from "../runtime/client";
+import type { OpCall, PreviewSnapshot, Response, Snapshot } from "../runtime/protocol";
+import { label } from "./commands";
+import { applyTheme, type ThemeName } from "./theme";
+
+export type PlaneName = "XY" | "XZ" | "YZ";
+
+/** What a click selects (ui-egui selection.rs, reduced to what the ported commands use). */
+export type Sel =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "face"; readonly body: string; readonly index: number }
+  | { readonly kind: "edge"; readonly body: string; readonly index: number }
+  | { readonly kind: "feature"; readonly step: string }
+  | { readonly kind: "plane"; readonly name: PlaneName }
+  | { readonly kind: "sketch"; readonly step: string };
+
+export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A picked edge in a dialog's selection box: the viewport item and the reference the command takes. */
+export interface EdgePick {
+  readonly body: string;
+  readonly index: number;
+  readonly ref: EntityRef;
+  readonly label: string;
+}
+
+export type Dialog =
+  | { readonly kind: "createSketch" }
+  | {
+      readonly kind: "extrude";
+      readonly sketch: string | null;
+      readonly distance: string;
+      readonly direction: "one" | "symmetric";
+      readonly reverse: boolean;
+      /** The extrude step being edited (timeline double-click), else a new extrude. */
+      readonly editing?: string;
+    }
+  | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
+  | { readonly kind: "measure"; readonly items: readonly Sel[] };
+
+export interface RectTool {
+  readonly kind: "rectangle";
+  readonly first: readonly [number, number] | null;
+}
+
+export interface Status {
+  readonly text: string;
+  readonly error: boolean;
+  readonly at: number;
+}
+
+export interface AppState {
+  readonly ready: boolean;
+  readonly startError: string | null;
+  readonly snapshot: Snapshot | null;
+  readonly meshes: ReadonlyMap<string, BodyMesh>;
+  readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, BodyMesh> } | null;
+  readonly previewError: string | null;
+  readonly theme: ThemeName;
+  readonly tab: "SOLID" | "SKETCH";
+  readonly selection: readonly Sel[];
+  readonly hover: Sel | null;
+  readonly tool: RectTool | null;
+  readonly dialog: Dialog | null;
+  readonly dialogError: string | null;
+  readonly status: Status | null;
+  readonly messages: readonly Status[];
+  readonly busy: boolean;
+  readonly showOrigin: boolean;
+  readonly hiddenBodies: ReadonlySet<string>;
+  readonly sbox: { readonly x: number; readonly y: number } | null;
+  readonly recent: readonly string[];
+  readonly snap: boolean;
+  /** Bumped when the camera should look at the open sketch (Viewport reacts). */
+  readonly lookAtSketch: number;
+  readonly fitRequest: number;
+
+  connect(transport: Transport): Promise<void>;
+  mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
+  requestPreview(call: OpCall | null): void;
+  setTheme(t: ThemeName): void;
+  select(sel: Sel | null, mode?: "replace" | "toggle"): void;
+  setHover(sel: Sel | null): void;
+  setTool(tool: RectTool | null): void;
+  openDialog(d: Dialog | null): void;
+  patchDialog(patch: Partial<Dialog>): void;
+  setDialogError(e: string | null): void;
+  say(text: string, error?: boolean): void;
+  toggleBody(name: string): void;
+  setShowOrigin(v: boolean): void;
+  openSBox(at: { x: number; y: number } | null): void;
+  noteRecent(id: string): void;
+  setSnap(v: boolean): void;
+  requestLookAtSketch(): void;
+  requestFit(): void;
+}
+
+let client: RuntimeClient | null = null;
+/** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
+let previewInFlight = false;
+let previewPending: OpCall | null | undefined;
+let previewGen = 0;
+
+function mergeMeshes(prev: ReadonlyMap<string, BodyMesh>, snap: Snapshot): Map<string, BodyMesh> {
+  // The client keeps exactly the meshes the latest snapshot references (the runtime assumes so).
+  const next = new Map<string, BodyMesh>();
+  for (const b of snap.bodies) {
+    const m = snap.meshes[b.meshId] ?? prev.get(b.meshId);
+    if (m) next.set(b.meshId, m);
+  }
+  return next;
+}
+
+export const useStore = create<AppState>()((set, get) => {
+  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759). */
+  const adopt = (snap: Snapshot): void => {
+    const sketching = snap.state.activeSketch !== null;
+    const bodies = new Set(snap.bodies.map((b) => b.name));
+    const steps = new Set(snap.state.steps.map((s) => s.stepId));
+    set((s) => ({
+      snapshot: snap,
+      meshes: mergeMeshes(s.meshes, snap),
+      tab: sketching ? "SKETCH" : "SOLID",
+      tool: sketching ? s.tool : null,
+      selection: s.selection.filter((x) =>
+        x.kind === "body" || x.kind === "face" || x.kind === "edge" ? bodies.has(x.body) : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step) : true,
+      ),
+    }));
+  };
+
+  const runPreview = (call: OpCall | null): void => {
+    const gen = ++previewGen;
+    if (!call || !client) {
+      set({ preview: null, previewError: null });
+      return;
+    }
+    previewInFlight = true;
+    void client.request({ kind: "preview", call }).then((r: Response) => {
+      previewInFlight = false;
+      if (r.kind === "preview" && gen === previewGen) {
+        if (r.ok) {
+          const meshes = new Map(get().meshes);
+          for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
+          set({ preview: { snapshot: r.preview, meshes }, previewError: null });
+        } else {
+          // The last good preview stays up while the error shows in the dialog (preview.rs:4-6, 175-184).
+          set({ previewError: r.error.what });
+        }
+      }
+      if (previewPending !== undefined) {
+        const next = previewPending;
+        previewPending = undefined;
+        runPreview(next);
+      }
+    });
+  };
+
+  return {
+    ready: false,
+    startError: null,
+    snapshot: null,
+    meshes: new Map(),
+    preview: null,
+    previewError: null,
+    theme: "dark",
+    tab: "SOLID",
+    selection: [],
+    hover: null,
+    tool: null,
+    dialog: null,
+    dialogError: null,
+    status: null,
+    messages: [],
+    busy: false,
+    showOrigin: true,
+    hiddenBodies: new Set(),
+    sbox: null,
+    recent: [],
+    snap: true,
+    lookAtSketch: 0,
+    fitRequest: 0,
+
+    async connect(transport) {
+      client = new RuntimeClient(transport);
+      try {
+        await client.ready;
+        const r = await client.request({ kind: "snapshot" });
+        if (r.kind === "snapshot") adopt(r.snapshot);
+        set({ ready: true });
+      } catch (e) {
+        set({ startError: e instanceof Error ? e.message : String(e) });
+      }
+    },
+
+    async mutate(call, intent) {
+      if (!client) return { ok: false, error: { code: "Internal", what: "the CAD runtime is not connected", recovery: "reload the page", sideEffects: "none", context: {} } };
+      set({ busy: true });
+      const expectedRevision = get().snapshot?.state.revision ?? 0;
+      const r = await client.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
+      set({ busy: false });
+      if (r.kind !== "mutated") throw new Error(`unexpected runtime answer ${r.kind}`);
+      adopt(r.snapshot);
+      const id = call.op === "execute" ? call.id : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
+      const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
+      if (r.ok) {
+        const ev = r.result.evaluation;
+        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
+        else get().say(`${name} done`);
+        return { ok: true, result: r.result };
+      }
+      get().say(`${name}: ${r.error.what}`, true);
+      return { ok: false, error: r.error };
+    },
+
+    requestPreview(call) {
+      if (previewInFlight) previewPending = call;
+      else runPreview(call);
+    },
+
+    setTheme(t) {
+      applyTheme(t);
+      set({ theme: t });
+    },
+
+    select(sel, mode = "replace") {
+      if (!sel) return set({ selection: [] });
+      const cur = get().selection;
+      if (mode === "toggle") {
+        const has = cur.some((x) => sameSel(x, sel));
+        return set({ selection: has ? cur.filter((x) => !sameSel(x, sel)) : [...cur, sel] });
+      }
+      set({ selection: [sel] });
+    },
+
+    setHover(sel) {
+      const cur = get().hover;
+      if (cur === sel || (cur && sel && sameSel(cur, sel))) return;
+      set({ hover: sel });
+    },
+
+    setTool(tool) {
+      set({ tool });
+    },
+
+    openDialog(d) {
+      previewPending = undefined;
+      runPreview(null);
+      set({ dialog: d, dialogError: null, tool: d ? null : get().tool, hover: null });
+    },
+
+    patchDialog(patch) {
+      const d = get().dialog;
+      if (d) set({ dialog: { ...d, ...patch } as Dialog, dialogError: null });
+    },
+
+    setDialogError(e) {
+      set({ dialogError: e });
+    },
+
+    say(text, error = false) {
+      const status = { text, error, at: Date.now() };
+      set((s) => ({ status, messages: [...s.messages.slice(-199), status] }));
+    },
+
+    toggleBody(name) {
+      const next = new Set(get().hiddenBodies);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      set({ hiddenBodies: next });
+    },
+
+    setShowOrigin(v) {
+      set({ showOrigin: v });
+    },
+
+    openSBox(at) {
+      set({ sbox: at });
+    },
+
+    noteRecent(id) {
+      set((s) => ({ recent: [id, ...s.recent.filter((x) => x !== id)].slice(0, 12) }));
+    },
+
+    setSnap(v) {
+      set({ snap: v });
+    },
+
+    requestLookAtSketch() {
+      set((s) => ({ lookAtSketch: s.lookAtSketch + 1 }));
+    },
+
+    requestFit() {
+      set((s) => ({ fitRequest: s.fitRequest + 1 }));
+    },
+  };
+});

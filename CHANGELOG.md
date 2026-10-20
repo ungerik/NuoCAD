@@ -4,6 +4,40 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the CAD app, its UI ported from solidcraft (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin), whose `crates/ui-egui` the UI is
+ported from (owner decision: port solidcraft's UI rather than design a new one; the guide's rule that the
+React UI is written without reading egui code is replaced, guide §3 and §11).
+
+`bun run dev` opens the app. It is React 19, react-three-fiber, three.js and zustand, as `docs/design.md`
+names, with the CAD core in a Web Worker (`src/runtime`: OCCT and planegcs as separately loaded WASM).
+- **Shell:** the app bar, the toolbar (DESIGN workspace card; SOLID and contextual SKETCH tabs; panels
+  built from the registry in toolbar order with upstream's promoted buttons and full dropdowns), the browser
+  tree, the command line, the timeline, the S box and the status chip. Upstream's dark and light themes come
+  from `palettes.rs`, and its icons are vendored (`scripts/gen-ui-assets.ts`, ATTRIBUTION.md).
+- **Viewport:** the orthographic orbit camera with Z up and the iso home view, the "fusion" mouse preset, the
+  axis compass and navigation bar, the adaptive grid, the origin axes and planes, upstream's body shading
+  and edge widths, hover and selection highlights, and picking (edges, then faces, then planes).
+- **Commands working end to end:**
+  - Create Sketch on an origin plane: the sketch faces the viewer, and the camera turns to look at it.
+  - The 2-point rectangle: rubber band, snapping, Width/Height value boxes with typed and locked values, Tab
+    and Enter.
+  - Finish Sketch, which restores the camera.
+  - Extrude (one side, reversed, symmetric) and Fillet (edges picked in the viewport), each with live preview
+    in a docked dialog.
+  - Measure for bodies.
+  - Timeline double-click to edit an extrude or fillet (an `amend`, previewed live), Delete (a `retract`),
+    and undo/redo.
+- **Disabled, with the reason:** every in-scope command the core does not implement yet. Nothing in the port
+  scope is hidden.
+
+Core additions for the UI: the kernel seam's `tessellate()`, `PilotCadOps.displayBodies()`, `sketches()`,
+`foldedSteps()` and `preview()` (a mutation run against a copy of the log, never an entry), and the
+`Internal` error constructor. The ledger watches `crates/ui-egui/src`, `assets/styles/ui` and
+`assets/icons/ui/design`, so the weekly sync reports upstream UI changes. `scripts/test.sh` gains an app
+build stage.
+
 ## Unreleased: pin moved to e9b1a077 (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (2026-10-20, Cargo version 0.16.2), the

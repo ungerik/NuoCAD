@@ -1,0 +1,115 @@
+// The toolbar, 92 px (ui-egui toolbar.rs:645-1029, workspace.rs): the DESIGN workspace card, the tabs (SKETCH is
+// prepended and selected while a sketch is open), and the panels built from the command registry with their promoted
+// buttons and a dropdown of every command in the panel. Disabled commands say why in their tooltip.
+
+import { useEffect, useState } from "react";
+import { disabledReason, start } from "../actions";
+import { panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
+import { Icon } from "../icons/Icon";
+import { useStore } from "../store";
+import { Menu, type MenuItem } from "./Menu";
+
+function tooltip(c: Command, why: string | null): string {
+  if (why) return `${c.label}\n${why}`;
+  return c.shortcut ? `${c.label}  (${c.shortcut})` : c.label;
+}
+
+function activeCommand(): string | null {
+  const s = useStore.getState();
+  if (s.tool?.kind === "rectangle") return "sketch.rectangle.two_point";
+  switch (s.dialog?.kind) {
+    case "createSketch": return "sketch.create";
+    case "extrude": return "solid.extrude";
+    case "fillet": return "solid.fillet";
+    case "measure": return "inspect.measure";
+    default: return null;
+  }
+}
+
+function Button({ c, labelled }: { c: Command; labelled: boolean }) {
+  useStore((s) => s.snapshot);
+  const active = useStore(() => activeCommand()) === c.id;
+  const why = disabledReason(c.id);
+  return (
+    <button
+      className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
+      title={tooltip(c, why)}
+      onClick={() => void start(c.id)}
+    >
+      {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
+          NuoCAD dims them, since most commands are not ported yet and the difference must be visible. */}
+      <Icon id={c.icon} size={labelled ? 24 : 26} opacity={why ? 0.4 : 1} />
+      {labelled && <span className="lbl">{c.label.replace(/^(2-Point|Center Diameter|3-Point|Center to Center|Inscribed|Fit Point) /, "")}</span>}
+    </button>
+  );
+}
+
+function Panel({ tab, name }: { tab: string; name: string }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const all = panelCommands(tab, name);
+  const shown = promoted(tab, name);
+  const labelled = tab === "SKETCH" && name === "CREATE";
+  const items: MenuItem[] =
+    name === "SELECT"
+      ? [
+          { heading: "Selection filter" },
+          { label: "Select bodies (a face picks its body)", disabled: "the selection filter is not ported to NuoCAD yet" },
+          { label: "Faces", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
+          { label: "Edges", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
+        ]
+      : all.map((c) => {
+          const why = disabledReason(c.id);
+          return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, run: () => void start(c.id) };
+        });
+  return (
+    <div className={`panel ${labelled ? "sketchcreate" : ""}`}>
+      <div className="buttons">
+        {shown.length ? shown.map((c) => <Button key={c.id} c={c} labelled={labelled} />) : <span className="dash">—</span>}
+      </div>
+      <button
+        className={`plabel ${all.length || name === "SELECT" ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setMenu(menu ? null : { x: r.left, y: r.bottom + 2 });
+        }}
+      >
+        {name} <span className="caret">▼</span>
+      </button>
+      {menu && <Menu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+export function Toolbar() {
+  const tab = useStore((s) => s.tab);
+  const sketching = useStore((s) => s.snapshot?.state.activeSketch != null);
+  const [shown, setShown] = useState<"SOLID" | "SKETCH" | null>(null);
+  // Every command that opens or closes a sketch selects its tab again (ui-egui lib.rs:754-759).
+  useEffect(() => setShown(null), [tab]);
+  const current = shown === "SKETCH" && !sketching ? "SOLID" : (shown ?? tab);
+  const panels = current === "SKETCH" ? SKETCH_PANELS : SOLID_PANELS;
+  return (
+    <div className="toolbar">
+      <div className="workspace" title="Change workspace (only DESIGN is in the port scope)">
+        <Icon id="ws_design" size={26} />
+        <span className="name">DESIGN ▾</span>
+        <span className="sub">workspace</span>
+      </div>
+      <div className="tbtabs">
+        {sketching && (
+          <button className={`tbtab sketch ${current === "SKETCH" ? "active" : ""}`} onClick={() => setShown("SKETCH")}>
+            SKETCH
+          </button>
+        )}
+        <button className={`tbtab ${current === "SOLID" ? "active" : ""}`} onClick={() => setShown("SOLID")}>
+          SOLID
+        </button>
+      </div>
+      <div className="panels" key={current}>
+        {panels.map((p) => (
+          <Panel key={p} tab={current} name={p} />
+        ))}
+      </div>
+    </div>
+  );
+}

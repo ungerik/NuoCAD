@@ -1,0 +1,165 @@
+// CadRuntime: the document, kernel and solver behind the UI (docs/design.md "shared UI runtime"). It answers protocol
+// requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
+// call it in-process. It knows no UI, and the UI knows no OCCT.
+
+import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import { PilotCadOps, type DisplayBody, type Meta, type OpResult, type State } from "../ops/cadops.js";
+import { internal, type Result } from "../ops/errors.js";
+import type { SketchSolver } from "../sketch/solver.js";
+import type { BodyView, OpCall, PickRef, PreviewSnapshot, Request, Response, Snapshot } from "./protocol.js";
+
+/** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
+const MESH_TOLERANCE = 0.01;
+
+export class CadRuntime {
+  readonly ops: PilotCadOps;
+  private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
+  /** Mesh ids the client holds: those of the last committed snapshot (the client drops the rest). */
+  private held = new Set<string>();
+  private nextMesh = 0;
+  private nextOp = 0;
+  private readonly session = Math.random().toString(36).slice(2, 8);
+
+  constructor(
+    private readonly kernel: GeometryKernel,
+    solver: SketchSolver,
+  ) {
+    this.ops = new PilotCadOps(kernel, solver);
+  }
+
+  handle(req: Request): Response {
+    switch (req.kind) {
+      case "snapshot":
+        this.held.clear(); // a fresh client holds nothing
+        return { kind: "snapshot", snapshot: this.snapshot() };
+      case "mutate": {
+        const meta: Meta = { intent: req.mutation.intent, expected_revision: req.mutation.expectedRevision, operationId: this.operationId() };
+        const r = this.guard(() => this.invoke(req.mutation.call, meta));
+        const snapshot = this.snapshot();
+        return r.ok ? { kind: "mutated", ok: true, result: r.value, snapshot } : { kind: "mutated", ok: false, error: r.error, snapshot };
+      }
+      case "preview": {
+        const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
+        if (!r.ok) return { kind: "preview", ok: false, error: r.error };
+        const { bodies, meshes } = this.views(r.value.bodies, false);
+        const preview: PreviewSnapshot = { result: r.value.result, sketches: r.value.sketches, bodies, meshes };
+        return { kind: "preview", ok: true, preview };
+      }
+      case "measure": {
+        const r = this.ops.inspect.measure(req.body ? { body: req.body } : {});
+        return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
+      }
+    }
+  }
+
+  /** The committed design as the client draws it. Meshes the client already holds are not sent again. */
+  snapshot(): Snapshot {
+    const state: State = this.ops.getState();
+    const { bodies, meshes } = this.views(this.ops.displayBodies(), true);
+    return { state, steps: this.ops.foldedSteps(), sketches: this.ops.sketches(), bodies, meshes };
+  }
+
+  private invoke(call: OpCall, meta: Meta): Result<OpResult> {
+    const ops = this.ops;
+    switch (call.op) {
+      case "sketch.create": return ops.sketch.create(call.params, meta);
+      case "sketch.rectangle.two_point": return ops.sketch.rectangleTwoPoint(call.params, meta);
+      case "sketch.finish": return ops.sketch.finish(call.params, meta);
+      case "solid.extrude": return ops.solid.extrude(call.params, meta);
+      case "solid.fillet": return ops.solid.fillet(call.params, meta);
+      case "execute": return ops.execute(call.id, call.params, meta);
+      case "amend": return ops.amend(call.stepId, call.params, meta);
+      case "retract": return ops.retract(call.stepId, meta);
+      case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);
+      case "undo": return ops.undo(meta);
+      case "redo": return ops.redo(meta);
+    }
+  }
+
+  /** A bug in the runtime or the ops must not kill the worker: it comes back as an Internal error value. */
+  private guard<T>(run: () => Result<T>): Result<T> {
+    try {
+      return run();
+    } catch (e) {
+      return { ok: false, error: internal(e instanceof Error ? e.message : String(e)) };
+    }
+  }
+
+  private operationId(): string {
+    return `ui-${this.session}-${++this.nextOp}`;
+  }
+
+  /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the client's held set. */
+  private views(display: readonly DisplayBody[], commit: boolean): { bodies: BodyView[]; meshes: Record<string, BodyMesh> } {
+    const steps = this.ops.getState().steps;
+    const meshes: Record<string, BodyMesh> = {};
+    const ids = new Set<string>();
+    const bodies = display.map((b) => {
+      const { id, mesh } = this.meshOf(b.body);
+      ids.add(id);
+      if (!this.held.has(id)) meshes[id] = mesh;
+      // The extrude that made this body: its roles are what a fillet references, on whichever body is current.
+      const extrude = steps.find((s) => s.command === "solid.extrude" && s.bodyName === b.name && s.topology);
+      return { name: b.name, step: b.step, meshId: id, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrude?.stepId, extrude?.topology) };
+    });
+    if (commit) this.held = ids;
+    return { bodies, meshes };
+  }
+
+  private meshOf(body: Body): { id: string; mesh: BodyMesh } {
+    let m = this.meshes.get(body);
+    if (!m) {
+      let mesh: BodyMesh;
+      try {
+        mesh = this.kernel.tessellate(body, MESH_TOLERANCE);
+      } catch {
+        // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
+        mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
+      }
+      m = { id: `m${++this.nextMesh}`, mesh };
+      this.meshes.set(body, m);
+    }
+    return m;
+  }
+}
+
+function faceRefs(b: DisplayBody, mesh: BodyMesh): PickRef[] {
+  return mesh.faces.map((f, k) => {
+    const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
+    const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
+    return { ref, label: `${b.name} · face ${k + 1}` };
+  });
+}
+
+/**
+ * Edge `k` of the current body refers to the extrude edge whose midpoint lies on it: the rule the replayer uses to find
+ * a role on a later (filleted) body. An edge the extrude did not make (a fillet's own edge) has no stable reference yet.
+ */
+function edgeRefs(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined): PickRef[] {
+  return mesh.edges.map((e, k) => {
+    const label = `${b.name} · edge ${k + 1}`;
+    if (!extrudeStep || !topology) return { ref: null, label };
+    const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
+    const found = own ?? topology.edges.find((t) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 1e-4));
+    return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
+  });
+}
+
+function near(a: Vec3, b: Vec3, tol: number): boolean {
+  return Math.abs(a[0] - b[0]) <= tol && Math.abs(a[1] - b[1]) <= tol && Math.abs(a[2] - b[2]) <= tol;
+}
+
+/** Whether point p lies within `tol` of the segments [start, start+count) of a segment-pair buffer. */
+export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: number, tol: number): boolean {
+  for (let i = start; i + 1 < start + count; i += 2) {
+    const ax = lines[3 * i]!, ay = lines[3 * i + 1]!, az = lines[3 * i + 2]!;
+    const bx = lines[3 * i + 3]!, by = lines[3 * i + 4]!, bz = lines[3 * i + 5]!;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len2 = dx * dx + dy * dy + dz * dz;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy + (p[2] - az) * dz) / len2)) : 0;
+    const cx = ax + t * dx - p[0], cy = ay + t * dy - p[1], cz = az + t * dz - p[2];
+    // Mesh coordinates are float32: allow their precision on top of the tolerance.
+    if (Math.hypot(cx, cy, cz) <= tol + 1e-6 * Math.max(1, Math.hypot(p[0], p[1], p[2]))) return true;
+  }
+  return false;
+}

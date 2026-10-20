@@ -7,6 +7,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
+## P1 — Continue the UI port (milestone 1, guide §16)
+
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`). Next, in order: (1) the core's sketch vocabulary (`sketch.line`, circles, arcs, constraints, `sketch.dimension`, DOF reporting) with each tool's UI from `sketch_tools.rs`, `tools.rs`, `sketch_dims.rs`, `dim_view.rs`, `inference.rs`; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
+- **Pros:** Each step is a slice a person can test in the browser.
+- **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
+- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), and the sketch palette cannot show degrees of freedom before Finish Sketch (the pilot solves at finish).
+- **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
+
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
 - **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP. Receipts: `docs/solidcraft-investigation.md` §16.

@@ -1,0 +1,84 @@
+// Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
+// S opens the S box at the pointer; Esc finishes the tool, else cancels the dialog, else clears the selection (an open
+// sketch stays open); command keys start their command; arrows turn the view 15° (Shift 90°).
+
+import { start } from "./actions";
+import { COMMANDS } from "./commands";
+import { editFeature } from "./shell/Browser";
+import { rectEscape } from "./sketch/rect";
+import { useStore } from "./store";
+import { camera, orbit, pan } from "./viewport/camera";
+import { fitView } from "./viewport/Viewport";
+import { view } from "./viewport/view";
+
+let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+
+export function installKeys(): () => void {
+  const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
+  const key = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
+    const s = useStore.getState();
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void start(e.shiftKey ? "edit.redo" : "edit.undo");
+    if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void start("edit.redo");
+    if (mod && e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      const k = 0.1 * view.height;
+      const dx = e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, dy = e.key === "ArrowUp" ? -k : e.key === "ArrowDown" ? k : 0;
+      return camera.animateTo(pan(camera.get(), dx, dy, view.height));
+    }
+    if (mod || e.altKey) return;
+    switch (e.key) {
+      case "Escape":
+        if (s.sbox) return s.openSBox(null);
+        if (s.tool) return rectEscape();
+        if (s.dialog) return s.openDialog(null);
+        return s.select(null);
+      case "s":
+      case "S":
+        if (e.shiftKey) return;
+        e.preventDefault();
+        return s.openSBox(pointer);
+      case "F6":
+        e.preventDefault();
+        return fitView();
+      case "Delete":
+      case "Backspace": {
+        const f = s.selection.find((x) => x.kind === "feature");
+        if (f && f.kind === "feature") void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        return;
+      }
+      case "Enter": {
+        const f = s.selection.find((x) => x.kind === "feature");
+        if (f && f.kind === "feature" && !s.dialog) void editFeature(f.step);
+        return;
+      }
+      case "ArrowLeft":
+      case "ArrowRight":
+      case "ArrowUp":
+      case "ArrowDown": {
+        e.preventDefault();
+        const a = (e.shiftKey ? 90 : 15) / 0.008 / (180 / Math.PI); // pixels of orbit for 15° or 90°
+        const dx = e.key === "ArrowLeft" ? -a : e.key === "ArrowRight" ? a : 0;
+        const dy = e.key === "ArrowUp" ? -a : e.key === "ArrowDown" ? a : 0;
+        return camera.animateTo(orbit(camera.get(), dx, dy));
+      }
+    }
+    // Command keys (CommandSpec .key): a sketch tool's key outside a sketch starts Create Sketch first (keymap.rs:114-134).
+    const sketching = s.snapshot?.state.activeSketch != null;
+    const k = e.key.toUpperCase();
+    const hit = COMMANDS.find((c) => c.shortcut === k && (c.tab === "SKETCH" ? true : !sketching || c.tab !== "SKETCH"));
+    const pick = sketching ? COMMANDS.find((c) => c.shortcut === k && c.tab === "SKETCH") ?? hit : COMMANDS.find((c) => c.shortcut === k && c.tab !== "SKETCH") ?? hit;
+    if (pick) {
+      e.preventDefault();
+      void start(pick.id);
+    }
+  };
+  addEventListener("pointermove", move, true);
+  addEventListener("keydown", key);
+  return () => {
+    removeEventListener("pointermove", move, true);
+    removeEventListener("keydown", key);
+  };
+}

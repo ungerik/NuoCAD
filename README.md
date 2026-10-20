@@ -2,8 +2,9 @@
 
 A repository of components that AI agents use for CAD workflows: a TypeScript CAD interface whose
 every method is also an MCP tool, an append-only design log with the author's intent on every
-step, and a library of engineering knowledge. Today it holds the design doc and the porting guide
-under which solidcraft's basic CAD vocabulary is ported, repeatedly, as upstream moves.
+step, and a library of engineering knowledge. Today it holds the design doc, the porting guide
+under which solidcraft's basic CAD vocabulary is ported, repeatedly, as upstream moves, and the
+browser CAD app (`src/ui`, its UI ported from solidcraft's) over the CAD runtime (`src/runtime`).
 
 Start with `docs/solidcraft-porting-guide.md` §0 (the first ten minutes), then `docs/cad-api.md`
 (the interface and its MCP mapping), then `docs/solidcraft-port-ledger.md` (what is ported and
@@ -11,7 +12,8 @@ at which upstream commit). The investigation behind them is `docs/solidcraft-inv
 the product design is `docs/design.md`.
 
 ```sh
-bun install --frozen-lockfile   # pinned tsc, ajv, tsx and the Anthropic SDK
+bun install --frozen-lockfile   # pinned tsc, ajv, tsx, vite, React and the Anthropic SDK
+bun run dev                     # the CAD app at http://localhost:5173 (UI ported from solidcraft's ui-egui)
 bun run check                   # tsc over src/, spec/, tests/ and scripts/
 bun run test                    # vitest: the pilot slice against upstream's oracle cases, plus edge-case, replay, kernel and solver tests
 scripts/test.sh                 # every lane: tsc, vitest, doc checks, negative fixtures (no cargo, no network)

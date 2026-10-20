@@ -10,8 +10,9 @@ type Primitive = Record<string, unknown> & { id: string; type: string };
 
 let modulePromise: Promise<unknown> | null = null;
 
-export async function initPlanegcsSolver(): Promise<PlanegcsSolver> {
-  if (!modulePromise) modulePromise = init_planegcs_module();
+/** A browser bundle passes `locateFile` with the wasm URL its bundler emitted. */
+export async function initPlanegcsSolver(options?: { locateFile?: (file: string) => string }): Promise<PlanegcsSolver> {
+  if (!modulePromise) modulePromise = options ? init_planegcs_module(options as never) : init_planegcs_module();
   const mod = (await modulePromise) as { GcsSystem: new () => unknown };
   return new PlanegcsSolver(mod);
 }

@@ -1,0 +1,32 @@
+// What a dialog's fields become: the op call its OK runs (and its live preview replays), or the reason it cannot
+// run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
+
+import type { OpCall } from "../../runtime/protocol";
+import { parseLength } from "../sketch/snap";
+import type { Dialog } from "../store";
+
+export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
+  const distance = parseLength(d.distance);
+  if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
+  if (distance === 0) return "extrude distance is zero";
+  const reverse = d.reverse !== distance < 0;
+  const params: Record<string, unknown> = { distance: Math.abs(distance) };
+  if (d.direction === "symmetric") params["extent"] = "symmetric";
+  else if (reverse) params["direction"] = "negative";
+  if (d.editing) {
+    // Editing amends the step: keys that go away are set to null (DocumentLog.fold removes them).
+    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+    return { op: "amend", stepId: d.editing, params: amend };
+  }
+  if (!d.sketch) return "select a profile: finish a sketch with a closed loop first";
+  return { op: "solid.extrude", params: { sketch: d.sketch, ...(params as { distance: number }) } };
+}
+
+export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {
+  const radius = parseLength(d.radius);
+  if (radius === null || radius <= 0) return "Radius must be a positive length such as 2 or 2 mm";
+  if (!d.edges.length) return "select edges first";
+  const edges = d.edges.map((e) => e.ref);
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, radius } };
+  return { op: "solid.fillet", params: { edges, radius } };
+}
