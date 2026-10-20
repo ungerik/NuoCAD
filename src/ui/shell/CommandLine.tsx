@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { start } from "../actions";
 import { IMPLEMENTED, label, NOT_PORTED } from "../commands";
+import { resetToolPending } from "../sketch/tools";
 import { parseCommandLine } from "./parseLine";
 import { useStore } from "../store";
 
@@ -27,6 +28,7 @@ export function CommandLine() {
       return s.say(`parameters must be JSON: ${(e as Error).message}`, true);
     }
     if (!IMPLEMENTED.has(id)) return s.say(`${label(id)}: ${NOT_PORTED}`);
+    resetToolPending(); // what the command does may remove what a tool's pending points or picks name
     await s.mutate({ op: "execute", id, params }, `${label(id)} from the command line`);
   };
 

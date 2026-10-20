@@ -10,11 +10,11 @@
 import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import type { SketchConstraint, SketchCurve } from "../sketch/model.js";
-import { loopPolyline } from "../sketch/profiles.js";
+import { findProfiles, loopPolyline, type ProfileResult } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { DIMENSIONED_ROLES, isSketchEdit, SKETCH_EDIT_KEYS, type SketchEditCommand } from "./sketchops.js";
+import { DIMENSIONED_ROLES, isScalePin, isSketchEdit, SCALE_PIN_RANGE, SKETCH_EDIT_KEYS, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -519,28 +519,48 @@ export class PilotCadOps implements CadOps {
 
   /**
    * Sketch ids are numbered in step order, so an amend or retract that changes what a step creates renumbers what
-   * follows. The first entity a later step names that `trial` would take from another step than `base` does, or null.
+   * follows, and profiles are numbered by area, so one that resizes a region can reorder them. The first entity a later
+   * step names, or profile an extrude picks by index, that `trial` would make another one than `base` does, or null.
    */
   private retargeted(base: ReplayState, trial: ReplayState, changed: string): string | null {
     const sketchOf = new Map(this.folded.steps.map((s) => [s.stepId, s.params["sketch"]]));
-    const creators = (st: ReplayState) => {
+    // An entity is the step that made it and its place among what that step made: a rectangle's second side stays
+    // its second side, whatever it is named.
+    const made = (st: ReplayState) => {
       const by = new Map<string, string>();
       for (const s of st.steps) {
         const c = s.sketch?.created, sk = sketchOf.get(s.stepId);
-        if (c && typeof sk === "string") for (const id of [...c.points, ...c.curves, ...c.constraints, ...c.dimensions]) by.set(`${sk}/${id}`, s.stepId);
+        if (!c || typeof sk !== "string") continue;
+        for (const [kind, ids] of [["point", c.points], ["curve", c.curves], ["constraint", c.constraints], ["dimension", c.dimensions]] as const) {
+          ids.forEach((id, i) => by.set(`${sk}/${id}`, `${kind} ${i + 1} of step ${s.stepId}`));
+        }
       }
       return by;
     };
-    const was = creators(base), now = creators(trial);
+    const was = made(base), now = made(trial);
+    // A profile picked by index is the region at that place in the area order, named by its outline's entities.
+    const regions = (st: ReplayState, ids: ReadonlyMap<string, string>, sk: string): string[] | null => {
+      const model = st.sketches.get(sk)?.model;
+      if (!model) return null;
+      try {
+        return findProfiles(model).profiles.map((p) => p.outer.segments.map((x) => ids.get(`${sk}/${x.curveId}`) ?? x.curveId).sort().join(", "));
+      } catch {
+        return null;
+      }
+    };
     const at = this.folded.steps.findIndex((s) => s.stepId === changed);
     for (const s of this.folded.steps.slice(at + 1)) {
-      const sk = s.params["sketch"];
-      if (this.folded.retracted.has(s.stepId) || typeof sk !== "string") continue;
-      // Every identifier in its params: "l2", "l2.start", "mid:l2" and profile curve lists alike.
-      const names = JSON.stringify(s.params).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
-      for (const n of new Set(names)) {
-        const from = was.get(`${sk}/${n}`), to = now.get(`${sk}/${n}`);
-        if (from && to && from !== to) return `step ${s.stepId} names ${n}, which would then be another entity (made by step ${to}, not ${from})`;
+      if (this.folded.retracted.has(s.stepId)) continue;
+      for (const { sketch, name } of namedEntities(s.params, sketchOf)) {
+        const from = was.get(`${sketch}/${name}`), to = now.get(`${sketch}/${name}`);
+        if (from && to && from !== to) return `step ${s.stepId} names ${name}, which would then be another entity (${to}, not ${from})`;
+      }
+      const picks = s.params["profiles"], sk = s.params["sketch"];
+      if (s.command !== "solid.extrude" || !Array.isArray(picks) || typeof sk !== "string" || !picks.some(Number.isInteger)) continue;
+      const before = regions(base, was, sk), after = regions(trial, now, sk);
+      for (const pick of picks) {
+        if (!Number.isInteger(pick) || !before?.[pick]) continue;
+        if (after?.[pick] !== before[pick]) return `step ${s.stepId} picks profile ${pick}, which would then be another region (the areas reorder); pick it by its curves ({curves: [...]}) first`;
       }
     }
     return null;
@@ -632,14 +652,20 @@ export class PilotCadOps implements CadOps {
    * scaled the sketch by, the angle reading it took) unless it names them itself.
    */
   private valueEditPins(step: StepResult, params: Record<string, unknown>): Record<string, unknown> {
-    if (step.command !== "sketch.dimension" || params["value"] === undefined) return {};
+    if (step.command !== "sketch.dimension" || !("value" in params)) return {};
     const folded = this.folded.steps.find((s) => s.stepId === step.stepId)?.params ?? {};
     const pins: Record<string, unknown> = {};
-    const scaling = (params["scale_sketch"] ?? folded["scale_sketch"]) === true;
-    if (scaling && params["scale"] === undefined && folded["scale"] === undefined) pins["scale"] = step.sketch?.scaled ?? 1;
+    // An amend that names scale, scale_sketch, reading, entities or type decides those itself.
+    const scaling = !("scale_sketch" in params) && folded["scale_sketch"] === true && !("scale" in params);
+    if (scaling && typeof params["value"] === "number" && folded["scale"] === undefined) pins["scale"] = step.sketch?.scaled ?? 1;
+    // Back to the measured value: the replay places the dimension afresh, so an earlier pin goes.
+    if (scaling && params["value"] === null && folded["scale"] !== undefined) pins["scale"] = null;
+    const same = !("entities" in params) && !("type" in params) && !("reading" in params);
     const id = step.sketch?.created?.dimensions[0];
     const kind = this.state.sketches.get(String(folded["sketch"]))?.model.constraints.find((c) => c.id === id)?.kind;
-    if (kind?.kind === "angle" && params["reading"] === undefined && folded["reading"] === undefined) pins["reading"] = kind.flip ? "supplement" : "direct";
+    if (same && typeof params["value"] === "number" && kind?.kind === "angle" && folded["reading"] === undefined) pins["reading"] = kind.flip ? "supplement" : "direct";
+    // Other entities or another type: a reading pinned for the old angle no longer applies.
+    if (!same && !("reading" in params) && folded["reading"] !== undefined) pins["reading"] = null;
     return pins;
   }
 
@@ -1040,7 +1066,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
       if (p["value"] !== undefined && !(typeof p["value"] === "number" && (p["value"] >= 0 || p["type"] === "angle"))) return badParams(id, "/value", "a number in mm (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
-      if (p["scale"] !== undefined && !(typeof p["scale"] === "number" && p["scale"] > 1e-6 && p["scale"] < 1e6)) return badParams(id, "/scale", "the factor scale_sketch applied, between 1e-6 and 1e6", p["scale"]);
+      if (p["scale"] !== undefined && !isScalePin(p["scale"])) return badParams(id, "/scale", `the factor scale_sketch applied, between ${SCALE_PIN_RANGE[0]} and ${SCALE_PIN_RANGE[1]}`, p["scale"]);
       return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"]) ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch");
     }
     case "sketch.draw.dimensioned": {
@@ -1058,6 +1084,27 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.delete": return ids("entities");
   }
+}
+
+/**
+ * The sketch entities a step's params name, with the sketch each belongs to: identifiers in its string values ("l2",
+ * "l2.start", "mid:l2", a profile pick's curves) belong to the step's own sketch, and an edge or face reference
+ * ({step, role}) names the curves in its role ("side:l2|top") in the sketch its step extruded. Keys are not names.
+ */
+function namedEntities(params: Record<string, unknown>, sketchOf: ReadonlyMap<string, unknown>): { sketch: string; name: string }[] {
+  const out: { sketch: string; name: string }[] = [];
+  const walk = (v: unknown, sketch: unknown): void => {
+    if (typeof v === "string") {
+      if (typeof sketch === "string") for (const name of v.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) out.push({ sketch, name });
+    } else if (Array.isArray(v)) for (const x of v) walk(x, sketch);
+    else if (v !== null && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      if (typeof o["step"] === "string" && typeof o["role"] === "string") return walk(o["role"], sketchOf.get(o["step"]));
+      for (const [k, x] of Object.entries(o)) if (k !== "sketch") walk(x, sketch);
+    }
+  };
+  for (const [k, v] of Object.entries(params)) if (k !== "sketch") walk(v, params["sketch"]);
+  return out;
 }
 
 function inRangeVec(v: unknown, n: number): boolean {
@@ -1121,7 +1168,13 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
 function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
-    const found = replayer.profiles(s.model);
+    let found: ProfileResult;
+    try {
+      found = findProfiles(s.model);
+    } catch (e) {
+      // One sketch the tracer cannot read must not fail every snapshot.
+      found = { profiles: [], error: `profiles could not be found: ${e instanceof Error ? e.message : String(e)}` };
+    }
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,

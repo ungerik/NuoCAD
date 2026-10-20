@@ -32,6 +32,7 @@ export class CadRuntime {
     try {
       return this.answer(req);
     } catch (e) {
+      this.held.clear(); // what the client holds is unknown now: the next snapshot sends every mesh
       return { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
     }
   }
@@ -66,8 +67,11 @@ export class CadRuntime {
   /** The committed design as the client draws it. Meshes the client already holds are not sent again. */
   snapshot(): Snapshot {
     const state: State = this.ops.getState();
+    const steps = this.ops.foldedSteps();
+    const sketches = this.ops.sketches();
+    // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(this.ops.displayBodies(), true);
-    return { state, steps: this.ops.foldedSteps(), sketches: this.ops.sketches(), bodies, meshes };
+    return { state, steps, sketches, bodies, meshes };
   }
 
   private invoke(call: OpCall, meta: Meta): Result<OpResult> {

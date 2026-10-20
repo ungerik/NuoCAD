@@ -232,6 +232,9 @@ export const useStore = create<AppState>()((set, get) => {
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
           get().say(`${name}: ${error.what}`, true);
+          // Whether it landed is unknown: read the design again, so the next edit carries the current revision.
+          const fresh = await c.request({ kind: "snapshot" });
+          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
           return { ok: false, error };
         }
         adopt(r.snapshot);

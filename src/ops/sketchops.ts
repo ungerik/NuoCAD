@@ -25,7 +25,6 @@ import {
   dist,
   dropImpliedAxes,
   fresh,
-  isDimension,
   lineEnds,
   pointById,
   projectOnCurve,
@@ -81,6 +80,13 @@ export const SKETCH_EDIT_KEYS = {
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
+
+/** The factors sketch.dimension's `scale` pin takes (exclusive). */
+export const SCALE_PIN_RANGE = [1e-6, 1e6] as const;
+
+export function isScalePin(v: unknown): v is number {
+  return typeof v === "number" && v > SCALE_PIN_RANGE[0] && v < SCALE_PIN_RANGE[1];
+}
 
 export function isSketchEdit(command: string): command is SketchEditCommand {
   return Object.hasOwn(SKETCH_EDIT_KEYS, command);
@@ -488,7 +494,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   }
   let scaled: number | undefined;
   const pinned = p["scale"];
-  if (pinned !== undefined && (typeof pinned !== "number" || !(pinned > 1e-6 && pinned < 1e6))) throw new RangeError("scale must be a factor between 1e-6 and 1e6");
+  if (pinned !== undefined && !isScalePin(pinned)) throw new RangeError(`scale must be a factor between ${SCALE_PIN_RANGE[0]} and ${SCALE_PIN_RANGE[1]}`);
   if (pinned !== undefined && p["scale_sketch"] !== true) throw new RangeError("scale pins the factor of scale_sketch: send scale_sketch: true with it");
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
   if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {

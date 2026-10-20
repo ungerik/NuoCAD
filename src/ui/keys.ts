@@ -48,12 +48,12 @@ export function installKeys(): () => void {
         return fitView();
       case "Delete":
       case "Backspace": {
-        if (e.repeat) return;
-        resetToolPending();
+        // A dialog's picks are not the selection: Delete there must not retract the feature it edits.
+        if (e.repeat || s.dialog) return;
         // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
-        if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return void deleteSketchSelection();
+        if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
         const f = s.selection.find((x) => x.kind === "feature");
-        if (f && f.kind === "feature") void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
         return;
       }
       case "Enter": {

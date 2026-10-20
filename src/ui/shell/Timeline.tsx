@@ -8,6 +8,7 @@ import { useStore } from "../store";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
 import { Menu, type MenuItem } from "./Menu";
+import { resetToolPending } from "../sketch/tools";
 
 const ROLL = "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)";
 
@@ -48,7 +49,7 @@ export function Timeline() {
     { label: "Roll History Marker Here", disabled: ROLL },
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
-    { label: "Delete", key: "Del", run: () => void s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`) },
+    { label: "Delete", key: "Del", run: () => (resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`)) },
   ];
 
   return (

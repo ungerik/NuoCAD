@@ -74,7 +74,7 @@ export function AppBar() {
         <div className="doctab home" title="The start page is not ported to NuoCAD yet">Home</div>
         <div className="doctab active">
           Untitled
-          <span className="close">×</span>
+          <span className="close" title="Closing a design is not ported to NuoCAD yet">×</span>
         </div>
       </div>
       <div className="right">

@@ -10,10 +10,12 @@ import { project, rayAt, view } from "./view";
 
 const EDGE_PX = 6;
 
-const pickMeshes = new Map<string, THREE.Mesh>();
+/** Raycast meshes by the mesh data they were built from: mesh ids restart with a new runtime, the data does not. They
+ *  are never drawn, so they hold no GPU memory and go with their mesh. */
+const pickMeshes = new WeakMap<BodyMesh, THREE.Mesh>();
 
-function meshFor(id: string, mesh: BodyMesh): THREE.Mesh {
-  let m = pickMeshes.get(id);
+function meshFor(mesh: BodyMesh): THREE.Mesh {
+  let m = pickMeshes.get(mesh);
   if (!m) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
@@ -21,12 +23,7 @@ function meshFor(id: string, mesh: BodyMesh): THREE.Mesh {
     g.computeBoundingSphere();
     g.computeBoundingBox();
     m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    pickMeshes.set(id, m);
-    if (pickMeshes.size > 200) {
-      const first = pickMeshes.keys().next().value!;
-      pickMeshes.get(first)!.geometry.dispose();
-      pickMeshes.delete(first);
-    }
+    pickMeshes.set(mesh, m);
   }
   return m;
 }
@@ -77,7 +74,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
-    const hit = raycaster.intersectObject(meshFor(b.meshId, mesh), false)[0];
+    const hit = raycaster.intersectObject(meshFor(mesh), false)[0];
     if (hit && hit.faceIndex != null && (!face || hit.distance < face.distance)) {
       face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point };
     }

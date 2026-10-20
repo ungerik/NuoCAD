@@ -379,9 +379,11 @@ describe("constraints and dimensions", () => {
 
   // Value: protects=a value edit changes only that dimension, as upstream's parameter edit: an amend of `value` pins
   // the factor the first dimension scaled the sketch by (scale) and the angle it reads (reading), so the replay neither
-  // rescales the sketch from the new value nor swings to the other reading; a pin the amend names itself wins; scale
-  // without scale_sketch and reading on a length are refused; fails_when=the edit rescales everything (l2 follows l1 to
-  // 40, QA ISSUE-002) or an edited 30° angle set to 100° opens to 80°; why_new=pre-landing QA; seam=none.
+  // rescales the sketch from the new value nor swings to the other reading; a pin the amend names itself wins, and an
+  // amend that removes the value, stops scaling or changes the entities gets no pin; scale without scale_sketch and
+  // reading on a length are refused; fails_when=the edit rescales everything (l2 follows l1 to 40, QA ISSUE-002), an
+  // edited 30° angle set to 100° opens to 80°, or a stale pin distorts the sketch or refuses the amend;
+  // why_new=pre-landing QA and review pass 2; seam=none.
   it("edits a dimension's value without rescaling the sketch or flipping its angle", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -395,6 +397,14 @@ describe("constraints and dimensions", () => {
     must(ops.amend(d.feature, { value: 30, scale: 3 }, meta(ops, "30 wide, from three times the drawn square")));
     expectClose(pos(ops, "p3"), [30, 30], 1e-9);
     expect(refused(ops.amend(d.feature, { scale_sketch: null }, meta(ops, "a pinned scale without scaling")), "BadParams").what).toContain("scale_sketch");
+    // Back to the measured value: the earlier pin goes, so the replay scales nothing and nothing distorts.
+    must(ops.amend(d.feature, { value: null }, meta(ops, "the measured width")));
+    expect(ops.foldedSteps().find((x) => x.stepId === d.feature)!.params).not.toHaveProperty("scale");
+    expectClose(pos(ops, "p3"), [10, 10], 1e-9);
+    // A value amend that stops scaling decides that itself: no pin is added, and it lands.
+    must(ops.amend(d.feature, { value: 12, scale_sketch: null }, meta(ops, "12 wide, no scaling")));
+    expect(ops.foldedSteps().find((x) => x.stepId === d.feature)!.params).not.toHaveProperty("scale");
+    expectClose(pos(ops, "p3"), [12, 10], 1e-9);
     expect(refused(ops.sketch.dimension({ entities: ["l2"], value: 20, reading: "direct" }, meta(ops, "a reading on a length")), "BadParams").what).toContain("angle");
 
     const o = new PilotCadOps(kernel, solver);
@@ -406,6 +416,9 @@ describe("constraints and dimensions", () => {
     const [s0, b, t] = [pos(o, "l1.start"), pos(o, "l1.end"), pos(o, "l2.end")];
     const [u, w] = [[b[0] - s0[0], b[1] - s0[1]], [t[0] - s0[0], t[1] - s0[1]]] as const;
     expectClose((Math.acos((u[0] * w[0] + u[1] * w[1]) / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI, 100, 1e-6);
+    // An amend that turns the angle into a length gets no reading pinned.
+    must(o.amend(ang.feature, { entities: ["l1"], value: 12 }, meta(o, "the base 12 long instead")));
+    expectClose(Math.hypot(pos(o, "l1.end")[0] - pos(o, "l1.start")[0], pos(o, "l1.end")[1] - pos(o, "l1.start")[1]), 12, 1e-6);
   });
 
   // Value: protects=diameter/radius, point-to-line distance and the angle between lines, each placed by entity kind;
@@ -433,6 +446,29 @@ describe("constraints and dimensions", () => {
     expect(view(ops).constraints.find((c) => c.id === pl.created!.dimensions[0])!.kind).toMatchObject({ kind: "point_line_distance" });
     const [q, l0, l1] = [pos(ops, "c1.center"), pos(ops, "l1.start"), pos(ops, "l1.end")];
     expectClose(Math.abs((l1[0] - l0[0]) * (q[1] - l0[1]) - (l1[1] - l0[1]) * (q[0] - l0[0])) / Math.hypot(l1[0] - l0[0], l1[1] - l0[1]), 25, 1e-6);
+  });
+
+  // Value: protects=Tangent between a line and a circle or an arc that share no end holds the line at the radius from
+  // the centre, whichever is picked first; fails_when=planegcs.ts loses its order swap (a circle or an arc picked
+  // first throws in the solver, so the edit is refused) or maps the pair to the wrong primitive; why_new=only
+  // tangency at a shared end (the slot's angle_via_point) and inferred tangency were exercised; seam=none;
+  // no_claim=tangency between two circles or a circle and an arc (tangent_cc, tangent_ca: not exercised).
+  it("holds a line tangent to a circle or an arc it does not touch, in either pick order", () => {
+    for (const [round, picks] of [["circle", ["l1", "c1"]], ["circle", ["c1", "l1"]], ["arc", ["a1", "l1"]]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      sketchOn(ops);
+      if (round === "circle") must(ops.sketch.circleCenter({ center: [10, 10], radius: 5 }, meta(ops, "a circle")));
+      else must(ops.sketch.arcCenterPoint({ center: [10, 10], start: [15, 10], sweep: 180 }, meta(ops, "a half circle")));
+      must(ops.sketch.line({ points: [[0, 20], [30, 22]] }, meta(ops, "a line above it")));
+      const t = must(ops.sketch.constraintTangent({ a: picks[0], b: picks[1] }, meta(ops, `${picks[0]} tangent to ${picks[1]}`)));
+      expect(view(ops).constraints.find((c) => c.id === t.created!.constraints[0])!.kind).toEqual({ kind: "tangent", a: picks[0], b: picks[1] });
+      const id = round === "circle" ? "c1" : "a1";
+      const [a, b, q] = [pos(ops, "l1.start"), pos(ops, "l1.end"), pos(ops, `${id}.center`)];
+      const s = round === "arc" ? pos(ops, "a1.start") : null;
+      const r = s ? Math.hypot(s[0] - q[0], s[1] - q[1]) : (view(ops).curves.find((c) => c.id === id) as { r: number }).r;
+      const d = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+      expectClose(d, r, 1e-6);
+    }
   });
 
   // Value: protects=fix holds a point where it is, unfix releases it, and the dof report follows; midpoint and
@@ -681,8 +717,10 @@ describe("editing", () => {
 
   // Value: protects=sketch ids are numbered in step order, so an amend or retract that changes what a step creates
   // would hand a later step's ids to other entities: such an amend or retract is refused, naming the later step and
-  // the id, with nothing appended, while an amend that keeps the numbering lands; fails_when=a later constraint
-  // silently moves onto another line; why_new=pre-landing review; seam=none.
+  // the id, with nothing appended, while one that keeps the numbering lands (the first of two rectangles goes); names
+  // are read from param values, an extrude's {curves} pick and a fillet's edge role included, and an extrude's index
+  // pick keeps its region; fails_when=a later constraint, profile pick or fillet silently moves onto another curve or
+  // region, or a rectangle's "p1" key blocks a retract; why_new=pre-landing review passes 1 and 2; seam=none.
   it("refuses an amend or retract that would renumber what later steps name", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -703,6 +741,40 @@ describe("editing", () => {
     must(o.sketch.constraintHorizontalVertical({ line: "l2", mode: "horizontal" }, meta(o, "l2 level")));
     expect(refused(o.retract(first.feature, meta(o, "without l1, l3 would be named l2")), "BadParams").what).toContain("names l2");
     expect(o.getState().steps.every((x) => x.status === "ok")).toBe(true);
+
+    // Param keys are not names: the first of two rectangles goes (the second's "p1" key named nothing).
+    const two = new PilotCadOps(kernel, solver);
+    sketchOn(two);
+    const ra = must(two.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(two, "a")));
+    must(two.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [30, 10] }, meta(two, "b")));
+    must(two.retract(ra.feature, meta(two, "drop a")));
+    expect(view(two).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+
+    // A fillet names curves through its edge role, and an extrude's pick through its curves.
+    const f = new PilotCadOps(kernel, solver);
+    sketchOn(f);
+    const stray = must(f.sketch.line({ points: [[100, 100], [110, 100]], construction: true }, meta(f, "a construction line")));
+    must(f.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(f, "outline l2..l5")));
+    must(f.sketch.finish({}, meta(f, "done")));
+    const e = must(f.solid.extrude({ distance: 10, profiles: [{ curves: ["l2", "l3", "l4", "l5"] }], name: "B" }, meta(f, "a plate")));
+    const round = must(f.solid.fillet({ edges: [{ step: e.feature, role: "side:l2|side:l3" }], radius: 3 }, meta(f, "round one corner")));
+    const frev = f.getState().revision;
+    const why = refused(f.retract(stray.feature, meta(f, "drop the construction line")), "BadParams").what;
+    expect(why).toMatch(new RegExp(`step (${e.feature}|${round.feature}) names l[2-5]`));
+    expect(f.getState().revision).toBe(frev);
+
+    // Profiles are numbered by area: an amend that reorders them would hand an index pick another region.
+    const ix = new PilotCadOps(kernel, solver);
+    sketchOn(ix);
+    const small = must(ix.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ix, "a small disc")));
+    must(ix.sketch.circleCenter({ center: [100, 0], radius: 20 }, meta(ix, "a large disc")));
+    must(ix.sketch.finish({}, meta(ix, "done")));
+    must(ix.solid.extrude({ distance: 1, profiles: [1], name: "Small" }, meta(ix, "the second profile by area: the small disc")));
+    const irev = ix.getState().revision;
+    expect(refused(ix.amend(small.feature, { radius: 30 }, meta(ix, "the small disc grows past the large one")), "BadParams").what).toContain("picks profile 1");
+    expect(ix.getState().revision).toBe(irev);
+    must(ix.amend(small.feature, { radius: 6 }, meta(ix, "a little larger, still second")));
+    expectClose(body(ix, "Small").volume_mm3, Math.PI * 36, 1e-6);
   });
 
   // Value: protects=an amend of a sketch edit is tried first and refused, as the edit itself would be, when the amended
@@ -729,6 +801,94 @@ describe("editing", () => {
     const [s, e] = [pos(ops, "l2.start"), pos(ops, "l2.end")];
     expectClose(e[1] - s[1], 0, 1e-9); // the parallel re-solved against the amended line
   });
+});
+
+describe("amend and retract of each sketch edit kind", () => {
+  /** A sketch with a 20 x 10 outline (l1..l4), the step under test, and its result. */
+  const setup = (add: (ops: PilotCadOps) => OpResult) => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
+    return { ops, step: add(ops) };
+  };
+  const curves = (ops: PilotCadOps) => view(ops).curves.map((c) => c.id);
+  const kinds = (ops: PilotCadOps) => view(ops).constraints.map((c) => c.kind.kind);
+  const len = (ops: PilotCadOps, a: string, b: string) => Math.hypot(pos(ops, b)[0] - pos(ops, a)[0], pos(ops, b)[1] - pos(ops, a)[1]);
+  const rows: [string, () => void][] = [
+    ["a circle, an arc or a point retracts with what it made", () => {
+      const { ops, step } = setup((o) => must(o.sketch.circleCenter({ center: [40, 0], radius: 3 }, meta(o, "a disc"))));
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expect(curves(ops)).toEqual(["l1", "l2", "l3", "l4"]);
+    }],
+    ["a dimensioned shape retracts with its dimensions", () => {
+      const { ops, step } = setup((o) => must(o.sketch.drawDimensioned({ command: "sketch.circle.center", params: { center: [40, 0], radius: 3 }, dimensions: { diameter: 8 } }, meta(o, "Ø8"))));
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expect(curves(ops)).toEqual(["l1", "l2", "l3", "l4"]);
+      expect(kinds(ops)).not.toContain("diameter");
+    }],
+    ["a constraint retracts and frees what it held", () => {
+      const { ops, step } = setup((o) => must(o.sketch.constraintEqual({ a: "l1", b: "l2" }, meta(o, "a square"))));
+      const held = view(ops).report.dof;
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expect(view(ops).report.dof).toBe(held + 1);
+      expectClose(pos(ops, "p3"), [20, 10], 1e-9);
+    }],
+    ["a scaling first dimension retracts and the sketch is its drawn size again", () => {
+      const { ops, step } = setup((o) => must(o.sketch.dimension({ entities: ["l1"], value: 40, scale_sketch: true }, meta(o, "40 wide"))));
+      expectClose(pos(ops, "p3"), [40, 20], 1e-9);
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expectClose(pos(ops, "p3"), [20, 10], 1e-9);
+    }],
+    ["an angle dimension retracts", () => {
+      const { ops, step } = setup((o) => {
+        must(o.sketch.line({ points: ["l1.start", [10, 20]] }, meta(o, "a slant")));
+        return must(o.sketch.dimension({ entities: ["l1", "l5"], value: 45 }, meta(o, "45°")));
+      });
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expect(kinds(ops)).not.toContain("angle");
+    }],
+    ["a dimension that did not scale is amended in its value only", () => {
+      const { ops, step } = setup((o) => {
+        must(o.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(o, "20 wide, as drawn")));
+        return must(o.sketch.dimension({ entities: ["l2"], value: 10, scale_sketch: true }, meta(o, "10 tall, as drawn")));
+      });
+      must(ops.amend(step.feature, { value: 15 }, meta(ops, "15 tall")));
+      expect(ops.foldedSteps().find((x) => x.stepId === step.feature)!.params["scale"]).toBe(1);
+      expectClose([len(ops, "p1", "p2"), len(ops, "p2", "p3")], [20, 15], 1e-9);
+      must(ops.retract(step.feature, meta(ops, "drop it")));
+      expect(kinds(ops).filter((k) => k === "length")).toHaveLength(1);
+    }],
+    ["a delete is amended to remove other entities, and retracted to bring them back under their ids", () => {
+      const { ops, step } = setup((o) => must(o.sketch.delete({ entities: ["l2"] }, meta(o, "drop the right side"))));
+      must(ops.amend(step.feature, { entities: ["l4"] }, meta(ops, "the left side instead")));
+      expect(curves(ops)).toEqual(["l1", "l2", "l3"]);
+      must(ops.retract(step.feature, meta(ops, "keep everything")));
+      expect(curves(ops)).toEqual(["l1", "l2", "l3", "l4"]);
+    }],
+    ["a construction switch is amended and retracted, and the profile follows", () => {
+      const { ops, step } = setup((o) => must(o.sketch.construction({ curves: ["l1"] }, meta(o, "the base is construction"))));
+      expect(view(ops).profiles).toHaveLength(0);
+      must(ops.amend(step.feature, { value: false }, meta(ops, "normal after all")));
+      expect(view(ops).profiles).toHaveLength(1);
+      must(ops.amend(step.feature, { value: true }, meta(ops, "construction again")));
+      must(ops.retract(step.feature, meta(ops, "drop the switch")));
+      expect(view(ops).profiles).toHaveLength(1);
+    }],
+    ["a finish is amended within its sketch, never into another", () => {
+      const { ops } = setup((o) => must(o.sketch.finish({}, meta(o, "done"))));
+      const finish = ops.getState().steps.find((x) => x.command === "sketch.finish")!;
+      const sketch = String(ops.foldedSteps().find((x) => x.stepId === finish.stepId)!.params["sketch"]);
+      must(ops.amend(finish.stepId, { sketch }, meta(ops, "the same sketch")));
+      expect(ops.getState().steps.every((x) => x.status === "ok")).toBe(true);
+      refused(ops.amend(finish.stepId, { sketch: "elsewhere" }, meta(ops, "another sketch")), "BadParams");
+    }],
+  ];
+  // Value: protects=the state matrix's amend and retract rows for each kind of sketch edit: each lands with the result
+  // its kind promises (what it made goes, what it held is free, a scaled sketch returns to its drawn size, a delete
+  // brings entities back under their own ids, a value edit pins scale 1 when nothing scaled); fails_when=a retract or
+  // amend of one kind is refused, renumbers or leaves the sketch inconsistent; why_new=pre-landing review pass 2
+  // (state machines: untested cells); seam=none; no_claim=refusals for renumbering (the "editing" tests).
+  for (const [name, row] of rows) it(name, row);
 });
 
 describe("hostile params", () => {

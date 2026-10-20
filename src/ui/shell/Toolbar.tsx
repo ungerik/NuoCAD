@@ -58,10 +58,12 @@ function Panel({ tab, name }: { tab: string; name: string }) {
           { label: "Faces", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
           { label: "Edges", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
         ]
-      : all.map((c) => {
-          const why = disabledReason(c.id);
-          return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, run: () => void start(c.id) };
-        });
+      : all.length
+        ? all.map((c) => {
+            const why = disabledReason(c.id);
+            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, run: () => void start(c.id) };
+          })
+        : [{ label: "Not available yet", disabled: "no command of this panel is in the port scope yet" }]; // toolbar.rs: cmds.is_empty()
   return (
     <div className={`panel ${labelled ? "sketchcreate" : ""}`}>
       <div className="buttons">

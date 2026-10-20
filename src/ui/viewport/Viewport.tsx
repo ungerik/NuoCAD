@@ -160,7 +160,8 @@ export function Viewport() {
   const [mode, setMode] = useState<StickyMode>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
-  const tool = useStore((s) => s.tool);
+  useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
+  const busy = useStore((s) => s.busy);
   const toolPicks = useTool((s) => s.picks);
   const toolHit = useTool((s) => s.hoverHit);
   const snap = useStore((s) => s.snapshot);
@@ -441,7 +442,7 @@ export function Viewport() {
   return (
     <div
       ref={ref}
-      className="viewport"
+      className={`viewport ${busy ? "busy" : ""}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

@@ -40,7 +40,8 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   out of the solve (planegcs counts their value as a free parameter) and follow it.
 - **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
   refused with the evaluator's reason before anything lands; an amend that would do the same is refused too, and so is
-  an amend or retract that would renumber an entity a later step names (sketch ids are numbered in step order). A
+  an amend or retract that would renumber an entity a later step names (sketch ids are numbered in step order; an
+  extrude's `{curves}` pick and a fillet's edge role count) or reorder the profile an extrude picks by index. A
   dimension the sketch already determines carries `context.cause: "determined"`.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
@@ -53,9 +54,11 @@ points coloured by determination, curves white once determined; the DOF line and
 picking in the Extrude dialog (one profile is the default only when the sketch has exactly one). Edits go to the
 runtime one at a time and the tools ignore clicks while one is in flight; undo, redo and other commands clear what a
 tool has pending; held keys act once; an open menu keeps Esc, Enter and the arrows to itself; a dialog takes Enter and
-Esc only from its own fields and docks left while the sketch palette holds the right edge. The runtime answers every
-request with a value (a defect is a `failed` answer), and works out what the open sketch determines only for committed
-snapshots of up to 150 points.
+Esc only from its own fields or with nothing focused, its OK waits while an edit is in flight (the viewport shows a
+busy cursor meanwhile), and it docks left while the sketch palette holds the right edge; the toolbar's panels scroll
+sideways in a narrow window. The runtime answers every request with a value (a defect, or a worker that
+died, is a `failed` answer, after which the UI reads the design again), and works out what the open sketch determines
+only for committed snapshots of up to 150 points and circles.
 
 New oracle fixtures, copied as data (ATTRIBUTION.md): `tests/oracle/02-cylinder`, `19-l-bracket-constrained`,
 `20-slot-constrained`, `25-sketch-triangle`, all passing to 1e-6.

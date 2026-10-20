@@ -7,7 +7,7 @@
 // a resolution entry.
 
 import { emptySketch, isDimension, type Created, type SketchModel } from "../sketch/model.js";
-import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
+import { findProfiles, type Profile } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
 import { applySketchEdit, isSketchEdit, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
@@ -22,8 +22,11 @@ export const NAMED_FRAMES: Record<string, Frame> = {
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
-/** The most points `determined()` probes: each costs a solve, and the worker answers nothing while it runs. */
-export const DETERMINED_POINTS = 150;
+/** The most probes `determined()` runs (one per point and one per circle's radius): each costs a solve, and the
+ *  worker answers nothing while it runs. */
+export const DETERMINED_PROBES = 150;
+/** Entries kept by the display-only cache of what a sketch determines. */
+const DETERMINED_CACHE_LIMIT = 50;
 
 export interface Conflict {
   readonly conflictKey: string;
@@ -103,7 +106,6 @@ export class Replayer {
   private readonly measures = new WeakMap<Body, Measures>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
-  private readonly profileCache = new Map<string, ProfileResult>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -403,22 +405,11 @@ export class Replayer {
     return solve(model);
   }
 
-  /** The profiles of a sketch (for display), cached by content: every snapshot shows every sketch. */
-  profiles(model: SketchModel): ProfileResult {
-    const key = hash(serialiseSketch(model));
-    let found = this.profileCache.get(key);
-    if (!found) {
-      found = findProfiles(model);
-      this.profileCache.set(key, found);
-      if (this.profileCache.size > 50) this.profileCache.delete(this.profileCache.keys().next().value!);
-    }
-    return found;
-  }
-
   /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
-   *  point, so a sketch past DETERMINED_POINTS (or one the solver throws on) shows none. */
+   *  point and circle, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
   determined(model: SketchModel): Determination | null {
-    if (!this.solver.determined || model.points.length > DETERMINED_POINTS) return null;
+    const probes = model.points.length + model.curves.filter((c) => c.type === "circle").length;
+    if (!this.solver.determined || probes > DETERMINED_PROBES) return null;
     const key = hash(serialiseSketch(model));
     let d = this.determinations.get(key);
     if (d === undefined) {
@@ -428,7 +419,7 @@ export class Replayer {
         d = null;
       }
       this.determinations.set(key, d);
-      if (this.determinations.size > 50) this.determinations.delete(this.determinations.keys().next().value!);
+      if (this.determinations.size > DETERMINED_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
     }
     return d;
   }

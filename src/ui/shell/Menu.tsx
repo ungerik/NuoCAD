@@ -1,7 +1,7 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
 // shortcut, separators and headings; opens below-right of the anchor and flips to stay in the window; Up/Down and
-// Enter, which nothing behind the menu sees; Esc or a press outside closes it (a press on the button that opened it
-// is left to that button, which toggles it).
+// Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys; Esc or a press
+// outside closes it (a press on the button that opened it is left to that button, which toggles it).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
@@ -21,6 +21,13 @@ export type MenuItem =
 
 /** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
 export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter"]);
+
+/** The row Up or Down lights next among the enabled rows: from none lit, Down takes the first and Up the last. */
+export function nextLit(enabled: readonly number[], lit: number, down: boolean): number | undefined {
+  const at = enabled.indexOf(lit);
+  if (at < 0) return down ? enabled[0] : enabled.at(-1);
+  return enabled[(at + (down ? 1 : enabled.length - 1)) % enabled.length];
+}
 
 /** Whether a press on `target` closes the menu: outside it and outside the button that opened it, which toggles it. */
 export function pressClosesMenu(target: Node, menu: Element | null, anchor: Element | null | undefined): boolean {
@@ -50,8 +57,7 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const at = enabled.indexOf(lit);
-        const next = e.key === "ArrowDown" ? enabled[(at + 1) % enabled.length] : enabled[(at - 1 + enabled.length) % enabled.length];
+        const next = nextLit(enabled, lit, e.key === "ArrowDown");
         if (next !== undefined) setLit(next);
       } else if (e.key === "Enter" && lit >= 0) {
         const it = items[lit];
@@ -70,7 +76,7 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
   }, [items, lit, onClose, anchor]);
 
   return (
-    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerLeave={() => setLit(-1)}>
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" />;
         if ("heading" in it) return <div key={i} className="heading">{it.heading}</div>;

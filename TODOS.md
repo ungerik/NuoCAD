@@ -112,7 +112,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Sketch edits replay twice and clone the model per step
 
-- **What:** Every typed sketch edit and every amend of one replays the whole log twice (the trial that refuses an edit the sketch cannot take, then the real append), and the replayer `structuredClone`s the sketch model on each edit's miss and hit. Reuse the trial's state for the append when nothing else changed, and keep the model copy-on-write.
+- **What:** Every typed sketch edit, and every amend or retract of one, replays the whole log twice (the trial that refuses an edit the sketch cannot take or one that would renumber what later steps name, then the real append), and the replayer `structuredClone`s the sketch model on each edit's miss and hit. Reuse the trial's state for the append when nothing else changed, and keep the model copy-on-write.
 - **Why:** Drawing in the browser feels it first: each click costs two replays of the path.
 - **Pros:** Halves the replay work per edit; less garbage per step.
 - **Cons:** The trial state must be provably the state the append would build (same revision, same step id).
@@ -139,9 +139,36 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Simplifications the review advised
 
-- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; delete `Icon.tsx`'s unused `hasIcon` export and props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders.
+- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders.
 - **Why:** Each is dead or duplicated code a later port would trip over.
 - **Pros:** Less code; one place per rule.
 - **Cons:** Touches many UI files for no behaviour change.
 - **Context:** /ship pre-landing review 2026-10-20 (maintainability advisories, deferred item 14). The Ubuntu font is in the P1 UI item.
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — A message history the status chip can open
+
+- **What:** The viewport's status chip says "for all messages of this session" but only logs them to the developer console (`Viewport.tsx`), and a status line clears after six seconds. Port upstream's message list (or a small panel) so a person can read an earlier error.
+- **Why:** An error that scrolled away is otherwise lost to anyone without developer tools.
+- **Pros:** The store already keeps the last 200 messages.
+- **Cons:** A new panel to place and style.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (Codex design voice, deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Allowlist the vendored icon markup
+
+- **What:** `Icon.tsx` injects the upstream SVG masters as HTML; `renderIcon` recolours them and passes every other element and attribute through. Keep only geometry elements and paint/transform attributes (or fail `scripts/gen-ui-assets.ts` on anything else), so a future pin move cannot bring script into the app's origin.
+- **Why:** Defence in depth for content copied from another repository.
+- **Pros:** `tests/ui.test.ts` "render without active content" already guards today's masters.
+- **Cons:** An allowlist must keep up with the masters' markup.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (security, informational; deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Generate the icon palette from upstream's TOML
+
+- **What:** `src/ui/icons/render.ts` hand-copies `palette.toml`'s roles and accents and parses `aliases.toml` with a regex reader. Have `scripts/gen-ui-assets.ts` read both with `Bun.TOML.parse` and write JSON that `render.ts` imports.
+- **Why:** The copied colours go stale silently when the pin moves; the palette calls itself the single colour authority.
+- **Pros:** About 20 lines fewer.
+- **Cons:** One more generated file.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.

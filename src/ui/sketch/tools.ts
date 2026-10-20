@@ -431,7 +431,12 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
   const mine = session;
   const r = await s.dryRun({ op: "sketch.edit", command: "sketch.dimension", params });
   // Esc, another tool or a later pick while the dry run was out: its answer is for picks that are gone.
-  if (!r || r.kind !== "preview" || mine !== session || useTool.getState().picks.join() !== entities.join()) return;
+  if (!r || mine !== session || useTool.getState().picks.join() !== entities.join()) return;
+  if (r.kind === "failed") {
+    useTool.setState({ picks: [], dim: null });
+    return s.say(`Dimension: ${r.error.what}`, true);
+  }
+  if (r.kind !== "preview") return;
   if (!r.ok) {
     if (r.error.context["cause"] === "determined") {
       useTool.setState({ picks: [], dim: null });

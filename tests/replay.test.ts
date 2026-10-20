@@ -6,10 +6,10 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { canonical, hash, Replayer } from "../src/ops/replay.js";
+import { canonical, DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
 import type { EntityRef, Folded, FoldedStep } from "../src/log/document.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
-import { emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
+import { addCircle, emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
@@ -472,18 +472,18 @@ describe("memo keys and bound", () => {
     expect(status(ops, plate.feature)).toBe("ok");
   });
 
-  // Value: protects=the profiles a snapshot shows are cached by sketch content: the same model gives the same result
-  // object, an edited one a new result; fails_when=every snapshot traces every sketch again; why_new=pre-landing
-  // review (performance); seam=the Replayer; no_claim=eviction order.
-  it("caches profiles by sketch content", () => {
+  // Value: protects=what a sketch determines (one solve per point and per circle radius) is skipped past
+  // DETERMINED_PROBES probes, counting circles that share a point; fails_when=only points are counted (a thousand
+  // circles on the origin cost a thousand solves on every snapshot); why_new=pre-landing review pass 2 (security);
+  // seam=the Replayer; no_claim=the cost of one probe.
+  it("bounds the probes of what a sketch determines, circles included", () => {
     const replayer = new Replayer(kernel, solver);
     const m = emptySketch();
     rectangleTwoPoint(m, [0, 0], [10, 10]);
-    const a = replayer.profiles(m);
-    expect(replayer.profiles(structuredClone(m))).toBe(a);
-    rectangleTwoPoint(m, [20, 0], [30, 10]);
-    expect(replayer.profiles(m)).not.toBe(a);
-    expect(replayer.profiles(m).profiles).toHaveLength(2);
+    expect(replayer.determined(m)).not.toBeNull();
+    for (let i = 0; i < DETERMINED_PROBES; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 1 + i);
+    expect(m.points.length).toBeLessThan(DETERMINED_PROBES); // the circles add no points
+    expect(replayer.determined(m)).toBeNull();
   });
 
   // Value: protects=a step that failed to build is memoised like one that built, so it does not run again on every
