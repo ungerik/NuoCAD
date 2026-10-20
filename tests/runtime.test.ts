@@ -3,7 +3,8 @@
 // previews that never commit.
 
 import { describe, expect, it } from "vitest";
-import type { Mutation, OpCall, Response, Snapshot } from "../src/runtime/protocol.js";
+import { DETERMINED_POINTS } from "../src/ops/replay.js";
+import type { Mutation, OpCall, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime, onPolyline } from "../src/runtime/runtime.js";
 import { kernel, solver } from "./support.js";
 
@@ -87,6 +88,47 @@ describe("CadRuntime", () => {
 
     const refused = rt.handle({ kind: "preview", call: { op: "solid.extrude", params: { distance: 0 } } });
     expect(refused.kind === "preview" && !refused.ok && refused.error.code).toBe("BadParams");
+  });
+
+  // Value: protects=handle() never throws: a malformed op comes back as a BadParams mutation with the snapshot, an
+  // unknown request kind and a snapshot that throws come back as `failed` (the client's promise resolves), and a body
+  // the kernel cannot mesh is listed with an empty mesh; fails_when=an unknown op returns undefined and `r.ok` throws
+  // in the worker, or a snapshot error escapes the guard and the UI waits forever; why_new=pre-landing review;
+  // seam=the protocol and a GeometryKernel whose tessellate throws; no_claim=the worker's own postMessage guard.
+  it("answers malformed requests and runtime defects with values", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const bogus = mutate(rt, { op: "bogus" } as unknown as OpCall, "an op the runtime does not carry");
+    expect(bogus.ok).toBe(false);
+    if (!bogus.ok) expect(bogus.error.code).toBe("BadParams");
+    expect(rt.handle({ kind: "bogus" } as unknown as Request)).toMatchObject({ kind: "failed", error: { code: "BadParams" } });
+    const broken = new CadRuntime(kernel, solver);
+    broken.ops.foldedSteps = () => {
+      throw new Error("snapshot defect");
+    };
+    expect(broken.handle({ kind: "snapshot" })).toMatchObject({ kind: "failed", error: { code: "Internal" } });
+    const meshless = new CadRuntime({ ...kernel, extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), measure: kernel.measure.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: () => { throw new Error("no mesh"); } }, solver);
+    const s = plate(meshless);
+    expect(s.bodies).toHaveLength(1);
+    expect(s.meshes[s.bodies[0]!.meshId]!.positions).toHaveLength(0);
+  });
+
+  // Value: protects=what the open sketch determines (one solve per point) is computed for committed snapshots only,
+  // and not past DETERMINED_POINTS points, so a big sketch or a tool's dry run never stalls the worker; fails_when=a
+  // 600-point sketch probes every point on each snapshot (the worker ran out of memory) or every preview pays for it;
+  // why_new=pre-landing review; seam=the protocol; no_claim=the probe's own cost per point.
+  it("bounds what the open sketch determines", () => {
+    const rt = new CadRuntime(kernel, solver);
+    mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const small = mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    expect(small.snapshot.sketches[0]!.determined).toBeDefined();
+    const p = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } } });
+    if (p.kind !== "preview" || !p.ok) throw new Error("preview refused");
+    expect(p.preview.sketches[0]!.determined).toBeUndefined();
+    const zigzag = Array.from({ length: DETERMINED_POINTS }, (_, i) => [20 + i, i % 2] as [number, number]);
+    const big = mutate(rt, { op: "sketch.edit", command: "sketch.line", params: { points: zigzag } }, "a long zigzag");
+    expect(big.ok).toBe(true);
+    expect(big.snapshot.sketches[0]!.points.length).toBeGreaterThan(DETERMINED_POINTS);
+    expect(big.snapshot.sketches[0]!.determined).toBeUndefined();
   });
 
   // Value: protects=the point-on-polyline test the edge mapping rests on; fails_when=float32 mesh precision or the

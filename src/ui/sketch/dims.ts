@@ -4,6 +4,7 @@
 // point goes; on the shape's last point the locked values become driving dimensions (sketch.draw.dimensioned). Values
 // are numbers in mm and degrees (expressions are not ported yet).
 
+import { MODEL_RANGE_MM } from "../../ops/cadops";
 import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
@@ -158,7 +159,7 @@ export function validateBoxes(boxes: readonly DimBox[]): string | null {
     if (!b.locked) continue;
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
     if (v === null) return `${b.label}: type a ${b.kind === "angle" ? "number of degrees such as 30" : "length such as 20 or 20 mm"} (expressions are not ported yet)`;
-    if (Math.abs(v) > 1e6) return `${b.label} must lie within the model's size limits`;
+    if (Math.abs(v) > MODEL_RANGE_MM) return `${b.label} must lie within the model's size limits (±${MODEL_RANGE_MM} mm)`;
     if (b.label === "Angle") continue;
     if (b.label === "Sweep") {
       if (Math.abs(v) > 1e-9 && Math.abs(v) < 360) continue;

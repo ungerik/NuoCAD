@@ -39,7 +39,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }
     }
-    const name = s.command === "solid.extrude" && typeof s.params["name"] === "string" ? `${kind}${n}` : `${kind}${n}`;
+    const name = `${kind}${n}`;
     out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent });
   }
   return out;

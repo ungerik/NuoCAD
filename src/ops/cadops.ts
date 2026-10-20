@@ -1,5 +1,6 @@
-// CadOps for the pilot slice: sketch.create → sketch.rectangle.two_point → sketch.finish → solid.extrude
-// → solid.fillet → inspect.measure, plus the log-level verbs every mutation needs (amend, retract,
+// CadOps: sketch.create, the sketch editing commands (sketchops.ts: drawing, constraints, dimensions, delete),
+// sketch.finish, solid.extrude (with profile picks), solid.fillet and inspect.measure, the display reads and live
+// preview the UI runtime uses, plus the log-level verbs every mutation needs (amend, retract,
 // resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
 // takes `intent`, `expected_revision` (required) and `operationId` (idempotency key).
 //
@@ -9,7 +10,7 @@
 import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import type { SketchConstraint, SketchCurve } from "../sketch/model.js";
-import { findProfiles, loopPolyline } from "../sketch/profiles.js";
+import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -108,7 +109,7 @@ export interface SketchEditParams {
   "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
   "sketch.constraint.midpoint": { point: string; line: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
-  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; if_redundant?: "driven"; sketch?: string };
+  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale?: number; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.rectangle.two_point" | "sketch.circle.center" | "sketch.arc.center_point"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
@@ -348,10 +349,10 @@ export class PilotCadOps implements CadOps {
       if (!target.ok) return target;
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
-      const entry: Entry = { kind: "amend", stepId, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() };
+      const entry: Entry = { kind: "amend", stepId, params: json({ ...this.valueEditPins(target.value, params), ...params }), intent: meta.intent, operationId: meta.operationId, at: now() };
       // An amend that would make a sketch edit fail is refused, as the edit itself would be.
       if (isSketchEdit(target.value.command)) {
-        const refused = this.editRefusal(target.value.command, () => this.appendEntry(entry, meta, stepId));
+        const refused = this.editRefusal(target.value.command, () => this.appendEntry(entry, meta, stepId), stepId);
         if (refused) return fail(refused);
       }
       return this.appendEntry(entry, meta, stepId);
@@ -367,7 +368,13 @@ export class PilotCadOps implements CadOps {
         const later = this.laterSketch(stepId);
         if (later) return fail(disabled("retract", `sketch ${later} comes after this finish on the path; retracting it would strand the earlier sketch`, `a retract or undo of sketch ${later} first`));
       }
-      return this.appendEntry({ kind: "retract", stepId, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+      const entry: Entry = { kind: "retract", stepId, intent: meta.intent, operationId: meta.operationId, at: now() };
+      if (isSketchEdit(target.value.command)) {
+        // Without the step, what follows is numbered from its ids on: a later step naming one would retarget.
+        const refused = this.editRefusal("retract", () => this.appendEntry(entry, meta, stepId), stepId);
+        if (refused) return fail(refused);
+      }
+      return this.appendEntry(entry, meta, stepId);
     });
   }
 
@@ -464,7 +471,7 @@ export class PilotCadOps implements CadOps {
     try {
       const r = run(meta);
       if (!r.ok) return r;
-      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer) });
+      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false) });
     } finally {
       this.draft = null;
       this.undone = undone;
@@ -488,21 +495,55 @@ export class PilotCadOps implements CadOps {
       });
   }
 
-  /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail. */
-  private editRefusal(command: string, append: () => Result<OpResult>): ErrorBase | null {
+  /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail, or (for an amend or
+   *  retract of `changed`) when it would renumber an entity a later step names. */
+  private editRefusal(command: string, append: () => Result<OpResult>, changed?: string): ErrorBase | null {
     const outer = this.draft;
     const undone = [...this.undone];
+    const base = this.state;
     this.draft = { state: this.state };
     try {
       const r = append();
       if (!r.ok) return r.error;
       const e = r.value.evaluation;
-      if (e.status === "failed") return sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"));
+      const cause = e.error?.context["cause"];
+      if (e.status === "failed") return sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined);
+      const moved = changed ? this.retargeted(base, this.draft.state, changed) : null;
+      if (moved) return sketchRefused(command, `${moved}; amend or retract the later steps first`);
       return null;
     } finally {
       this.draft = outer;
       this.undone = undone;
     }
+  }
+
+  /**
+   * Sketch ids are numbered in step order, so an amend or retract that changes what a step creates renumbers what
+   * follows. The first entity a later step names that `trial` would take from another step than `base` does, or null.
+   */
+  private retargeted(base: ReplayState, trial: ReplayState, changed: string): string | null {
+    const sketchOf = new Map(this.folded.steps.map((s) => [s.stepId, s.params["sketch"]]));
+    const creators = (st: ReplayState) => {
+      const by = new Map<string, string>();
+      for (const s of st.steps) {
+        const c = s.sketch?.created, sk = sketchOf.get(s.stepId);
+        if (c && typeof sk === "string") for (const id of [...c.points, ...c.curves, ...c.constraints, ...c.dimensions]) by.set(`${sk}/${id}`, s.stepId);
+      }
+      return by;
+    };
+    const was = creators(base), now = creators(trial);
+    const at = this.folded.steps.findIndex((s) => s.stepId === changed);
+    for (const s of this.folded.steps.slice(at + 1)) {
+      const sk = s.params["sketch"];
+      if (this.folded.retracted.has(s.stepId) || typeof sk !== "string") continue;
+      // Every identifier in its params: "l2", "l2.start", "mid:l2" and profile curve lists alike.
+      const names = JSON.stringify(s.params).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+      for (const n of new Set(names)) {
+        const from = was.get(`${sk}/${n}`), to = now.get(`${sk}/${n}`);
+        if (from && to && from !== to) return `step ${s.stepId} names ${n}, which would then be another entity (made by step ${to}, not ${from})`;
+      }
+    }
+    return null;
   }
 
   /**
@@ -583,6 +624,23 @@ export class PilotCadOps implements CadOps {
     const at = order.indexOf(finishStep);
     const later = this.folded.steps.slice(at + 1).find((s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId));
     return later?.stepId ?? null;
+  }
+
+  /**
+   * A new value for a dimension is a value edit, as upstream's parameter edit: it changes that dimension only. The
+   * replay of the step would place it again, so the amend records what the step applied (the factor a first dimension
+   * scaled the sketch by, the angle reading it took) unless it names them itself.
+   */
+  private valueEditPins(step: StepResult, params: Record<string, unknown>): Record<string, unknown> {
+    if (step.command !== "sketch.dimension" || params["value"] === undefined) return {};
+    const folded = this.folded.steps.find((s) => s.stepId === step.stepId)?.params ?? {};
+    const pins: Record<string, unknown> = {};
+    const scaling = (params["scale_sketch"] ?? folded["scale_sketch"]) === true;
+    if (scaling && params["scale"] === undefined && folded["scale"] === undefined) pins["scale"] = step.sketch?.scaled ?? 1;
+    const id = step.sketch?.created?.dimensions[0];
+    const kind = this.state.sketches.get(String(folded["sketch"]))?.model.constraints.find((c) => c.id === id)?.kind;
+    if (kind?.kind === "angle" && params["reading"] === undefined && folded["reading"] === undefined) pins["reading"] = kind.flip ? "supplement" : "direct";
+    return pins;
   }
 
   /** A step amend and retract may target: on the path and not retracted. */
@@ -752,7 +810,7 @@ export class PilotCadOps implements CadOps {
     const evaluation: OpResult["evaluation"] = step
       ? {
           status: step.status,
-          ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error) } : {}),
+          ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error, step.cause) } : {}),
           ...(step.status === "skipped" && step.error ? { reason: step.error } : {}),
           ...(step.conflict ? { conflict: structuredClone(step.conflict) } : {}),
           ...(step.sketch?.report ? { sketch: structuredClone(step.sketch.report) } : {}),
@@ -903,7 +961,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
 function boundedValues(id: string, params: Record<string, unknown>): ErrorBase | null {
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);
-    if (typeof v === "string") return v.length > 0 && v.length <= MAX_ID_CHARS ? null : badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
+    if (typeof v === "string") {
+      if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
+      // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
+      const xy = v.startsWith("on:") ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
+      return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
+    }
     if (typeof v === "boolean" || v === null || v === undefined) return null;
     if (depth > 3) return badParams(id, path, "a flatter value", "(nested too deep)");
     if (Array.isArray(v)) {
@@ -977,7 +1040,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
       if (p["value"] !== undefined && !(typeof p["value"] === "number" && (p["value"] >= 0 || p["type"] === "angle"))) return badParams(id, "/value", "a number in mm (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
-      return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch");
+      if (p["scale"] !== undefined && !(typeof p["scale"] === "number" && p["scale"] > 1e-6 && p["scale"] < 1e6)) return badParams(id, "/scale", "the factor scale_sketch applied, between 1e-6 and 1e6", p["scale"]);
+      return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"]) ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch");
     }
     case "sketch.draw.dimensioned": {
       const create = p["command"];
@@ -1054,10 +1118,11 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
   });
 }
 
-function sketchesOf(state: ReplayState, replayer: Replayer): SketchView[] {
+/** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
+function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
-    const found = findProfiles(s.model);
-    const determined = s.stepId === state.openSketch ? replayer.determined(s.model) : null;
+    const found = replayer.profiles(s.model);
+    const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,
       frame: structuredClone(s.frame),

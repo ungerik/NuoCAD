@@ -318,7 +318,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "fix": break;
   }
   if (isDimension(k) && !(Number.isFinite(k.value) && (k.kind === "angle" ? k.value > 0 && k.value < Math.PI : k.kind === "line_angle" ? Math.abs(k.value) <= 2 * Math.PI : k.value >= 0))) {
-    throw new RangeError(k.kind === "angle" ? "an angle must lie between 0 and 180 degrees" : "a dimension must be a non-negative length");
+    throw new RangeError(k.kind === "angle" ? "an angle must lie between 0 and 180 degrees" : k.kind === "line_angle" ? "a line angle must lie between -360 and 360 degrees" : "a dimension must be a non-negative length");
   }
 }
 
@@ -380,17 +380,6 @@ export function arcAngles(m: SketchModel, a: SketchArc): [number, number] {
   let a1 = Math.atan2(e[1] - c[1], e[0] - c[0]);
   while (a1 <= a0 + 1e-12) a1 += 2 * Math.PI;
   return [a0, a1];
-}
-
-/** The point halfway along a curve (a line's midpoint, an arc's mid-angle point; a circle's leftmost point). */
-export function curveMidpoint(m: SketchModel, c: SketchCurve): Vec2 {
-  if (c.type === "line") {
-    const [a, b] = lineEnds(m, c);
-    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  }
-  const ctr = centerOf(m, c), r = radiusOf(m, c);
-  const t = c.type === "arc" ? (arcAngles(m, c)[0] + arcAngles(m, c)[1]) / 2 : Math.PI;
-  return [ctr[0] + r * Math.cos(t), ctr[1] + r * Math.sin(t)];
 }
 
 /** The nearest point of a curve to `q`. */

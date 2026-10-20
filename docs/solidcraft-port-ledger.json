@@ -1058,7 +1058,7 @@
       "status": "ported",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported"
+      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds scale and reading (direct|supplement), which pin the factor scale_sketch applied and the angle read; an amend of value records both from what the step applied unless it names them, so a value edit (an amend that replays the step) changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported"
     },
     {
       "id": "sketch.edit",

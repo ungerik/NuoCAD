@@ -1,9 +1,10 @@
 // Command dialogs, ported from ui-egui dialogs.rs and frame.rs: docked to the viewport's right edge 168 px below its
 // top (left while the sketch palette holds the right edge), an upper-case title band with a fold button, a two-column
-// grid of fields (labels 92–150 px, fields 124 px), selection chips, an error row, and OK / Cancel. Enter applies,
-// Esc cancels. A dialog never changes the design until OK; its live preview is a replay with the draft (preview.rs).
+// grid of fields (labels 92–150 px, fields 124 px), selection chips, an error row, and OK / Cancel. Enter applies and
+// Esc cancels, from the dialog's own fields or with nothing focused (never from the command line). A dialog never
+// changes the design until OK; its live preview is a replay with the draft (preview.rs).
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { useStore, type Dialog } from "../store";
@@ -12,19 +13,20 @@ import { extrudeCall, filletCall } from "./calls";
 function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; run: () => void }; cancelLabel?: string; left?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   const error = useStore((s) => s.dialogError ?? s.previewError);
+  const ref = useRef<HTMLDivElement>(null);
   const cancel = () => useStore.getState().openDialog(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
+      if (!dialogKeyTarget(e.target as Element, ref.current)) return;
       if (e.key === "Escape") cancel();
       // Enter applies from a field or with nothing focused (dialogs.rs:3230-3244).
-      else if (e.key === "Enter" && props.ok?.enabled && (t.tagName === "INPUT" || t === document.body)) props.ok.run();
+      else if (e.key === "Enter" && props.ok?.enabled) props.ok.run();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [props.ok]);
   return (
-    <div className={`dialog ${props.left ? "left" : ""}`} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${props.left ? "left" : ""}`} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
         <button className="fold" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
         <span>{props.title}</span>
@@ -54,6 +56,11 @@ function Frame(props: { title: string; children: ReactNode; ok?: { enabled: bool
   );
 }
 
+/** Whether a key pressed on `target` is the dialog's: from inside it, or with nothing focused. */
+export function dialogKeyTarget(target: Element | null, dialog: Element | null): boolean {
+  return target === null || target === document.body || Boolean(dialog?.contains(target));
+}
+
 function Chip({ text, filled, active, onClear, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; title: string }) {
   return (
     <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title}>
@@ -69,9 +76,9 @@ function Chip({ text, filled, active, onClear, title }: { text: string; filled: 
 
 // ---- CREATE SKETCH (dialogs.rs:527, 3245-3258): no OK, the first plane picked starts the sketch ----------------------
 
-function CreateSketchDialog() {
+function CreateSketchDialog({ left }: { left: boolean }) {
   return (
-    <Frame title="CREATE SKETCH">
+    <Frame title="CREATE SKETCH" left={left}>
       <span className="lbl">Plane</span>
       <Chip text="Select" filled={false} active title="click an origin plane in the viewport or the browser (planar faces are not ported yet)" />
       <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
@@ -96,7 +103,7 @@ function PlaneButtons() {
 
 // ---- EXTRUDE (dialogs.rs:528-547, 2473-2590, 3852-3956) ----------------------------------------------------------------
 
-function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
+function ExtrudeDialog({ d, left }: { d: Extract<Dialog, { kind: "extrude" }>; left: boolean }) {
   const s = useStore.getState();
   const preview = useStore((x) => x.preview);
   const previewError = useStore((x) => x.previewError);
@@ -112,7 +119,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     if (r.ok && r.result.evaluation.status !== "failed") s.openDialog(null);
   };
   return (
-    <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={{ enabled: ok, run: () => void apply() }}>
+    <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={{ enabled: ok, run: () => void apply() }} left={left}>
       <span className="lbl">Profiles</span>
       <Chip
         text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
@@ -155,7 +162,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
 
 // ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038) ---------------------------------------------------------------------
 
-function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
+function FilletDialog({ d, left }: { d: Extract<Dialog, { kind: "fillet" }>; left: boolean }) {
   const s = useStore.getState();
   const preview = useStore((x) => x.preview);
   const previewError = useStore((x) => x.previewError);
@@ -171,7 +178,7 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
     if (r.ok && r.result.evaluation.status !== "failed") s.openDialog(null);
   };
   return (
-    <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={{ enabled: ok, run: () => void apply() }}>
+    <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={{ enabled: ok, run: () => void apply() }} left={left}>
       <span className="lbl">Edges</span>
       <Chip
         text={d.edges.length ? `${d.edges.length} selected` : "Select"}
@@ -194,12 +201,12 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
 
 // ---- MEASURE (dialogs.rs:633-636, 2107-2192): the measures of the bodies the picked items are on ------------------------
 
-function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
+function MeasureDialog({ d, left }: { d: Extract<Dialog, { kind: "measure" }>; left: boolean }) {
   const snap = useStore((x) => x.snapshot);
   const bodies = [...new Set(d.items.map((i) => (i.kind === "body" || i.kind === "face" || i.kind === "edge" ? i.body : null)).filter(Boolean))] as string[];
   const f = (v: number) => v.toFixed(2);
   return (
-    <Frame title="MEASURE" cancelLabel="Close">
+    <Frame title="MEASURE" cancelLabel="Close" left={left}>
       <span className="lbl">Items</span>
       <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title="click faces, edges or bodies; the body's measures show (distances between items are not ported yet)" />
       <div className="measures">
@@ -274,11 +281,11 @@ export function DialogDock() {
   const d = useStore((s) => s.dialog);
   const sketching = useStore((s) => s.snapshot?.state.activeSketch != null);
   if (!d) return null;
-  void sketching;
+  // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   switch (d.kind) {
-    case "createSketch": return <CreateSketchDialog />;
-    case "extrude": return <ExtrudeDialog d={d} />;
-    case "fillet": return <FilletDialog d={d} />;
-    case "measure": return <MeasureDialog d={d} />;
+    case "createSketch": return <CreateSketchDialog left={sketching} />;
+    case "extrude": return <ExtrudeDialog d={d} left={sketching} />;
+    case "fillet": return <FilletDialog d={d} left={sketching} />;
+    case "measure": return <MeasureDialog d={d} left={sketching} />;
   }
 }

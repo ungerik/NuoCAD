@@ -79,14 +79,13 @@ export class PlanegcsSolver implements SketchSolver {
     };
     const base = dofWith([]);
     const points = new Set<string>();
-    const free = new Set<string>();
     for (const p of model.points) {
       if (p.fixed || base === 0) {
         points.add(p.id);
         continue;
       }
       const d = dofWith([{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: p.pos[0] }, { id: "#probe.y", type: "coordinate_y", p_id: p.id, y: p.pos[1] }]);
-      (d === base ? points : free).add(p.id);
+      if (d === base) points.add(p.id);
     }
     const curves = new Set<string>();
     for (const c of model.curves) {

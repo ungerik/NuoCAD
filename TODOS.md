@@ -89,7 +89,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** The guide (§6) promises ids that are never reused.
 - **Pros:** References from replies stay valid.
 - **Cons:** The log entry grows the ids it minted.
-- **Context:** /ship review pass 2 (D10) and pass 3 red team (raised again). Harmless while the pilot allows one loop per sketch.
+- **Context:** /ship review pass 2 (D10) and pass 3 red team (raised again). Since the sketch tools (2026-10-20) an amend or retract of a sketch edit that would hand an id a later step names to another entity is refused (`PilotCadOps.retargeted`); stable ids would let those land instead.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the sketch-constraint unit.
 
 ## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
@@ -109,3 +109,39 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Needs a key and a network.
 - **Context:** /ship decision D8.1 (2026-10-19).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** an API key.
+
+## P2 — Sketch edits replay twice and clone the model per step
+
+- **What:** Every typed sketch edit and every amend of one replays the whole log twice (the trial that refuses an edit the sketch cannot take, then the real append), and the replayer `structuredClone`s the sketch model on each edit's miss and hit. Reuse the trial's state for the append when nothing else changed, and keep the model copy-on-write.
+- **Why:** Drawing in the browser feels it first: each click costs two replays of the path.
+- **Pros:** Halves the replay work per edit; less garbage per step.
+- **Cons:** The trial state must be provably the state the append would build (same revision, same step id).
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14). The memo keeps solves down; the walk and the clones remain. Related: "Incremental replay".
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — Fuse several profiles at once
+
+- **What:** An extrude of several profiles fuses the pieces one after another (`src/kernel/replicad.ts`), so n profiles cost n − 1 fuses that each grow. Fuse them in one boolean (or a balanced tree).
+- **Why:** A sketch with many islands extrudes slowly.
+- **Pros:** Linear-ish instead of growing fuses.
+- **Cons:** None at pilot sizes.
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P2 — Accessibility of the app shell
+
+- **What:** The toolbar buttons, menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips; menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels from the command registry, and focus handling.
+- **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
+- **Pros:** Mostly mechanical once the registry supplies labels.
+- **Cons:** The viewport itself stays pointer-first.
+- **Context:** /ship pre-landing review 2026-10-20 (design/a11y, deferred item 14).
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — Simplifications the review advised
+
+- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; delete `Icon.tsx`'s unused `hasIcon` export and props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders.
+- **Why:** Each is dead or duplicated code a later port would trip over.
+- **Pros:** Less code; one place per rule.
+- **Cons:** Touches many UI files for no behaviour change.
+- **Context:** /ship pre-landing review 2026-10-20 (maintainability advisories, deferred item 14). The Ubuntu font is in the P1 UI item.
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.

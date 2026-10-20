@@ -2156,13 +2156,13 @@
         "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
+        "profiles: \"all\" (the default), or a list of profile indices or {curves: [ids]} picks (the profile whose outer loop is exactly these curves)",
         "name"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
         "through_all",
         "taper",
-        "profiles selection (the pilot takes the single closed loop)",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
         "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
@@ -2202,6 +2202,46 @@
               "negative"
             ],
             "default": "positive"
+          },
+          "profiles": {
+            "description": "the profiles to extrude, fused into one body: all of them, or picks by index into the sketch's profile list or by the curves of a profile's outer loop; a pick that bounds no profile, or a second pick of one, fails the step",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           },
           "sketch": {
             "type": "string",

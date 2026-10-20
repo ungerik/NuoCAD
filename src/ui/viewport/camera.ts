@@ -70,8 +70,11 @@ export function pan(c: OrbitCamera, dx: number, dy: number, viewportHeight: numb
 }
 
 /** Turntable orbit, 0.008 rad per pixel (camera.rs:351-355). */
+/** Orbit rate of a mouse drag (navigation.rs): radians per pixel. */
+export const ORBIT_RAD_PER_PX = 0.008;
+
 export function orbit(c: OrbitCamera, dx: number, dy: number): OrbitCamera {
-  return { ...c, yaw: c.yaw - dx * 0.008, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, c.pitch + dy * 0.008)) };
+  return { ...c, yaw: c.yaw - dx * ORBIT_RAD_PER_PX, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, c.pitch + dy * ORBIT_RAD_PER_PX)) };
 }
 
 /** Frames a bounding box, keeping the orientation (viewport_layout.rs:82-138, simplified to the whole viewport). */

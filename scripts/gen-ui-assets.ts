@@ -1,6 +1,7 @@
 // Vendors solidcraft's UI assets at the ledger pin for the React UI port (the UI is ported from crates/ui-egui):
 //   src/ui/assets/icons/        the icon masters (svg/{model,flat,workspace,small}), palette.toml and aliases.toml
-//   src/ui/generated/command-icons.json   command id → icon id, read from each CommandSpec's .icon("…")
+//   src/ui/generated/command-icons.json   command id → icon id, read from each CommandSpec's .icon("…") (the raw map)
+//   src/ui/generated/commands.json        the in-scope commands in registry (toolbar) order with their icons (the UI reads this)
 // Reads the pinned revision with `git show` (no checkout, no build). Run after moving the pin:
 //   bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft [--rev <sha>]
 // The icons are SolidCraft's own artwork (MIT OR Apache-2.0; ATTRIBUTION.md records them).

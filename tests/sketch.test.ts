@@ -4,10 +4,10 @@
 // their recipes' entities, constraints and dimensions are sent as the commands upstream's recipe translator sends.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { MAX_LIST, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import { SKETCH_EDIT_KEYS, type SketchEditCommand } from "../src/ops/sketchops.js";
 import { findProfiles } from "../src/sketch/profiles.js";
-import { addCircle, addLine, addPoint, emptySketch } from "../src/sketch/model.js";
+import { addCircle, addLine, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const ORACLE = {
@@ -134,6 +134,36 @@ describe("drawing", () => {
     expect(v.report.dof).toBeGreaterThan(0);
   });
 
+  // Value: protects=upstream infer_at_start's positive cases: a line drawn on from an arc's end along its tangent gets
+  // a tangent constraint, and one drawn square off a slanted line's end a perpendicular; fails_when=inference only
+  // ever adds H/V (the existing case covers the implied perpendicular it must skip); why_new=pre-landing coverage
+  // audit; seam=none.
+  it("infers tangency and perpendicularity at a line's start", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], sweep: 45 }, meta(ops, "an eighth of a turn")));
+    const e = pos(ops, "a1.end");
+    const t = must(ops.sketch.line({ points: ["a1.end", [e[0] - 5, e[1] + 5]], infer: true }, meta(ops, "on along the tangent")));
+    const kinds = (r: OpResult) => view(ops).constraints.filter((c) => r.created!.constraints.includes(c.id)).map((c) => c.kind.kind);
+    expect(kinds(t)).toEqual(["tangent"]);
+    must(ops.sketch.line({ points: [[30, 0], [40, 10]] }, meta(ops, "a slant")));
+    const q = must(ops.sketch.line({ points: ["l2.end", [50, 0]], infer: true }, meta(ops, "square off it")));
+    expect(kinds(q)).toEqual(["perpendicular"]);
+  });
+
+  // Value: protects=a sketch stays bounded: a list past MAX_LIST is refused at the boundary and a sketch past
+  // MAX_ENTITIES entities is refused by the edit that would pass it, with nothing appended; fails_when=either bound
+  // goes and an agent can grow a sketch without limit; why_new=pre-landing coverage audit; seam=none.
+  it("refuses lists past MAX_LIST and sketches past MAX_ENTITIES", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    const rev = ops.getState().revision;
+    const pts = (n: number) => Array.from({ length: n }, (_, i) => [i, i % 2] as [number, number]);
+    expect(refused(ops.sketch.line({ points: pts(MAX_LIST + 1) }, meta(ops, "too long a list")), "BadParams").what).toContain(`at most ${MAX_LIST} items`);
+    expect(refused(ops.sketch.line({ points: pts(MAX_ENTITIES / 2 + 1) }, meta(ops, "too many entities")), "BadParams").what).toContain(`at most ${MAX_ENTITIES} entities`);
+    expect(ops.getState().revision).toBe(rev);
+  });
+
   // Value: protects=a rectangle with a circle inside extrudes as a plate with a hole; a {curves} pick extrudes the
   // disc alone; construction curves bound nothing; fails_when=holes are dropped, the island is fused into the plate by
   // a pick, or construction curves make profiles; why_new=profiles of more than one loop were refused before; seam=none.
@@ -183,7 +213,8 @@ describe("drawing", () => {
   });
 
   // Value: protects=the snapped point forms the line tool sends: "mid:<line>" adds a midpoint-constrained point and
-  // "on:<curve>:x,y" a point kept on the curve; fails_when=either is parsed as an id; why_new=the UI's snapping; seam=none.
+  // "on:<curve>:x,y" a point kept on the curve, whose x and y stay within the modelling range; fails_when=either is
+  // parsed as an id, or a huge x,y reaches the solver; why_new=the UI's snapping; seam=none.
   it("takes mid: and on: snapped points", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -195,6 +226,62 @@ describe("drawing", () => {
     expect(kinds).toEqual(["midpoint", "point_on_curve"]);
     expectClose(pos(ops, l.created!.points[0]!), [20, 0], 1e-9);
     expectClose(pos(ops, l.created!.points[1]!), [20, 20], 1e-9);
+    // The coordinates inside an on: point are bounded like any number (they skipped the range check, being a string).
+    for (const q of ["on:c1:1e308,0", "on:c1:2e6,0"]) expect(refused(ops.sketch.line({ points: ["l1.end", q] }, meta(ops, `to ${q}`)), "BadParams").what).toContain("on:<curve>:x,y");
+  });
+
+  // Value: protects=an extrude without `profiles` builds every profile of the sketch into one body, the second
+  // profile's caps numbered top#2/bottom#2 in position order so each role names one face; an index past the list or a
+  // {curves} pick that bounds no profile, or a second pick of one profile, fails the step with its reason; an amend of
+  // `profiles` rebuilds (the memo key includes them); fails_when=the default takes only the first profile, the pieces
+  // are not fused, cap roles collide, a bad or repeated pick builds something, or the memo hands back the old body
+  // after the amend; why_new=a single closed loop was the only extrudable sketch before; seam=none.
+  it("extrudes every profile by default as one body and fails a pick that bounds none", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "a tab beside it")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const both = must(ops.solid.extrude({ distance: 5, name: "Both" }, meta(ops, "every profile")));
+    expect(both.faces!.map((f) => f.role).sort()).toEqual(["bottom", "bottom#2", "side:l1", "side:l2", "side:l3", "side:l4", "side:l5", "side:l6", "side:l7", "side:l8", "top", "top#2"]);
+    const top2 = ops.displayBodies().find((b) => b.name === "Both")!.topology!.faces.find((f) => f.role === "top#2")!;
+    expectClose(top2.center, [55, 5, 5], 1e-6); // the tab's cap: second in position order
+    expectClose(body(ops, "Both").volume_mm3, (40 * 30 + 10 * 10) * 5, 1e-6);
+    const past = must(ops.solid.extrude({ distance: 5, profiles: [2], name: "Past" }, meta(ops, "a third profile")));
+    expect(past.evaluation.status).toBe("failed");
+    expect(past.evaluation.error!.what).toContain("profile 2 of 2");
+    const none = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2"] }], name: "None" }, meta(ops, "an open pick")));
+    expect(none.evaluation.status).toBe("failed");
+    expect(none.evaluation.error!.what).toContain("no profile is bounded by exactly l1,l2");
+    const twice = must(ops.solid.extrude({ distance: 5, profiles: [1, { curves: ["l5", "l6", "l7", "l8"] }], name: "Twice" }, meta(ops, "the tab, picked twice")));
+    expect(twice.evaluation.status).toBe("failed");
+    expect(twice.evaluation.error!.what).toContain("profiles[1] picks profile 1 again");
+    const tab = must(ops.solid.extrude({ distance: 5, profiles: [1], name: "Tab" }, meta(ops, "the tab alone")));
+    expectClose(body(ops, "Tab").volume_mm3, 10 * 10 * 5, 1e-6);
+    must(ops.amend(tab.feature, { profiles: [0] }, meta(ops, "the plate instead")));
+    expectClose(body(ops, "Tab").volume_mm3, 40 * 30 * 5, 1e-6);
+  });
+
+  // Value: protects=a clockwise centre-point arc (negative sweep) started on an existing point keeps that point as
+  // `<arc>.start` and names its new end `<arc>.end`, and a chord closes it into the minor segment, whose extrude has
+  // the analytic volume; fails_when=addArcReversed swaps the ends, resolvePoint ignores `reversed` (a1.start would
+  // name the new end), or the profile or the kernel takes the arc counter-clockwise (the 270° major segment, ten times
+  // the volume); why_new=reversed arcs are new and no oracle case draws one; seam=none; no_claim=clockwise three-point
+  // arcs (stored the same way, not exercised here).
+  it("keeps a clockwise arc's start where it was drawn and extrudes its minor segment", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, -10], [10, 0]] }, meta(ops, "the chord")));
+    const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: "l1.end", sweep: -90 }, meta(ops, "a quarter turn clockwise")));
+    expect(arc.created!.points).toContain("a1.end");
+    expect(arc.created!.points).not.toContain("a1.start"); // the start is l1.end's point
+    expectClose(pos(ops, "a1.end"), [0, -10], 1e-9);
+    const on = must(ops.sketch.line({ points: ["a1.start", [20, 0]] }, meta(ops, "on from the arc's start")));
+    expect(view(ops).curves.find((c) => c.id === on.created!.curves[0])).toMatchObject({ start: "l1.end" });
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const seg = must(ops.solid.extrude({ distance: 2, name: "Segment" }, meta(ops, "2 thick")));
+    expect(seg.faces!.map((f) => f.role).sort()).toEqual(["bottom", "side:a1", "side:l1", "top"]); // the dangling line bounds nothing
+    expectClose(body(ops).volume_mm3, (25 * Math.PI - 50) * 2, 1e-6);
   });
 });
 
@@ -220,10 +307,53 @@ describe("constraints and dimensions", () => {
     expect(ops.getState().revision).toBe(rev);
   });
 
+  // Value: protects=Horizontal/Vertical on two points aligns them along the axis they are nearer (the second moves),
+  // and every earlier sketch edit is a memo hit on the next replay; fails_when=the points form is read as a line, the
+  // first pick moves, or edits re-solve on every replay; why_new=pre-landing coverage audit; seam=none.
+  it("aligns two points and hits the memo for earlier edits", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.point({ point: [10, 2] }, meta(ops, "a")));
+    must(ops.sketch.point({ point: [30, 5] }, meta(ops, "b")));
+    const hv = must(ops.sketch.constraintHorizontalVertical({ points: ["p1", "p2"] }, meta(ops, "level with a")));
+    expect(view(ops).constraints.find((c) => c.id === hv.created!.constraints[0])!.kind).toEqual({ kind: "horizontal_points", a: "p1", b: "p2" });
+    expectClose(pos(ops, "p1"), [10, 2], 1e-9);
+    expectClose(pos(ops, "p2"), [30, 2], 1e-9);
+    must(ops.sketch.constraintHorizontalVertical({ points: ["p1", "origin"], mode: "vertical" }, meta(ops, "a above the origin")));
+    expect(pos(ops, "p1")[0]).toBeCloseTo(0, 9);
+    must(ops.sketch.point({ point: [50, 50] }, meta(ops, "any edit replays")));
+    expect(ops.getState().steps.filter((x) => x.command.startsWith("sketch.") && x.command !== "sketch.create").slice(0, -1).map((x) => x.memoHit)).toEqual([true, true, true, true]);
+  });
+
+  // Value: protects=a solver throw while editing: a strict edit (a constraint) is refused naming the abort with nothing
+  // appended, a geometry edit lands where it was drawn with a failed report, and once the solver works the next replay
+  // solves it (an abort is never cached); fails_when=the throw escapes, a constraint lands unsolved, or the failed report
+  // sticks; why_new=pre-landing coverage audit; seam=a throwing SketchSolver; no_claim=a real planegcs abort.
+  it("refuses a strict edit and keeps drawn geometry when the solver throws", () => {
+    let broken = true;
+    const flaky = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => {
+      if (broken) throw new Error("solver aborted");
+      return solver.solve(m, o);
+    } };
+    const ops = new PilotCadOps(kernel, flaky);
+    sketchOn(ops);
+    const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "drawn while the solver throws")));
+    expect(rect.evaluation.status).toBe("ok");
+    expect(rect.evaluation.sketch!.status).toBe("failed");
+    expectClose(pos(ops, "p3"), [20, 10], 1e-9);
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.constraintEqual({ a: "l1", b: "l2" }, meta(ops, "a square")), "BadParams").what).toContain("solver aborted");
+    expect(ops.getState().revision).toBe(rev);
+    broken = false;
+    must(ops.sketch.point({ point: [40, 40] }, meta(ops, "any edit replays")));
+    expect(view(ops).report.status).toBe("ok");
+  });
+
   // Value: protects=the first length dimension of an unsized sketch scales the whole sketch (#1365), later ones
-  // distort; a dimension the sketch already determines is refused unless if_redundant: "driven"; an amend of the value
-  // replays; fails_when=scaling is skipped or applied twice, redundancy goes undetected, or amends do not re-solve;
-  // why_new=the dimension tool sends scale_sketch and if_redundant; seam=none.
+  // distort; a dimension the sketch already determines is refused (with cause "determined") unless if_redundant:
+  // "driven", and one it determines with another value is refused either way; an amend of the value replays;
+  // fails_when=scaling is skipped or applied twice, redundancy goes undetected, a conflict lands as a driven dimension,
+  // or amends do not re-solve; why_new=the dimension tool sends scale_sketch and if_redundant; seam=none.
   it("scales on the first dimension, refuses a determined one and replays an amended value", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -233,12 +363,49 @@ describe("constraints and dimensions", () => {
     const h = must(ops.sketch.dimension({ entities: ["l2"], value: 40, scale_sketch: true }, meta(ops, "40 tall")));
     expectClose(pos(ops, "p3"), [60, 40], 1e-9); // the second dimension only moves what it measures
     expect(h.evaluation.sketch!.dof).toBe(0);
-    expect(refused(ops.sketch.dimension({ entities: ["l3"] }, meta(ops, "the top too")), "BadParams").what).toContain("driven");
+    const determined = refused(ops.sketch.dimension({ entities: ["l3"] }, meta(ops, "the top too")), "BadParams");
+    expect(determined.what).toContain("driven");
+    expect(determined.context["cause"]).toBe("determined"); // what the Dimension tool acts on, not the wording
+    // Determined with another value: a conflict, refused even with if_redundant: "driven" (upstream sketch.rs).
+    expect(refused(ops.sketch.dimension({ entities: ["l3"], value: 50, if_redundant: "driven" }, meta(ops, "the top at 50")), "BadParams").what).toContain("over-constrain");
     const ref = must(ops.sketch.dimension({ entities: ["l3"], if_redundant: "driven" }, meta(ops, "the top, for reference")));
     expect(view(ops).constraints.find((c) => c.id === ref.created!.dimensions[0])!.driven).toBe(true);
     must(ops.amend(w.feature, { value: 70 }, meta(ops, "wider")));
     expectClose(pos(ops, "p3"), [70, 40], 1e-9);
-    expect(view(ops).constraints.find((c) => c.id === ref.created!.dimensions[0])!.kind).toMatchObject({ kind: "length" });
+    const driven = view(ops).constraints.find((c) => c.id === ref.created!.dimensions[0])!.kind as { kind: string; value: number };
+    expect(driven.kind).toBe("length");
+    expectClose(driven.value, 70, 1e-9); // the reference follows the amended width
+  });
+
+  // Value: protects=a value edit changes only that dimension, as upstream's parameter edit: an amend of `value` pins
+  // the factor the first dimension scaled the sketch by (scale) and the angle it reads (reading), so the replay neither
+  // rescales the sketch from the new value nor swings to the other reading; a pin the amend names itself wins; scale
+  // without scale_sketch and reading on a length are refused; fails_when=the edit rescales everything (l2 follows l1 to
+  // 40, QA ISSUE-002) or an edited 30° angle set to 100° opens to 80°; why_new=pre-landing QA; seam=none.
+  it("edits a dimension's value without rescaling the sketch or flipping its angle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    const d = must(ops.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(ops, "20 wide")));
+    const scaled = ops.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled;
+    expect(scaled).toBe(2);
+    expectClose(pos(ops, "p3"), [20, 20], 1e-9);
+    must(ops.amend(d.feature, { value: 40 }, meta(ops, "40 wide")));
+    expectClose(pos(ops, "p3"), [40, 20], 1e-9);
+    must(ops.amend(d.feature, { value: 30, scale: 3 }, meta(ops, "30 wide, from three times the drawn square")));
+    expectClose(pos(ops, "p3"), [30, 30], 1e-9);
+    expect(refused(ops.amend(d.feature, { scale_sketch: null }, meta(ops, "a pinned scale without scaling")), "BadParams").what).toContain("scale_sketch");
+    expect(refused(ops.sketch.dimension({ entities: ["l2"], value: 20, reading: "direct" }, meta(ops, "a reading on a length")), "BadParams").what).toContain("angle");
+
+    const o = new PilotCadOps(kernel, solver);
+    sketchOn(o);
+    must(o.sketch.line({ points: [[0, 0], [30, 0]] }, meta(o, "base")));
+    must(o.sketch.line({ points: ["l1.start", [20, 20]] }, meta(o, "45° up")));
+    const ang = must(o.sketch.dimension({ entities: ["l1", "l2"], value: 30 }, meta(o, "30°")));
+    must(o.amend(ang.feature, { value: 100 }, meta(o, "100°")));
+    const [s0, b, t] = [pos(o, "l1.start"), pos(o, "l1.end"), pos(o, "l2.end")];
+    const [u, w] = [[b[0] - s0[0], b[1] - s0[1]], [t[0] - s0[0], t[1] - s0[1]]] as const;
+    expectClose((Math.acos((u[0] * w[0] + u[1] * w[1]) / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI, 100, 1e-6);
   });
 
   // Value: protects=diameter/radius, point-to-line distance and the angle between lines, each placed by entity kind;
@@ -285,12 +452,84 @@ describe("constraints and dimensions", () => {
     const [a0, a1] = [pos(ops, "l1.start"), pos(ops, "l1.end")], b1 = pos(ops, "l2.end");
     expectClose((a1[0] - a0[0]) * (b1[1] - a0[1]) - (a1[1] - a0[1]) * (b1[0] - a0[0]), 0, 1e-6);
   });
+
+  // Value: protects=the forms of sketch.constraint.coincident: two lines join their nearest endpoints with the first
+  // line held, a curve then a point or a point then a curve puts the point on the curve, and the same point twice, a
+  // pair already tied (either order) or an unknown point is refused with nothing appended; fails_when=the line pair
+  // ties other endpoints or moves the first line, point-on-curve is built as a point pair, or a duplicate lands;
+  // why_new=the Coincident tool and preselection send all these picks, and repeating the two-line form on ends a
+  // coincident already ties is refused like the point form (it added a duplicate); seam=none.
+  it("joins lines at their nearest ends, puts points on curves and refuses duplicates", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[21, 1], [30, 15]] }, meta(ops, "b")));
+    const kindOf = (r: OpResult) => view(ops).constraints.find((c) => c.id === r.created!.constraints[0])!.kind;
+    const join = must(ops.sketch.constraintCoincident({ a: "l1", b: "l2" }, meta(ops, "join the lines")));
+    expect(kindOf(join)).toEqual({ kind: "coincident", a: "l1.end", b: "l2.start" });
+    expectClose(pos(ops, "l1.end"), [20, 0], 1e-9); // the first line held
+    expectClose(pos(ops, "l2.start"), [20, 0], 1e-9);
+    must(ops.sketch.circleCenter({ center: [10, 20], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.point({ point: [3, 30] }, meta(ops, "a point")));
+    for (const [a, b, point] of [["c1", "p1", "p1"], ["l2.end", "c1", "l2.end"]] as const) {
+      const r = must(ops.sketch.constraintCoincident({ a, b }, meta(ops, `${point} on the circle`)));
+      expect(kindOf(r)).toEqual({ kind: "point_on_curve", point, curve: "c1" });
+      const [q, c] = [pos(ops, point), pos(ops, "c1.center")];
+      expectClose(Math.hypot(q[0] - c[0], q[1] - c[1]), (view(ops).curves.find((x) => x.id === "c1") as { r: number }).r, 1e-9);
+    }
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.constraintCoincident({ a: "l1.end", b: "l1.end" }, meta(ops, "a point to itself")), "BadParams").what).toContain("distinct");
+    expect(refused(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "the joint again")), "BadParams").what).toContain("already coincident");
+    expect(refused(ops.sketch.constraintCoincident({ a: "l2", b: "l1" }, meta(ops, "join the lines again")), "BadParams").what).toContain("already share an endpoint");
+    expect(refused(ops.sketch.constraintCoincident({ a: "p9", b: "p1" }, meta(ops, "a point that is not there")), "BadParams").what).toContain("unknown sketch point p9");
+    expect(ops.getState().revision).toBe(rev);
+  });
+
+  // Value: protects=upstream auto_orientation and the angle reading: text past a slanted line's perpendiculars and
+  // above it measures the horizontal distance, beside it the vertical one, between them the length; two parallel lines
+  // take the distance between them; an angle value nearer the supplement of the drawn angle takes the flipped reading,
+  // so the lines keep their opening rather than swinging round; fails_when=text_at stops choosing the type, parallel
+  // lines are refused or read as an angle, or the supplement is dropped (the lines open to 120°); why_new=the
+  // Dimension tool sends text_at and the typed value; seam=none; a parallel distance runs from the first line's start
+  // to the second line, as upstream sketch.rs; a line angle out of range is refused in degrees, not as a length;
+  // no_claim=angle sectors by text_at and line-to-circle distances (not ported).
+  it("infers the type from the text position, parallel lines and the nearer angle reading", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    for (const y of [0, 40, 80]) must(ops.sketch.line({ points: [[0, y], [30, y + 10]] }, meta(ops, `a slant at ${y}`)));
+    const kindOf = (o: PilotCadOps, r: OpResult) => view(o).constraints.find((c) => c.id === r.created!.dimensions[0])!.kind;
+    expect(kindOf(ops, must(ops.sketch.dimension({ entities: ["l1"], text_at: [25, 40] }, meta(ops, "text above"))))).toMatchObject({ kind: "distance_x", value: 30 });
+    expect(kindOf(ops, must(ops.sketch.dimension({ entities: ["l2.start", "l2.end"], text_at: [40, 45] }, meta(ops, "text beside"))))).toMatchObject({ kind: "distance_y", value: 10 });
+    const along = kindOf(ops, must(ops.sketch.dimension({ entities: ["l3"], text_at: [15, 95] }, meta(ops, "text along"))));
+    expect(along).toMatchObject({ kind: "length" });
+    expectClose((along as { value: number }).value, Math.hypot(30, 10), 1e-9);
+    must(ops.sketch.line({ points: [[0, 120], [30, 120]] }, meta(ops, "a rail")));
+    must(ops.sketch.line({ points: [[0, 130], [30, 130]] }, meta(ops, "another rail")));
+    const gap = kindOf(ops, must(ops.sketch.dimension({ entities: ["l4", "l5"], value: 12 }, meta(ops, "12 apart"))));
+    expect(gap).toMatchObject({ kind: "point_line_distance", point: "l4.start", curve: "l5", value: 12 });
+    const { point, curve } = gap as { point: string; curve: string };
+    const [r0, r1, q] = [pos(ops, `${curve}.start`), pos(ops, `${curve}.end`), pos(ops, point)];
+    expectClose(Math.abs((r1[0] - r0[0]) * (q[1] - r0[1]) - (r1[1] - r0[1]) * (q[0] - r0[0])) / Math.hypot(r1[0] - r0[0], r1[1] - r0[1]), 12, 1e-6);
+
+    const o = new PilotCadOps(kernel, solver);
+    sketchOn(o);
+    must(o.sketch.line({ points: [[0, 0], [30, 0]] }, meta(o, "base")));
+    must(o.sketch.line({ points: ["l1.start", [20, 20]] }, meta(o, "45° up")));
+    const ang = must(o.sketch.dimension({ entities: ["l1", "l2"], value: 120 }, meta(o, "120° between them")));
+    expect(kindOf(o, ang)).toMatchObject({ kind: "angle", flip: true });
+    // The lines open to 60°: 120° is held as the supplement of the angle they were drawn at.
+    const [s, b, t] = [pos(o, "l1.start"), pos(o, "l1.end"), pos(o, "l2.end")];
+    const [u, w] = [[b[0] - s[0], b[1] - s[1]], [t[0] - s[0], t[1] - s[1]]] as const;
+    expectClose((Math.acos((u[0] * w[0] + u[1] * w[1]) / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI, 60, 1e-6);
+    expect(refused(o.sketch.dimension({ entities: ["l1"], type: "angle", value: 400 }, meta(o, "a turn and more")), "BadParams").what).toContain("a line angle must lie between -360 and 360 degrees");
+  });
 });
 
 describe("typed values while drawing", () => {
   // Value: protects=upstream sketch.draw.dimensioned: a shape and its typed values land as one step, each value a
-  // driving dimension, and a value the sketch already determines becomes driven instead of refusing the shape;
-  // fails_when=the dimensions are dropped, land as separate steps, or a determined one refuses the shape;
+  // driving dimension, and a value the sketch already determines becomes driven instead of refusing the shape, while
+  // one it determines with another value refuses it (upstream propagates the dimension's conflict); fails_when=the
+  // dimensions are dropped, land as separate steps, a determined one refuses the shape, or a conflict lands driven;
   // why_new=the value boxes of the line, rectangle and circle tools send it; seam=none.
   it("adds the typed dimensions with the shape, driven where the sketch already has them", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -309,6 +548,29 @@ describe("typed values while drawing", () => {
     expectClose(Math.hypot(b[0] - a[0], b[1] - a[1]), 30, 1e-9);
     expectClose((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI, 45, 1e-9);
     refused(ops.sketch.drawDimensioned({ command: "sketch.circle.center", params: { center: [0, 50], radius: 5 }, dimensions: { width: 3 } }, meta(ops, "a circle's width")), "BadParams");
+    // A typed width the shared side cannot take (it is 50) refuses the shape rather than landing as a reference.
+    const rev2 = ops.getState().revision;
+    expect(refused(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 30], p1: [50, 40] }, dimensions: { width: 45 } }, meta(ops, "a strip 45 wide on a 50 side")), "BadParams").what).toContain("width dimension conflicts");
+    expect(ops.getState().revision).toBe(rev2);
+  });
+
+  // Value: protects=typed values for a circle (a diameter) and a centre arc (a radius; a typed sweep places the end
+  // and adds no dimension), and an amend of the typed values replays the step with the new ones; fails_when=the circle
+  // or arc roles map to the wrong curve or kind, a sweep adds a dimension, or the amend keeps the old value;
+  // why_new=pre-landing coverage audit; seam=none.
+  it("types a circle's diameter and an arc's radius, and amends them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    const c = must(ops.sketch.drawDimensioned({ command: "sketch.circle.center", params: { center: [0, 0], radius: 3 }, dimensions: { diameter: 10 } }, meta(ops, "Ø10")));
+    const r = () => (view(ops).curves.find((x) => x.id === c.created!.curves[0]) as { r: number }).r;
+    expectClose(r(), 5, 1e-9);
+    const a = must(ops.sketch.drawDimensioned({ command: "sketch.arc.center_point", params: { center: [30, 0], start: [35, 0], end: [30, 5] }, dimensions: { radius: 8, sweep: 120 } }, meta(ops, "R8, 120°")));
+    expect(a.created!.dimensions).toHaveLength(1); // the typed sweep placed the end
+    const arc = a.created!.curves[0]!;
+    const ctr = pos(ops, `${arc}.center`);
+    for (const end of ["start", "end"]) expectClose(Math.hypot(pos(ops, `${arc}.${end}`)[0] - ctr[0], pos(ops, `${arc}.${end}`)[1] - ctr[1]), 8, 1e-6);
+    must(ops.amend(c.feature, { dimensions: { diameter: 12 } }, meta(ops, "Ø12")));
+    expectClose(r(), 6, 1e-9);
   });
 });
 
@@ -329,6 +591,26 @@ describe("editing", () => {
     expect(v.points.map((p) => p.id)).toEqual(["origin", "p1", "p2", "p3", "p4"]); // l2's points are l1's and l3's
     expect(v.constraints.some((c) => JSON.stringify(c.kind).includes('"l2"'))).toBe(false);
     expect(refused(ops.sketch.delete({ entities: ["origin"] }, meta(ops, "the origin")), "BadParams").what).toContain("origin");
+  });
+
+  // Value: protects=sketch.delete by point id takes the curves on that point (and their constraints), by constraint
+  // id only the constraint, and an unknown id is refused with nothing appended; fails_when=a deleted point leaves a
+  // curve without an end (the solver throws) or an unknown id deletes nothing silently; why_new=pre-landing coverage
+  // audit; seam=none.
+  it("deletes by point and constraint id and refuses unknown ids", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10]], infer: true }, meta(ops, "an L")));
+    const before = view(ops).constraints.map((c) => c.id);
+    must(ops.sketch.delete({ entities: [before[0]!] }, meta(ops, "drop a constraint")));
+    expect(view(ops).constraints.map((c) => c.id)).toEqual(before.slice(1));
+    expect(view(ops).curves).toHaveLength(2);
+    must(ops.sketch.delete({ entities: ["l2.end"] }, meta(ops, "drop the L's top point")));
+    expect(view(ops).curves.map((c) => c.id)).toEqual(["l1"]);
+    expect(view(ops).points.map((p) => p.id)).not.toContain("l2.end");
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.delete({ entities: ["k99"] }, meta(ops, "a constraint that is not there")), "BadParams").what).toContain("unknown sketch entity k99");
+    expect(ops.getState().revision).toBe(rev);
   });
 
   // Value: protects=profile finding refuses crossing curves with their ids, and a T-junction's dangling line bounds
@@ -361,6 +643,91 @@ describe("editing", () => {
     nq.forEach((q, k) => addLine(n, q, nq[(k + 1) % 4]!));
     addLine(n, addPoint(n, [5, -5]).id, addPoint(n, [5, 5]).id); // crosses the bottom edge
     expect(findProfiles(n).error).toContain("cross");
+  });
+
+  // Value: protects=upstream's without_overlaps: a rectangle drawn onto another's side (the two sides on top of each
+  // other, tied at both corners) gives two profiles that share the earlier side, and they extrude as one fused body; a
+  // rectangle whose side lies partly along another's ends on its interior and is named (a crossing), while a line
+  // folded back along a side dangles and leaves the square's profile; fails_when=both coincident sides are traced (one
+  // 200 mm² region over ten curve uses, QA ISSUE-001), a partial overlap passes unreported, or a dangling fold-back
+  // costs the profile; why_new=pre-landing QA; seam=none; no_claim=splitting overlapping curves (not ported).
+  it("gives a rectangle drawn onto another's side two profiles and names partial overlaps", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, 0], p1: [20, 10] }, meta(ops, "b, on a's right side")));
+    const v = view(ops);
+    expect(v.profileError).toBeUndefined();
+    expect(v.profiles.map((p) => p.area)).toEqual([100, 100]);
+    expect(v.profiles.map((p) => [...p.curves].sort())).toEqual([["l1", "l2", "l3", "l4"], ["l2", "l5", "l6", "l7"]]); // l8 lies on l2
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 5, name: "Pair" }, meta(ops, "both")));
+    expectClose(body(ops, "Pair").volume_mm3, 200 * 5, 1e-6);
+    expect(body(ops, "Pair").faces).toBe(6); // fused across the shared side
+    const m = emptySketch();
+    const sq = ([[0, 0], [10, 0], [10, 10], [0, 10]] as const).map((q) => addPoint(m, q).id);
+    sq.forEach((q, k) => addLine(m, q, sq[(k + 1) % 4]!));
+    const side = ([[10, 2], [20, 2], [20, 8], [10, 8]] as const).map((q) => addPoint(m, q).id);
+    side.forEach((q, k) => addLine(m, q, side[(k + 1) % 4]!)); // its left side runs along part of the square's right side
+    const found = findProfiles(m);
+    expect(found.profiles).toEqual([]);
+    expect(found.error).toContain("cross");
+    const f = emptySketch();
+    const fq = ([[0, 0], [10, 0], [10, 10], [0, 10]] as const).map((q) => addPoint(f, q).id);
+    fq.forEach((q, k) => addLine(f, q, fq[(k + 1) % 4]!));
+    addLine(f, fq[2]!, addPoint(f, [10, 4]).id); // back down along the right side from its top corner
+    expect(findProfiles(f).profiles.map((p) => p.area)).toEqual([100]);
+  });
+
+  // Value: protects=sketch ids are numbered in step order, so an amend or retract that changes what a step creates
+  // would hand a later step's ids to other entities: such an amend or retract is refused, naming the later step and
+  // the id, with nothing appended, while an amend that keeps the numbering lands; fails_when=a later constraint
+  // silently moves onto another line; why_new=pre-landing review; seam=none.
+  it("refuses an amend or retract that would renumber what later steps name", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    const a = must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10]] }, meta(ops, "two segments")));
+    must(ops.sketch.line({ points: [[30, 0], [40, 10]] }, meta(ops, "a slant")));
+    const par = must(ops.sketch.constraintParallel({ a: "l2", b: "l3" }, meta(ops, "the slant follows the second segment")));
+    const rev = ops.getState().revision;
+    const no = refused(ops.amend(a.feature, { points: [[0, 0], [20, 0]] }, meta(ops, "one segment: the slant would become l2")), "BadParams");
+    expect(no.what).toContain(`step ${par.feature} names l2`);
+    expect(ops.getState().revision).toBe(rev);
+    must(ops.amend(a.feature, { points: [[0, 0], [25, 0], [25, 10]] }, meta(ops, "longer, still two segments")));
+
+    const o = new PilotCadOps(kernel, solver);
+    sketchOn(o);
+    const first = must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "l1")));
+    must(o.sketch.line({ points: [[0, 5], [10, 6]] }, meta(o, "l2")));
+    must(o.sketch.line({ points: [[0, 10], [10, 12]] }, meta(o, "l3")));
+    must(o.sketch.constraintHorizontalVertical({ line: "l2", mode: "horizontal" }, meta(o, "l2 level")));
+    expect(refused(o.retract(first.feature, meta(o, "without l1, l3 would be named l2")), "BadParams").what).toContain("names l2");
+    expect(o.getState().steps.every((x) => x.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=an amend of a sketch edit is tried first and refused, as the edit itself would be, when the amended
+  // step would fail (a zero-length line, a constraint between a line and itself), with nothing appended and every step
+  // still built; a sketch edit's /sketch cannot move; an amend that applies re-solves what follows; fails_when=the
+  // amend lands and replays the step as failed (the line drops out of the sketch with what is built on it), or the
+  // /sketch guard covers only rectangles; why_new=amend's dry run for sketch edits is new; seam=none; no_claim=amends of
+  // sketch.finish and extrudes (tests/cadops-edges.test.ts).
+  it("refuses an amend the sketch edit would refuse and keeps the step built", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    const a = must(ops.sketch.line({ points: [[0, 0], [20, 5]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[0, 10], [20, 18]] }, meta(ops, "b")));
+    const par = must(ops.sketch.constraintParallel({ a: "l1", b: "l2" }, meta(ops, "b follows a")));
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(a.feature, { points: [[3, 3], [3, 3]] }, meta(ops, "a zero-length line")), "BadParams").what).toContain("zero-length");
+    expect(refused(ops.amend(par.feature, { b: "l1" }, meta(ops, "parallel to itself")), "BadParams").what).toContain("distinct");
+    refused(ops.amend(a.feature, { sketch: "elsewhere" }, meta(ops, "into another sketch")), "BadParams");
+    expect(ops.getState().revision).toBe(rev);
+    expect(ops.getState().steps.map((s) => s.status)).toEqual(["ok", "ok", "ok", "ok"]);
+    expectClose(pos(ops, "l1.end"), [20, 5], 1e-9);
+    must(ops.amend(a.feature, { points: [[0, 0], [40, 0]] }, meta(ops, "a longer, level line")));
+    expectClose(pos(ops, "l1.end"), [40, 0], 1e-9);
+    const [s, e] = [pos(ops, "l2.start"), pos(ops, "l2.end")];
+    expectClose(e[1] - s[1], 0, 1e-9); // the parallel re-solved against the amended line
   });
 });
 

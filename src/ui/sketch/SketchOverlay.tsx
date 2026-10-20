@@ -51,6 +51,7 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   const step = snap.state.steps.find((x) => x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
   if (!step || !params) return null;
+  // The amend changes the value only: the core pins the scale and angle reading the step applied (PilotCadOps.amend).
   if (step.command === "sketch.dimension") return params["driven"] === true ? null : { stepId: step.stepId, params: { value } };
   if (step.command === "sketch.draw.dimensioned") {
     // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
@@ -164,7 +165,7 @@ export function SketchOverlay() {
           const s = p(pt.pos);
           if (!s) return null;
           const sel = { kind: "skpoint" as const, id: pt.id };
-          const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? "#4b81fd" : null;
+          const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
           if (pt.id === "origin")
             return (
               <g key={pt.id}>

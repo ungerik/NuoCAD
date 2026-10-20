@@ -4,7 +4,7 @@
 
 import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { PilotCadOps, type DisplayBody, type Meta, type OpResult, type State } from "../ops/cadops.js";
-import { internal, type Result } from "../ops/errors.js";
+import { badParams, internal, type Result } from "../ops/errors.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { BodyView, OpCall, PickRef, PreviewSnapshot, Request, Response, Snapshot } from "./protocol.js";
 
@@ -27,7 +27,16 @@ export class CadRuntime {
     this.ops = new PilotCadOps(kernel, solver);
   }
 
+  /** Answers a request; a defect anywhere (the ops, a snapshot, a malformed request) comes back as `failed`. */
   handle(req: Request): Response {
+    try {
+      return this.answer(req);
+    } catch (e) {
+      return { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
+    }
+  }
+
+  private answer(req: Request): Response {
     switch (req.kind) {
       case "snapshot":
         this.held.clear(); // a fresh client holds nothing
@@ -49,6 +58,8 @@ export class CadRuntime {
         const r = this.ops.inspect.measure(req.body ? { body: req.body } : {});
         return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
       }
+      default:
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview or measure", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -73,6 +84,7 @@ export class CadRuntime {
       case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);
       case "undo": return ops.undo(meta);
       case "redo": return ops.redo(meta);
+      default: return { ok: false, error: badParams("mutate", "/call/op", "an op the runtime carries (sketch.create, sketch.edit, ..., undo, redo)", (call as { op?: unknown }).op) };
     }
   }
 

@@ -7,8 +7,8 @@
 // a resolution entry.
 
 import { emptySketch, isDimension, type Created, type SketchModel } from "../sketch/model.js";
-import { findProfiles, type Profile } from "../sketch/profiles.js";
-import type { Determination, SketchSolver, SolveReport } from "../sketch/solver.js";
+import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
+import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
 import { applySketchEdit, isSketchEdit, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -22,6 +22,8 @@ export const NAMED_FRAMES: Record<string, Frame> = {
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
+/** The most points `determined()` probes: each costs a solve, and the worker answers nothing while it runs. */
+export const DETERMINED_POINTS = 150;
 
 export interface Conflict {
   readonly conflictKey: string;
@@ -40,6 +42,9 @@ export interface StepResult {
   readonly command: string;
   readonly status: StepStatus;
   readonly error?: string;
+  /** Why a sketch edit failed, for a caller that acts on it: a dimension the sketch already determines can be placed
+   *  driven instead. */
+  readonly cause?: "determined";
   readonly conflict?: Conflict;
   readonly bodyName?: string;
   readonly topology?: Topology;
@@ -97,7 +102,8 @@ export class Replayer {
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
-  private readonly determinations = new Map<string, Determination>();
+  private readonly determinations = new Map<string, Determination | null>();
+  private readonly profileCache = new Map<string, ProfileResult>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -317,28 +323,36 @@ export class Replayer {
     if (hit) {
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
-      ctx.stepHash.set(target.stepId, hash([key, hit.result.status]));
+      ctx.stepHash.set(target.stepId, hash([key, hit.result.status, false])); // as the miss that stored it chained
       return { result: { ...hit.result, memoHit: true } };
     }
     const before = structuredClone(target.model);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
+    const solve = (m: SketchModel, opts?: SolveOptions): SolveReport => {
+      try {
+        return this.solver.solve(m, opts);
+      } catch (e) {
+        aborted = true;
+        throw e;
+      }
+    };
     const settle = (result: StepResult): { result: StepResult } => {
       if (result.status !== "ok") target.model = before;
       if (!aborted) this.memoSet(step.stepId, key, { result, ...(result.status === "ok" ? { model: structuredClone(target.model) } : {}), gen: this.gen });
       ctx.stepHash.set(target.stepId, hash([key, result.status, aborted]));
       return { result };
     };
-    const failed = (error: string) => settle({ ...base, status: "failed", error, memoHit: false });
+    const failed = (error: string, cause?: "determined") => settle({ ...base, status: "failed", error, ...(cause ? { cause } : {}), memoHit: false });
     let edit: SketchEdit;
     try {
-      edit = applySketchEdit(command, p, target.model, (m) => this.solver.solve(m));
+      edit = applySketchEdit(command, p, target.model, (m) => solve(m));
     } catch (e) {
       return failed(describe(e));
     }
     let report: SolveReport;
     try {
-      report = this.solveEdit(target.model, edit);
+      report = this.solveEdit(target.model, edit, solve);
     } catch (e) {
       aborted = true;
       if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
@@ -349,16 +363,17 @@ export class Replayer {
     // A constraint satisfied only by shrinking a curve to nothing (two parallel lines made perpendicular) is a conflict.
     if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed("that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)");
     if (edit.strict) {
-      // Upstream `redundancy`: a constraint that removes no degree of freedom is redundant; a dimension the sketch
-      // already determines may not drive it.
+      // Upstream `redundancy`: a constraint that removes no degree of freedom is redundant (measured against the last
+      // solve that held); a dimension the sketch already determines may not drive it. One the sketch determines with
+      // another value conflicts, and is refused even with if_redundant: "driven".
       const conflicts = report.status !== "ok";
-      const redundant = !conflicts && added !== undefined && report.dof >= target.report.dof;
+      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && report.dof >= target.report.dof;
       const dimension = added !== undefined && isDimension(added.kind);
-      if ((conflicts || (redundant && dimension)) && edit.drivenIfRedundant) {
+      if (redundant && dimension && edit.drivenIfRedundant) {
         target.model = structuredClone(before);
         try {
-          edit = applySketchEdit(command, { ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined }, target.model);
-          report = this.solveEdit(target.model, edit);
+          edit = applySketchEdit(command, { ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined, scale: undefined }, target.model);
+          report = this.solveEdit(target.model, edit, solve);
         } catch (e) {
           return failed(describe(e));
         }
@@ -366,7 +381,7 @@ export class Replayer {
         const others = report.conflicting.filter((c) => c !== edit.constraint);
         return failed(`that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`);
       } else if (redundant && dimension) {
-        return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true");
+        return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
     }
     // Geometry that does not solve is kept where it was drawn (the solver leaves positions unchanged on failure).
@@ -376,25 +391,42 @@ export class Replayer {
 
   /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one;
    *  the positions of the first hold that solves are the start of the ordinary solve. */
-  private solveEdit(model: SketchModel, edit: SketchEdit): SolveReport {
+  private solveEdit(model: SketchModel, edit: SketchEdit, solve: (m: SketchModel, opts?: SolveOptions) => SolveReport): SolveReport {
     for (const hold of [edit.holdFirst, edit.holdSecond]) {
       if (!hold) continue;
       const trial = structuredClone(model);
-      if (this.solver.solve(trial, { hold: hold.points, holdRadii: hold.radii }).status !== "ok" || collapsed(model, trial)) continue;
+      if (solve(trial, { hold: hold.points, holdRadii: hold.radii }).status !== "ok" || collapsed(model, trial)) continue;
       model.points = trial.points;
       model.curves = trial.curves;
       break;
     }
-    return this.solver.solve(model);
+    return solve(model);
   }
 
-  /** What the constraints of a sketch determine (for display), cached by content. */
+  /** The profiles of a sketch (for display), cached by content: every snapshot shows every sketch. */
+  profiles(model: SketchModel): ProfileResult {
+    const key = hash(serialiseSketch(model));
+    let found = this.profileCache.get(key);
+    if (!found) {
+      found = findProfiles(model);
+      this.profileCache.set(key, found);
+      if (this.profileCache.size > 50) this.profileCache.delete(this.profileCache.keys().next().value!);
+    }
+    return found;
+  }
+
+  /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
+   *  point, so a sketch past DETERMINED_POINTS (or one the solver throws on) shows none. */
   determined(model: SketchModel): Determination | null {
-    if (!this.solver.determined) return null;
+    if (!this.solver.determined || model.points.length > DETERMINED_POINTS) return null;
     const key = hash(serialiseSketch(model));
     let d = this.determinations.get(key);
-    if (!d) {
-      d = this.solver.determined(structuredClone(model));
+    if (d === undefined) {
+      try {
+        d = this.solver.determined(structuredClone(model));
+      } catch {
+        d = null;
+      }
       this.determinations.set(key, d);
       if (this.determinations.size > 50) this.determinations.delete(this.determinations.keys().next().value!);
     }
@@ -534,14 +566,14 @@ export function resolveFrame(plane: unknown): Frame | null {
 /**
  * The profiles an extrude builds from (upstream ProfileSel): all of them by default, or `profiles` as indices into
  * the sketch's profile list or `{curves: [ids]}` picks (the profile whose outer loop is made of exactly these curves).
- * Throws when the sketch has none or a pick matches none.
+ * Throws when the sketch has none, a pick matches none, or two picks name the same profile.
  */
 export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   if (sel === undefined || sel === "all") return [...found.profiles];
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices or a list of {curves: [ids]}");
-  return sel.map((x) => {
+  const picked = sel.map((x) => {
     if (Number.isInteger(x)) {
       const p = found.profiles[x as number];
       if (!p) throw new RangeError(`profile ${x as number} of ${found.profiles.length}`);
@@ -554,6 +586,9 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
     if (hits.length !== 1) throw new RangeError(hits.length ? `several profiles are bounded by ${key}` : `no profile is bounded by exactly ${key}`);
     return hits[0]!;
   });
+  const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
+  if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
+  return picked;
 }
 
 function asExtent(p: Record<string, unknown>): Extent | null {

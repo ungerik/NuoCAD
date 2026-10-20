@@ -2,7 +2,7 @@
 // prepended and selected while a sketch is open), and the panels built from the command registry with their promoted
 // buttons and a dropdown of every command in the panel. Disabled commands say why in their tooltip.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
@@ -46,6 +46,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
 
 function Panel({ tab, name }: { tab: string; name: string }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const label = useRef<HTMLButtonElement>(null);
   const all = panelCommands(tab, name);
   const shown = promoted(tab, name);
   const labelled = tab === "SKETCH" && name === "CREATE";
@@ -67,6 +68,7 @@ function Panel({ tab, name }: { tab: string; name: string }) {
         {shown.length ? shown.map((c) => <Button key={c.id} c={c} labelled={labelled} />) : <span className="dash">—</span>}
       </div>
       <button
+        ref={label}
         className={`plabel ${all.length || name === "SELECT" ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -75,7 +77,7 @@ function Panel({ tab, name }: { tab: string; name: string }) {
       >
         {name} <span className="caret">▼</span>
       </button>
-      {menu && <Menu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={items} anchor={label.current} onClose={() => setMenu(null)} />}
     </div>
   );
 }

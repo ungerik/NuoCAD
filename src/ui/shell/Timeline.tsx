@@ -62,8 +62,7 @@ export function Timeline() {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
           return (
-            <button
-              key={f.step}
+            <button key={f.step}
               className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
               title={tip(f)}
               onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}

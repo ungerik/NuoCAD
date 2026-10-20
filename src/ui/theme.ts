@@ -185,4 +185,6 @@ export function applyTheme(name: ThemeName): void {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(THEMES[name])) root.style.setProperty(`--${k}`, v);
   root.dataset["theme"] = name;
+  // Native controls (checkboxes, select lists, scrollbars) follow the theme.
+  root.style.colorScheme = name;
 }

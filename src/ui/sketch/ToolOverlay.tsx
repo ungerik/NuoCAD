@@ -145,8 +145,7 @@ export function ToolOverlay() {
       const p = values[i];
       if (!p) return null;
       return (
-        <ValueBox
-          key={`${st.stage}-${i}`}
+        <ValueBox key={`${st.stage}-${i}`}
           text={b.text}
           locked={b.locked}
           focused={st.focus === i}

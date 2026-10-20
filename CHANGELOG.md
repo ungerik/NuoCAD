@@ -23,19 +23,25 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
 - **Dimensions:** `sketch.dimension` infers its type from the picks: length (horizontal or vertical by `text_at`), the
   distance between points, from a point or a parallel line to a line, radius, diameter, the angle between lines (the
   value picks θ or 180° − θ), and the first length dimension of an unsized sketch scales the whole sketch. A dimension
-  the sketch already determines is refused, or placed driven with `if_redundant: "driven"`. `sketch.draw.dimensioned`
-  lands a shape and the values typed while drawing it as one step. Values are numbers (mm, degrees); a dimension's
-  value is changed by amending the step that placed it.
+  the sketch already determines is refused, or placed driven with `if_redundant: "driven"`; one it determines with
+  another value is refused either way (as upstream). `sketch.draw.dimensioned` lands a shape and the values typed while
+  drawing it as one step (a typed value the sketch cannot take refuses the shape). Values are numbers (mm, degrees); a
+  dimension's value is changed by amending the step that placed it: the amend records the factor a first dimension
+  scaled the sketch by and the angle it reads (NuoCAD's `scale` and `reading` params), so it changes only the value.
 - **Editing:** `sketch.construction`, `sketch.delete`.
 - **Profiles:** closed regions of lines, arcs and circles that meet at their ends, with holes and islands
   (`src/sketch/profiles.ts`). `solid.extrude` takes `profiles: "all" | [index] | [{curves}]`, builds faces from OCCT
-  edges (one wall per curve, a circle's included) and fuses several profiles into one body. Crossing curves are not
-  split (upstream splits them); such a sketch names the crossing curves instead of building.
+  edges (one wall per curve, a circle's included) and fuses several profiles into one body; two picks of one profile
+  fail the step. Curves on top of each other between the same two vertices (a rectangle drawn onto another's side) are
+  one boundary named by the earlier curve (upstream `without_overlaps`), so both sides of it are profiles. Crossing
+  curves are not split (upstream splits them); such a sketch names the crossing curves instead of building.
 - **Solving:** every sketch edit solves (memoised with the solved model), so the degrees of freedom are known while
   drawing; the views of the open sketch carry which points and curves the constraints determine. Driven dimensions stay
   out of the solve (planegcs counts their value as a free parameter) and follow it.
 - **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
-  refused with the evaluator's reason before anything lands; an amend that would do the same is refused too.
+  refused with the evaluator's reason before anything lands; an amend that would do the same is refused too, and so is
+  an amend or retract that would renumber an entity a later step names (sketch ids are numbered in step order). A
+  dimension the sketch already determines carries `context.cause: "determined"`.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
 Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,
@@ -44,7 +50,12 @@ tool (D: value box with the measured value, text follows the pointer until a cli
 placed driven at once); the constraint tools with picks in click order and complete preselections applied at once;
 Normal/Construction (X) and Delete on the selection; constraint glyphs, dimensions (double-click edits the value),
 points coloured by determination, curves white once determined; the DOF line and the palette's Sketch Status; profile
-picking in the Extrude dialog (one profile is the default only when the sketch has exactly one).
+picking in the Extrude dialog (one profile is the default only when the sketch has exactly one). Edits go to the
+runtime one at a time and the tools ignore clicks while one is in flight; undo, redo and other commands clear what a
+tool has pending; held keys act once; an open menu keeps Esc, Enter and the arrows to itself; a dialog takes Enter and
+Esc only from its own fields and docks left while the sketch palette holds the right edge. The runtime answers every
+request with a value (a defect is a `failed` answer), and works out what the open sketch determines only for committed
+snapshots of up to 150 points.
 
 New oracle fixtures, copied as data (ATTRIBUTION.md): `tests/oracle/02-cylinder`, `19-l-bracket-constrained`,
 `20-slot-constrained`, `25-sketch-triangle`, all passing to 1e-6.

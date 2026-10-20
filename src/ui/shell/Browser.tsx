@@ -104,8 +104,7 @@ export function Browser() {
     rows.push(<Row key="views" depth={1} icon="folder" label="Named Views" open={open["views"]} onFold={() => fold("views")} />);
     if (open["views"]) {
       const view = (name: string, d: readonly [number, number, number] | null) => (
-        <Row
-          key={`view-${name}`}
+        <Row key={`view-${name}`}
           depth={2}
           icon={name === "Home" ? "home" : "perspective"}
           label={name}
@@ -123,8 +122,7 @@ export function Browser() {
       for (const a of ["X", "Y", "Z"]) rows.push(<Row key={a} depth={2} icon="axis" label={a} dim={!showOrigin} />);
       for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
         rows.push(
-          <Row
-            key={p}
+          <Row key={p}
             depth={2}
             icon="plane"
             label={p}
@@ -147,8 +145,7 @@ export function Browser() {
           const sel: Sel = { kind: "body", body: b.name };
           const lit = selection.some((x) => (x.kind === "face" || x.kind === "edge") && x.body === b.name);
           rows.push(
-            <Row
-              key={`body-${b.name}`}
+            <Row key={`body-${b.name}`}
               depth={2}
               icon="body"
               label={b.name}
@@ -171,8 +168,7 @@ export function Browser() {
           const editing = snap?.state.activeSketch === k.stepId;
           const sel: Sel = { kind: "sketch", step: k.stepId };
           rows.push(
-            <Row
-              key={`sk-${k.stepId}`}
+            <Row key={`sk-${k.stepId}`}
               depth={2}
               icon="sketch"
               label={`Sketch${i + 1}${editing ? "  (editing)" : ""}`}

@@ -86,7 +86,9 @@ export type Response =
   | { readonly kind: "preview"; readonly ok: true; readonly preview: PreviewSnapshot }
   | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
-  | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase };
+  | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
+  /** A defect: the runtime could not answer (whether a mutation landed is unknown until the next snapshot). */
+  | { readonly kind: "failed"; readonly error: ErrorBase };
 
 /** Worker envelope: a request id so concurrent calls resolve to their own answers. */
 export interface Envelope<T> {

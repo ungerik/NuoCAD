@@ -4,7 +4,7 @@
 // arrows, the text box). One layout feeds both the drawing and the hit test.
 
 import type { SketchView } from "../../ops/cadops";
-import { isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { constraintName, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 
 type S = { x: number; y: number };
@@ -90,7 +90,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
   for (const c of sk.constraints) {
     const k = c.kind;
     if (isDimension(k)) continue;
-    const name = `${label(k.kind)} (${c.id})`;
+    const name = `${constraintName(k)} (${c.id})`;
     switch (k.kind) {
       case "horizontal":
       case "vertical": {
@@ -124,10 +124,6 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
     }
   }
   return out;
-}
-
-function label(kind: string): string {
-  return kind.replace(/_points$/, "").replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
 }
 
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */

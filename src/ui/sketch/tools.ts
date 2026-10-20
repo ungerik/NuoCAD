@@ -96,6 +96,10 @@ export interface ToolState {
 const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null };
 export const useTool = create<ToolState>()(() => initial);
 
+/** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
+ *  an earlier await (a drawn line's chain, a dimension's dry run) sees it changed and leaves the tool alone. */
+let session = 0;
+
 export interface Mods {
   readonly ctrl: boolean;
   readonly alt: boolean;
@@ -161,14 +165,28 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
 }
 
 export function startTool(cmd: string): void {
+  session++;
   useStore.getState().setTool(cmd);
   useTool.setState({ ...initial, cursorPx: useTool.getState().cursorPx });
   useStore.getState().say(hint(cmd));
 }
 
 export function endTool(): void {
+  session++;
   useStore.getState().setTool(null);
   useTool.setState(initial);
+}
+
+/** Drops what the tool has pending and keeps the tool: undo, redo and other commands may remove what a chained line
+ *  starts from or a pick names. */
+export function resetToolPending(): void {
+  session++;
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null });
+}
+
+/** What the tool picks: Tangent takes two curves, so its hover and its click both skip points. */
+function pickOptions(cmd: string): { points: boolean } {
+  return { points: cmd !== "sketch.constraint.tangent" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -196,8 +214,10 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   if (!sk || !cmd || !kind) return;
   const st = useTool.getState();
   if (kind.kind !== "draw") {
-    const hit = pickSketch(sk, projector(sk), x, y, { points: kind.kind !== "pick" || cmd !== "sketch.constraint.tangent" });
-    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: hit, cursorPx: { x, y } };
+    const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+    // The same entity keeps its object, so what draws the hover does not redraw on every move.
+    const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y } };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
       if (at) patch.dim = { ...st.dim, at };
@@ -231,7 +251,8 @@ export async function toolClick(x: number, y: number, released: boolean): Promis
   const cmd = useStore.getState().tool;
   const kind = toolKind();
   const sk = activeSketch();
-  if (!cmd || !kind || !sk) return;
+  // While an edit is in flight the sketch on screen is the one before it: a click would build on stale geometry.
+  if (!cmd || !kind || !sk || useStore.getState().busy) return;
   const twoPoint = kind.kind === "draw" && kind.n === 2;
   if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
   if (kind.kind === "draw") {
@@ -242,7 +263,7 @@ export async function toolClick(x: number, y: number, released: boolean): Promis
     if (kind.n !== 1 && st.pts.length === 1 && first && first.pos[0] === p.pos[0] && first.pos[1] === p.pos[1] && !st.boxes.some((b) => b.locked)) return;
     return place(p);
   }
-  const hit = pickSketch(sk, projector(sk), x, y);
+  const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
   if (kind.kind === "pick") {
     if (!hit || st.picks.includes(hit.id)) return;
     const picks = [...st.picks, hit.id];
@@ -296,9 +317,10 @@ export async function place(p: Pt): Promise<void> {
     if (pts.length < 2) return void useTool.setState({ pts, ...sync(cmd, { ...st, pts }) });
     const [a, b] = [pts.at(-2)!, pts.at(-1)!];
     const angled = lockedValue(st.boxes, "Angle") !== null;
+    const mine = session;
     const r = await draw(cmd, { points: [arg(a), arg(b)], infer: !angled }, st.boxes, `a line ${formatLength(Math.hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]))} long`);
     const id = r?.created?.curves[0];
-    if (!id) return;
+    if (!id || mine !== session) return;
     // Chain: the next segment starts at this one's end point.
     const end: Pt = { pos: b.pos, ref: `${id}.end` };
     useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null });
@@ -307,8 +329,9 @@ export async function place(p: Pt): Promise<void> {
   }
   if (kind.n > 0 && pts.length >= kind.n) {
     useTool.setState({ pts: [], boxes: [], history: [], stage: -1, focus: null });
+    const mine = session;
     const ok = await runShape(cmd, pts, [...st.history, ...st.boxes]);
-    if (!ok) useTool.setState({ pts: pts.slice(0, -1), ...sync(cmd, { ...st, pts: pts.slice(0, -1) }) });
+    if (!ok && mine === session) useTool.setState({ pts: pts.slice(0, -1), ...sync(cmd, { ...st, pts: pts.slice(0, -1) }) });
     return;
   }
   useTool.setState({ pts, ...sync(cmd, { ...st, pts }) });
@@ -405,10 +428,12 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
 async function beginDimension(entities: readonly string[], at: P2 | null): Promise<void> {
   const s = useStore.getState();
   const params = { entities: [...entities], ...(at ? { text_at: [at[0], at[1]] as [number, number] } : {}) };
+  const mine = session;
   const r = await s.dryRun({ op: "sketch.edit", command: "sketch.dimension", params });
-  if (!r || r.kind !== "preview") return;
+  // Esc, another tool or a later pick while the dry run was out: its answer is for picks that are gone.
+  if (!r || r.kind !== "preview" || mine !== session || useTool.getState().picks.join() !== entities.join()) return;
   if (!r.ok) {
-    if (/determined/.test(r.error.what)) {
+    if (r.error.context["cause"] === "determined") {
       useTool.setState({ picks: [], dim: null });
       await edit({ op: "sketch.edit", command: "sketch.dimension", params: { ...params, driven: true } }, `a reference dimension of ${entities.join(", ")}`);
       return;
@@ -436,23 +461,21 @@ export function setDimensionText(text: string): void {
 /** Enter: the dimension with the typed value (or the measured one), placed where its text is. */
 export async function commitDimension(): Promise<void> {
   const d = useTool.getState().dim;
-  if (!d) return;
+  if (!d || useStore.getState().busy) return;
   const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
   if (v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
   if (!d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
   const params = { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
+  const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} to ${d.angle ? `${v}°` : `${v} mm`}`);
-  if (r) useTool.setState({ dim: null, picks: [] });
+  if (r && mine === session) useTool.setState({ dim: null, picks: [] });
 }
 
 /** Esc and right-click (tools.rs finish): pending points, picks or a dimension are cleared and the tool stays; with
  *  nothing pending, the tool ends. */
 export function toolEscape(): void {
   const st = useTool.getState();
-  if (st.dim || st.pts.length || st.picks.length) {
-    useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null });
-    return;
-  }
+  if (st.dim || st.pts.length || st.picks.length) return resetToolPending();
   endTool();
 }
 
@@ -472,7 +495,7 @@ export function cycleBox(backwards: boolean): void {
 export async function enterBoxes(): Promise<void> {
   const cmd = useStore.getState().tool;
   const st = useTool.getState();
-  if (!cmd || !st.hover) return;
+  if (!cmd || !st.hover || useStore.getState().busy) return;
   const e = shownPoint(cmd, st);
   if (e) await place({ pos: e });
 }

@@ -20,10 +20,6 @@ const tables = parseIconTables(aliasesToml, paletteToml);
 const cache = new Map<string, string>();
 let uid = 0;
 
-export function hasIcon(id: string): boolean {
-  return masters.has(resolveIcon(id, tables).master);
-}
-
 function svgFor(id: string, dark: boolean, px: number, accent?: Accent): string {
   const key = `${id}|${dark}|${px <= 24}|${accent ?? ""}`;
   let svg = cache.get(key);

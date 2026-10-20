@@ -1,10 +1,9 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
-// once. A command the core does not implement yet says so instead. Also the keyboard map (ui-egui toolbar.rs:1376-1453,
-// keymap.rs) and the enabled state the toolbar shows.
+// once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
 import type { Snapshot } from "../runtime/protocol";
-import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
-import { endTool, preselectionCall, startTool, TOOLS } from "./sketch/tools";
+import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { useStore, type EdgePick } from "./store";
 import { camera, DEFAULT_CAMERA, type OrbitCamera } from "./viewport/camera";
 
@@ -12,6 +11,16 @@ import { camera, DEFAULT_CAMERA, type OrbitCamera } from "./viewport/camera";
 let preSketchCamera: OrbitCamera | null = null;
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
+
+// Create Sketch closed without a sketch (Cancel, Esc, another command): the tool it was opened for is dropped.
+useStore.subscribe((s, prev) => {
+  if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch" && s.snapshot?.state.activeSketch == null) toolAfterSketch = null;
+});
+
+/** The tool Create Sketch will start once its sketch exists (for tests). */
+export function pendingToolAfterSketch(): string | null {
+  return toolAfterSketch;
+}
 
 /** The sketch an extrude takes by default: the last finished sketch no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
@@ -59,6 +68,8 @@ export async function start(id: string): Promise<void> {
   }
   const state = s.snapshot!.state;
   const sketching = state.activeSketch !== null;
+  // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
+  if (!Object.hasOwn(TOOLS, id)) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
     if (!sketching) {
       toolAfterSketch = id;
@@ -152,8 +163,4 @@ export async function finishSketch(): Promise<void> {
     camera.animateTo(preSketchCamera ?? { ...DEFAULT_CAMERA, distance: camera.get().distance, target: camera.get().target });
     preSketchCamera = null;
   }
-}
-
-export function commandLabel(id: string): string {
-  return BY_ID.get(id)?.label ?? id;
 }

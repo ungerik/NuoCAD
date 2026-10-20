@@ -128,13 +128,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-19 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-20 with `--dry-run`
 (no API key was available in the implementation session): 173 tools (167 catalogue + 6 non-catalogue),
-7 authored params schemas, 160 of 167 fell back to a draft from the params doc (108 params were opaque
-and carry only a description; every draft validates as JSON Schema), 130,266 bytes of serialised tool definitions. The `messages.count_tokens`
+7 authored params schemas, 160 of 167 fell back to a draft from the params doc (112 params were opaque
+and carry only a description; every draft validates as JSON Schema), 132,073 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 130 KB of
+paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 131 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -216,9 +216,11 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   (they were `c1`…, which upstream gives circles); every sketch has the fixed point `origin`, and a point a
   command places exactly on an existing one is tied to it (`connect: true`), so a rectangle drawn from the
   origin now creates five constraints; a sketch edit that does not apply is refused (`BadParams`, nothing
-  lands) instead of landing as a failed step; geometry steps report the sketch's solve
-  (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles` picked)
-  where the pilot refused it.
+  lands) instead of landing as a failed step, its `context` carrying the evaluator's `reason` and, for a
+  dimension the sketch already determines, `cause: "determined"`; an amend or retract of a sketch edit that
+  would renumber an entity a later step names is refused the same way; geometry steps report the sketch's
+  solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
+  picked) where the pilot refused it.
 
 Draft until their units are ported: every `paramsSchema: null` entry (160 of 167; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role

@@ -1,6 +1,7 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
 // shortcut, separators and headings; opens below-right of the anchor and flips to stay in the window; Up/Down and
-// Enter; Esc or a press outside closes it.
+// Enter, which nothing behind the menu sees; Esc or a press outside closes it (a press on the button that opened it
+// is left to that button, which toggles it).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
@@ -18,7 +19,15 @@ export type MenuItem =
       readonly run?: () => void;
     };
 
-export function Menu({ x, y, items, onClose }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void }) {
+/** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
+export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter"]);
+
+/** Whether a press on `target` closes the menu: outside it and outside the button that opened it, which toggles it. */
+export function pressClosesMenu(target: Node, menu: Element | null, anchor: Element | null | undefined): boolean {
+  return !menu?.contains(target) && !anchor?.contains(target);
+}
+
+export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchor?: Element | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
@@ -33,9 +42,11 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: re
   useEffect(() => {
     const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled ? i : -1)).filter((i) => i >= 0);
     const down = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      if (pressClosesMenu(e.target as Node, ref.current, anchor)) onClose();
     };
     const key = (e: KeyboardEvent) => {
+      if (!MENU_KEYS.has(e.key)) return;
+      e.stopPropagation();
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -56,7 +67,7 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: re
       removeEventListener("pointerdown", down, true);
       removeEventListener("keydown", key, true);
     };
-  }, [items, lit, onClose]);
+  }, [items, lit, onClose, anchor]);
 
   return (
     <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
@@ -64,12 +75,11 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: re
         if (it === "sep") return <div key={i} className="sep" />;
         if ("heading" in it) return <div key={i} className="heading">{it.heading}</div>;
         return (
-          <div
-            key={i}
+          <div key={i}
             className={`row ${it.disabled ? "disabled" : ""}`}
             style={lit === i ? { background: "var(--hover)" } : undefined}
             title={it.disabled ?? undefined}
-            onPointerEnter={() => setLit(i)}
+            onPointerEnter={() => setLit(it.disabled ? -1 : i)}
             onClick={() => {
               if (it.disabled) return;
               onClose();

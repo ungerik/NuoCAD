@@ -16,8 +16,10 @@ import {
   addPoint,
   centerOf,
   circumcircle,
+  coincidentGroups,
   connectPoints,
   constraintRefs,
+  createdBetween,
   curveById,
   curvePoints,
   dist,
@@ -72,7 +74,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.collinear": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
@@ -89,16 +91,7 @@ export function isSketchEdit(command: string): command is SketchEditCommand {
 export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel) => SolveReport): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
-  const created = (): Created => {
-    const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
-    const cons = m.constraints.filter((c) => !old.has(c.id));
-    return {
-      points: m.points.filter((x) => !old.has(x.id)).map((x) => x.id),
-      curves: m.curves.filter((x) => !old.has(x.id)).map((x) => x.id),
-      constraints: cons.filter((c) => !isDimension(c.kind)).map((c) => c.id),
-      dimensions: cons.filter((c) => isDimension(c.kind)).map((c) => c.id),
-    };
-  };
+  const created = (): Created => createdBetween(before, m);
   const connect = p["connect"] !== false;
   /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. */
   const draw = (curves: string[], cons: string[] = []): SketchEdit => {
@@ -208,7 +201,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
           const d = dist(pointById(m, x).pos, pointById(m, y).pos);
           if (!best || d < best[0]) best = [d, x, y];
         }
-        if (best![1] === best![2]) throw new RangeError("the lines already share an endpoint");
+        const groups = coincidentGroups(m), group = (q: string) => groups.get(q) ?? q;
+        if (best![1] === best![2] || group(best![1]) === group(best![2])) throw new RangeError("the lines already share an endpoint");
         return constrain(m, created, { kind: "coincident", a: best![1], b: best![2] }, [{ curve: ca.id }], { curve: cb.id });
       }
       if (!pa && ca && pb) return constrain(m, created, { kind: "point_on_curve", point: pb, curve: ca.id }, [{ curve: ca.id }], { point: pb });
@@ -303,7 +297,8 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
 /**
  * Upstream `sketch.draw.dimensioned`: a shape and the values typed while drawing it, as one step. Each typed value
  * becomes a driving dimension; one the sketch already determines (a rectangle drawn onto another's side) is placed
- * driven instead of refused. A typed sweep places the arc's end (the sweep dimension itself is not ported).
+ * driven instead of refused, and one it determines with another value refuses the step. A typed sweep places the
+ * arc's end (the sweep dimension itself is not ported).
  */
 function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): void {
   const create = p["command"];
@@ -336,7 +331,9 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
     if (!c) throw new RangeError("the creator did not return the expected curve");
     return c;
   };
-  let dof = solve?.(m).dof ?? Infinity;
+  // Each typed value is checked against the solve before it; a sketch that does not solve takes them unchecked.
+  const base = solve?.(m);
+  let dof = base?.status === "ok" ? base.dof : Infinity;
   for (const [role, value] of entries) {
     if (role === "sweep") continue;
     const [entities, type] =
@@ -345,9 +342,10 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
       : [[curve(0)], role];
     const before = structuredClone(m);
     dimension(m, { entities, type, value }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
-    const r = solve?.(m);
-    if (r && (r.status !== "ok" || r.dof >= dof)) {
-      // Already determined (or in conflict): a driven reference instead.
+    const r = base?.status === "ok" ? solve?.(m) : undefined;
+    if (r && r.status !== "ok") throw new RangeError(`the ${role} dimension conflicts with the sketch: other constraints already determine it with a different value`);
+    if (r && r.dof >= dof) {
+      // Already determined: a driven reference instead.
       Object.assign(m, before);
       dimension(m, { entities, type, driven: true }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
     } else if (r) dof = r.dof;
@@ -403,7 +401,9 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
 }
 
 /** Upstream `dimension`: one or two entities, the type inferred from them (and from `text_at` for two points or a
- *  slanted line), the value in mm (degrees for an angle; default: what the geometry measures now). */
+ *  slanted line), the value in mm (degrees for an angle; default: what the geometry measures now). A value edit is an
+ *  amend that replays the step, so `scale` pins the factor a first dimension scaled the sketch by and `reading` the
+ *  angle the dimension measures (upstream edits a parameter instead and leaves both as they were). */
 function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
@@ -420,6 +420,8 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   const e0 = ent(ents[0], 0), e1 = ents.length > 1 ? ent(ents[1], 1) : null;
   let k: DimensionKind;
   let alt: DimensionKind | null = null; // the other reading of an angle between two lines
+  const reading = p["reading"];
+  if (reading !== undefined && reading !== "direct" && reading !== "supplement") throw new RangeError("reading must be direct or supplement");
   if (!e1 && "curve" in e0) {
     const c = curveById(m, e0.curve);
     if (c.type === "line" && ty === "angle") {
@@ -456,9 +458,9 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     const da = sub(a1, a0), db = sub(b1, b0);
     const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
     if (Math.abs(cross) < 1e-9 * Math.hypot(...da) * Math.hypot(...db) && ty !== "angle") {
-      // Parallel lines: the distance between them.
-      const la = Math.hypot(...da);
-      k = { kind: "point_line_distance", point: cb.start, curve: ca.id, value: Math.abs((da[0] * (b0[1] - a0[1]) - da[1] * (b0[0] - a0[0])) / la) };
+      // Parallel lines: the distance between them, from the first line's start to the second (as upstream).
+      const lb = Math.hypot(...db);
+      k = { kind: "point_line_distance", point: ca.start, curve: cb.id, value: Math.abs((db[0] * (a0[1] - b0[1]) - db[1] * (a0[0] - b0[0])) / lb) };
     } else {
       let ang = Math.atan2(cross, dot);
       let [ka, kb] = [ca.id, cb.id];
@@ -466,11 +468,12 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       // Two lines make two angles, θ and 180° − θ: the acute one unless the value asks for the other.
       const direct: DimensionKind = { kind: "angle", a: ka, b: kb, value: ang };
       const supplement: DimensionKind = { kind: "angle", a: kb, b: ka, value: Math.PI - ang, flip: true };
-      [k, alt] = ang <= Math.PI / 2 ? [direct, supplement] : [supplement, direct];
+      [k, alt] = reading === "direct" ? [direct, null] : reading === "supplement" ? [supplement, null] : ang <= Math.PI / 2 ? [direct, supplement] : [supplement, direct];
     }
   } else {
     throw new RangeError("cannot dimension that combination of entities");
   }
+  if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
   if (p["value"] !== undefined) {
@@ -484,9 +487,12 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
+  const pinned = p["scale"];
+  if (pinned !== undefined && (typeof pinned !== "number" || !(pinned > 1e-6 && pinned < 1e6))) throw new RangeError("scale must be a factor between 1e-6 and 1e6");
+  if (pinned !== undefined && p["scale_sketch"] !== true) throw new RangeError("scale pins the factor of scale_sketch: send scale_sketch: true with it");
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
   if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {
-    const factor = value / k.value;
+    const factor = pinned ?? value / k.value;
     const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor) : null;
     if (big) {
       m.points = big.points;
@@ -559,7 +565,9 @@ function pointArg(m: SketchModel, v: unknown, what = "point"): PointArg {
     const c = curveById(m, rest.slice(0, colon));
     const xy = rest.slice(colon + 1).split(",").map(Number);
     if (colon < 0 || xy.length !== 2 || !xy.every(Number.isFinite)) throw new RangeError(`${what} must be "on:<curve>:x,y"`);
-    const q = addPoint(m, projectOnCurve(m, c, [xy[0]!, xy[1]!]));
+    const at = projectOnCurve(m, c, [xy[0]!, xy[1]!]);
+    if (!at.every(Number.isFinite)) throw new RangeError(`${what}: x,y does not project onto ${c.id}`);
+    const q = addPoint(m, at);
     addConstraint(m, { kind: "point_on_curve", point: q.id, curve: c.id });
     return { pos: q.pos, ref: q.id };
   }

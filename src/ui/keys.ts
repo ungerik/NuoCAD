@@ -6,9 +6,9 @@ import { start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
-import { toolEscape } from "./sketch/tools";
+import { resetToolPending, toolEscape } from "./sketch/tools";
 import { useStore } from "./store";
-import { camera, orbit, pan } from "./viewport/camera";
+import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 
@@ -21,8 +21,9 @@ export function installKeys(): () => void {
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
     const s = useStore.getState();
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void start(e.shiftKey ? "edit.redo" : "edit.undo");
-    if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void start("edit.redo");
+    // A held key repeats: undo, redo, delete and command keys act once per press.
+    if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
+    if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
       const k = 0.1 * view.height;
@@ -47,6 +48,8 @@ export function installKeys(): () => void {
         return fitView();
       case "Delete":
       case "Backspace": {
+        if (e.repeat) return;
+        resetToolPending();
         // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return void deleteSketchSelection();
         const f = s.selection.find((x) => x.kind === "feature");
@@ -63,7 +66,7 @@ export function installKeys(): () => void {
       case "ArrowUp":
       case "ArrowDown": {
         e.preventDefault();
-        const a = (e.shiftKey ? 90 : 15) / 0.008 / (180 / Math.PI); // pixels of orbit for 15° or 90°
+        const a = ((e.shiftKey ? 90 : 15) * Math.PI) / 180 / ORBIT_RAD_PER_PX; // pixels of orbit for 15° or 90°
         const dx = e.key === "ArrowLeft" ? -a : e.key === "ArrowRight" ? a : 0;
         const dy = e.key === "ArrowUp" ? -a : e.key === "ArrowDown" ? a : 0;
         return camera.animateTo(orbit(camera.get(), dx, dy));
@@ -72,11 +75,11 @@ export function installKeys(): () => void {
     // Command keys (CommandSpec .key): a sketch tool's key outside a sketch starts Create Sketch first (keymap.rs:114-134).
     const sketching = s.snapshot?.state.activeSketch != null;
     const k = e.key.toUpperCase();
-    const hit = COMMANDS.find((c) => c.shortcut === k && (c.tab === "SKETCH" ? true : !sketching || c.tab !== "SKETCH"));
+    const hit = COMMANDS.find((c) => c.shortcut === k);
     const pick = sketching ? COMMANDS.find((c) => c.shortcut === k && c.tab === "SKETCH") ?? hit : COMMANDS.find((c) => c.shortcut === k && c.tab !== "SKETCH") ?? hit;
     if (pick) {
       e.preventDefault();
-      void start(pick.id);
+      if (!e.repeat) void start(pick.id);
     }
   };
   addEventListener("pointermove", move, true);

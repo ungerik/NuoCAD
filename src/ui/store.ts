@@ -1,6 +1,7 @@
 // The app's state (zustand): the runtime connection, the latest committed snapshot and the meshes it references, the
 // selection and hover, the active sketch tool and command dialog, the live preview, and the status line. Every
-// mutation goes through the runtime worker with an intent and the revision the UI last saw.
+// mutation goes through the runtime worker with an intent and the revision the UI last saw, one at a time: a mutation
+// asked for while another is in flight waits for its snapshot, so it never carries a revision that is already stale.
 
 import { create } from "zustand";
 import type { BodyMesh } from "../kernel/types";
@@ -76,6 +77,7 @@ export interface AppState {
   readonly dialogError: string | null;
   readonly status: Status | null;
   readonly messages: readonly Status[];
+  /** A mutation is in flight or queued (sketch tools ignore clicks meanwhile). */
   readonly busy: boolean;
   readonly showOrigin: boolean;
   readonly hiddenBodies: ReadonlySet<string>;
@@ -109,12 +111,19 @@ export interface AppState {
 }
 
 let client: RuntimeClient | null = null;
+/** The mutation queue: each waits for the one before it to answer. */
+let queue: Promise<unknown> = Promise.resolve();
+let queued = 0;
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
 let previewGen = 0;
 
-function mergeMeshes(prev: ReadonlyMap<string, BodyMesh>, snap: Snapshot): Map<string, BodyMesh> {
+function internalError(what: string): ErrorBase {
+  return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
+}
+
+export function mergeMeshes(prev: ReadonlyMap<string, BodyMesh>, snap: Snapshot): Map<string, BodyMesh> {
   // The client keeps exactly the meshes the latest snapshot references (the runtime assumes so).
   const next = new Map<string, BodyMesh>();
   for (const b of snap.bodies) {
@@ -164,7 +173,7 @@ export const useStore = create<AppState>()((set, get) => {
           // The last good preview stays up while the error shows in the dialog (preview.rs:4-6, 175-184).
           set({ previewError: r.error.what });
         }
-      }
+      } else if (r.kind === "failed" && gen === previewGen) set({ previewError: r.error.what });
       if (previewPending !== undefined) {
         const next = previewPending;
         previewPending = undefined;
@@ -203,6 +212,7 @@ export const useStore = create<AppState>()((set, get) => {
       try {
         await client.ready;
         const r = await client.request({ kind: "snapshot" });
+        if (r.kind === "failed") throw new Error(r.error.what);
         if (r.kind === "snapshot") adopt(r.snapshot);
         set({ ready: true });
       } catch (e) {
@@ -210,24 +220,37 @@ export const useStore = create<AppState>()((set, get) => {
       }
     },
 
-    async mutate(call, intent) {
-      if (!client) return { ok: false, error: { code: "Internal", what: "the CAD runtime is not connected", recovery: "reload the page", sideEffects: "none", context: {} } };
-      set({ busy: true });
-      const expectedRevision = get().snapshot?.state.revision ?? 0;
-      const r = await client.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
-      set({ busy: false });
-      if (r.kind !== "mutated") throw new Error(`unexpected runtime answer ${r.kind}`);
-      adopt(r.snapshot);
+    mutate(call, intent) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
-      if (r.ok) {
+      const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
+        // The revision is read when the mutation is sent, after the ones queued before it have answered.
+        const expectedRevision = get().snapshot?.state.revision ?? 0;
+        const r = await c.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
+        if (r.kind !== "mutated") {
+          const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
+          get().say(`${name}: ${error.what}`, true);
+          return { ok: false, error };
+        }
+        adopt(r.snapshot);
+        if (!r.ok) {
+          get().say(`${name}: ${r.error.what}`, true);
+          return { ok: false, error: r.error };
+        }
         const ev = r.result.evaluation;
         if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
         else get().say(`${name} done`);
         return { ok: true, result: r.result };
-      }
-      get().say(`${name}: ${r.error.what}`, true);
-      return { ok: false, error: r.error };
+      };
+      queued++;
+      set({ busy: true });
+      const done = queue.then(run, run).finally(() => {
+        if (--queued === 0) set({ busy: false });
+      });
+      queue = done.catch(() => undefined);
+      return done;
     },
 
     async dryRun(call) {

@@ -342,7 +342,7 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       free: { color: t.sketch, width: 2 },
       fixed: { color: t.sketch_fixed, width: 2 },
       construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
-      hover: { color: "#4b81fd", width: 3 },
+      hover: { color: FIXED.hover_profile_edge, width: 3 },
       selected: { color: FIXED.sel_edge, width: 3.5 },
     };
     for (const [key, segs] of style) {

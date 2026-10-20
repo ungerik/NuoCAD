@@ -4,6 +4,7 @@
 import ocWasm from "replicad-opencascadejs/wasm?url";
 import gcsWasm from "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url";
 import { initReplicadKernel } from "../kernel/replicad.js";
+import { internal } from "../ops/errors.js";
 import { initPlanegcsSolver } from "../sketch/planegcs.js";
 import type { Envelope, Hello, Request, Response } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
@@ -22,8 +23,13 @@ async function start(): Promise<void> {
   }
   scope.onmessage = (e: MessageEvent) => {
     const { id, body } = e.data as Envelope<Request>;
-    const answer: Envelope<Response> = { id, body: runtime.handle(body) };
-    scope.postMessage(answer);
+    // handle() answers defects itself; this is the last guard (an answer that cannot be cloned included), so the
+    // client's waiting promise always resolves.
+    try {
+      scope.postMessage({ id, body: runtime.handle(body) } satisfies Envelope<Response>);
+    } catch (err) {
+      scope.postMessage({ id, body: { kind: "failed", error: internal(err instanceof Error ? err.message : String(err)) } } satisfies Envelope<Response>);
+    }
   };
   scope.postMessage({ kind: "ready" } satisfies Hello);
 }

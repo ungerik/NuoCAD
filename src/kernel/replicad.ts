@@ -184,7 +184,7 @@ export class ReplicadKernel implements GeometryKernel {
     const body: ReplicadBody = { __brand: "Body", shape };
     let topology: Topology;
     try {
-      topology = this.extrudeTopology(shape, segments, frame, origin, length);
+      topology = this.extrudeTopology(shape, segments, frame, origin);
     } catch (e) {
       throw explain("extrude", e, `topology of ${summary}`);
     }
@@ -203,7 +203,7 @@ export class ReplicadKernel implements GeometryKernel {
    *  `<roleA>|<roleB>` of the two faces that share them, roles sorted. A role two faces would share is numbered
    *  `#2`, `#3`… after the first, in position order. Upstream's `start|top|bottom` cap rule is recorded as an open
    *  point in the guide (§6); the pilot uses two cap roles. */
-  private extrudeTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3, length: number): Topology {
+  private extrudeTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3): Topology {
     const local = (p: Vec3): [number, number] => {
       const d: Vec3 = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
       return [dot(d, frame.xDir), dot(d, frame.yDir)];
@@ -225,7 +225,6 @@ export class ReplicadKernel implements GeometryKernel {
       }
       return { index, role, center, normal };
     });
-    void length;
     // Two faces with one role (two caps, a wall split by a fuse): numbered in position order.
     const byRole = new Map<string, typeof raw>();
     for (const f of raw) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);

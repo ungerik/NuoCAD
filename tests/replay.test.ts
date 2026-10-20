@@ -9,6 +9,7 @@ import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import { canonical, hash, Replayer } from "../src/ops/replay.js";
 import type { EntityRef, Folded, FoldedStep } from "../src/log/document.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
+import { emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
@@ -343,9 +344,9 @@ describe("replay rules at the Replayer seam", () => {
     expect(statusOf(clash, "be")).toMatchObject({ status: "failed", error: expect.stringContaining("already used") });
 
     // Lengths OCCT does not return on fail as steps: 1e-200 is below the minimum; 1e308 is finite (a symmetric
-    // distance is the total) and comes back as OCCT's own failure.
+    // distance is the total) but past the kernel's modelling range.
     const extent = (params: Record<string, unknown>) => plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "ae" ? { ...s, params: { ...s.params, ...params } } : s));
-    expect(statusOf(run(extent({ distance: 1e308, extent: "symmetric" })), "ae")).toMatchObject({ status: "failed", error: expect.stringContaining("extrude:") });
+    expect(statusOf(run(extent({ distance: 1e308, extent: "symmetric" })), "ae")).toMatchObject({ status: "failed", error: expect.stringContaining("within") });
     expect(statusOf(run(extent({ distance: 1e-200 })), "ae").status).toBe("failed");
   });
 
@@ -414,6 +415,75 @@ describe("memo keys and bound", () => {
     must(ops.undo(meta(ops, "not wider")));
     must(ops.redo(meta(ops, "wider after all")));
     expect(calls).toEqual({ extrude: 0, fillet: 0 });
+  });
+
+  // Value: protects=a sketch edit's memo hit chains the same hash as the miss that stored it: an amend's trial replay
+  // solves the amended edit and the one after it, and the real replay then hits both instead of solving the later edit
+  // again; fails_when=the hit chains hash([key, status]) and the miss hash([key, status, aborted]) (three solves);
+  // why_new=pre-landing review; seam=a counting SketchSolver; no_claim=finish and extrude (keyed by the sketch's
+  // content, not the chain).
+  it("chains a sketch edit's memo hit as the miss that stored it", () => {
+    let solves = 0;
+    const counting = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (solves++, solver.solve(m, o)) };
+    const ops = new PilotCadOps(kernel, counting);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
+    const hole = must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a hole")));
+    solves = 0;
+    must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
+    expect(solves).toBe(2); // the rectangle and the hole, once each, in the trial
+    expect(ops.getState().steps.find((x) => x.stepId === hole.feature)!.memoHit).toBe(true);
+  });
+
+  // Value: protects=the redundancy check measures against the last solve that held: after geometry that did not solve
+  // (dof -1), a dimension that removes freedom is not taken for a redundant one; fails_when=report.dof >= -1 refuses
+  // every dimension as "already determined"; why_new=pre-landing review; seam=a SketchSolver that fails on request
+  // (the seam's own failed report); no_claim=none.
+  it("checks redundancy only against a solve that held", () => {
+    let failing = true;
+    const flaky = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (failing ? { status: "failed" as const, dof: -1, redundant: [], conflicting: [], solver: "stub" } : solver.solve(m, o)) };
+    const ops = new PilotCadOps(kernel, flaky);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "geometry that does not solve")));
+    failing = false;
+    const d = must(ops.sketch.dimension({ entities: ["l1"], value: 30 }, meta(ops, "a dimension once it solves")));
+    expect(d.evaluation.status).toBe("ok");
+  });
+
+  // Value: protects=a solver throw inside sketch.draw.dimensioned (its typed values solve one by one) is never
+  // memoised: once the solver works the next replay draws the step again and it turns ok; fails_when=the throw is
+  // caught as an ordinary failure and cached (the step stays failed after the solver recovers); why_new=pre-landing
+  // review; seam=a SketchSolver that throws on a sketch with a driving dimension; no_claim=a real planegcs abort.
+  it("never memoises a solver throw inside a dimensioned draw", () => {
+    let broken = false;
+    const throwing = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => {
+      if (broken && m.constraints.some((c) => isDimension(c.kind) && !c.driven)) throw new Error("solver aborted");
+      return solver.solve(m, o);
+    } };
+    const ops = new PilotCadOps(kernel, throwing);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const first = must(ops.sketch.point({ point: [80, 80] }, meta(ops, "a point")));
+    const plate = must(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [50, 20] }, dimensions: { width: 50 } }, meta(ops, "a 50 wide plate")));
+    broken = true;
+    must(ops.amend(first.feature, { point: [90, 90] }, meta(ops, "the plate replays and the solver throws")));
+    expect(status(ops, plate.feature)).toBe("failed");
+    broken = false;
+    must(ops.sketch.point({ point: [5, 5] }, meta(ops, "any edit replays")));
+    expect(status(ops, plate.feature)).toBe("ok");
+  });
+
+  // Value: protects=the profiles a snapshot shows are cached by sketch content: the same model gives the same result
+  // object, an edited one a new result; fails_when=every snapshot traces every sketch again; why_new=pre-landing
+  // review (performance); seam=the Replayer; no_claim=eviction order.
+  it("caches profiles by sketch content", () => {
+    const replayer = new Replayer(kernel, solver);
+    const m = emptySketch();
+    rectangleTwoPoint(m, [0, 0], [10, 10]);
+    const a = replayer.profiles(m);
+    expect(replayer.profiles(structuredClone(m))).toBe(a);
+    rectangleTwoPoint(m, [20, 0], [30, 10]);
+    expect(replayer.profiles(m)).not.toBe(a);
+    expect(replayer.profiles(m).profiles).toHaveLength(2);
   });
 
   // Value: protects=a step that failed to build is memoised like one that built, so it does not run again on every

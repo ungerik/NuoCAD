@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { defaultProfileSketch } from "../src/ui/actions.js";
+import { createSketchOn, defaultProfileSketch, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
@@ -17,23 +17,33 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt } from "../src/ui/sketch/geom.js";
 import { dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { preselectionCall } from "../src/ui/sketch/tools.js";
+import { activeSketch, endTool, place, preselectionCall, projector, resetToolPending, startTool, toolClick, useTool } from "../src/ui/sketch/tools.js";
+import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
+import { dialogKeyTarget } from "../src/ui/dialogs/Dialogs.js";
+import { MENU_KEYS, pressClosesMenu } from "../src/ui/shell/Menu.js";
+import { mergeMeshes, useStore } from "../src/ui/store.js";
+import { syncCamera, view } from "../src/ui/viewport/view.js";
+import type { Transport } from "../src/runtime/client.js";
+import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
-import { axes, back, cross, dot, gridStep, HOME, interpolate, lookFrom, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub } from "../src/ui/viewport/camera.js";
+import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub } from "../src/ui/viewport/camera.js";
+import viteConfig from "../vite.config.js";
 import { kernel, solver } from "./support.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
 
 describe("sketch snapping", () => {
   const base: SnapInput = { cursor: [10.3, 4.9], px: 0.1, points: [{ id: "p1", pos: [10, 5] }], lines: [{ id: "l1", a: [0, 20], b: [8, 20] }], minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
-  // Value: protects=the snap order of ui-egui (a point within 8 px, then midpoints within 7 px, then the grid at
+  // Value: protects=the snap order of ui-egui (a point within 8 + 2 px, then midpoints within 7 px, then the grid at
   // minor/10; Ctrl/Alt suppresses everything but points; Shift takes midpoints only); fails_when=the order or a
   // tolerance changes; why_new=the rectangle tool's snapping is new with the UI; seam=none; no_claim=on-curve and
   // H/V inference (not ported yet).
   it("snaps to points, midpoints and the grid in upstream's order", () => {
     expect(snapPoint(base)).toEqual({ pos: [10, 5], label: "Pt", pointId: "p1" });
-    expect(snapPoint({ ...base, cursor: [11, 5] }).label).toBeNull(); // 10 px away: grid instead
-    expect(snapPoint({ ...base, cursor: [11, 5] }).pos).toEqual([11, 5]);
+    expect(snapPoint({ ...base, cursor: [11, 5] }).label).toBe("Pt"); // 10 px away: 8 px plus the open sketch's 2 px bonus
+    expect(snapPoint({ ...base, cursor: [11.1, 5] }).label).toBeNull(); // 11 px away: grid instead
+    expect(snapPoint({ ...base, cursor: [11.1, 5] }).pos).toEqual([11.1, 5]);
     expect(snapPoint({ ...base, cursor: [4.3, 19.6] })).toEqual({ pos: [4, 20], label: "Mid" });
     expect(snapPoint({ ...base, cursor: [3.33, 1.27] }).pos).toEqual([3.3, 1.3]); // grid at minor/10
     expect(snapPoint({ ...base, cursor: [3.33, 1.27], suppress: true }).pos).toEqual([3.33, 1.27]);
@@ -53,6 +63,21 @@ describe("sketch snapping", () => {
     expect(parseLength("1 in")).toBeNull();
     expect(formatLength(12.5)).toBe("12.5 mm");
     expect(formatLength(1 / 3)).toBe("0.333 mm");
+  });
+});
+
+describe("vite.config.ts", () => {
+  // Value: protects=vite.config.ts settings the app depends on: the root at src/ui, the CAD runtime as a module worker
+  // (OCCT and planegcs are ES modules), and the two WASM packages kept out of dependency pre-bundling, which would
+  // move them away from the .wasm URLs the worker passes; fails_when=one of them is dropped (the worker fails to load,
+  // or the WASM 404s at startup); why_new=the app build is new; seam=none; no_claim=that the bundle runs (the app-build
+  // stage of scripts/test.sh builds it).
+  it("keeps the worker and WASM settings the runtime needs", () => {
+    const c = viteConfig as { root?: string; worker?: { format?: string }; optimizeDeps?: { exclude?: string[] }; build?: { outDir?: string } };
+    expect(c.root).toBe("src/ui");
+    expect(c.worker?.format).toBe("es");
+    expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs", "@salusoft89/planegcs"]));
+    expect(c.build?.outDir).toBe("../../dist");
   });
 });
 
@@ -85,7 +110,9 @@ describe("sketch tool logic", () => {
     expect(e[0]).toBeCloseTo(0, 9);
     expect(e[1]).toBeCloseTo(10, 9);
     expect(effective("sketch.rectangle.two_point", [[0, 0]], [locked("Width", "length", "30 mm")], [-5, 4])).toEqual([-30, 4]);
-    expect(placed("sketch.line", [[0, 0]], [], { pos: [10, 0.3] }).pos).toEqual([10.004498987955369, 0]); // within 2.5°: horizontal
+    const flat = placed("sketch.line", [[0, 0]], [], { pos: [10, 0.3] }).pos; // within 2.5°: horizontal
+    expect(flat[1]).toBe(0);
+    expect(flat[0]).toBeCloseTo(Math.hypot(10, 0.3), 12);
     expect(placed("sketch.line", [[0, 0]], [], { pos: [10, 0.3], ref: "p2" })).toEqual({ pos: [10, 0.3], ref: "p2" }); // a snapped point stays
     expect(snapAxis(Math.PI / 2 + 0.01)).toBe(Math.PI / 2);
     expect(axisAligned([0, 0], [0, 5])).toBe(false);
@@ -292,5 +319,191 @@ describe("timeline features", () => {
     mutate({ op: "retract", stepId: f[1]!.step }, "drop it");
     expect(featureList(rt.snapshot()).map((x) => x.name)).toEqual(["Sketch1"]);
     expect(BY_ID.get("solid.extrude")?.shortcut).toBe("E");
+  });
+});
+
+/** The worker transport in-process: each request answered by a CadRuntime on a later tick, as a worker would. */
+function inProcess(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(message) {
+      const { id, body } = message as Envelope<Request>;
+      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  return t;
+}
+
+/** A store connected to a fresh runtime, with no tool, dialog or selection left from an earlier test. */
+async function connected(): Promise<CadRuntime> {
+  const rt = new CadRuntime(kernel, solver);
+  endTool();
+  useStore.setState({ dialog: null, selection: [], busy: false });
+  await useStore.getState().connect(inProcess(rt));
+  view.width = 800;
+  view.height = 600;
+  camera.set({ ...DEFAULT_CAMERA, distance: 60 });
+  syncCamera(camera.get());
+  return rt;
+}
+
+async function mutated(call: OpCall, intent: string): Promise<OpResult> {
+  const r = await useStore.getState().mutate(call, intent);
+  if (!r.ok) throw new Error(r.error.what);
+  return r.result;
+}
+
+/** Screen position of a point of the open sketch. */
+function screenOf(id: string): { x: number; y: number } {
+  const sk = activeSketch()!;
+  return projector(sk)(sk.points.find((p) => p.id === id)!.pos)!;
+}
+
+describe("app state and sketch tools", () => {
+  // Value: protects=mutations go to the runtime one at a time, each reading the revision when it is sent, and busy
+  // holds until the last answers; the client keeps exactly the meshes the snapshot references; fails_when=two quick
+  // edits both carry the revision before either (the second is a Conflict), busy clears while one is still queued,
+  // or meshes of removed bodies pile up; why_new=pre-landing review; seam=an in-process transport over CadRuntime.
+  it("queues mutations and keeps the meshes the snapshot uses", async () => {
+    const rt = await connected();
+    const s = useStore.getState();
+    const a = s.mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const b = s.mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    expect(useStore.getState().busy).toBe(true);
+    const [ra, rb] = await Promise.all([a, b]);
+    expect([ra.ok, rb.ok]).toEqual([true, true]);
+    expect(useStore.getState().busy).toBe(false);
+    expect(rt.ops.getState().revision).toBe(2);
+    const mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
+    const snap = { ...useStore.getState().snapshot!, bodies: [{ name: "B", step: "x", meshId: "m2", faces: [], edges: [] }, { name: "C", step: "y", meshId: "m3", faces: [], edges: [] }], meshes: { m3: mesh } };
+    expect([...mergeMeshes(new Map([["m1", mesh], ["m2", mesh]]), snap).keys()]).toEqual(["m2", "m3"]);
+  });
+
+  // Value: protects=a sketch tool ignores clicks while an edit is in flight, and Tangent's click picks curves as its
+  // hover does (a corner click names a side, not the corner point); fails_when=a click during an edit builds on the
+  // sketch before it, or the click picks the corner point that the hover skipped; why_new=pre-landing review;
+  // seam=an in-process transport; no_claim=the hover drawing.
+  it("ignores clicks while busy and picks Tangent's curves on click as on hover", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    startTool("sketch.constraint.parallel");
+    const corner = screenOf("p2"); // (10, 0): p1 shares the origin
+    useStore.setState({ busy: true });
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().picks).toEqual([]);
+    useStore.setState({ busy: false });
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the other pick tools
+    startTool("sketch.constraint.tangent");
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().picks).toHaveLength(1);
+    expect(activeSketch()!.curves.map((c) => c.id)).toContain(useTool.getState().picks[0]);
+  });
+
+  // Value: protects=undo, redo and other commands drop what the tool has pending, and a chained line whose edit was
+  // in flight when that happened does not chain from it; Create Sketch cancelled forgets the tool it was opened for;
+  // fails_when=the next line starts from an end that undo removed, or a later sketch starts the stale tool;
+  // why_new=pre-landing review; seam=an in-process transport.
+  it("drops pending tool state on other commands and a cancelled Create Sketch", async () => {
+    await connected();
+    await start("sketch.line");
+    expect(useStore.getState().dialog?.kind).toBe("createSketch");
+    expect(pendingToolAfterSketch()).toBe("sketch.line");
+    useStore.getState().openDialog(null);
+    expect(pendingToolAfterSketch()).toBeNull();
+    await start("sketch.line");
+    await createSketchOn("XY");
+    expect(useStore.getState().tool).toBe("sketch.line");
+    await place({ pos: [0, 0] });
+    expect(useTool.getState().pts).toHaveLength(1);
+    const drawing = place({ pos: [10, 0] });
+    resetToolPending(); // undo pressed while the line was being drawn
+    await drawing;
+    expect(useTool.getState().pts).toEqual([]);
+    await place({ pos: [0, 5] });
+    await start("edit.undo");
+    expect(useTool.getState().pts).toEqual([]);
+    expect(useStore.getState().tool).toBe("sketch.line");
+  });
+
+  // Value: protects=the inline dimension editor amends the step that placed the dimension with the new value, and only
+  // that length changes (the core pins the scale the first dimension applied); a driven dimension has no value to
+  // edit; fails_when=the edit rescales the sketch (QA ISSUE-002) or targets another step; why_new=pre-landing QA;
+  // seam=an in-process transport.
+  it("edits a dimension's value from the inline editor", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    const w = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20, scale_sketch: true } }, "20 wide");
+    const edit = dimensionAmend(w.created!.dimensions[0]!, 40)!;
+    expect(edit).toEqual({ stepId: w.feature, params: { value: 40 } });
+    await mutated({ op: "amend", ...edit }, "40 wide");
+    const p3 = activeSketch()!.points.find((p) => p.id === "p3")!.pos;
+    expect([p3[0], p3[1]].map((v) => Number(v.toFixed(9)))).toEqual([40, 20]);
+    const ref = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], driven: true } }, "the height, for reference");
+    expect(dimensionAmend(ref.created!.dimensions[0]!, 30)).toBeNull();
+  });
+
+  // Value: protects=a dialog takes Enter and Esc only from its own fields or with nothing focused, and an open menu
+  // keeps Esc, Enter and the arrows from what is behind it while a press on its own button is left to that button;
+  // fails_when=Enter in the command line applies the dialog, Esc in a menu also cancels the dialog, or a second click
+  // on File reopens the menu; why_new=pre-landing review; seam=stand-in elements (no DOM in the unit lane);
+  // no_claim=the React wiring (checked in the browser).
+  it("scopes dialog and menu keys", () => {
+    const g = globalThis as { document?: unknown };
+    const saved = g.document;
+    const body = { contains: () => false };
+    g.document = { body };
+    try {
+      const inside = { contains: () => false }, outside = { contains: () => false };
+      const dialog = { contains: (n: unknown) => n === inside };
+      expect(dialogKeyTarget(inside as unknown as Element, dialog as unknown as Element)).toBe(true);
+      expect(dialogKeyTarget(body as unknown as Element, dialog as unknown as Element)).toBe(true);
+      expect(dialogKeyTarget(outside as unknown as Element, dialog as unknown as Element)).toBe(false);
+    } finally {
+      g.document = saved;
+    }
+    const button = { contains: (n: unknown) => n === button }, menu = { contains: (n: unknown) => n === menu };
+    expect(pressClosesMenu(button as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
+    expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
+    expect(pressClosesMenu({} as Node, menu as unknown as Element, button as unknown as Element)).toBe(true);
+    expect(["Escape", "Enter", "ArrowUp", "ArrowDown"].every((k) => MENU_KEYS.has(k))).toBe(true);
+    expect(MENU_KEYS.has("l")).toBe(false);
+  });
+
+  // Value: protects=a held key acts once: undo, redo, Delete and command keys skip the browser's auto-repeat;
+  // fails_when=holding Ctrl+Z undoes the whole history at the repeat rate; why_new=pre-landing review; seam=the
+  // keydown listener with stand-in events and a counting mutate; no_claim=focus handling (checked in the browser).
+  it("acts once per key press", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
+    const saved = [g.addEventListener, g.removeEventListener];
+    const handlers = new Map<string, (e: unknown) => void>();
+    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.removeEventListener = () => undefined;
+    g.innerWidth ??= 800;
+    g.innerHeight ??= 600;
+    const real = useStore.getState().mutate;
+    const calls: string[] = [];
+    useStore.setState({ mutate: (call) => (calls.push(call.op), Promise.resolve({ ok: false, error: { code: "Internal", what: "counted", recovery: "", sideEffects: "none", context: {} } })) });
+    try {
+      const { installKeys } = await import("../src/ui/keys.js");
+      installKeys();
+      const key = (k: string, repeat: boolean, ctrl = false) => handlers.get("keydown")!({ key: k, repeat, ctrlKey: ctrl, metaKey: false, altKey: false, shiftKey: false, target: { tagName: "DIV" }, preventDefault: () => undefined });
+      key("z", true, true);
+      key("z", false, true);
+      useStore.setState({ selection: [{ kind: "feature", step: useStore.getState().snapshot!.state.steps[0]!.stepId }] });
+      key("Delete", true);
+      key("Delete", false);
+      expect(calls).toEqual(["undo", "retract"]);
+      key("L", true);
+      expect(useStore.getState().tool).toBeNull();
+    } finally {
+      useStore.setState({ mutate: real, selection: [] });
+      [g.addEventListener, g.removeEventListener] = saved;
+    }
   });
 });

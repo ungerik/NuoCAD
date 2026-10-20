@@ -117,25 +117,26 @@ export function unresolvedReference(ref: unknown, step: string, candidates: read
   };
 }
 
-export function evaluationFailed(stepId: string, command: string, detail: string): ErrorBase {
+export function evaluationFailed(stepId: string, command: string, detail: string, cause?: string): ErrorBase {
   return {
     code: "EvaluationFailed",
     what: `step ${stepId} (${command}) is unbuildable: ${detail}`,
     recovery: "the entry landed; amend the step's parameters or retract the step; downstream steps are skipped until then",
     sideEffects: "committed",
-    context: { stepId, command, detail },
+    context: { stepId, command, detail, ...(cause ? { cause } : {}) },
   };
 }
 
 /** A sketch edit the open sketch cannot take (an unknown point, a zero-length line, a constraint that over-constrains
- *  the sketch): refused before it lands, with the evaluator's reason. */
-export function sketchRefused(id: string, reason: string): ErrorBase {
+ *  the sketch): refused before it lands, with the evaluator's reason and, where a caller can act on it, its `cause`
+ *  ("determined": a dimension the sketch already determines, which may be placed driven instead). */
+export function sketchRefused(id: string, reason: string, cause?: string): ErrorBase {
   return {
     code: "BadParams",
     what: `${id}: ${clip(reason)}`,
     recovery: "change the request (get_state lists the sketch's entities); nothing was changed",
     sideEffects: "none",
-    context: { id, reason: clip(reason) },
+    context: { id, reason: clip(reason), ...(cause ? { cause } : {}) },
   };
 }
 

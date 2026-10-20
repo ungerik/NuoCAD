@@ -1,7 +1,7 @@
 // The application bar, 34 px and dark in both themes (ui-egui toolbar.rs:285-440, documents.rs:368-516): the brand
 // mark, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
@@ -23,7 +23,7 @@ function Brand() {
 const NOT_YET = "not ported to NuoCAD yet";
 
 export function AppBar() {
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
   const revision = useStore((s) => s.snapshot?.state.revision ?? 0);
@@ -48,16 +48,20 @@ export function AppBar() {
     { label: "Keyboard Shortcuts", disabled: NOT_YET },
     { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD: a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
   ];
+  // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, items: MenuItem[]) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenu({ x: r.left, y: r.bottom + 2, items });
+    const anchor = e.currentTarget as HTMLElement;
+    if (menu?.anchor === anchor) return setMenu(null);
+    const r = anchor.getBoundingClientRect();
+    setMenu({ x: r.left, y: r.bottom + 2, items, anchor });
   };
+  const fileOpen = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="appbar">
       <Brand />
       <span className="wordmark">NuoCAD</span>
-      <button className={`file ${menu?.items === fileItems ? "open" : ""}`} onClick={(e) => open(e, fileItems)}>
+      <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} onClick={(e) => open(e, fileItems)}>
         File
       </button>
       <button className="iconbtn" style={{ left: 172 }} title="Undo (Ctrl+Z)" disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
@@ -82,7 +86,7 @@ export function AppBar() {
         </button>
         <span className="version">solidcraft UI port</span>
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchor={menu.anchor} onClose={() => setMenu(null)} />}
     </div>
   );
 }

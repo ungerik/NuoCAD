@@ -53,7 +53,8 @@ export interface Snapped {
   readonly guide?: readonly [P2, P2];
 }
 
-const POINT_PX = 8;
+/** 8 px, plus the open sketch's 2 px bonus (viewport.rs sketch_point_at): snapping only runs on the open sketch. */
+const POINT_PX = 8 + 2;
 const MID_PX = 7;
 const ON_PX = 5.6;
 const ALIGN_PX = 7;

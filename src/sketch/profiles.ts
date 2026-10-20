@@ -1,9 +1,12 @@
 // Profiles: the closed regions of a solved sketch, as upstream's crates/sketch/src/profiles.rs finds them, reduced
 // to curves that meet only at their ends. Non-construction lines, arcs and circles form a planar graph whose
 // vertices are coincident points; dangling chains are pruned, the faces are traced with the face on the left, and
-// each bounded face is a profile whose holes are the outlines of the components directly inside it. Curves that
-// cross each other away from their ends are not split (upstream splits them): such a sketch has no profiles,
-// and `profileError` says which curves cross.
+// each bounded face is a profile whose holes are the outlines of the components directly inside it. Curves on top
+// of each other between the same two vertices are one boundary, named by the earliest (upstream's
+// `without_overlaps`). Curves that cross away from their ends are not split (upstream splits them): such a sketch has
+// no profiles, and `profileError` says which curves cross. A curve lying partly along another always ends on its
+// interior: where that end joins anything it is such a crossing (a T-junction), and where it joins nothing the curve
+// dangles and is pruned.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
 import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchModel } from "./model.js";
@@ -20,6 +23,8 @@ interface Edge {
   /** Polyline from u to v. */
   readonly poly: Vec2[];
   readonly seg: (forward: boolean) => ProfileSegment;
+  /** The circle an arc lies on, and its middle; absent for a line. */
+  readonly round?: { readonly center: Vec2; readonly r: number; readonly mid: Vec2 };
 }
 
 interface HalfEdge {
@@ -75,15 +80,16 @@ export function findProfiles(m: SketchModel): ProfileResult {
         loops.push({ curveId: c.id, poly, seg: { kind: "circle", center: ctr, r, curveId: c.id } });
         continue;
       }
-      edges.push({ curveId: c.id, u, v, poly, seg: (f) => ({ kind: "arc", from: f ? s : e, to: f ? e : s, center: ctr, mid, ccw: f, curveId: c.id }) });
+      edges.push({ curveId: c.id, u, v, poly, round: { center: ctr, r, mid }, seg: (f) => ({ kind: "arc", from: f ? s : e, to: f ? e : s, center: ctr, mid, ccw: f, curveId: c.id }) });
     }
   }
+  const kept = withoutOverlaps(edges);
   const at = new Map(reps.map((r) => [r.id, r.pos]));
-  const crossing = findCrossing([...edges.map((e) => ({ id: e.curveId, poly: e.poly, ends: [e.u, e.v] })), ...loops.map((l) => ({ id: l.curveId, poly: l.poly, ends: [] as string[] }))], at);
+  const crossing = findCrossing([...kept.map((e) => ({ id: e.curveId, poly: e.poly, ends: [e.u, e.v] })), ...loops.map((l) => ({ id: l.curveId, poly: l.poly, ends: [] as string[] }))], at);
   if (crossing) return { profiles: [], error: `curves ${crossing[0]} and ${crossing[1]} cross; profiles are found only where curves meet at their ends (splitting crossing curves is not ported)` };
 
   // Prune dangling chains: a vertex with one edge bounds no region.
-  let live = edges;
+  let live = kept;
   for (;;) {
     const degree = new Map<string, number>();
     for (const e of live) degree.set(e.u, (degree.get(e.u) ?? 0) + 1), degree.set(e.v, (degree.get(e.v) ?? 0) + 1);
@@ -105,7 +111,8 @@ export function findProfiles(m: SketchModel): ProfileResult {
       out.set(h.from, list);
     }
   }
-  for (const list of out.values()) list.sort((a, b) => a.angle - b.angle);
+  // Equal directions out of one vertex (curves that start out tangent) are ordered by curve, so tracing is deterministic.
+  for (const list of out.values()) list.sort((a, b) => a.angle - b.angle || a.edge.curveId.localeCompare(b.edge.curveId) || Number(a.forward) - Number(b.forward));
   const used = new Set<HalfEdge>();
   const faces: { halves: HalfEdge[]; poly: Vec2[]; area: number }[] = [];
   for (const start of halves) {
@@ -153,6 +160,30 @@ export function findProfiles(m: SketchModel): ProfileResult {
     .map((r) => ({ outer: r.loop, holes: r.holes.map((h) => h.loop), area: r.area - r.holes.reduce((s, h) => s + h.area, 0) }))
     .sort((a, b) => b.area - a.area || firstId(a).localeCompare(firstId(b)));
   return { profiles };
+}
+
+/**
+ * Of edges lying on top of each other between the same two vertices, the first in sketch order (upstream's
+ * `without_overlaps`): two lines between the same vertices run along one path, and so do two arcs on one circle
+ * through the same middle (not the two halves of a circle). A line and an arc never do. Kept both, they would bound
+ * a sliver of no area and the regions on both sides would merge.
+ */
+function withoutOverlaps(edges: readonly Edge[]): Edge[] {
+  const tol = 1e-6;
+  const samePath = (a: Edge, b: Edge): boolean => {
+    if (!a.round || !b.round) return !a.round && !b.round;
+    const d = (x: Vec2, y: Vec2) => Math.hypot(x[0] - y[0], x[1] - y[1]);
+    return d(a.round.center, b.round.center) + Math.abs(a.round.r - b.round.r) <= tol && d(a.round.mid, b.round.mid) <= 2 * tol;
+  };
+  const between = new Map<string, Edge[]>();
+  return edges.filter((e) => {
+    const key = e.u < e.v ? `${e.u}|${e.v}` : `${e.v}|${e.u}`;
+    const list = between.get(key) ?? [];
+    if (list.some((f) => samePath(f, e))) return false;
+    list.push(e);
+    between.set(key, list);
+    return true;
+  });
 }
 
 /** A loop's polyline (sketch coordinates), for display and tests. */

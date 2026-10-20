@@ -222,7 +222,8 @@ export interface SketchRectangleTwoPointParams { readonly p0: Vec2; readonly p1:
 export interface SketchFinishParams { readonly sketch?: string }
 /** `distance` with `extent: "symmetric"` is the total thickness, split evenly about the sketch plane (upstream's
  *  `total_distance`; until 2026-10-20 the pilot read it per side). */
-export interface SolidExtrudeParams { readonly distance: Millimetres; readonly extent?: "distance" | "symmetric"; readonly direction?: "positive" | "negative"; readonly sketch?: string; readonly name?: string }
+/** `profiles`: all (the default), or picks by index into the sketch's profile list or by the curves of a profile's outer loop. */
+export interface SolidExtrudeParams { readonly distance: Millimetres; readonly extent?: "distance" | "symmetric"; readonly direction?: "positive" | "negative"; readonly profiles?: "all" | readonly (number | { readonly curves: readonly string[] })[]; readonly sketch?: string; readonly name?: string }
 /** `edges`: each edge once (a role and an index naming one edge count as a repeat), at most 1,000 references. */
 export interface SolidFilletParams { readonly edges: readonly EntityRef[] | { readonly all: string }; readonly radius: Millimetres }
 export interface InspectMeasureParams { readonly body?: string }

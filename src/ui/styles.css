@@ -127,12 +127,12 @@ input { font: inherit; }
 .dimeditor { position: absolute; width: 90px; max-width: 220px; height: 22px; font-size: 12px; border: 1px solid var(--accent); border-radius: 3px; background: var(--field); color: var(--text); padding: 0 4px; z-index: 5; }
 
 /* ---- docked dialog (dialogs.rs:2290-3223, frame.rs:53-150) ---------------------------------------------------- */
-.dialog { position: absolute; right: 0; top: 168px; min-width: 260px; max-width: 380px; background: var(--dialog_bg); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; box-shadow: -2px 2px 8px rgba(0,0,0,0.16); z-index: 20; display: flex; flex-direction: column; }
+.dialog { position: absolute; right: 0; top: 168px; min-width: 260px; max-width: 380px; background: var(--dialog_bg); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; box-shadow: -2px 2px 8px rgba(0,0,0,0.16); z-index: 20; display: flex; flex-direction: column; max-height: calc(100% - 176px); }
 .dialog.left { right: auto; left: 0; border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
-.dialog .title { margin: 4px 4px 1px; background: var(--heading_bg); border-radius: 3px; height: 22px; display: flex; align-items: center; padding: 0 4px; gap: 6px; font-size: 12.5px; cursor: grab; }
+.dialog .title { margin: 4px 4px 1px; background: var(--heading_bg); border-radius: 3px; height: 22px; display: flex; align-items: center; padding: 0 4px; gap: 6px; font-size: 12.5px; cursor: default; }
 .dialog .title .fold { width: 14px; height: 14px; border: none; background: none; padding: 0; color: var(--text); display: flex; align-items: center; justify-content: center; }
 .dialog .title .chev { margin-left: auto; color: var(--text_dim); }
-.dialog .body { padding: 8px 10px; display: grid; grid-template-columns: minmax(92px, max-content) 124px; column-gap: 10px; row-gap: 8px; align-items: center; }
+.dialog .body { overflow-y: auto; min-height: 0; padding: 8px 10px; display: grid; grid-template-columns: minmax(92px, max-content) 124px; column-gap: 10px; row-gap: 8px; align-items: center; }
 .dialog .body .lbl { font-size: 13px; }
 .dialog .body .full { grid-column: 1 / span 2; }
 .dialog input[type="text"], .dialog select { width: 124px; height: 20px; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 2px; padding: 0 4px; font-size: 13px; }
@@ -165,6 +165,7 @@ input { font: inherit; }
 .cmdline { background: var(--panel); display: flex; align-items: center; padding: 3px 8px; gap: 6px; border-top: 1px solid var(--border); }
 .cmdline .prompt { color: var(--accent); font-weight: 700; }
 .cmdline input { width: 520px; height: 20px; background: transparent; border: none; color: var(--text); outline: none; font-size: 13px; }
+.cmdline:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
 .cmdline input::placeholder { color: var(--text_dim); }
 .cmdline .log { color: var(--text_dim); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
