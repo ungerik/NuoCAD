@@ -204,10 +204,16 @@ with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind t
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
 earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
-every build after a WebAssembly trap, undo as a head entry over every entry kind.
+every build after a WebAssembly trap, undo as a head entry over every entry kind, and a symmetric extrude's
+`distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
+
+Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-10-20, `solid.extrude`: with `extent: "symmetric"`, `distance` is the total thickness. The pilot read
+  it per side before, so a log written earlier builds half as thick on replay; double the distance of
+  those steps. Upstream's `legacy_per_side` is not offered.
 
 Draft until their units are ported: every `paramsSchema: null` entry (160 of 167), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
-`to`/`through_all` extents, the symmetric-extent convention (the pilot's is per side, upstream's
-default is now total distance: a recorded compatibility decision is pending in the ledger).
+`to`/`through_all` extents.

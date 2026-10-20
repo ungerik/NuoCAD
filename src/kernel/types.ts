@@ -23,6 +23,7 @@ export interface PolylineProfile {
   readonly curveIds: readonly string[];
 }
 
+/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance). */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
   | { readonly type: "symmetric"; readonly distance: number };

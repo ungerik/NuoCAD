@@ -30,7 +30,8 @@ describe("oracle cases through the pilot slice", () => {
 
   it("06-symmetric-extrude: rectangle on XZ extruded ±15 along Y", () => {
     const ops = new PilotCadOps(kernel, solver);
-    box(ops, { plane: "XZ", p0: [-25, -10], p1: [25, 10], distance: 15, extent: "symmetric" });
+    // The recipe says 15 mm on each side; a symmetric distance is the total, as upstream's recipe translator sends it.
+    box(ops, { plane: "XZ", p0: [-25, -10], p1: [25, 10], distance: 30, extent: "symmetric" });
     const m = must(ops.inspect.measure({})).bodies[0]!.measures;
     const e = ORACLE["06-symmetric-extrude"];
     expectClose(m.volume_mm3, e.volume_mm3); expectClose(m.area_mm2, e.area_mm2);

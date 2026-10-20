@@ -342,9 +342,10 @@ describe("replay rules at the Replayer seam", () => {
     const clash = run([...plate("a", [0, 0, 0], "Box"), ...plate("b", [100, 0, 0], "Box")]);
     expect(statusOf(clash, "be")).toMatchObject({ status: "failed", error: expect.stringContaining("already used") });
 
-    // Lengths OCCT does not return on fail as steps: 2 × 1e308 overflows to an infinite extrusion, 1e-200 is below the minimum.
+    // Lengths OCCT does not return on fail as steps: 1e-200 is below the minimum; 1e308 is finite (a symmetric
+    // distance is the total) and comes back as OCCT's own failure.
     const extent = (params: Record<string, unknown>) => plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "ae" ? { ...s, params: { ...s.params, ...params } } : s));
-    expect(statusOf(run(extent({ distance: 1e308, extent: "symmetric" })), "ae")).toMatchObject({ status: "failed", error: expect.stringContaining("finite") });
+    expect(statusOf(run(extent({ distance: 1e308, extent: "symmetric" })), "ae")).toMatchObject({ status: "failed", error: expect.stringContaining("extrude:") });
     expect(statusOf(run(extent({ distance: 1e-200 })), "ae").status).toBe("failed");
   });
 

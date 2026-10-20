@@ -45,6 +45,7 @@ call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sk
 | lookup chain name → alias → nearest → stored point | exact role or **conflict** | an orphaned reference is a `conflict` with a `conflictKey`, answered by a `resolution` entry |
 | `created: {points, curves, constraints, dimensions}` | same keys | returned by `sketch.rectangle.two_point` |
 | radians internally, bare numbers read as degrees | degrees everywhere | the pilot has no angles yet; the rule stands |
+| `direction: symmetric`, `convention: total_distance` (the default) | `extent: "symmetric"`, `distance` the total thickness | `legacy_per_side` is not offered; until 2026-10-20 the pilot read the distance per side (a recorded draft-contract break) |
 
 ## 1. Purpose, scope, and the one-sentence rule
 

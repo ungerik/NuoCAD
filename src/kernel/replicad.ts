@@ -94,11 +94,13 @@ export class ReplicadKernel implements GeometryKernel {
     // Distance along the normal to start from, and the length to extrude: the plane carries the offset.
     let start = 0;
     let length = extent.distance;
-    if (extent.type === "symmetric") start = -extent.distance, length = 2 * extent.distance;
+    // A symmetric extent is the total thickness, split evenly about the plane (upstream's total_distance).
+    if (extent.type === "symmetric") start = -extent.distance / 2, length = extent.distance;
     else if (extent.direction === "negative") start = -extent.distance;
     if (!(length >= MIN_LENGTH_MM)) throw new KernelFailure("extrude", `extent must be at least ${MIN_LENGTH_MM} mm`, JSON.stringify(extent));
     const origin = add(frame.origin, frame.normal, start);
-    // OCCT does not return on an infinite extrusion (2 × 1e308 overflows): refuse before it is called.
+    // OCCT does not return on an infinite extrusion (an infinite distance, or an origin far out that the start
+    // offset overflows): refuse before it is called. A huge finite one is OCCT's own fast failure.
     if (![length, ...origin, ...profile.points.flat()].every(Number.isFinite)) throw new KernelFailure("extrude", "extent, origin and profile must be finite", JSON.stringify(extent));
     let shape: Shape3D;
     try {

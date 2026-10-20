@@ -220,6 +220,8 @@ export interface BatchFailedError extends ErrorBase<"EvaluationFailed" | "BadPar
 export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: string }
 export interface SketchRectangleTwoPointParams { readonly p0: Vec2; readonly p1: Vec2; readonly sketch?: string }
 export interface SketchFinishParams { readonly sketch?: string }
+/** `distance` with `extent: "symmetric"` is the total thickness, split evenly about the sketch plane (upstream's
+ *  `total_distance`; until 2026-10-20 the pilot read it per side). */
 export interface SolidExtrudeParams { readonly distance: Millimetres; readonly extent?: "distance" | "symmetric"; readonly direction?: "positive" | "negative"; readonly sketch?: string; readonly name?: string }
 /** `edges`: each edge once (a role and an index naming one edge count as a repeat), at most 1,000 references. */
 export interface SolidFilletParams { readonly edges: readonly EntityRef[] | { readonly all: string }; readonly radius: Millimetres }
@@ -318,6 +320,7 @@ export interface Topology {
   readonly faces: readonly { readonly index: number; readonly role: string; readonly center: Vec3; readonly normal: Vec3 }[];
   readonly edges: readonly { readonly index: number; readonly role: string; readonly midpoint: Vec3 }[];
 }
+/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane. */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
   | { readonly type: "symmetric"; readonly distance: number }

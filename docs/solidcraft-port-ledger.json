@@ -215,13 +215,7 @@
     "docs/book/src/dev/naming.md"
   ],
   "renames": {},
-  "pending": [
-    {
-      "unit": "command:solid.extrude",
-      "what": "symmetric extent: the pilot applies distance per side (upstream v0.2.0 semantics); upstream now defaults to total_distance. Decide: preserve per side, adapt to total, or document the draft-contract break.",
-      "seenAt": "f9342aa8b6346716f67b43a993e9026d3084142e"
-    }
-  ],
+  "pending": [],
   "units": [
     {
       "id": "body.rename",
@@ -1491,7 +1485,7 @@
       "status": "reconciled",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes"
+      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered"
     },
     {
       "id": "solid.fillet",
@@ -2011,7 +2005,7 @@
       "status": "reconciled",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change"
+      "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change; symmetric distance is the total (convention total_distance), 2026-10-20"
     },
     {
       "id": "Fillet",
@@ -2261,7 +2255,7 @@
       "status": "ported",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged"
+      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged; called with distance 30 since 2026-10-20 (the recipe's 15 mm on each side, doubled as upstream's recipe translator does)"
     },
     {
       "id": "tests/oracle/07-fillet-all-edges",

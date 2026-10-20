@@ -2146,7 +2146,7 @@
       "batchable": true,
       "supportedVariants": [
         "distance (number, mm)",
-        "extent: distance|symmetric",
+        "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
         "name"
@@ -2157,7 +2157,7 @@
         "taper",
         "profiles selection (the pilot takes the single closed loop)",
         "face / faces / face_body (extrude a body face)",
-        "convention: legacy_per_side",
+        "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
         "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
         "to / to_offset / from (To Object, From Object)",
@@ -2178,7 +2178,7 @@
         "properties": {
           "distance": {
             "type": "number",
-            "description": "mm; with extent symmetric the distance on each side (upstream's total_distance convention is a later unit)",
+            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance)",
             "maximum": 1000000,
             "minimum": 0.000001
           },
@@ -2274,7 +2274,7 @@
         }
       },
       "authored": true,
-      "note": "The pilot's symmetric extent is per side (upstream v0.2.0 semantics); upstream now defaults to total_distance. Compatibility decision pending: see the ledger."
+      "note": "Draft-contract break of 2026-10-20 (owner decision): a symmetric distance is the total thickness, as upstream's default total_distance; the pilot read it per side before. legacy_per_side is not offered."
     },
     "solid.fillet": {
       "canonicalId": "solid.fillet",

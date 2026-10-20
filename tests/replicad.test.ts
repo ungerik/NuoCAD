@@ -22,16 +22,20 @@ const failure = (f: () => unknown): KernelFailure => {
 
 describe("inputs OCCT does not return on", () => {
   // Value: protects=an extrusion shorter than 1e-6 mm or longer than a finite length is a KernelFailure before OCCT
-  // is called; fails_when=the minimum or the finite guard is dropped (OCCT spins forever on ~1e-162 mm and on
-  // 2 × 1e308); why_new=pass-3 security review hung the process with distance 1e-200; seam=the kernel itself;
-  // no_claim=where between 1e-160 and 1e-6 OCCT starts to misbehave (the minimum is a margin, not a measured limit).
+  // is called, and a huge finite one comes back as OCCT's own failure; fails_when=the minimum or the finite guard is
+  // dropped (OCCT spins forever on ~1e-162 mm and on an infinite length); why_new=pass-3 security review hung the
+  // process with distance 1e-200; seam=the kernel itself; no_claim=where between 1e-160 and 1e-6 OCCT starts to
+  // misbehave (the minimum is a margin, not a measured limit).
   it("refuses a vanishing or an infinite extent", () => {
     for (const extent of [
       { type: "distance", distance: 1e-200, direction: "positive" },
       { type: "symmetric", distance: 1e-200 },
       { type: "distance", distance: MIN_LENGTH_MM / 2, direction: "negative" },
     ] as const) expect(failure(() => kernel.extrude(rect(10, 10), XY, extent)).detail).toContain("at least");
-    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).detail).toContain("finite");
+    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "distance", distance: Number.POSITIVE_INFINITY, direction: "positive" })).detail).toContain("finite");
+    expect(failure(() => kernel.extrude(rect(10, 10), { ...XY, origin: [0, 0, -1.5e308] }, { type: "distance", distance: 1e308, direction: "negative" })).detail).toContain("finite");
+    // A symmetric distance is the total, so 1e308 no longer overflows: OCCT refuses it at once (its wording varies).
+    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).operation).toBe("extrude");
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: MIN_LENGTH_MM * 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
 

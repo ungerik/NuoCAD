@@ -37,7 +37,12 @@ new docs. Feature kinds stay at 71; `Loft` gained `rails` and `rail_fit`. No ora
 Upstream build: `rust-version` stays 1.95; one new crate (`chardetng` 0.1.17, MIT OR Apache-2.0); a new
 `crates/io/build.rs` only runs `git rev-parse HEAD`.
 
-Still pending in the ledger's `pending[]`: the symmetric-extent convention (unchanged since `f9342aa8`).
+**Draft-contract break** (owner decision, clears the last `pending[]` event): with `extent: "symmetric"`,
+`solid.extrude`'s `distance` is now the total thickness, split evenly about the sketch plane, as upstream's
+default `total_distance`. The pilot read it per side before; a log written earlier builds half as thick, so
+double the distance of those steps. `legacy_per_side` is not offered. Oracle case 06 now passes
+`distance: 30` for its "15 mm each side", as upstream's recipe translator does. A symmetric `1e308` no longer
+overflows to infinity; OCCT refuses it at once, and the kernel's guard against infinite lengths stays.
 
 ## Unreleased: solidcraft port foundation (2026-10-19)
 

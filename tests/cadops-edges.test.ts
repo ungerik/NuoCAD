@@ -576,8 +576,9 @@ describe("pass-3 review fixes", () => {
     refused(ops.amend(extrude.feature, { extent: "symmetric" }, meta(ops, "symmetric, direction still set")), "BadParams");
     must(ops.amend(extrude.feature, { extent: "symmetric", direction: null }, meta(ops, "symmetric instead")));
     const m = ops.getState().bodies[0]!.measures;
-    expectClose(m.bbox.min, [0, 0, -12]);
-    expectClose(m.bbox.max, [40, 30, 12]);
+    // A symmetric distance is the total: 12 mm splits into 6 on each side.
+    expectClose(m.bbox.min, [0, 0, -6]);
+    expectClose(m.bbox.max, [40, 30, 6]);
     expect(ops.entries().at(-1)!.entry).toMatchObject({ kind: "amend", params: { extent: "symmetric", direction: null } });
     expect(ops.getState().steps.find((s) => s.stepId === extrude.feature)!.status).toBe("ok");
     refused(ops.amend(extrude.feature, { name: null }, meta(ops, "no name")), "BadParams");
