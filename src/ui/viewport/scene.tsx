@@ -13,6 +13,7 @@ import { FIXED, THEMES, type Tokens } from "../theme";
 import { back, camera, gridStep, halfHeight } from "./camera";
 import { cssColor, disposeLine, lineSegments } from "./lines";
 import { bodyMaterial, lifted, srgb } from "./materials";
+import { curvePolyline } from "../sketch/geom";
 import { planeCorners } from "./pick";
 import { pixelSize } from "./view";
 
@@ -302,97 +303,92 @@ export function toWorld(f: Frame, p: readonly [number, number]): THREE.Vector3 {
   );
 }
 
-/** Closed loops of a sketch as point-id rings, walked through line endpoints (the pilot's sketches are line loops). */
-export function closedLoops(sk: SketchView): string[][] {
-  const lines = sk.curves.filter((c) => !c.construction);
-  const used = new Set<string>();
-  const loops: string[][] = [];
-  for (const first of lines) {
-    if (used.has(first.id)) continue;
-    const ring = [first.start];
-    let at = first.end;
-    used.add(first.id);
-    let closed = false;
-    for (let guard = 0; guard < lines.length; guard++) {
-      if (at === first.start) {
-        closed = true;
-        break;
-      }
-      ring.push(at);
-      const next = lines.find((l) => !used.has(l.id) && (l.start === at || l.end === at));
-      if (!next) break;
-      used.add(next.id);
-      at = next.start === at ? next.end : next.start;
-    }
-    if (closed && ring.length >= 3) loops.push(ring);
-  }
-  return loops;
+/** How a curve is lit: hovered 3 px (75,129,253), selected or picked 3.5 px (0,127,255) (viewport.rs:3312-3340). */
+export interface SketchLit {
+  readonly hover: string | null;
+  readonly selected: ReadonlySet<string>;
+  /** Profiles (indices) under the pointer and picked, for the Extrude dialog. */
+  readonly profileHover?: number | null;
+  readonly profiles?: ReadonlySet<number>;
 }
 
-/** A sketch: 2 px curves (blue while edited and under-constrained, near-black/white when done), the profile fill, and
- *  5 px point squares while it is the open sketch. */
-export function Sketch({ sketch, active }: { sketch: SketchView; active: boolean }) {
+/**
+ * A sketch (viewport.rs:797-898, 3312-3340): curves 2 px, in `sketch` blue while edited and not determined, in
+ * `sketch_fixed` when the constraints determine them or the sketch is not being edited; construction curves 1.2 px
+ * dashed in `construction`; the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
+ * are drawn over the canvas (SketchOverlay).
+ */
+export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
   const t = useTokens();
   const built = useMemo(() => {
-    const pos = new Map(sketch.points.map((p) => [p.id, p.pos]));
-    const segs: number[] = [];
+    const determined = new Set(sketch.determined?.curves ?? []);
+    const style = new Map<string, number[]>();
+    const add = (key: string, poly: readonly (readonly [number, number])[]) => {
+      const segs = style.get(key) ?? [];
+      for (let i = 1; i < poly.length; i++) {
+        const a = toWorld(sketch.frame, poly[i - 1]!), b = toWorld(sketch.frame, poly[i]!);
+        segs.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+      style.set(key, segs);
+    };
     for (const c of sketch.curves) {
-      const a = pos.get(c.start), b = pos.get(c.end);
-      if (!a || !b) continue;
-      const wa = toWorld(sketch.frame, a), wb = toWorld(sketch.frame, b);
-      segs.push(wa.x, wa.y, wa.z, wb.x, wb.y, wb.z);
+      const poly = curvePolyline(sketch, c);
+      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free";
+      add(key, poly);
     }
-    const curveColor = active ? t.sketch : t.sketch_fixed;
-    const curves = lineSegments(segs, { color: curveColor, width: 2, depthTest: !active });
-    curves.renderOrder = active ? 8 : 0;
-    // Profile fill, lifted 0.01 along the normal (viewport.rs:797-807).
+    const minor = gridStep(halfHeight(camera.get())).minor;
+    const lines: LineSegments2[] = [];
+    const styles: Record<string, { color: string; width: number; dashed?: { dash: number; gap: number } }> = {
+      free: { color: t.sketch, width: 2 },
+      fixed: { color: t.sketch_fixed, width: 2 },
+      construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      hover: { color: "#4b81fd", width: 3 },
+      selected: { color: FIXED.sel_edge, width: 3.5 },
+    };
+    for (const [key, segs] of style) {
+      const l = lineSegments(segs, { ...styles[key]!, depthTest: !active });
+      l.renderOrder = active ? 8 : 0;
+      lines.push(l);
+    }
+    // Profile fill, lifted 0.01 along the normal (viewport.rs:797-807); hovered and picked profiles lit.
     const lift = new THREE.Vector3(...sketch.frame.normal).multiplyScalar(0.01);
     const fills: THREE.Mesh[] = [];
-    for (const ring of closedLoops(sketch)) {
-      const pts2 = ring.map((id) => new THREE.Vector2(...(pos.get(id) ?? [0, 0])));
-      const tris = THREE.ShapeUtils.triangulateShape(pts2, []);
+    sketch.profiles.forEach((pr, k) => {
+      const outer = pr.outer.map((p) => new THREE.Vector2(p[0], p[1]));
+      const holes = pr.holes.map((h) => h.map((p) => new THREE.Vector2(p[0], p[1])));
+      const all = [...outer, ...holes.flat()];
+      const tris = THREE.ShapeUtils.triangulateShape(outer, holes);
       const verts: number[] = [];
       for (const tri of tris) for (const i of tri) {
-        const w = toWorld(sketch.frame, [pts2[i]!.x, pts2[i]!.y]).add(lift);
+        const w = toWorld(sketch.frame, [all[i]!.x, all[i]!.y]).add(lift);
         verts.push(w.x, w.y, w.z);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
-      const { color, alpha } = cssColor(t.profile_fill);
+      const css = lit?.profiles?.has(k) ? "rgba(26,84,167,0.55)" : lit?.profileHover === k ? "rgba(75,129,253,0.19)" : t.profile_fill;
+      const { color, alpha } = cssColor(css);
       fills.push(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, depthWrite: false })));
-    }
-    let points: THREE.Points | null = null;
-    if (active) {
-      const pv: number[] = [];
-      for (const p of sketch.points) {
-        const w = toWorld(sketch.frame, p.pos);
-        pv.push(w.x, w.y, w.z);
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(pv, 3));
-      points = new THREE.Points(geo, new THREE.PointsMaterial({ color: new THREE.Color(t.sketch), size: 5 * (globalThis.devicePixelRatio ?? 1), sizeAttenuation: false, depthTest: false }));
-      points.renderOrder = 9;
-    }
-    return { curves, fills, points };
-  }, [sketch, active, t]);
+    });
+    return { lines, fills };
+  }, [sketch, active, t, lit]);
   useEffect(
     () => () => {
-      disposeLine(built.curves);
+      built.lines.forEach(disposeLine);
       for (const f of built.fills) {
         f.geometry.dispose();
         (f.material as THREE.Material).dispose();
       }
-      built.points?.geometry.dispose();
     },
     [built],
   );
   return (
     <group>
-      <primitive object={built.curves} />
-      {built.fills.map((f, i) => (
-        <primitive key={i} object={f} />
+      {built.lines.map((l, i) => (
+        <primitive key={`l${i}`} object={l} />
       ))}
-      {built.points && <primitive object={built.points} />}
+      {built.fills.map((f, i) => (
+        <primitive key={`f${i}`} object={f} />
+      ))}
     </group>
   );
 }

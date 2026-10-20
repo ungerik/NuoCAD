@@ -185,16 +185,16 @@ describe("refusals that keep the log clean", () => {
     }
   });
 
-  it("refuses a second loop's extrude by evaluation, and a used body name by amend", () => {
+  it("refuses crossing outlines' extrude by evaluation, and a used body name by amend", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
-    must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "two")));
-    expect(ops.getState().steps.at(-1)!.sketch!.report).toBeUndefined(); // geometry ops solve nothing, so they report nothing
+    must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
+    expect(ops.getState().steps.at(-1)!.sketch!.report).toMatchObject({ status: "ok", dof: 6 }); // every sketch edit solves: 2 for the rectangle on the origin, 4 for the free one
     must(ops.sketch.finish({}, meta(ops, "done")));
     const two = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "extrude both")));
     expect(two.evaluation.status).toBe("failed");
-    expect(two.evaluation.error!.what).toContain("exactly one closed loop");
+    expect(two.evaluation.error!.what).toContain("cross");
     expect(two.name).toBe("Plate"); // a landed extrude reports its name even when it did not build
 
     const named = new PilotCadOps(kernel, solver);
@@ -447,7 +447,7 @@ describe("memo keys and bound", () => {
     for (let i = 0; i < 230; i++) long.push(step(`e${i}`, "solid.extrude", { sketch: "s", distance: 1, name: `B${i}` }));
     const folded = (steps: FoldedStep[]): Folded => ({ steps, retracted: new Set(), resolutions: new Map() });
     expect(replayer.replay(folded(long)).bodies.size).toBe(230);
-    expect(replayer.memoSize()).toBe(231); // the finish and 230 extrudes: all used by this replay
+    expect(replayer.memoSize()).toBe(232); // the rectangle, the finish and 230 extrudes: all used by this replay
     extrudes = 0;
     replayer.replay(folded(long));
     expect(extrudes).toBe(0); // past the bound, a second replay of the same path still hits

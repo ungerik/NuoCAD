@@ -1,0 +1,215 @@
+// What the sketch being edited shows over the canvas, ported from ui-egui viewport.rs and dim_view.rs: its points as
+// 5 × 5 squares (locked `sketch_locked`, determined `sketch_point`, free `sketch`; the origin a yellow dot), the
+// constraint glyphs (15 px boxes, `glyph_bg` with a `glyph_edge` rim), the dimensions (12 pt text, 1 px lines, 9 px
+// arrows; driven ones lighter), the "{name} — N degrees of freedom" line, and the inline editor a double-click on a
+// dimension opens (Enter changes its value, Esc cancels).
+
+import { useEffect, useReducer, useRef } from "react";
+import { create } from "zustand";
+import type { SketchView } from "../../ops/cadops";
+import type { OpCall } from "../../runtime/protocol";
+import { isDimension } from "../../sketch/model";
+import { Icon } from "../icons/Icon";
+import { sameSel, useStore, type Sel } from "../store";
+import { FIXED } from "../theme";
+import { camera, halfHeight } from "../viewport/camera";
+import { view } from "../viewport/view";
+import { layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
+import { pickSketch } from "./geom";
+import { parseAngle, parseLength } from "./snap";
+import { activeSketch, projector, useTool } from "./tools";
+
+/** The dimension whose value is being edited inline. */
+export const useDimEdit = create<{ id: string | null; text: string }>()(() => ({ id: null, text: "" }));
+
+/** mm per screen pixel at the camera's zoom. */
+function mmPerPx(): number {
+  return (2 * halfHeight(camera.get())) / Math.max(1, view.height);
+}
+
+export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] } {
+  const p = projector(sk);
+  const dims = layoutDimensions(sk, p, mmPerPx());
+  return { glyphs: layoutGlyphs(sk, p, dims), dims };
+}
+
+/** The entity of the open sketch under (x, y): a dimension or glyph, else a point, else a curve. */
+export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
+  const { glyphs, dims } = annotations(sk);
+  const a = pickAnnotation(glyphs, dims, x, y);
+  if (a) return { kind: "skcons", id: a };
+  const hit = pickSketch(sk, projector(sk), x, y);
+  if (!hit) return null;
+  return hit.kind === "point" ? { kind: "skpoint", id: hit.id } : { kind: "skcurve", id: hit.id };
+}
+
+/** The step that placed a dimension, and the amend that sets its value (null when it has none to set). */
+export function dimensionAmend(id: string, value: number): { stepId: string; params: Record<string, unknown> } | null {
+  const s = useStore.getState();
+  const snap = s.snapshot;
+  if (!snap) return null;
+  const step = snap.state.steps.find((x) => x.sketch?.created?.dimensions.includes(id));
+  const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
+  if (!step || !params) return null;
+  if (step.command === "sketch.dimension") return params["driven"] === true ? null : { stepId: step.stepId, params: { value } };
+  if (step.command === "sketch.draw.dimensioned") {
+    // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
+    const dims = params["dimensions"] as Record<string, number>;
+    const roles = Object.keys(dims).filter((r) => r !== "sweep");
+    const role = roles[step.sketch!.created!.dimensions.indexOf(id)];
+    return role ? { stepId: step.stepId, params: { dimensions: { ...dims, [role]: value } } } : null;
+  }
+  return null;
+}
+
+export function startDimensionEdit(id: string): void {
+  const sk = activeSketch();
+  const c = sk?.constraints.find((x) => x.id === id);
+  if (!c || !isDimension(c.kind)) return;
+  if (c.driven) return useStore.getState().say("A driven (reference) dimension shows a value; it has none to change", true);
+  const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
+  useDimEdit.setState({ id, text: angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm` });
+}
+
+async function applyDimensionEdit(): Promise<void> {
+  const { id, text } = useDimEdit.getState();
+  const sk = activeSketch();
+  const c = sk?.constraints.find((x) => x.id === id);
+  if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
+  const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
+  const v = angle ? parseAngle(text) : parseLength(text);
+  const s = useStore.getState();
+  if (v === null || (!angle && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : "length greater than zero"} (expressions are not ported yet)`, true);
+  const amend = dimensionAmend(id, v);
+  if (!amend) return s.say("Dimension: this dimension has no value to change", true);
+  const call: OpCall = { op: "amend", stepId: amend.stepId, params: amend.params };
+  const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
+  if (r.ok) useDimEdit.setState({ id: null });
+}
+
+export function SketchOverlay() {
+  const snap = useStore((s) => s.snapshot);
+  const theme = useStore((s) => s.theme);
+  const hover = useStore((s) => s.hover);
+  const selection = useStore((s) => s.selection);
+  const picks = useTool((s) => s.picks);
+  const hoverHit = useTool((s) => s.hoverHit);
+  const edit = useDimEdit();
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => camera.subscribe(tick), []);
+  const editor = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (edit.id) editor.current?.select();
+  }, [edit.id]);
+  void theme;
+  const sk = activeSketch();
+  if (!snap || !sk) return null;
+  const p = projector(sk);
+  const { glyphs, dims } = annotations(sk);
+  type SkSel = Extract<Sel, { kind: "skpoint" | "skcurve" | "skcons" }>;
+  const lit = (sel: SkSel) => selection.some((x) => sameSel(x, sel)) || (sel.kind !== "skcons" && picks.includes(sel.id));
+  const hovered = (sel: SkSel) => (hover ? sameSel(hover, sel) : false) || (hoverHit !== null && sel.kind !== "skcons" && hoverHit.id === sel.id);
+  const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
+  const determined = new Set(sk.determined?.points ?? []);
+  const conflicting = new Set(sk.report.conflicting);
+  const redundant = new Set(sk.report.redundant);
+  const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
+  const dof = sk.report.status !== "ok" ? "constraints conflict" : sk.report.dof === 0 ? "fully constrained" : `${sk.report.dof} degree${sk.report.dof === 1 ? "" : "s"} of freedom`;
+  const editing = dims.find((d) => d.id === edit.id);
+  return (
+    <>
+      <svg className="sketch-overlay" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+        {dims.map((d) => {
+          const sel = { kind: "skcons" as const, id: d.id };
+          const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";
+          return (
+            <g key={d.id} stroke={color} fill={color}>
+              {d.lines.map(([a, b], i) => (
+                <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={1} />
+              ))}
+              {d.arcs.map((arc, i) => (
+                <polyline key={`a${i}`} points={arc.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" strokeWidth={1} />
+              ))}
+              {d.arrows.map((t, i) => (
+                <polygon key={`t${i}`} points={t.map((q) => `${q.x},${q.y}`).join(" ")} stroke="none" />
+              ))}
+              {d.id !== edit.id && (
+                <>
+                  <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
+                  <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
+                    {d.text}
+                  </text>
+                </>
+              )}
+            </g>
+          );
+        })}
+        {glyphs.map((g, i) => {
+          const sel = { kind: "skcons" as const, id: g.id };
+          const on = lit(sel) || hovered(sel);
+          return (
+            <g key={`${g.id}-${i}`} opacity={redundant.has(g.id) ? 0.45 : 1}>
+              {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--glyph_edge)" strokeWidth={0.8} />}
+              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={on ? "var(--accent_soft)" : "var(--glyph_bg)"} stroke={conflicting.has(g.id) ? "var(--error)" : on ? "var(--accent)" : "var(--glyph_edge)"} strokeWidth={1} />
+              {g.letter && (
+                <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext">
+                  {g.letter}
+                </text>
+              )}
+              <title>{g.name}</title>
+            </g>
+          );
+        })}
+        {sk.points.map((pt) => {
+          const s = p(pt.pos);
+          if (!s) return null;
+          const sel = { kind: "skpoint" as const, id: pt.id };
+          const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? "#4b81fd" : null;
+          if (pt.id === "origin")
+            return (
+              <g key={pt.id}>
+                <circle cx={s.x} cy={s.y} r={3.5} fill={FIXED.sketch_origin} stroke="var(--body_edge)" strokeWidth={1} />
+                {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+              </g>
+            );
+          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          return (
+            <g key={pt.id}>
+              <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />
+              {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+            </g>
+          );
+        })}
+      </svg>
+      {/* Glyph icons go in HTML: the vendored icon renderer emits markup, not SVG nodes. */}
+      {glyphs.map((g, i) =>
+        g.icon ? (
+          <div key={`i${g.id}-${i}`} className="glyphicon" style={{ left: g.x - 6.5, top: g.y - 6.5, opacity: redundant.has(g.id) ? 0.45 : 1 }}>
+            <Icon id={g.icon} size={13} />
+          </div>
+        ) : null,
+      )}
+      <div className={`dof ${sk.report.status !== "ok" ? "error" : sk.report.dof === 0 && sk.curves.length ? "done" : ""}`}>
+        {name} — {sk.curves.length ? dof : "no geometry yet"}
+      </div>
+      {editing && (
+        <input
+          ref={editor}
+          className="dimeditor"
+          style={{ left: editing.at.x - 45, top: editing.at.y - 11 }}
+          value={edit.text}
+          placeholder={`Dimension: ${edit.id}`}
+          autoFocus
+          onChange={(e) => useDimEdit.setState({ text: e.target.value })}
+          onPointerDown={(e) => e.stopPropagation()}
+          onBlur={() => useDimEdit.setState({ id: null })}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") void applyDimensionEdit();
+            else if (e.key === "Escape") useDimEdit.setState({ id: null });
+          }}
+        />
+      )}
+    </>
+  );
+}

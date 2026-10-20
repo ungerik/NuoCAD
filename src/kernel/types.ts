@@ -17,10 +17,24 @@ export interface Frame {
   readonly normal: Vec3;
 }
 
-/** A closed polyline profile in sketch coordinates; `curveIds` names the sketch curve each segment came from. */
-export interface PolylineProfile {
-  readonly points: readonly Vec2[];
-  readonly curveIds: readonly string[];
+/** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
+export type ProfileSegment =
+  | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
+  /** `ccw`: the arc runs counter-clockwise from `from` to `to`; `mid` is a point on it halfway. */
+  | { readonly kind: "arc"; readonly from: Vec2; readonly to: Vec2; readonly center: Vec2; readonly mid: Vec2; readonly ccw: boolean; readonly curveId: string }
+  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string };
+
+/** A closed loop: its segments end to end (a circle alone). */
+export interface ProfileLoop {
+  readonly segments: readonly ProfileSegment[];
+}
+
+/** A closed region of a sketch: an outer loop and the loops of its holes. */
+export interface Profile {
+  readonly outer: ProfileLoop;
+  readonly holes: readonly ProfileLoop[];
+  /** Enclosed area in mm² (holes subtracted). */
+  readonly area: number;
 }
 
 /** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance). */
@@ -88,9 +102,10 @@ export class KernelFailure extends Error {
 }
 
 export interface GeometryKernel {
-  /** Extrude a closed profile on a frame. Faces and edges of the result carry roles derived from the
-   *  profile's curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`). */
-  extrude(profile: PolylineProfile, frame: Frame, extent: Extent): { body: Body; topology: Topology };
+  /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
+   *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
+   *  wall split in two takes `#2`, `#3`… in position order). */
+  extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body;
   measure(body: Body): Measures;

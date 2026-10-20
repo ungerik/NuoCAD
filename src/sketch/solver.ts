@@ -15,8 +15,25 @@ export interface SolveReport {
   readonly solver: string;
 }
 
+export interface SolveOptions {
+  /** Points held where they are for this solve only (upstream Hold: the first-picked entity of a constraint
+   *  stays put while the second moves). */
+  readonly hold?: readonly string[];
+  /** Circles whose radius is held for this solve only. */
+  readonly holdRadii?: readonly string[];
+}
+
+/** What the constraints determine: points with no freedom left, and curves whose points (and radius) are all
+ *  determined. Upstream's SolveReport carries these as point_determined / curve_determined. */
+export interface Determination {
+  readonly points: ReadonlySet<string>;
+  readonly curves: ReadonlySet<string>;
+}
+
 export interface SketchSolver {
-  /** Solves the model in place (point positions updated on success) and reports. Never throws for a
+  /** Solves the model in place (point positions and radii updated on success) and reports. Never throws for a
    *  solvable-or-not sketch; only for a malformed model (unknown ids). */
-  solve(model: SketchModel): SolveReport;
+  solve(model: SketchModel, options?: SolveOptions): SolveReport;
+  /** Which points and curves the constraints determine, at the model's current (solved) positions. */
+  determined?(model: SketchModel): Determination;
 }

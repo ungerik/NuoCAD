@@ -18,7 +18,7 @@ function mutate(rt: CadRuntime, call: OpCall, intent: string, expectedRevision?:
 
 function plate(rt: CadRuntime): Snapshot {
   mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
-  mutate(rt, { op: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
+  mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
   mutate(rt, { op: "sketch.finish", params: {} }, "done");
   const r = mutate(rt, { op: "solid.extrude", params: { distance: 10 } }, "thickness");
   if (!r.ok) throw new Error(r.error.what);

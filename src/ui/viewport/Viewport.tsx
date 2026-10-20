@@ -10,15 +10,18 @@ import type { BodyView } from "../../runtime/protocol";
 import { createSketchOn, finishSketch, start } from "../actions";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
-import { RectRubberBand, RectToolOverlay } from "../sketch/RectTool";
-import { rectClick, rectEscape, rectMove, rectPress } from "../sketch/rect";
+import type { SketchView } from "../../ops/cadops";
+import { profileAt } from "../sketch/geom";
+import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
+import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
+import { activeSketch, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
 import { sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { setLineResolution } from "./lines";
 import { NavBar, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, Grid, Origin, Sketch, type BodyTint } from "./scene";
+import { Body, CameraAnimator, Grid, Origin, Sketch, type BodyTint, type SketchLit } from "./scene";
 import { onPlane, syncCamera, view } from "./view";
 
 (view.camera as THREE.OrthographicCamera & { manual?: boolean }).manual = true; // R3F must not resize its frustum
@@ -86,6 +89,27 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   s.select(p.sel, toggle ? "toggle" : "replace");
 }
 
+/** The sketch the Extrude dialog takes its profiles from. */
+function extrudeSketch(): SketchView | null {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind !== "extrude") return null;
+  const id = d.sketch ?? (d.editing ? String(s.snapshot?.steps.find((x) => x.stepId === d.editing)?.params["sketch"]) : null);
+  const all = s.preview?.snapshot.sketches ?? s.snapshot?.sketches ?? [];
+  return all.find((k) => k.stepId === id) ?? null;
+}
+
+/** The profile of the Extrude dialog's sketch under (x, y). */
+function profileUnder(x: number, y: number): { sketch: SketchView; index: number } | null {
+  const sk = extrudeSketch();
+  if (!sk) return null;
+  const p = toSketch(sk, x, y);
+  const index = p ? profileAt(sk, p) : null;
+  return index === null ? null : { sketch: sk, index };
+}
+
+const curveKey = (curves: readonly string[]) => [...curves].sort().join(",");
+
 function sceneBounds(): { min: V3; max: V3 } | null {
   const s = useStore.getState();
   const snap = s.snapshot;
@@ -102,6 +126,15 @@ function sceneBounds(): { min: V3; max: V3 } | null {
     }
   }
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
+}
+
+/** Delete with sketch entities selected: sketch.delete (selection.delete upstream). */
+export async function deleteSketchSelection(): Promise<void> {
+  const s = useStore.getState();
+  const ids = s.selection.flatMap((q) => ((q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== "origin" ? [q.id] : []));
+  if (!ids.length) return;
+  s.select(null);
+  await s.mutate({ op: "sketch.edit", command: "sketch.delete", params: { entities: ids } }, `delete ${ids.join(", ")}`);
 }
 
 export function fitView(): void {
@@ -126,6 +159,10 @@ export function Viewport() {
   const drag = useRef<Drag | null>(null);
   const [mode, setMode] = useState<StickyMode>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [profileHover, setProfileHover] = useState<number | null>(null);
+  const tool = useStore((s) => s.tool);
+  const toolPicks = useTool((s) => s.picks);
+  const toolHit = useTool((s) => s.hoverHit);
   const snap = useStore((s) => s.snapshot);
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
@@ -212,7 +249,21 @@ export function Viewport() {
     return out;
   }, [dialog, bodies]);
   const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
-  const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || (k.finished && !consumed.has(k.stepId)));
+  const dialogSketch = dialog?.kind === "extrude" ? extrudeSketch()?.stepId : undefined;
+  const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
+  // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
+  const sketchLit = useMemo((): SketchLit => {
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks]);
+    const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
+    return { hover: h, selected };
+  }, [selection, toolPicks, toolHit, hover]);
+  const profileLit = useMemo((): SketchLit | undefined => {
+    if (dialog?.kind !== "extrude") return undefined;
+    const sk = sketches.find((k) => k.stepId === dialogSketch);
+    const picked = new Set(dialog.profiles.map(curveKey));
+    const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(curveKey(p.curves)) ? [i] : [])));
+    return { hover: null, selected: new Set(), profileHover, profiles };
+  }, [dialog, sketches, dialogSketch, profileHover]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect();
@@ -230,7 +281,7 @@ export function Viewport() {
     else if (e.button === 0 && mode) kind = mode;
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
     drag.current = { kind, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
-    if (kind === "click" && s.tool) rectPress(x, y);
+    if (kind === "click" && s.tool) toolPress(x, y);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -245,10 +296,20 @@ export function Viewport() {
       if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
-      else if (d.kind === "click" && s.tool) rectMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      else if (d.kind === "click" && s.tool) toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
       return;
     }
-    if (s.tool) return rectMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+    if (s.tool) return toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+    if (s.dialog?.kind === "extrude") {
+      const p = profileUnder(x, y);
+      setProfileHover(p?.index ?? null);
+      if (p) return s.setHover(null);
+    }
+    const sk = activeSketch();
+    if (sk && !s.dialog) {
+      const hit = sketchSelAt(sk, x, y);
+      if (hit) return s.setHover(hit);
+    }
     const input = pickInput();
     s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
   };
@@ -260,14 +321,32 @@ export function Viewport() {
     const { x, y } = local(e);
     const s = useStore.getState();
     if (d.kind === "click" && d.button === 0) {
-      if (s.tool) return void rectClick(x, y, d.moved);
+      if (s.tool) return void toolClick(x, y, d.moved);
       if (d.moved) return;
+      const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
+      // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
+      const dlg = s.dialog;
+      if (dlg?.kind === "extrude") {
+        const p = profileUnder(x, y);
+        if (p) {
+          const curves = [...p.sketch.profiles[p.index]!.curves];
+          const key = curveKey(curves);
+          const has = dlg.profiles.some((c) => curveKey(c) === key);
+          s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => curveKey(c) !== key) : [...dlg.profiles, curves] });
+        }
+        return;
+      }
+      const sk = activeSketch();
+      if (sk && !dlg) {
+        const hit = sketchSelAt(sk, x, y);
+        if (hit) return s.select(hit, toggle ? "toggle" : "replace");
+      }
       const input = pickInput();
-      clickPick(input ? pickAt(x, y, input) : null, e.shiftKey || e.ctrlKey || e.metaKey);
+      clickPick(input ? pickAt(x, y, input) : null, toggle);
       return;
     }
     if (d.button === 2 && !d.moved) {
-      if (s.tool) return rectEscape(); // right-click ends the pending shape (tools.rs:542-562)
+      if (s.tool) return toolEscape(); // right-click ends the pending shape (tools.rs:542-562)
       openContextMenu(e.clientX, e.clientY, x, y);
     }
   };
@@ -280,8 +359,27 @@ export function Viewport() {
     const sketching = s.snapshot?.state.activeSketch != null;
     let items: MenuItem[];
     if (sketching) {
+      const sk = activeSketch();
+      const hit = sk ? sketchSelAt(sk, x, y) : null;
+      if (hit && !s.selection.some((q) => sameSel(q, hit))) s.select(hit);
+      const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
+      const ids = chosen.flatMap((q) => ("id" in q && q.id !== "origin" ? [q.id] : []));
+      const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
+      const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
       items = [
-        { label: "2-Point Rectangle", icon: "rect", key: "R", run: () => void start("sketch.rectangle.two_point") },
+        ...(ids.length
+          ? ([
+              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
+              ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
+              { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
+              "sep",
+            ] as MenuItem[])
+          : []),
+        { label: "Line", icon: "line", key: "L", run: () => startTool("sketch.line") },
+        { label: "2-Point Rectangle", icon: "rect", key: "R", run: () => startTool("sketch.rectangle.two_point") },
+        { label: "Center Diameter Circle", icon: "circle", key: "C", run: () => startTool("sketch.circle.center") },
+        { label: "3-Point Arc", icon: "arc3", run: () => startTool("sketch.arc.three_point") },
+        { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => startTool("sketch.dimension") },
         "sep",
         { label: "Finish Sketch", icon: "finish", run: () => void finishSketch() },
         "sep",
@@ -338,7 +436,6 @@ export function Viewport() {
     camera.set(zoomAt(c, factor, anchor));
   };
 
-  const sketchName = snap?.state.activeSketch ? `Sketch${(snap.sketches.findIndex((k) => k.stepId === snap.state.activeSketch) ?? 0) + 1}` : null;
   const statusVisible = status && Date.now() - status.at < 6000;
 
   return (
@@ -349,6 +446,14 @@ export function Viewport() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerLeave={() => useStore.getState().setHover(null)}
+      onDoubleClick={(e) => {
+        // A double-click on a dimension edits its value (dim_view.rs).
+        const sk = activeSketch();
+        if (!sk || useStore.getState().tool) return;
+        const { x, y } = local(e);
+        const hit = sketchSelAt(sk, x, y);
+        if (hit?.kind === "skcons") startDimensionEdit(hit.id);
+      }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}
       style={{ cursor: mode ? "move" : undefined }}
@@ -362,20 +467,22 @@ export function Viewport() {
           const m = meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hover} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
         })}
-        {sketches.map((k) => (
-          <Sketch key={k.stepId + (k.stepId === snap?.state.activeSketch ? "-a" : "")} sketch={k} active={k.stepId === snap?.state.activeSketch} />
-        ))}
-        <RectRubberBand />
+        {sketches.map((k) => {
+          const active = k.stepId === snap?.state.activeSketch;
+          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
+        })}
+        <ToolPreview />
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />
-      {sketchName && <div className="dof">{sketchName} — editing</div>}
+
       {statusVisible && (
         <div className={`overlay-chip ${status.error ? "error" : ""}`} title="Click for all messages of this session" onPointerDown={(e) => e.stopPropagation()} onClick={() => console.table(useStore.getState().messages)}>
           {status.text}
         </div>
       )}
-      <RectToolOverlay />
+      <SketchOverlay />
+      <ToolOverlay />
       <SketchPalette />
       <DialogDock />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

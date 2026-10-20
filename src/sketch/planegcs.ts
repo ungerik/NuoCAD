@@ -1,10 +1,12 @@
 // PlanegcsSolver: the SketchSolver seam over @salusoft89/planegcs (FreeCAD's planegcs compiled to WASM,
 // LGPL, loaded as a module; accepted by docs/design.md). Gate decision uc2b: this is the first solver;
-// solidcraft's LM solver is ported later as a second one.
+// solidcraft's LM solver is ported later as a second one. Each ported ConstraintKind maps to the planegcs
+// constraints that express it; a constraint that needs several (collinear, fix) gets `<id>#<n>` tags, and
+// the report names the constraint itself.
 
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
-import type { SketchModel } from "./model.js";
-import type { SketchSolver, SolveReport } from "./solver.js";
+import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -17,56 +19,252 @@ export async function initPlanegcsSolver(options?: { locateFile?: (file: string)
   return new PlanegcsSolver(mod);
 }
 
+interface System {
+  gcs: GcsWrapper;
+  system: { dof: () => number };
+}
+
 export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
 
-  solve(model: SketchModel): SolveReport {
-    const known = new Set([...model.points.map((p) => p.id), ...model.curves.map((c) => c.id)]);
+  solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    const extra: Primitive[] = [];
+    for (const id of options.hold ?? []) {
+      const p = pointById(model, id);
+      extra.push({ id: `#hold.${id}.x`, type: "coordinate_x", p_id: id, x: p.pos[0] }, { id: `#hold.${id}.y`, type: "coordinate_y", p_id: id, y: p.pos[1] });
+    }
+    for (const id of options.holdRadii ?? []) {
+      const c = curveById(model, id);
+      if (c.type !== "line") extra.push({ id: `#hold.${id}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: id, radius: radiusOf(model, c) });
+    }
+    const s = this.system(model, extra);
+    try {
+      const status = s.gcs.solve();
+      const conflicting = tags(s.gcs.get_gcs_conflicting_constraints());
+      const redundant = tags(s.gcs.get_gcs_redundant_constraints());
+      // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
+      const ok = (status === 0 || status === 1) && conflicting.length === 0;
+      if (ok) {
+        s.gcs.apply_solution();
+        const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
+        const points = new Map(model.points.map((p) => [p.id, p]));
+        const curves = new Map(model.curves.map((c) => [c.id, c]));
+        for (const x of solved) {
+          if (x.type === "point") {
+            const p = points.get(x.id);
+            if (p && !p.fixed) p.pos = [x["x"] as number, x["y"] as number];
+          } else if (x.type === "circle") {
+            const c = curves.get(x.id);
+            if (c?.type === "circle") c.r = x["radius"] as number;
+          }
+        }
+        refreshDriven(model);
+      }
+      return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
+    } finally {
+      s.gcs.destroy_gcs_module();
+    }
+  }
+
+  /** A point is determined when holding it removes no degree of freedom; a circle's radius likewise. */
+  determined(model: SketchModel): Determination {
+    const dofWith = (extra: Primitive[]): number => {
+      const s = this.system(model, extra);
+      try {
+        s.gcs.solve();
+        return s.system.dof();
+      } finally {
+        s.gcs.destroy_gcs_module();
+      }
+    };
+    const base = dofWith([]);
+    const points = new Set<string>();
+    const free = new Set<string>();
+    for (const p of model.points) {
+      if (p.fixed || base === 0) {
+        points.add(p.id);
+        continue;
+      }
+      const d = dofWith([{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: p.pos[0] }, { id: "#probe.y", type: "coordinate_y", p_id: p.id, y: p.pos[1] }]);
+      (d === base ? points : free).add(p.id);
+    }
+    const curves = new Set<string>();
+    for (const c of model.curves) {
+      const own = c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
+      if (!own.every((p) => points.has(p))) continue;
+      if (c.type === "circle" && base !== 0 && dofWith([{ id: "#probe.r", type: "circle_radius", c_id: c.id, radius: c.r }]) !== base) continue;
+      curves.add(c.id);
+    }
+    return { points, curves };
+  }
+
+  private system(model: SketchModel, extra: Primitive[]): System {
     const prims: Primitive[] = [];
     for (const p of model.points) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
-    for (const c of model.curves) prims.push({ id: c.id, type: "line", p1_id: c.start, p2_id: c.end });
-    for (const c of model.constraints) {
-      const k = c.kind;
-      const need = (id: string) => {
-        if (!known.has(id)) throw new RangeError(`constraint ${c.id} references unknown entity ${id}`);
-      };
-      switch (k.kind) {
-        case "horizontal": need(k.curve); prims.push({ id: c.id, type: "horizontal_l", l_id: k.curve, driving: !c.driven }); break;
-        case "vertical": need(k.curve); prims.push({ id: c.id, type: "vertical_l", l_id: k.curve, driving: !c.driven }); break;
-        case "coincident": need(k.a); need(k.b); prims.push({ id: c.id, type: "p2p_coincident", p1_id: k.a, p2_id: k.b, driving: !c.driven }); break;
-        case "distance": need(k.a); need(k.b); prims.push({ id: c.id, type: "p2p_distance", p1_id: k.a, p2_id: k.b, distance: k.value, driving: !c.driven }); break;
-        case "fix":
-          need(k.point);
-          prims.push({ id: `${c.id}.x`, type: "coordinate_x", p_id: k.point, x: k.at[0], driving: !c.driven });
-          prims.push({ id: `${c.id}.y`, type: "coordinate_y", p_id: k.point, y: k.at[1], driving: !c.driven });
-          break;
-      }
-    }
+    for (const c of model.curves) prims.push(...curvePrims(model, c));
+    for (const c of model.constraints) prims.push(...constraintPrims(model, c));
+    prims.push(...extra);
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
     gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford
     try {
       gcs.push_primitives_and_params(prims as never);
-      const status = gcs.solve();
-      const conflicting = (gcs.get_gcs_conflicting_constraints() as unknown as string[]).map(String);
-      const redundant = (gcs.get_gcs_redundant_constraints() as unknown as string[]).map(String);
-      const ok = status === 0 && conflicting.length === 0;
-      if (ok) {
-        gcs.apply_solution();
-        const solved = gcs.sketch_index.get_primitives() as unknown as Primitive[];
-        for (const s of solved) {
-          if (s.type !== "point") continue;
-          const p = model.points.find((x) => x.id === s.id);
-          if (p) p.pos = [s.x as number, s.y as number];
-        }
-      }
-      return { status: ok ? "ok" : "failed", dof: ok ? system.dof() : -1, redundant: dedupe(redundant), conflicting: dedupe(conflicting), solver: "planegcs" };
-    } finally {
+    } catch (e) {
       gcs.destroy_gcs_module();
+      throw e;
+    }
+    return { gcs, system };
+  }
+}
+
+function curvePrims(m: SketchModel, c: SketchCurve): Primitive[] {
+  switch (c.type) {
+    case "line": return [{ id: c.id, type: "line", p1_id: c.start, p2_id: c.end }];
+    case "circle": return [{ id: c.id, type: "circle", c_id: c.center, radius: c.r }];
+    case "arc": {
+      const ctr = pointById(m, c.center).pos, s = pointById(m, c.start).pos, e = pointById(m, c.end).pos;
+      const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]);
+      let a1 = Math.atan2(e[1] - ctr[1], e[0] - ctr[0]);
+      while (a1 <= a0) a1 += 2 * Math.PI;
+      return [
+        { id: c.id, type: "arc", c_id: c.center, start_id: c.start, end_id: c.end, radius: Math.hypot(s[0] - ctr[0], s[1] - ctr[1]), start_angle: a0, end_angle: a1 },
+        { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id },
+      ];
     }
   }
 }
 
-function dedupe(ids: string[]): string[] {
-  return [...new Set(ids.map((i) => i.replace(/\.(x|y)$/, "")))];
+function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
+  const k = c.kind;
+  // A driven (reference) dimension measures and constrains nothing: planegcs would count its value as one more
+  // free parameter, so it stays out of the system and refreshDriven sets its value after the solve.
+  if (c.driven && isDimension(k)) return [];
+  const driving = !c.driven;
+  const one = (p: Record<string, unknown> & { type: string }): Primitive[] => [{ ...p, id: c.id, driving }];
+  const type = (id: string) => curveById(m, id).type;
+  switch (k.kind) {
+    case "horizontal": return one({ type: "horizontal_l", l_id: k.curve });
+    case "vertical": return one({ type: "vertical_l", l_id: k.curve });
+    case "horizontal_points": return one({ type: "horizontal_pp", p1_id: k.a, p2_id: k.b });
+    case "vertical_points": return one({ type: "vertical_pp", p1_id: k.a, p2_id: k.b });
+    case "coincident": return one({ type: "p2p_coincident", p1_id: k.a, p2_id: k.b });
+    case "point_on_curve": {
+      const t = type(k.curve);
+      return one(t === "line" ? { type: "point_on_line_pl", p_id: k.point, l_id: k.curve } : t === "circle" ? { type: "point_on_circle", p_id: k.point, c_id: k.curve } : { type: "point_on_arc", p_id: k.point, a_id: k.curve });
+    }
+    case "midpoint": {
+      const l = curveById(m, k.curve);
+      if (l.type !== "line") throw new RangeError(`${k.curve} is not a line`);
+      return one({ type: "p2p_symmetric_ppp", p1_id: l.start, p2_id: l.end, p_id: k.point });
+    }
+    case "parallel": return one({ type: "parallel", l1_id: k.a, l2_id: k.b });
+    case "perpendicular": return one({ type: "perpendicular_ll", l1_id: k.a, l2_id: k.b });
+    case "collinear": {
+      const b = curveById(m, k.b);
+      if (b.type !== "line") throw new RangeError(`${k.b} is not a line`);
+      return [
+        { id: `${c.id}#1`, type: "point_on_line_pl", p_id: b.start, l_id: k.a, driving },
+        { id: `${c.id}#2`, type: "point_on_line_pl", p_id: b.end, l_id: k.a, driving },
+      ];
+    }
+    case "tangent": {
+      const at = sharedEnd(m, k.a, k.b);
+      if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
+      let [a, b] = [k.a, k.b];
+      const order = { line: 0, circle: 1, arc: 2 } as const;
+      if (order[type(a)] > order[type(b)]) [a, b] = [b, a];
+      const ta = type(a), tb = type(b);
+      if (ta === "line" && tb === "circle") return one({ type: "tangent_lc", l_id: a, c_id: b });
+      if (ta === "line" && tb === "arc") return one({ type: "tangent_la", l_id: a, a_id: b });
+      if (ta === "circle" && tb === "circle") return one({ type: "tangent_cc", c1_id: a, c2_id: b });
+      if (ta === "circle" && tb === "arc") return one({ type: "tangent_ca", c_id: a, a_id: b });
+      if (ta === "arc" && tb === "arc") return one({ type: "tangent_aa", a1_id: a, a2_id: b });
+      throw new RangeError("tangent needs a circle or an arc");
+    }
+    case "equal": {
+      let [a, b] = [k.a, k.b];
+      if (type(a) === "line") return one({ type: "equal_length", l1_id: a, l2_id: b });
+      if (type(a) === "arc" && type(b) === "circle") [a, b] = [b, a];
+      const ta = type(a), tb = type(b);
+      if (ta === "circle" && tb === "circle") return one({ type: "equal_radius_cc", c1_id: a, c2_id: b });
+      if (ta === "circle" && tb === "arc") return one({ type: "equal_radius_ca", c1_id: a, a2_id: b });
+      return one({ type: "equal_radius_aa", a1_id: a, a2_id: b });
+    }
+    case "concentric": {
+      const ca = curveById(m, k.a), cb = curveById(m, k.b);
+      if (ca.type === "line" || cb.type === "line") throw new RangeError("concentric needs circles or arcs");
+      return one({ type: "p2p_coincident", p1_id: ca.center, p2_id: cb.center });
+    }
+    case "fix":
+      return [
+        { id: `${c.id}#1`, type: "coordinate_x", p_id: k.point, x: k.at[0], driving },
+        { id: `${c.id}#2`, type: "coordinate_y", p_id: k.point, y: k.at[1], driving },
+      ];
+    case "distance": return one({ type: "p2p_distance", p1_id: k.a, p2_id: k.b, distance: k.value });
+    case "distance_x":
+    case "distance_y": {
+      const prop = k.kind === "distance_x" ? "x" : "y";
+      const axis = prop === "x" ? 0 : 1;
+      // |b − a| along the axis: the sign the points have now.
+      const flip = pointById(m, k.b).pos[axis] < pointById(m, k.a).pos[axis];
+      const [p, q] = flip ? [k.b, k.a] : [k.a, k.b];
+      return one({ type: "difference", param1: { o_id: p, prop }, param2: { o_id: q, prop }, difference: k.value });
+    }
+    case "point_line_distance": return one({ type: "p2l_distance", p_id: k.point, l_id: k.curve, distance: k.value });
+    case "length": {
+      const l = curveById(m, k.curve);
+      if (l.type !== "line") throw new RangeError(`${k.curve} is not a line`);
+      lineEnds(m, l);
+      return one({ type: "p2p_distance", p1_id: l.start, p2_id: l.end, distance: k.value });
+    }
+    case "line_angle": {
+      const l = curveById(m, k.curve);
+      if (l.type !== "line") throw new RangeError(`${k.curve} is not a line`);
+      return one({ type: "p2p_angle", p1_id: l.start, p2_id: l.end, angle: k.value });
+    }
+    case "radius": return one(type(k.curve) === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
+    case "diameter": return one(type(k.curve) === "circle" ? { type: "circle_diameter", c_id: k.curve, diameter: k.value } : { type: "arc_diameter", a_id: k.curve, diameter: k.value });
+    case "angle": {
+      if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });
+      const a = curveById(m, k.a), b = curveById(m, k.b);
+      if (a.type !== "line" || b.type !== "line") throw new RangeError("an angle needs two lines");
+      return one({ type: "l2l_angle_pppp", l1p1_id: a.start, l1p2_id: a.end, l2p1_id: b.end, l2p2_id: b.start, angle: k.value });
+    }
+  }
+}
+
+/**
+ * Two curves (lines or arcs) that meet at an end: FreeCAD's endpoint-to-endpoint tangency, the angle between their
+ * tangents at that point held at 0 or π (whichever they are nearer). Tangency to the whole circle (tangent_la) would
+ * let the solver satisfy it by shrinking an arc to a point on the line.
+ */
+function sharedEnd(m: SketchModel, aId: string, bId: string): { point: string; angle: number } | null {
+  const a = curveById(m, aId), b = curveById(m, bId);
+  if (a.type === "circle" || b.type === "circle") return null;
+  const groups = coincidentGroups(m);
+  const root = (p: string) => groups.get(p) ?? p;
+  for (const p of [a.start, a.end]) {
+    const q = [b.start, b.end].find((x) => root(x) === root(p));
+    if (!q) continue;
+    const ta = tangentAt(m, a, p), tb = tangentAt(m, b, q);
+    const angle = Math.atan2(ta[0] * tb[1] - ta[1] * tb[0], ta[0] * tb[0] + ta[1] * tb[1]);
+    return { point: p, angle: Math.abs(angle) > Math.PI / 2 ? Math.PI : 0 };
+  }
+  return null;
+}
+
+/** A curve's direction at one of its ends, as planegcs parametrises it: a line from start to end, an arc counter-clockwise. */
+function tangentAt(m: SketchModel, c: SketchCurve, p: string): [number, number] {
+  if (c.type === "line") {
+    const [s, e] = lineEnds(m, c);
+    return [e[0] - s[0], e[1] - s[1]];
+  }
+  if (c.type === "circle") throw new RangeError(`${c.id} has no ends`);
+  const ctr = pointById(m, c.center).pos, q = pointById(m, p).pos;
+  return [-(q[1] - ctr[1]), q[0] - ctr[0]];
+}
+
+/** planegcs tags back to constraint ids: `<id>#<n>` is part of `<id>`; temporary holds and probes are dropped. */
+function tags(ids: readonly unknown[]): string[] {
+  return [...new Set(ids.map(String).filter((i) => !i.startsWith("#")).map((i) => i.replace(/#.*$/, "")))];
 }

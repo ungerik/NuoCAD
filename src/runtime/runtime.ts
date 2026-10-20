@@ -63,7 +63,7 @@ export class CadRuntime {
     const ops = this.ops;
     switch (call.op) {
       case "sketch.create": return ops.sketch.create(call.params, meta);
-      case "sketch.rectangle.two_point": return ops.sketch.rectangleTwoPoint(call.params, meta);
+      case "sketch.edit": return ops.execute(call.command, call.params as Record<string, unknown>, meta);
       case "sketch.finish": return ops.sketch.finish(call.params, meta);
       case "solid.extrude": return ops.solid.extrude(call.params, meta);
       case "solid.fillet": return ops.solid.fillet(call.params, meta);
@@ -140,7 +140,8 @@ function edgeRefs(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefine
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };
     const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
-    const found = own ?? topology.edges.find((t) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 1e-4));
+    // A curved edge's mesh is a chord polyline within the display tolerance of it.
+    const found = own ?? topology.edges.find((t) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE));
     return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
   });
 }

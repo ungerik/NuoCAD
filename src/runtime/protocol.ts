@@ -4,15 +4,19 @@
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { BodyMesh, Measures } from "../kernel/types.js";
-import type { OpResult, SketchView, State } from "../ops/cadops.js";
+import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
+import type { SketchEditCommand } from "../ops/sketchops.js";
+
+/** A sketch edit: the command and its params (CadOps' typed sketch methods). */
+export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
 
 /** One mutation, named as the CadOps method it calls. `intent` is required (design.md: every mutation carries it). */
 export type OpCall =
   | { readonly op: "sketch.create"; readonly params: { plane: unknown; name?: string } }
-  | { readonly op: "sketch.rectangle.two_point"; readonly params: { p0: [number, number]; p1: [number, number]; sketch?: string } }
+  | SketchEditCall
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
-  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string } }
+  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
   | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }

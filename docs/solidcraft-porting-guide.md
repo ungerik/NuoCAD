@@ -340,10 +340,10 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported first** as the model: `src/sketch/model.ts` has points, lines, five constraint kinds; the full vocabulary (6 curve kinds, 32 constraint kinds of which 14 are dimensions, `Constraint {id, kind, param, driven, text}`, `Sketch {points, curves, constraints, patterns, links, offsets, …}`, the 20,000-point and 40,000-constraint limits) is the next unit |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 12 constraint kinds and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
-| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | port with the first non-rectangle profile unit (`closedLoop` in `model.ts` is the single-loop pilot version) |
+| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); crossing curves are not split (named instead), loose-end warnings not ported |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
 | `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | deferred: patterns, dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
@@ -361,10 +361,19 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 1e-9`, `ACCEPT 1e-6`), the constructive seed. **What to defer**: text, splines, conics, 3D wires.
 
 **Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
-{p1_id, p2_id}`; horizontal/vertical → `horizontal_l`/`vertical_l`; coincident → `p2p_coincident`;
-distance → `p2p_distance`; fix → `coordinate_x` + `coordinate_y`; `driven` → `driving: false`.
-The wrapper is created per solve and destroyed after (WASM memory). Measured: 8 ms module load, a
-rectangle solves in under a millisecond.
+{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
+horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
+`p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
+`p2p_symmetric_ppp`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
+`point_on_line_pl`; equal → `equal_length`/`equal_radius_*`; tangent → `angle_via_point` at 0 or π where the
+curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line),
+else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
+`p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
+line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
+supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. A driven dimension is left out: planegcs
+counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
+point is measured by holding the point and comparing degrees of freedom. The wrapper is created per solve and
+destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
 
 ## 9. Feature semantics
 

@@ -117,6 +117,14 @@ input { font: inherit; }
 .valuebox { position: absolute; width: 66px; height: 22px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
 .valuebox.locked { background: var(--accent_soft); }
 .valuebox:focus { outline: 1px solid var(--accent); }
+.dof.error { color: var(--error); }
+.hvhint { position: absolute; font-size: 10px; font-weight: 600; color: var(--sketch_accent); pointer-events: none; }
+/* Sketch annotations (viewport.rs glyphs, dim_view.rs): 15 px glyph boxes, 12 pt dimension text on a viewport-coloured box. */
+.sketch-overlay .dimtext { font-size: 13px; font-family: inherit; }
+.sketch-overlay .dimbox { fill: var(--viewport_top); opacity: 0.85; }
+.sketch-overlay .glyphtext { font-size: 10.5px; font-weight: 600; fill: var(--glyph_text); }
+.glyphicon { position: absolute; width: 13px; height: 13px; pointer-events: none; }
+.dimeditor { position: absolute; width: 90px; max-width: 220px; height: 22px; font-size: 12px; border: 1px solid var(--accent); border-radius: 3px; background: var(--field); color: var(--text); padding: 0 4px; z-index: 5; }
 
 /* ---- docked dialog (dialogs.rs:2290-3223, frame.rs:53-150) ---------------------------------------------------- */
 .dialog { position: absolute; right: 0; top: 168px; min-width: 260px; max-width: 380px; background: var(--dialog_bg); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; box-shadow: -2px 2px 8px rgba(0,0,0,0.16); z-index: 20; display: flex; flex-direction: column; }

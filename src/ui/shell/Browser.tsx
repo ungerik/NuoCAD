@@ -209,9 +209,16 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
   if (params.command === "solid.extrude") {
     const p = params.params;
+    const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
+    // The profiles it builds: its {curves} picks, an index, or (none named) every profile of its sketch.
+    const named = Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+    const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
+      typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
+    );
     s.openDialog({
       kind: "extrude",
       sketch: String(p["sketch"]),
+      profiles,
       distance: `${Number(p["distance"])} mm`,
       direction: p["extent"] === "symmetric" ? "symmetric" : "one",
       reverse: p["direction"] === "negative",

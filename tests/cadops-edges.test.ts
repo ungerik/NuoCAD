@@ -62,7 +62,8 @@ describe("frames and directions", () => {
   it("negative direction, an explicit frame and a flipped y_dir give the analytic bounds", () => {
     const ops = new PilotCadOps(kernel, solver);
     const { rect } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10, direction: "negative" });
-    expect(rect.created).toEqual({ points: ["p1", "p2", "p3", "p4"], curves: ["l1", "l2", "l3", "l4"], constraints: ["c1", "c2", "c3", "c4"], dimensions: [] });
+    // Four axis constraints, and the corner on the origin tied to it (upstream connect: true).
+    expect(rect.created).toEqual({ points: ["p1", "p2", "p3", "p4"], curves: ["l1", "l2", "l3", "l4"], constraints: ["k1", "k2", "k3", "k4", "k5"], dimensions: [] });
     const below = must(ops.inspect.measure({ body: "Box" })).bodies[0]!.measures;
     expectClose(below.bbox.min, [0, 0, -10]); expectClose(below.bbox.max, [40, 30, 0]);
     expectClose(below.center_of_mass, [20, 15, -5]); expectClose(below.volume_mm3, 12000);
@@ -94,7 +95,7 @@ describe("undo and redo as head moves", () => {
     must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 3 }, meta(ops, "round it")));
     const afterFillet = ops.getState();
     expect(afterFillet.steps.map((s) => [s.command, s.memoHit])).toEqual([
-      ["sketch.create", false], ["sketch.rectangle.two_point", false], ["sketch.finish", true], ["solid.extrude", true], ["solid.fillet", false],
+      ["sketch.create", false], ["sketch.rectangle.two_point", true], ["sketch.finish", true], ["solid.extrude", true], ["solid.fillet", false],
     ]);
     for (let i = 0; i < 5; i++) must(ops.undo(meta(ops, `undo ${i + 1}`)));
     expect(ops.getState()).toMatchObject({ head: -1, revision: 10, steps: [], bodies: [], conflicts: [], activeSketch: null });
@@ -158,7 +159,14 @@ describe("execute as the generic entry", () => {
   it("builds the plate through execute alone, and every listed id dispatches", () => {
     const commands = new PilotCadOps(kernel, solver).listCommands();
     const listed = commands.map((c) => c.id);
-    expect(listed).toEqual(["sketch.create", "sketch.rectangle.two_point", "sketch.finish", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo"]);
+    expect(listed).toEqual([
+      "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point", "sketch.point",
+      "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
+      "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
+      "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.delete",
+      "sketch.finish", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo",
+    ]);
+    expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
       // empty params on an empty document: each id lands on its own guard, never on the UnknownCommand fallback
@@ -172,7 +180,7 @@ describe("execute as the generic entry", () => {
     const rect = must(ops.execute("sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }, meta(ops, "a 40 by 30 plate")));
     expect(rect.created!.curves).toEqual(["l1", "l2", "l3", "l4"]);
     const finish = must(ops.execute("sketch.finish", {}, meta(ops, "done with the outline")));
-    expect(finish.evaluation.sketch).toEqual({ status: "ok", dof: 4, redundant: [], conflicting: [], solver: "planegcs" });
+    expect(finish.evaluation.sketch).toEqual({ status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" }); // tied to the origin: width and height are free
     refused(ops.execute("solid.extrude", { distance: -1 }, meta(ops, "a negative thickness through execute")), "BadParams");
     const plate = must(ops.execute("solid.extrude", { distance: 20, name: "Plate" }, meta(ops, "give the plate its thickness")));
     expect(plate.created_bodies).toEqual(["Plate"]);
@@ -679,7 +687,7 @@ describe("pass-3 review fixes", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines")));
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
-    must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "two")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     const two = must(ops.solid.extrude({ distance: 5, name: "Two" }, meta(ops, "extrude both")));
     expect(two.evaluation.status).toBe("failed");

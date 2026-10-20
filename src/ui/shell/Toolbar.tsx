@@ -16,7 +16,7 @@ function tooltip(c: Command, why: string | null): string {
 
 function activeCommand(): string | null {
   const s = useStore.getState();
-  if (s.tool?.kind === "rectangle") return "sketch.rectangle.two_point";
+  if (s.tool) return s.tool;
   switch (s.dialog?.kind) {
     case "createSketch": return "sketch.create";
     case "extrude": return "solid.extrude";

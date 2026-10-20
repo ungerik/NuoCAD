@@ -5,10 +5,11 @@
 import { start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
-import { rectEscape } from "./sketch/rect";
+import { useDimEdit } from "./sketch/SketchOverlay";
+import { toolEscape } from "./sketch/tools";
 import { useStore } from "./store";
 import { camera, orbit, pan } from "./viewport/camera";
-import { fitView } from "./viewport/Viewport";
+import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -32,7 +33,8 @@ export function installKeys(): () => void {
     switch (e.key) {
       case "Escape":
         if (s.sbox) return s.openSBox(null);
-        if (s.tool) return rectEscape();
+        if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
+        if (s.tool) return toolEscape();
         if (s.dialog) return s.openDialog(null);
         return s.select(null);
       case "s":
@@ -45,6 +47,8 @@ export function installKeys(): () => void {
         return fitView();
       case "Delete":
       case "Backspace": {
+        // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
+        if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return void deleteSketchSelection();
         const f = s.selection.find((x) => x.kind === "feature");
         if (f && f.kind === "feature") void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
         return;

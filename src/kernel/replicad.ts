@@ -6,12 +6,17 @@
 
 import opencascade from "replicad-opencascadejs";
 import {
-  draw,
+  assembleWire,
+  basicFaceExtrusion,
   EdgeFinder,
+  makeCircle,
+  makeFace,
+  makeLine,
+  makeThreePointArc,
   measureArea,
   measureShapeVolumeProperties,
-  Plane,
   setOC,
+  Vector,
   type Shape3D,
 } from "replicad";
 import {
@@ -25,8 +30,11 @@ import {
   type Frame,
   type GeometryKernel,
   type Measures,
-  type PolylineProfile,
+  type Profile,
+  type ProfileLoop,
+  type ProfileSegment,
   type Topology,
+  type Vec2,
   type Vec3,
 } from "./types.js";
 
@@ -35,6 +43,8 @@ interface ReplicadBody extends Body {
 }
 
 const EPS = 1e-6;
+/** Far past any part (the ops layer stops at 1 km): OCCT's precision model assumes a bounded modelling range. */
+const MODELLING_RANGE_MM = 1e7;
 
 let ocReady: Promise<void> | null = null;
 let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
@@ -68,6 +78,25 @@ function tuple(v: { x: number; y: number; z: number } | readonly number[]): Vec3
   return [o.x, o.y, o.z];
 }
 
+/** Distance in the sketch plane from `q` to a profile segment. */
+function segmentDistance(s: ProfileSegment, q: readonly [number, number]): number {
+  if (s.kind === "line") {
+    const d = [s.to[0] - s.from[0], s.to[1] - s.from[1]], len2 = d[0]! ** 2 + d[1]! ** 2;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((q[0] - s.from[0]) * d[0]! + (q[1] - s.from[1]) * d[1]!) / len2)) : 0;
+    return Math.hypot(q[0] - s.from[0] - d[0]! * t, q[1] - s.from[1] - d[1]! * t);
+  }
+  const r = s.kind === "circle" ? s.r : Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
+  const radial = Math.abs(Math.hypot(q[0] - s.center[0], q[1] - s.center[1]) - r);
+  if (s.kind === "circle") return radial;
+  // Off the arc's span: the nearer end.
+  const ang = (p: readonly number[]) => Math.atan2(p[1]! - s.center[1], p[0]! - s.center[0]);
+  const [a0, a1] = s.ccw ? [ang(s.from), ang(s.to)] : [ang(s.to), ang(s.from)];
+  const span = (((a1 - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const off = (((ang(q) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  if (off <= span) return radial;
+  return Math.min(Math.hypot(q[0] - s.from[0], q[1] - s.from[1]), Math.hypot(q[0] - s.to[0], q[1] - s.to[1]));
+}
+
 /** Set by the first WebAssembly trap: the module's heap may be corrupt, so no later build may use it. */
 let trapped: string | null = null;
 
@@ -89,10 +118,18 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
 }
 
 export class ReplicadKernel implements GeometryKernel {
-  extrude(profile: PolylineProfile, frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+  extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrude");
-    const n = profile.points.length;
-    if (n < 3) throw new KernelFailure("extrude", "profile needs at least three points", `${n} points`);
+    const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
+    const summary = `${profiles.length} profile(s), ${segments.length} curves`;
+    if (!profiles.length) throw new KernelFailure("extrude", "no profile to extrude", summary);
+    for (const p of profiles) {
+      const outer = p.outer.segments;
+      if (outer.length < 3 && !outer.some((s) => s.kind !== "line")) throw new KernelFailure("extrude", "profile needs at least three points", `${outer.length} points`);
+    }
+    // A side below OCCT's tolerance collapses its wall: the solid would come out without it, or with two faces on one curve.
+    const tiny = segments.find((s) => (s.kind === "circle" ? s.r : Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1])) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("extrude", `profile side ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm, so the extrusion would not have ${segments.length} walls and two caps`, summary);
     // Distance along the normal to start from, and the length to extrude: the plane carries the offset.
     let start = 0;
     let length = extent.distance;
@@ -103,65 +140,105 @@ export class ReplicadKernel implements GeometryKernel {
     const origin = add(frame.origin, frame.normal, start);
     // OCCT does not return on an infinite extrusion (an infinite distance, or an origin far out that the start
     // offset overflows): refuse before it is called. A huge finite one is OCCT's own fast failure.
-    if (![length, ...origin, ...profile.points.flat()].every(Number.isFinite)) throw new KernelFailure("extrude", "extent, origin and profile must be finite", JSON.stringify(extent));
+    const coords = segments.flatMap((s) => (s.kind === "circle" ? [...s.center, s.r] : s.kind === "arc" ? [...s.from, ...s.to, ...s.mid] : [...s.from, ...s.to]));
+    if (![length, ...origin, ...coords].every(Number.isFinite)) throw new KernelFailure("extrude", "extent, origin and profile must be finite", JSON.stringify(extent));
+    // OCCT does not return on a prism of 1e308 mm either, nor on a zero direction: both are refused here.
+    if ([length, ...origin, ...coords].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("extrude", `extent, origin and profile must lie within ±${MODELLING_RANGE_MM} mm`, JSON.stringify(extent));
+    if (!(Math.hypot(...frame.normal) > 0.5)) throw new KernelFailure("extrude", "the frame's normal must be a unit vector", JSON.stringify(frame.normal));
     let shape: Shape3D;
     try {
-      // replicad's Plane allocates OCCT objects, so it is built inside the trap handling; it derives
-      // yDir = normal × xDir, and our frames are right-handed with the same rule.
-      const plane = new Plane(origin as unknown as [number, number, number], [...frame.xDir], [...frame.normal]);
-      let pen = draw().movePointerTo([profile.points[0]![0], profile.points[0]![1]]);
-      for (let i = 1; i < n; i++) pen = pen.lineTo([profile.points[i]![0], profile.points[i]![1]]);
-      // replicad types the extrusion as any shape; a closed profile extruded is a solid.
-      shape = pen.close().sketchOnPlane(plane).extrude(length) as unknown as Shape3D;
+      // Faces are built from OCCT edges (a line, a three-point arc, a full circle per sketch curve), so each curve
+      // grows exactly one wall; replicad's drawCircle would make a circle of two arcs and its wall of two faces.
+      const world = (p: Vec2): [number, number, number] => add(add(origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
+      // A hole runs the other way round from its outer loop: an outline traced from outside already does, a circle
+      // is turned by its axis.
+      const wire = (loop: ProfileLoop, hole = false) => {
+        const segs = loop.segments;
+        const only = segs[0];
+        const axis = frame.normal.map((x) => (hole ? -x : x)) as [number, number, number];
+        if (segs.length === 1 && only?.kind === "circle") return assembleWire([makeCircle(only.r, world(only.center), axis)]);
+        const first = segs[0];
+        if (!first || first.kind === "circle") throw new KernelFailure("extrude", "a circle is a loop on its own", summary);
+        let from = first.from;
+        const edges = segs.map((s, i) => {
+          if (s.kind === "circle") throw new KernelFailure("extrude", "a circle is a loop on its own", summary);
+          // Consecutive pieces meet at one point, and the loop closes exactly at its start.
+          const to = i === segs.length - 1 ? first.from : s.to;
+          const e = s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : makeLine(world(from), world(to));
+          from = to;
+          return e;
+        });
+        return assembleWire(edges);
+      };
+      const toward = new Vector([frame.normal[0] * length, frame.normal[1] * length, frame.normal[2] * length]);
+      let solid: Shape3D | null = null;
+      for (const p of profiles) {
+        const piece = basicFaceExtrusion(makeFace(wire(p.outer), p.holes.map((h) => wire(h, true))), toward) as unknown as Shape3D;
+        solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
+      }
+      shape = solid!;
     } catch (e) {
-      throw explain("extrude", e, `${n}-point profile, extent ${JSON.stringify(extent)}`);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("extrude", e, `${summary}, extent ${JSON.stringify(extent)}`);
     }
     const body: ReplicadBody = { __brand: "Body", shape };
     let topology: Topology;
     try {
-      topology = this.extrudeTopology(shape, profile, frame, origin, length);
+      topology = this.extrudeTopology(shape, segments, frame, origin, length);
     } catch (e) {
-      throw explain("extrude", e, `topology of a ${n}-point profile extrusion`);
+      throw explain("extrude", e, `topology of ${summary}`);
     }
-    // A profile below OCCT's tolerance collapses: fewer faces than walls + caps, or one role on two faces.
-    const roles = topology.faces.map((f) => f.role);
-    if (roles.length !== n + 2 || new Set(roles).size !== roles.length) {
-      throw new KernelFailure("extrude", `the extrusion has faces [${roles.join(", ")}], not ${n} walls and two caps (a profile side below tolerance?)`, `${n}-point profile`);
+    // A profile below OCCT's tolerance collapses: a wall missing, or fewer faces than walls + caps for one simple profile.
+    const roles = new Set(topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
+    const missing = segments.find((s) => !roles.has(`side:${s.curveId}`));
+    const simple = profiles.length === 1 && !profiles[0]!.holes.length;
+    if ((simple && topology.faces.length !== segments.length + 2) || (simple && missing)) {
+      throw new KernelFailure("extrude", `the extrusion has faces [${topology.faces.map((f) => f.role).join(", ")}], not ${segments.length} walls and two caps (a profile side below tolerance?)`, `${segments.length}-curve profile`);
     }
     return { body, topology };
   }
 
   /** Roles: `top` is the cap whose outward normal is +frame.normal, `bottom` the cap facing -frame.normal,
-   *  `side:<curveId>` the wall grown from that profile segment. Edges: `<roleA>|<roleB>` of the two faces
-   *  that share them, roles sorted. Upstream's `start|top|bottom` cap rule is recorded as an open point in
-   *  the guide (§6); the pilot uses two cap roles. */
-  private extrudeTopology(shape: Shape3D, profile: PolylineProfile, frame: Frame, origin: Vec3, length: number): Topology {
-    const n = profile.points.length;
-    const toWorld = (p: readonly [number, number], h: number): Vec3 =>
-      add(add(add(origin, frame.xDir, p[0]), frame.yDir, p[1]), frame.normal, h);
-    const segMid: Vec3[] = [];
-    for (let i = 0; i < n; i++) {
-      const a = profile.points[i]!, b = profile.points[(i + 1) % n]!;
-      segMid.push(toWorld([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], length / 2));
-    }
-    const faceRoles = new Map<number, string>();
-    const faces: FaceInfo[] = shape.faces.map((f, index) => {
+   *  `side:<curveId>` the wall grown from that profile curve (the curve a point on the face lies over). Edges:
+   *  `<roleA>|<roleB>` of the two faces that share them, roles sorted. A role two faces would share is numbered
+   *  `#2`, `#3`… after the first, in position order. Upstream's `start|top|bottom` cap rule is recorded as an open
+   *  point in the guide (§6); the pilot uses two cap roles. */
+  private extrudeTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3, length: number): Topology {
+    const local = (p: Vec3): [number, number] => {
+      const d: Vec3 = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+      return [dot(d, frame.xDir), dot(d, frame.yDir)];
+    };
+    const raw = shape.faces.map((f, index) => {
       const center = tuple(f.center), normal = tuple(f.normalAt());
       const along = dot(normal, frame.normal);
       let role: string;
       if (along > 1 - 1e-6) role = "top";
       else if (along < -1 + 1e-6) role = "bottom";
       else {
+        const q = local(tuple(f.pointOnSurface(0.5, 0.5)));
         let best = 0, bestD = Infinity;
-        segMid.forEach((m, i) => { const d = dist(m, center); if (d < bestD) bestD = d, best = i; });
-        role = `side:${profile.curveIds[best] ?? `s${best}`}`;
+        segments.forEach((s, i) => {
+          const d = segmentDistance(s, q);
+          if (d < bestD) bestD = d, best = i;
+        });
+        role = `side:${segments[best]?.curveId ?? `s${best}`}`;
       }
-      faceRoles.set(index, role);
       return { index, role, center, normal };
     });
-    // Edge roles from the two faces that contain the edge (matched by midpoint).
-    const faceEdgeMids = shape.faces.map((f) => f.edges.map((e) => tuple(e.boundingBox.center)));
-    const edgesRaw = shape.edges.map((e) => tuple(e.boundingBox.center));
+    void length;
+    // Two faces with one role (two caps, a wall split by a fuse): numbered in position order.
+    const byRole = new Map<string, typeof raw>();
+    for (const f of raw) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
+    for (const group of byRole.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+      group.forEach((f, k) => { if (k > 0) f.role = `${f.role}#${k + 1}`; });
+    }
+    const faces: FaceInfo[] = raw;
+    const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
+    // Edge roles from the two faces that contain the edge (matched by a point on it).
+    const faceEdgeMids = shape.faces.map((f) => f.edges.map((e) => tuple(e.pointAt(0.5))));
+    const edgesRaw = shape.edges.map((e) => tuple(e.pointAt(0.5)));
     const edges: EdgeInfo[] = edgesRaw
       .map((midpoint, k) => {
         const owners: string[] = [];
@@ -233,7 +310,7 @@ export class ReplicadKernel implements GeometryKernel {
         const k = faceAt.get(g.faceId);
         if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
       }
-      const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.boundingBox.center) }));
+      const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.pointAt(0.5)) }));
       for (const g of em.edgeGroups) {
         const k = edgeAt.get(g.edgeId);
         if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
@@ -257,7 +334,7 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       return {
         faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })),
-        edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.boundingBox.center) })),
+        edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.pointAt(0.5)) })),
       };
     } catch (e) {
       throw explain("topology", e, "body topology");

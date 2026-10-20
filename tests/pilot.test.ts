@@ -72,7 +72,8 @@ describe("reduced §6.15 acceptance scenario", () => {
     expect(amended.warnings).toEqual([]);
     const state1 = ops.getState();
     expect(state1.steps.map((s) => s.status)).toEqual(["ok", "ok", "ok", "ok", "ok"]);
-    expect(state1.steps.find((s) => s.command === "solid.extrude")!.memoHit).toBe(false);
+    // The amend's dry run (a sketch edit is refused rather than landed failed) built the wider body; the commit reuses it.
+    expect(state1.steps.find((s) => s.command === "solid.extrude")!.memoHit).toBe(true);
     const after = must(ops.inspect.measure({})).bodies[0]!.measures;
     expect(after.faces).toBe(10);
     expectClose(after.volume_mm3, 50 * 30 * 20 - (4 - Math.PI) * 25 * 20, 1e-9);

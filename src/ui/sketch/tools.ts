@@ -1,0 +1,478 @@
+// Interactive sketch tools, ported from ui-egui tools.rs (Kind, Tool, on_click, place, run_shape, run_pick, finish):
+// click points on the sketch plane, or pick sketch entities, and the tool runs the matching command. Drawing tools
+// place their points through snapping (snap.ts) and the value boxes (dims.ts); a chained line continues from
+// "<line>.end"; after a shape the tool stays active with its points cleared. Constraint tools take picks in click
+// order; Horizontal/Vertical takes a line or two points. The Dimension tool (dim_view.rs) begins as soon as the picks
+// determine a dimension: its value box shows what the geometry measures, the text follows the pointer until a click
+// pins it, and Enter places it. Esc and right-click clear what is pending, then end the tool.
+
+import { create } from "zustand";
+import type { OpResult, SketchView } from "../../ops/cadops";
+import type { OpCall } from "../../runtime/protocol";
+import { arcAngles, isAngle } from "../../sketch/model";
+import { label } from "../commands";
+import { useStore } from "../store";
+import { camera, gridStep, halfHeight } from "../viewport/camera";
+import { toWorld } from "../viewport/scene";
+import { onPlane, pixelSize, project } from "../viewport/view";
+import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, validateBoxes, type DimBox } from "./dims";
+import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
+import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
+
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" };
+
+/** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
+export const TOOLS: Readonly<Record<string, ToolKind>> = {
+  "sketch.line": { kind: "draw", n: 0 },
+  "sketch.rectangle.two_point": { kind: "draw", n: 2 },
+  "sketch.circle.center": { kind: "draw", n: 2 },
+  "sketch.arc.three_point": { kind: "draw", n: 3 },
+  "sketch.arc.center_point": { kind: "draw", n: 3 },
+  "sketch.point": { kind: "draw", n: 1 },
+  "sketch.dimension": { kind: "dimension" },
+  "sketch.constraint.horizontal_vertical": { kind: "hv" },
+  "sketch.constraint.fix": { kind: "pick", n: 1 },
+  "sketch.constraint.coincident": { kind: "pick", n: 2 },
+  "sketch.constraint.tangent": { kind: "pick", n: 2 },
+  "sketch.constraint.equal": { kind: "pick", n: 2 },
+  "sketch.constraint.parallel": { kind: "pick", n: 2 },
+  "sketch.constraint.perpendicular": { kind: "pick", n: 2 },
+  "sketch.constraint.concentric": { kind: "pick", n: 2 },
+  "sketch.constraint.collinear": { kind: "pick", n: 2 },
+  "sketch.constraint.midpoint": { kind: "pick", n: 2 },
+};
+
+/** The status-bar hint while a tool is active (tools.rs hint). */
+export function hint(id: string): string {
+  switch (id) {
+    case "sketch.line": return "Line: click points; right-click or Esc to finish";
+    case "sketch.rectangle.two_point": return "Rectangle: click two opposite corners";
+    case "sketch.circle.center": return "Circle: click the centre, then a point on the circle";
+    case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
+    case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
+    case "sketch.point": return "Point: click where it goes";
+    case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
+    case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points to align";
+    default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
+  }
+}
+
+export interface Pt {
+  readonly pos: P2;
+  readonly ref?: string;
+}
+
+/** The Dimension tool's value in progress (dim_view.rs live edit). */
+export interface LiveDimension {
+  readonly entities: readonly string[];
+  readonly angle: boolean;
+  readonly text: string;
+  /** Typed into: the value replaces the measured one. */
+  readonly typed: boolean;
+  /** Where the text goes (sketch coordinates); it follows the pointer until pinned by a click. */
+  readonly at: P2 | null;
+  readonly pinned: boolean;
+}
+
+export interface ToolState {
+  readonly pts: readonly Pt[];
+  /** The snapped cursor, sketch coordinates; null when off the plane. */
+  readonly hover: Snapped | null;
+  readonly cursorPx: { readonly x: number; readonly y: number } | null;
+  /** The sketch entity under the cursor (pick, Horizontal/Vertical and Dimension tools). */
+  readonly hoverHit: SketchHit | null;
+  readonly picks: readonly string[];
+  readonly boxes: readonly DimBox[];
+  /** Locked boxes of earlier stages of this shape (a centre arc's radius). */
+  readonly history: readonly DimBox[];
+  readonly stage: number;
+  /** The value box that has the keyboard. */
+  readonly focus: number | null;
+  /** Where the press that started the shape was (press-drag-release, viewport.rs:2537-2548). */
+  readonly pressAt: { readonly x: number; readonly y: number } | null;
+  readonly dim: LiveDimension | null;
+}
+
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null };
+export const useTool = create<ToolState>()(() => initial);
+
+export interface Mods {
+  readonly ctrl: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+}
+
+export function activeSketch(): SketchView | null {
+  const s = useStore.getState();
+  const id = s.snapshot?.state.activeSketch;
+  return s.snapshot?.sketches.find((k) => k.stepId === id) ?? null;
+}
+
+function toolKind(): ToolKind | null {
+  const cmd = useStore.getState().tool;
+  return cmd ? (TOOLS[cmd] ?? null) : null;
+}
+
+/** Screen position of a sketch point of the open sketch. */
+export function projector(sk: SketchView): Projector {
+  return (p) => project(toWorld(sk.frame, p).toArray() as [number, number, number]);
+}
+
+export function toSketch(sk: SketchView, x: number, y: number): P2 | null {
+  const f = sk.frame;
+  const w = onPlane(x, y, f.origin, f.normal);
+  if (!w) return null;
+  const d = [w[0] - f.origin[0], w[1] - f.origin[1], w[2] - f.origin[2]];
+  return [d[0]! * f.xDir[0] + d[1]! * f.xDir[1] + d[2]! * f.xDir[2], d[0]! * f.yDir[0] + d[1]! * f.yDir[1] + d[2]! * f.yDir[2]];
+}
+
+function snapCurves(sk: SketchView): SnapCurve[] {
+  const m = asModel(sk);
+  return sk.curves.flatMap((c): SnapCurve[] => {
+    if (c.type === "line") {
+      const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
+      return a && b ? [{ id: c.id, type: "line", a, b }] : [];
+    }
+    const center = pointAt(sk, c.center);
+    if (!center) return [];
+    if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r }];
+    const s = pointAt(sk, c.start);
+    if (!s) return [];
+    const [a0, a1] = arcAngles(m, c);
+    return [{ id: c.id, type: "arc", center, r: Math.hypot(s[0] - center[0], s[1] - center[1]), a0, a1 }];
+  });
+}
+
+/** The snapped sketch point under (x, y) (viewport.rs sketch_point_at). */
+export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, prev: P2 | null): Snapped | null {
+  const raw = toSketch(sk, x, y);
+  if (!raw) return null;
+  return snapPoint({
+    cursor: raw,
+    px: pixelSize(camera.get()),
+    points: sk.points,
+    curves: snapCurves(sk),
+    prev,
+    minor: gridStep(halfHeight(camera.get())).minor,
+    snapOn: useStore.getState().snap,
+    suppress: mods.ctrl || mods.alt,
+    midpointsOnly: mods.shift,
+  });
+}
+
+export function startTool(cmd: string): void {
+  useStore.getState().setTool(cmd);
+  useTool.setState({ ...initial, cursorPx: useTool.getState().cursorPx });
+  useStore.getState().say(hint(cmd));
+}
+
+export function endTool(): void {
+  useStore.getState().setTool(null);
+  useTool.setState(initial);
+}
+
+/** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
+function sync(cmd: string, st: ToolState): Partial<ToolState> {
+  if (st.stage === st.pts.length) return {};
+  let history = st.history;
+  if (st.stage === 1 && st.pts.length === 2 && cmd === "sketch.arc.center_point") history = [...history, ...st.boxes.filter((b) => b.locked)];
+  else if (st.pts.length <= st.stage || cmd === "sketch.line") history = [];
+  const boxes = boxesFor(cmd, st.pts.length);
+  return { boxes, history, stage: st.pts.length, focus: boxes.length ? 0 : null };
+}
+
+/** The point the preview and the boxes show for the hover. */
+export function shownPoint(cmd: string, st: ToolState): P2 | null {
+  if (!st.hover) return null;
+  const pts = st.pts.map((p) => p.pos);
+  const all = [...st.history, ...st.boxes];
+  return cmd === "sketch.line" ? placed(cmd, pts, all, st.hover).pos : effective(cmd, pts, all, st.hover.pos);
+}
+
+export function toolMove(x: number, y: number, mods: Mods): void {
+  const sk = activeSketch();
+  const cmd = useStore.getState().tool;
+  const kind = toolKind();
+  if (!sk || !cmd || !kind) return;
+  const st = useTool.getState();
+  if (kind.kind !== "draw") {
+    const hit = pickSketch(sk, projector(sk), x, y, { points: kind.kind !== "pick" || cmd !== "sketch.constraint.tangent" });
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: hit, cursorPx: { x, y } };
+    if (st.dim && !st.dim.pinned) {
+      const at = toSketch(sk, x, y);
+      if (at) patch.dim = { ...st.dim, at };
+    }
+    useTool.setState(patch);
+    return;
+  }
+  const prev = st.pts.at(-1)?.pos ?? null;
+  const hover = sketchPointAt(sk, x, y, mods, prev);
+  const next: ToolState = { ...st, hover, cursorPx: { x, y }, ...sync(cmd, st) };
+  // Boxes not typed into follow the cursor (sketch_dims.rs boxes).
+  const e = shownPoint(cmd, next);
+  let boxes = next.boxes;
+  if (e) {
+    const values = live(cmd, next.pts.map((p) => p.pos), e, pixelSize(camera.get()));
+    boxes = boxes.map((b, i) => (b.locked || !values[i] ? b : { ...b, text: formatBox(b, values[i]!.value) }));
+  }
+  useTool.setState({ ...next, boxes });
+}
+
+export function toolPress(x: number, y: number): void {
+  useTool.setState({ pressAt: { x, y } });
+}
+
+/** Two-point tools also take press, drag and release; a release within 24 px of its press is the click itself. Other
+ *  tools take a press that became a drag as a click at the release (viewport.rs:408, 2537-2548). */
+export async function toolClick(x: number, y: number, released: boolean): Promise<void> {
+  const st = useTool.getState();
+  const press = st.pressAt;
+  useTool.setState({ pressAt: null });
+  const cmd = useStore.getState().tool;
+  const kind = toolKind();
+  const sk = activeSketch();
+  if (!cmd || !kind || !sk) return;
+  const twoPoint = kind.kind === "draw" && kind.n === 2;
+  if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
+  if (kind.kind === "draw") {
+    if (!st.hover) return;
+    const p = placed(cmd, st.pts.map((q) => q.pos), [...st.history, ...st.boxes], st.hover);
+    // A repeated first point supplies no extent: keep waiting rather than try a degenerate shape (tools.rs:198).
+    const first = st.pts[0];
+    if (kind.n !== 1 && st.pts.length === 1 && first && first.pos[0] === p.pos[0] && first.pos[1] === p.pos[1] && !st.boxes.some((b) => b.locked)) return;
+    return place(p);
+  }
+  const hit = pickSketch(sk, projector(sk), x, y);
+  if (kind.kind === "pick") {
+    if (!hit || st.picks.includes(hit.id)) return;
+    const picks = [...st.picks, hit.id];
+    if (picks.length < kind.n) return void useTool.setState({ picks });
+    useTool.setState({ picks: [] });
+    await runPick(cmd, picks);
+    return;
+  }
+  if (kind.kind === "hv") {
+    if (hit?.kind === "point") {
+      const first = st.picks[0];
+      if (!first) return void useTool.setState({ picks: [hit.id] });
+      if (first === hit.id) return;
+      useTool.setState({ picks: [] });
+      await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: [first, hit.id] } }, `align ${first} and ${hit.id}`);
+    } else if (hit?.kind === "curve" && !st.picks.length && sk.curves.find((c) => c.id === hit.id)?.type === "line") {
+      await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { line: hit.id } }, `make ${hit.id} horizontal or vertical`);
+    }
+    return;
+  }
+  // The Dimension tool (tools.rs Kind::Dimension).
+  const at = toSketch(sk, x, y);
+  if (st.dim) {
+    // Before anything is typed, another entity joins the dimension (a distance, an angle between lines).
+    if (hit && !st.dim.typed && !st.picks.includes(hit.id) && st.picks.length < 2) {
+      const picks = [...st.picks, hit.id];
+      useTool.setState({ picks });
+      await beginDimension(picks, at);
+      return;
+    }
+    // Otherwise the click places the text; the value keeps the keyboard.
+    if (at) useTool.setState({ dim: { ...st.dim, at, pinned: true } });
+    return;
+  }
+  if (!hit || st.picks.includes(hit.id) || st.picks.length >= 2) return;
+  const picks = [...st.picks, hit.id];
+  useTool.setState({ picks });
+  if (hit.kind === "curve" || picks.length === 2) await beginDimension(picks, at);
+}
+
+/** Put down the next point of the shape; the last point runs the command (tools.rs place). */
+export async function place(p: Pt): Promise<void> {
+  const cmd = useStore.getState().tool;
+  const kind = toolKind();
+  if (!cmd || kind?.kind !== "draw") return;
+  const st = useTool.getState();
+  const bad = validateBoxes([...st.history, ...st.boxes]);
+  if (bad) return useStore.getState().say(bad, true);
+  const pts = [...st.pts, p];
+  if (cmd === "sketch.line") {
+    if (pts.length < 2) return void useTool.setState({ pts, ...sync(cmd, { ...st, pts }) });
+    const [a, b] = [pts.at(-2)!, pts.at(-1)!];
+    const angled = lockedValue(st.boxes, "Angle") !== null;
+    const r = await draw(cmd, { points: [arg(a), arg(b)], infer: !angled }, st.boxes, `a line ${formatLength(Math.hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]))} long`);
+    const id = r?.created?.curves[0];
+    if (!id) return;
+    // Chain: the next segment starts at this one's end point.
+    const end: Pt = { pos: b.pos, ref: `${id}.end` };
+    useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null });
+    useTool.setState(sync(cmd, useTool.getState()));
+    return;
+  }
+  if (kind.n > 0 && pts.length >= kind.n) {
+    useTool.setState({ pts: [], boxes: [], history: [], stage: -1, focus: null });
+    const ok = await runShape(cmd, pts, [...st.history, ...st.boxes]);
+    if (!ok) useTool.setState({ pts: pts.slice(0, -1), ...sync(cmd, { ...st, pts: pts.slice(0, -1) }) });
+    return;
+  }
+  useTool.setState({ pts, ...sync(cmd, { ...st, pts }) });
+}
+
+function arg(p: Pt): unknown {
+  return p.ref ?? [p.pos[0], p.pos[1]];
+}
+
+function xy(p: Pt): [number, number] {
+  return [p.pos[0], p.pos[1]];
+}
+
+async function edit(call: OpCall, intent: string): Promise<OpResult | null> {
+  const r = await useStore.getState().mutate(call, intent);
+  return r.ok ? r.result : null;
+}
+
+/** Geometry and typed values are committed as one step (tools.rs draw): sketch.draw.dimensioned when a box is typed. */
+async function draw(cmd: string, params: Record<string, unknown>, boxes: readonly DimBox[], intent: string): Promise<OpResult | null> {
+  const dims = dimensionsOf(boxes);
+  if (!Object.keys(dims).length) return edit({ op: "sketch.edit", command: cmd, params } as OpCall, intent);
+  const text = Object.entries(dims).map(([k, v]) => `${k} ${k === "angle" || k === "sweep" ? `${v}°` : `${v} mm`}`).join(", ");
+  return edit({ op: "sketch.edit", command: "sketch.draw.dimensioned", params: { command: cmd as "sketch.line", params, dimensions: dims } }, `${intent} (${text})`);
+}
+
+async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[]): Promise<boolean> {
+  const d = (a: number, b: number) => Math.hypot(p[a]!.pos[0] - p[b]!.pos[0], p[a]!.pos[1] - p[b]!.pos[1]);
+  let params: Record<string, unknown>;
+  let intent: string;
+  switch (cmd) {
+    case "sketch.rectangle.two_point":
+      params = { p0: xy(p[0]!), p1: xy(p[1]!) };
+      intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
+      break;
+    case "sketch.circle.center":
+      params = { center: arg(p[0]!), radius: d(0, 1) };
+      intent = `a circle of diameter ${formatLength(2 * d(0, 1))}`;
+      break;
+    case "sketch.arc.three_point":
+      params = { start: arg(p[0]!), end: arg(p[1]!), through: xy(p[2]!) };
+      intent = "a three-point arc";
+      break;
+    case "sketch.arc.center_point": {
+      const sweep = lockedValue(boxes, "Sweep");
+      params = sweep !== null ? { center: arg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: arg(p[0]!), start: arg(p[1]!), end: xy(p[2]!) };
+      intent = `an arc of radius ${formatLength(d(0, 1))} about its centre`;
+      break;
+    }
+    case "sketch.point":
+      params = { point: xy(p[0]!) };
+      intent = `a point at ${p[0]!.pos[0].toFixed(2)}, ${p[0]!.pos[1].toFixed(2)}`;
+      break;
+    default:
+      return false;
+  }
+  return (await draw(cmd, params, boxes, intent)) !== null;
+}
+
+async function runPick(cmd: string, k: readonly string[]): Promise<void> {
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.midpoint" ? midpointParams(k) : { a: k[0], b: k[1] };
+  await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
+}
+
+/** MidPoint takes the point and the line in either pick order. */
+function midpointParams(k: readonly string[]): { point: string; line: string } {
+  const sk = activeSketch();
+  const isCurve = (id: string) => Boolean(sk?.curves.some((c) => c.id === id));
+  return isCurve(k[0]!) ? { point: k[1]!, line: k[0]! } : { point: k[0]!, line: k[1]! };
+}
+
+/** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
+export function preselectionCall(cmd: string, sel: readonly { kind: string; id?: string }[]): OpCall | null {
+  const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
+  if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
+  const [a, b] = ids as string[];
+  const curve = (i: number) => sel[i]!.kind === "skcurve";
+  switch (cmd) {
+    case "sketch.constraint.fix": return { op: "sketch.edit", command: cmd, params: { entities: ids as string[] } };
+    case "sketch.constraint.horizontal_vertical":
+      if (ids.length === 1 && curve(0)) return { op: "sketch.edit", command: cmd, params: { line: a! } };
+      if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
+      return null;
+    case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    case "sketch.constraint.midpoint":
+      if (ids.length !== 2 || curve(0) === curve(1)) return null;
+      return { op: "sketch.edit", command: cmd, params: curve(0) ? { point: b!, line: a! } : { point: a!, line: b! } };
+    default: return null;
+  }
+}
+
+/** The dimension the picks determine: what it measures shows in its value box, or a determined one is placed driven
+ *  at once (dim_view.rs begin_live, begin_dimension). */
+async function beginDimension(entities: readonly string[], at: P2 | null): Promise<void> {
+  const s = useStore.getState();
+  const params = { entities: [...entities], ...(at ? { text_at: [at[0], at[1]] as [number, number] } : {}) };
+  const r = await s.dryRun({ op: "sketch.edit", command: "sketch.dimension", params });
+  if (!r || r.kind !== "preview") return;
+  if (!r.ok) {
+    if (/determined/.test(r.error.what)) {
+      useTool.setState({ picks: [], dim: null });
+      await edit({ op: "sketch.edit", command: "sketch.dimension", params: { ...params, driven: true } }, `a reference dimension of ${entities.join(", ")}`);
+      return;
+    }
+    // Not a dimension yet (a single point): wait for another pick.
+    if (entities.length < 2) return;
+    useTool.setState({ picks: [], dim: null });
+    s.say(`Dimension: ${r.error.what}`, true);
+    return;
+  }
+  const id = r.preview.result.created?.dimensions[0];
+  const sk = r.preview.sketches.find((k) => k.stepId === s.snapshot?.state.activeSketch);
+  const c = sk?.constraints.find((x) => x.id === id);
+  if (!c || !("value" in c.kind)) return;
+  const angle = isAngle(c.kind);
+  const text = angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value);
+  useTool.setState({ dim: { entities, angle, text, typed: false, at, pinned: false }, focus: 0 });
+}
+
+export function setDimensionText(text: string): void {
+  const d = useTool.getState().dim;
+  if (d) useTool.setState({ dim: { ...d, text, typed: true } });
+}
+
+/** Enter: the dimension with the typed value (or the measured one), placed where its text is. */
+export async function commitDimension(): Promise<void> {
+  const d = useTool.getState().dim;
+  if (!d) return;
+  const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
+  if (v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
+  if (!d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
+  const params = { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
+  const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} to ${d.angle ? `${v}°` : `${v} mm`}`);
+  if (r) useTool.setState({ dim: null, picks: [] });
+}
+
+/** Esc and right-click (tools.rs finish): pending points, picks or a dimension are cleared and the tool stays; with
+ *  nothing pending, the tool ends. */
+export function toolEscape(): void {
+  const st = useTool.getState();
+  if (st.dim || st.pts.length || st.picks.length) {
+    useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null });
+    return;
+  }
+  endTool();
+}
+
+export function setBox(i: number, text: string): void {
+  const st = useTool.getState();
+  useTool.setState({ boxes: st.boxes.map((b, k) => (k === i ? { ...b, text, locked: true } : b)) });
+}
+
+export function cycleBox(backwards: boolean): void {
+  const st = useTool.getState();
+  if (!st.boxes.length) return;
+  const f = st.focus ?? 0;
+  useTool.setState({ focus: (f + (backwards ? st.boxes.length - 1 : 1)) % st.boxes.length });
+}
+
+/** Enter in a value box places the point the boxes describe (sketch_dims.rs show). */
+export async function enterBoxes(): Promise<void> {
+  const cmd = useStore.getState().tool;
+  const st = useTool.getState();
+  if (!cmd || !st.hover) return;
+  const e = shownPoint(cmd, st);
+  if (e) await place({ pos: e });
+}

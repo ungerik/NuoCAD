@@ -9,9 +9,11 @@
 import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import type { SketchConstraint, SketchCurve } from "../sketch/model.js";
+import { findProfiles, loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
-import { badParams, conflict, disabled, evaluationFailed, fail, ok, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { DIMENSIONED_ROLES, isSketchEdit, SKETCH_EDIT_KEYS, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -59,7 +61,16 @@ export interface DisplayBody {
   readonly topology?: Topology;
 }
 
-/** A sketch on the path as the UI runtime draws it (solved positions once finished). */
+/** A closed region of a sketch as the UI draws and picks it: polylines in sketch coordinates. */
+export interface ProfileView {
+  readonly outer: readonly Vec2[];
+  readonly holes: readonly (readonly Vec2[])[];
+  /** The curves of the outer loop: the `{curves}` pick that names this profile. */
+  readonly curves: readonly string[];
+  readonly area: number;
+}
+
+/** A sketch on the path as the UI runtime draws it (solved positions). */
 export interface SketchView {
   readonly stepId: string;
   readonly frame: Frame;
@@ -68,6 +79,39 @@ export interface SketchView {
   readonly constraints: readonly SketchConstraint[];
   readonly closed: boolean;
   readonly finished: boolean;
+  /** The last solve: degrees of freedom, conflicting and redundant constraints. */
+  readonly report: SolveReport;
+  /** For the sketch being edited: the points and curves the constraints determine (drawn in the fixed colour). */
+  readonly determined?: { readonly points: readonly string[]; readonly curves: readonly string[] };
+  readonly profiles: readonly ProfileView[];
+  /** Why the sketch has no profiles although it has curves (crossing curves). */
+  readonly profileError?: string;
+}
+
+/** Params of the sketch editing commands (sketchops.ts has their rules). A point is [x, y], a point id or
+ *  `<curve>.start|end|center`, "mid:<line>" or "on:<curve>:x,y". */
+export type PointRef = readonly [number, number] | string;
+export interface SketchEditParams {
+  "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
+  "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.arc.three_point": { start: PointRef; end: PointRef; through: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.point": { point: [number, number]; connect?: boolean; sketch?: string };
+  "sketch.constraint.horizontal_vertical": { line?: string; points?: [string, string]; mode?: "horizontal" | "vertical"; sketch?: string };
+  "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
+  "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
+  "sketch.constraint.equal": { a: string; b: string; sketch?: string };
+  "sketch.constraint.parallel": { a: string; b: string; sketch?: string };
+  "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
+  "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
+  "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
+  "sketch.constraint.midpoint": { point: string; line: string; sketch?: string };
+  "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
+  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; if_redundant?: "driven"; sketch?: string };
+  "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.rectangle.two_point" | "sketch.circle.center" | "sketch.arc.center_point"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
+  "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
+  "sketch.delete": { entities: string[]; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -88,14 +132,35 @@ export type HistoryEntry =
   | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string };
 
+type Edit<C extends SketchEditCommand> = (params: SketchEditParams[C], meta: Meta) => Result<OpResult>;
+
 export interface CadOps {
   readonly sketch: {
     create(params: { plane: unknown; name?: string }, meta: Meta): Result<OpResult>;
-    rectangleTwoPoint(params: { p0: [number, number]; p1: [number, number]; sketch?: string }, meta: Meta): Result<OpResult>;
+    rectangleTwoPoint: Edit<"sketch.rectangle.two_point">;
+    line: Edit<"sketch.line">;
+    circleCenter: Edit<"sketch.circle.center">;
+    arcThreePoint: Edit<"sketch.arc.three_point">;
+    arcCenterPoint: Edit<"sketch.arc.center_point">;
+    point: Edit<"sketch.point">;
+    constraintHorizontalVertical: Edit<"sketch.constraint.horizontal_vertical">;
+    constraintCoincident: Edit<"sketch.constraint.coincident">;
+    constraintTangent: Edit<"sketch.constraint.tangent">;
+    constraintEqual: Edit<"sketch.constraint.equal">;
+    constraintParallel: Edit<"sketch.constraint.parallel">;
+    constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
+    constraintConcentric: Edit<"sketch.constraint.concentric">;
+    constraintCollinear: Edit<"sketch.constraint.collinear">;
+    constraintMidpoint: Edit<"sketch.constraint.midpoint">;
+    constraintFix: Edit<"sketch.constraint.fix">;
+    dimension: Edit<"sketch.dimension">;
+    drawDimensioned: Edit<"sketch.draw.dimensioned">;
+    construction: Edit<"sketch.construction">;
+    delete: Edit<"sketch.delete">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
   };
   readonly solid: {
-    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string }, meta: Meta): Result<OpResult>;
+    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string }, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -116,9 +181,9 @@ export interface CadOps {
  *  would change the design silently). */
 const KEYS = {
   "sketch.create": ["plane", "name"],
-  "sketch.rectangle.two_point": ["p0", "p1", "sketch"],
+  ...SKETCH_EDIT_KEYS,
   "sketch.finish": ["sketch"],
-  "solid.extrude": ["sketch", "distance", "extent", "direction", "name"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
   "solid.fillet": ["edges", "radius"],
   "inspect.measure": ["body"],
   "edit.undo": [],
@@ -146,6 +211,8 @@ export const COMMITTED_LIMIT = 1000;
 export const WARNINGS_LIMIT = 20;
 /** References one fillet may name (each edge once). */
 export const MAX_FILLET_REFS = 1000;
+/** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
+export const MAX_LIST = 10_000;
 
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
@@ -172,14 +239,26 @@ export class PilotCadOps implements CadOps {
         if (open) return fail(disabled("sketch.create", `sketch ${open} is being edited`, "sketch.finish"));
         return this.appendOp("sketch.create", { plane: params.plane, ...(params.name ? { name: params.name } : {}) }, meta);
       }),
-    rectangleTwoPoint: (params: { p0: [number, number]; p1: [number, number]; sketch?: string }, meta: Meta): Result<OpResult> =>
-      this.mutate("sketch.rectangle.two_point", params, meta, () => {
-        const bad = paramsError("sketch.rectangle.two_point", params);
-        if (bad) return fail(bad);
-        const sketch = this.editedSketch("sketch.rectangle.two_point", params.sketch);
-        if (!sketch.ok) return sketch;
-        return this.appendOp("sketch.rectangle.two_point", { sketch: sketch.value, p0: params.p0, p1: params.p1 }, meta);
-      }),
+    rectangleTwoPoint: this.editOp("sketch.rectangle.two_point"),
+    line: this.editOp("sketch.line"),
+    circleCenter: this.editOp("sketch.circle.center"),
+    arcThreePoint: this.editOp("sketch.arc.three_point"),
+    arcCenterPoint: this.editOp("sketch.arc.center_point"),
+    point: this.editOp("sketch.point"),
+    constraintHorizontalVertical: this.editOp("sketch.constraint.horizontal_vertical"),
+    constraintCoincident: this.editOp("sketch.constraint.coincident"),
+    constraintTangent: this.editOp("sketch.constraint.tangent"),
+    constraintEqual: this.editOp("sketch.constraint.equal"),
+    constraintParallel: this.editOp("sketch.constraint.parallel"),
+    constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
+    constraintConcentric: this.editOp("sketch.constraint.concentric"),
+    constraintCollinear: this.editOp("sketch.constraint.collinear"),
+    constraintMidpoint: this.editOp("sketch.constraint.midpoint"),
+    constraintFix: this.editOp("sketch.constraint.fix"),
+    dimension: this.editOp("sketch.dimension"),
+    drawDimensioned: this.editOp("sketch.draw.dimensioned"),
+    construction: this.editOp("sketch.construction"),
+    delete: this.editOp("sketch.delete"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -191,7 +270,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string }, meta: Meta): Result<OpResult> =>
+    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -207,6 +286,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { sketch, distance: params.distance, name };
         if (params.extent) p["extent"] = params.extent;
         if (params.direction) p["direction"] = params.direction;
+        if (params.profiles !== undefined) p["profiles"] = params.profiles;
         return this.appendOp("solid.extrude", p, meta);
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
@@ -244,7 +324,6 @@ export class PilotCadOps implements CadOps {
     if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
     switch (id) {
       case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
-      case "sketch.rectangle.two_point": return this.sketch.rectangleTwoPoint(params as { p0: [number, number]; p1: [number, number]; sketch?: string }, meta);
       case "sketch.finish": return this.sketch.finish(params as { sketch?: string }, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
@@ -256,6 +335,7 @@ export class PilotCadOps implements CadOps {
       }
       case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
       default: {
+        if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
         return fail(unknownCommand(id, nearest));
       }
@@ -268,7 +348,13 @@ export class PilotCadOps implements CadOps {
       if (!target.ok) return target;
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
-      return this.appendEntry({ kind: "amend", stepId, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+      const entry: Entry = { kind: "amend", stepId, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() };
+      // An amend that would make a sketch edit fail is refused, as the edit itself would be.
+      if (isSketchEdit(target.value.command)) {
+        const refused = this.editRefusal(target.value.command, () => this.appendEntry(entry, meta, stepId));
+        if (refused) return fail(refused);
+      }
+      return this.appendEntry(entry, meta, stepId);
     });
   }
 
@@ -363,7 +449,7 @@ export class PilotCadOps implements CadOps {
 
   /** The sketches on the path, for a UI runtime to draw. */
   sketches(): readonly SketchView[] {
-    return sketchesOf(this.state);
+    return sketchesOf(this.state, this.replayer);
   }
 
   /**
@@ -378,9 +464,43 @@ export class PilotCadOps implements CadOps {
     try {
       const r = run(meta);
       if (!r.ok) return r;
-      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state) });
+      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer) });
     } finally {
       this.draft = null;
+      this.undone = undone;
+    }
+  }
+
+  /** A typed sketch edit: checked, then tried on a copy of the log; an edit the sketch cannot take is refused rather
+   *  than landed as a failed step. The real append reuses the trial's step id, so it hits the trial's memo entry. */
+  private editOp<C extends SketchEditCommand>(command: C): (params: SketchEditParams[C], meta: Meta) => Result<OpResult> {
+    return (params, meta) =>
+      this.mutate(command, params, meta, () => {
+        const bad = paramsError(command, params);
+        if (bad) return fail(bad);
+        const sketch = this.editedSketch(command, (params as { sketch?: string }).sketch);
+        if (!sketch.ok) return sketch;
+        const p = { ...(params as Record<string, unknown>), sketch: sketch.value };
+        const stepId = mintStepId();
+        const refused = this.editRefusal(command, () => this.appendOp(command, p, meta, stepId));
+        if (refused) return fail(refused);
+        return this.appendOp(command, p, meta, stepId);
+      });
+  }
+
+  /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail. */
+  private editRefusal(command: string, append: () => Result<OpResult>): ErrorBase | null {
+    const outer = this.draft;
+    const undone = [...this.undone];
+    this.draft = { state: this.state };
+    try {
+      const r = append();
+      if (!r.ok) return r.error;
+      const e = r.value.evaluation;
+      if (e.status === "failed") return sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"));
+      return null;
+    } finally {
+      this.draft = outer;
       this.undone = undone;
     }
   }
@@ -487,7 +607,7 @@ export class PilotCadOps implements CadOps {
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
     const bad = paramsError(command as KeyedCommand, merged);
     if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
-    if ((command === "sketch.rectangle.two_point" || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
+    if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
     if (command === "solid.extrude") {
@@ -606,8 +726,7 @@ export class PilotCadOps implements CadOps {
     for (let n = 1; ; n++) if (!used.has(`Body${n}`)) return `Body${n}`;
   }
 
-  private appendOp(command: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    const stepId = mintStepId();
+  private appendOp(command: string, params: Record<string, unknown>, meta: Meta, stepId = mintStepId()): Result<OpResult> {
     return this.appendEntry({ kind: "op", stepId, command, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
   }
 
@@ -729,19 +848,41 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return optionalString(id, p, "name");
     }
     case "sketch.rectangle.two_point": {
-      const bad = optionalString(id, p, "sketch");
+      const bad = optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
       if (bad) return bad;
       for (const k of ["p0", "p1"] as const) if (!inRangeVec(p[k], 2)) return badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]);
       const [x0, y0] = p["p0"] as [number, number], p1 = p["p1"] as [number, number];
       if (Math.abs(x0 - p1[0]) < MIN_LENGTH_MM || Math.abs(y0 - p1[1]) < MIN_LENGTH_MM) return badParams(id, "/p1", `a corner at least ${MIN_LENGTH_MM} mm from p0 in both x and y`, p1);
       return null;
     }
+    case "sketch.line":
+    case "sketch.circle.center":
+    case "sketch.arc.three_point":
+    case "sketch.arc.center_point":
+    case "sketch.point":
+    case "sketch.constraint.horizontal_vertical":
+    case "sketch.constraint.coincident":
+    case "sketch.constraint.tangent":
+    case "sketch.constraint.equal":
+    case "sketch.constraint.parallel":
+    case "sketch.constraint.perpendicular":
+    case "sketch.constraint.concentric":
+    case "sketch.constraint.collinear":
+    case "sketch.constraint.midpoint":
+    case "sketch.constraint.fix":
+    case "sketch.dimension":
+    case "sketch.draw.dimensioned":
+    case "sketch.construction":
+    case "sketch.delete":
+      return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
     case "solid.extrude":
       return (
         optionalString(id, p, "sketch") ??
         optionalString(id, p, "name") ??
+        boundedValues(id, p) ??
+        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", p["profiles"])) ??
         positiveLength(id, p, "distance") ??
         oneOf(id, p, "extent", ["distance", "symmetric"]) ??
         oneOf(id, p, "direction", ["positive", "negative"]) ??
@@ -754,6 +895,104 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "edit.undo":
     case "edit.redo":
       return null;
+  }
+}
+
+/** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
+ *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. */
+function boundedValues(id: string, params: Record<string, unknown>): ErrorBase | null {
+  const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
+    if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);
+    if (typeof v === "string") return v.length > 0 && v.length <= MAX_ID_CHARS ? null : badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
+    if (typeof v === "boolean" || v === null || v === undefined) return null;
+    if (depth > 3) return badParams(id, path, "a flatter value", "(nested too deep)");
+    if (Array.isArray(v)) {
+      if (v.length > MAX_LIST) return badParams(id, path, `at most ${MAX_LIST} items`, `${v.length} items`);
+      for (let i = 0; i < v.length; i++) {
+        const bad = walk(v[i], `${path}/${i}`, depth + 1);
+        if (bad) return bad;
+      }
+      return null;
+    }
+    if (typeof v === "object") {
+      for (const [k, x] of Object.entries(v)) {
+        const bad = walk(x, `${path}/${brief(k)}`, depth + 1);
+        if (bad) return bad;
+      }
+      return null;
+    }
+    return badParams(id, path, "JSON values", typeof v);
+  };
+  for (const [k, v] of Object.entries(params)) {
+    const bad = walk(v, `/${k}`, 0);
+    if (bad) return bad;
+  }
+  return null;
+}
+
+/** The required keys and value kinds of the sketch edits; what the ids name is the evaluator's to check. */
+function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): ErrorBase | null {
+  const point = (k: string) => (inRangeVec(p[k], 2) || typeof p[k] === "string" ? null : badParams(id, `/${k}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", p[k]));
+  const ref = (k: string) => (typeof p[k] === "string" ? null : badParams(id, `/${k}`, "a sketch entity id", p[k]));
+  const ids = (k: string) => (Array.isArray(p[k]) && p[k].length > 0 && p[k].every((x) => typeof x === "string") ? null : badParams(id, `/${k}`, "a non-empty list of sketch entity ids", p[k]));
+  const flag = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : badParams(id, `/${k}`, "true or false", p[k]));
+  const flags = (...ks: string[]) => ks.map(flag).find(Boolean) ?? null;
+  switch (id) {
+    case "sketch.rectangle.two_point": return flags("construction", "connect");
+    case "sketch.line": {
+      const pts = p["points"];
+      if (!Array.isArray(pts) || pts.length < 2) return badParams(id, "/points", "a list of 2 or more points", pts);
+      const badPoint = pts.findIndex((x) => !(inRangeVec(x, 2) || typeof x === "string"));
+      if (badPoint >= 0) return badParams(id, `/points/${badPoint}`, "[x, y] in mm or a point id", pts[badPoint]);
+      return flags("closed", "construction", "infer", "connect");
+    }
+    case "sketch.circle.center": {
+      const r = p["radius"] ?? p["diameter"];
+      if (p["radius"] !== undefined && p["diameter"] !== undefined) return badParams(id, "/diameter", "absent when radius is given", p["diameter"]);
+      if (!(typeof r === "number" && r >= MIN_LENGTH_MM)) return badParams(id, p["radius"] !== undefined ? "/radius" : "/diameter", `a length of at least ${MIN_LENGTH_MM} mm`, r);
+      return point("center") ?? flags("construction", "connect");
+    }
+    case "sketch.arc.three_point": return point("start") ?? point("end") ?? (inRangeVec(p["through"], 2) ? null : badParams(id, "/through", "[x, y] in mm", p["through"])) ?? flags("construction", "connect");
+    case "sketch.arc.center_point":
+      if ((p["end"] === undefined) === (p["sweep"] === undefined)) return badParams(id, "/end", "an end point, or sweep: signed degrees instead", p["end"]);
+      return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? flags("construction", "connect");
+    case "sketch.point": return (inRangeVec(p["point"], 2) ? null : badParams(id, "/point", "[x, y] in mm", p["point"])) ?? flags("connect");
+    case "sketch.constraint.horizontal_vertical":
+      if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [a, b] instead", p["line"]);
+      if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length === 2 && p["points"].every((x) => typeof x === "string"))) return badParams(id, "/points", "two point ids [a, b]", p["points"]);
+      return (p["line"] !== undefined ? ref("line") : null) ?? oneOf(id, p, "mode", ["horizontal", "vertical"]);
+    case "sketch.constraint.coincident":
+    case "sketch.constraint.tangent":
+    case "sketch.constraint.equal":
+    case "sketch.constraint.parallel":
+    case "sketch.constraint.perpendicular":
+    case "sketch.constraint.concentric":
+    case "sketch.constraint.collinear": return ref("a") ?? ref("b");
+    case "sketch.constraint.midpoint": return ref("point") ?? ref("line");
+    case "sketch.constraint.fix":
+      if (p["entity"] === undefined && p["entities"] === undefined) return badParams(id, "/entity", "a point or curve id (or entities: [ids])", undefined);
+      return (p["entity"] !== undefined ? ref("entity") : null) ?? (p["entities"] !== undefined ? ids("entities") : null) ?? flag("fixed");
+    case "sketch.dimension": {
+      const e = p["entities"];
+      if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
+      if (p["value"] !== undefined && !(typeof p["value"] === "number" && (p["value"] >= 0 || p["type"] === "angle"))) return badParams(id, "/value", "a number in mm (degrees for an angle; expressions are not ported yet)", p["value"]);
+      if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
+      return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch");
+    }
+    case "sketch.draw.dimensioned": {
+      const create = p["command"];
+      if (typeof create !== "string" || !Object.hasOwn(DIMENSIONED_ROLES, create)) return badParams(id, "/command", `one of ${Object.keys(DIMENSIONED_ROLES).join(", ")}`, create);
+      const inner = p["params"], dims = p["dimensions"];
+      if (inner === null || typeof inner !== "object" || Array.isArray(inner)) return badParams(id, "/params", `the params of ${create}`, inner);
+      if (dims === null || typeof dims !== "object" || Array.isArray(dims) || !Object.values(dims).every((v) => typeof v === "number")) return badParams(id, "/dimensions", `{role: number} with roles from ${DIMENSIONED_ROLES[create]!.join(", ")}`, dims);
+      const allowed: readonly string[] = SKETCH_EDIT_KEYS[create as SketchEditCommand];
+      const extra = Object.keys(inner).find((k) => !allowed.includes(k) || k === "sketch");
+      if (extra) return badParams(id, `/params/${brief(extra)}`, `absent: ${create} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, (inner as Record<string, unknown>)[extra]);
+      const nested = editParamsError(create as SketchEditCommand, inner as Record<string, unknown>);
+      return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
+    }
+    case "sketch.construction": return ids("curves") ?? flag("value");
+    case "sketch.delete": return ids("entities");
   }
 }
 
@@ -815,14 +1054,22 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
   });
 }
 
-function sketchesOf(state: ReplayState): SketchView[] {
-  return [...state.sketches.values()].map((s) => ({
-    stepId: s.stepId,
-    frame: structuredClone(s.frame),
-    points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
-    curves: structuredClone(s.model.curves),
-    constraints: structuredClone(s.model.constraints),
-    closed: s.closed,
-    finished: s.finished,
-  }));
+function sketchesOf(state: ReplayState, replayer: Replayer): SketchView[] {
+  return [...state.sketches.values()].map((s) => {
+    const found = findProfiles(s.model);
+    const determined = s.stepId === state.openSketch ? replayer.determined(s.model) : null;
+    return {
+      stepId: s.stepId,
+      frame: structuredClone(s.frame),
+      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
+      curves: structuredClone(s.model.curves),
+      constraints: structuredClone(s.model.constraints),
+      closed: s.closed,
+      finished: s.finished,
+      report: structuredClone(s.report),
+      ...(determined ? { determined: { points: [...determined.points], curves: [...determined.curves] } } : {}),
+      profiles: found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), curves: p.outer.segments.map((x) => x.curveId), area: p.area })),
+      ...(found.error ? { profileError: found.error } : {}),
+    };
+  });
 }

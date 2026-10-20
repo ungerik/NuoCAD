@@ -13,13 +13,14 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   const params: Record<string, unknown> = { distance: Math.abs(distance) };
   if (d.direction === "symmetric") params["extent"] = "symmetric";
   else if (reverse) params["direction"] = "negative";
+  if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
+  const profiles = d.profiles.map((curves) => ({ curves: [...curves] }));
   if (d.editing) {
     // Editing amends the step: keys that go away are set to null (DocumentLog.fold removes them).
-    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null, profiles };
     return { op: "amend", stepId: d.editing, params: amend };
   }
-  if (!d.sketch) return "select a profile: finish a sketch with a closed loop first";
-  return { op: "solid.extrude", params: { sketch: d.sketch, ...(params as { distance: number }) } };
+  return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), profiles } };
 }
 
 export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {

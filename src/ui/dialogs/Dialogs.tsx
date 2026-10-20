@@ -4,6 +4,7 @@
 // Esc cancels. A dialog never changes the design until OK; its live preview is a replay with the draft (preview.rs).
 
 import { useEffect, useState, type ReactNode } from "react";
+import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { useStore, type Dialog } from "../store";
 import { extrudeCall, filletCall } from "./calls";
@@ -113,7 +114,13 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   return (
     <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={{ enabled: ok, run: () => void apply() }}>
       <span className="lbl">Profiles</span>
-      <Chip text={d.sketch || d.editing ? "1 selected" : "Select"} filled={Boolean(d.sketch || d.editing)} active={!d.sketch} title="the closed loop of the last finished sketch (profile picking is not ported yet)" />
+      <Chip
+        text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
+        filled={d.profiles.length > 0}
+        active
+        title="click closed regions of the sketch in the viewport (click again to remove)"
+        onClear={() => s.patchDialog({ profiles: [] })}
+      />
       <span className="lbl">Start</span>
       <select disabled value="profile" title="start offsets are not ported to NuoCAD yet">
         <option value="profile">Profile Plane</option>
@@ -224,7 +231,7 @@ export function SketchPalette() {
   const active = snap?.state.activeSketch;
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
-  const n = sk?.curves.length ?? 0;
+  const status = sketchStatus(sk ?? null);
   return (
     <div className="palette" onPointerDown={(e) => e.stopPropagation()}>
       <div className="section">Options</div>
@@ -242,8 +249,9 @@ export function SketchPalette() {
         </button>
       </div>
       <div className="section">Sketch Status</div>
-      {/* The pilot solves at Finish Sketch, so the degrees of freedom are known only then (planegcs behind SketchSolver). */}
-      <div className="status">{n === 0 ? "No geometry yet" : `${n} curves · solved when finished`}</div>
+      <div className="status" style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
+        {status.text}
+      </div>
       <div className="foot">
         <button className="btn ok" onClick={() => void finishSketch()}>
           Finish Sketch
@@ -251,6 +259,15 @@ export function SketchPalette() {
       </div>
     </div>
   );
+}
+
+/** The palette's Sketch Status line (sketch_palette.rs): no geometry yet, fully constrained, N degrees of freedom, or
+ *  constraints conflict; sketch_accent once fully constrained with geometry. */
+export function sketchStatus(sk: SketchView | null): { text: string; done: boolean; error: boolean } {
+  if (!sk || sk.curves.length === 0) return { text: "No geometry yet", done: false, error: false };
+  if (sk.report.status !== "ok") return { text: "Constraints conflict", done: false, error: true };
+  if (sk.report.dof === 0) return { text: "Fully constrained", done: true, error: false };
+  return { text: sk.report.dof === 1 ? "1 degree of freedom" : `${sk.report.dof} degrees of freedom`, done: false, error: false };
 }
 
 export function DialogDock() {

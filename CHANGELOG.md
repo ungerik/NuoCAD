@@ -4,6 +4,56 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the sketch tools (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin). Ported from `crates/engine/src/cmd/sketch.rs`
+and `sketch_dimensioned.rs`, `crates/sketch/src/model.rs` and `profiles.rs` (core), and `crates/ui-egui/src/tools.rs`,
+`sketch_dims.rs`, `dim_view.rs` and `viewport.rs` (UI). Sketches can now be drawn, constrained and dimensioned by hand.
+
+Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
+- **Drawing:** `sketch.line` (chained through `"<line>.end"`, `infer` adds H/V and tangent/perpendicular starts),
+  `sketch.circle.center`, `sketch.arc.three_point`, `sketch.arc.center_point` (end or signed sweep), `sketch.point`,
+  and `sketch.rectangle.two_point` with `construction` and `connect`. Point arguments take ids, `<curve>.start|end|center`,
+  and the snapped forms `"mid:<line>"` and `"on:<curve>:x,y"`. A new point landing on an existing one (the origin
+  included) is tied to it, as upstream's `connect: true`.
+- **Constraints:** horizontal/vertical (a line or two points), coincident (also point on curve, and two lines' closest
+  ends), tangent, equal, parallel, perpendicular, concentric, collinear, midpoint, fix/unfix. The first-picked entity
+  stays and the second moves (upstream `apply_in_order`, with its `collapsed` check). A constraint that over-constrains
+  the sketch is refused; one the sketch already holds is kept and reported redundant.
+- **Dimensions:** `sketch.dimension` infers its type from the picks: length (horizontal or vertical by `text_at`), the
+  distance between points, from a point or a parallel line to a line, radius, diameter, the angle between lines (the
+  value picks θ or 180° − θ), and the first length dimension of an unsized sketch scales the whole sketch. A dimension
+  the sketch already determines is refused, or placed driven with `if_redundant: "driven"`. `sketch.draw.dimensioned`
+  lands a shape and the values typed while drawing it as one step. Values are numbers (mm, degrees); a dimension's
+  value is changed by amending the step that placed it.
+- **Editing:** `sketch.construction`, `sketch.delete`.
+- **Profiles:** closed regions of lines, arcs and circles that meet at their ends, with holes and islands
+  (`src/sketch/profiles.ts`). `solid.extrude` takes `profiles: "all" | [index] | [{curves}]`, builds faces from OCCT
+  edges (one wall per curve, a circle's included) and fuses several profiles into one body. Crossing curves are not
+  split (upstream splits them); such a sketch names the crossing curves instead of building.
+- **Solving:** every sketch edit solves (memoised with the solved model), so the degrees of freedom are known while
+  drawing; the views of the open sketch carry which points and curves the constraints determine. Driven dimensions stay
+  out of the solve (planegcs counts their value as a free parameter) and follow it.
+- **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
+  refused with the evaluator's reason before anything lands; an amend that would do the same is refused too.
+
+UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
+Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,
+value boxes (Length/Angle, Width/Height, Diameter, Radius then Sweep; typed values become dimensions); the Dimension
+tool (D: value box with the measured value, text follows the pointer until a click pins it; a determined dimension is
+placed driven at once); the constraint tools with picks in click order and complete preselections applied at once;
+Normal/Construction (X) and Delete on the selection; constraint glyphs, dimensions (double-click edits the value),
+points coloured by determination, curves white once determined; the DOF line and the palette's Sketch Status; profile
+picking in the Extrude dialog (one profile is the default only when the sketch has exactly one).
+
+New oracle fixtures, copied as data (ATTRIBUTION.md): `tests/oracle/02-cylinder`, `19-l-bracket-constrained`,
+`20-slot-constrained`, `25-sketch-triangle`, all passing to 1e-6.
+
+Draft-contract changes (`docs/cad-api.md` §9): constraint ids are upstream's `k1`… (they were `c1`…); a sketch has the
+fixed `origin` point, and a rectangle drawn from it is tied to it; sketch edits that do not apply are refused rather
+than landed as failed steps; geometry ops report the sketch's solve; an extrude needs a profile pick when the sketch
+has several profiles (all of them are taken when `profiles` is absent, as upstream).
+
 ## Unreleased: the CAD app, its UI ported from solidcraft (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin), whose `crates/ui-egui` the UI is

@@ -1809,12 +1809,11 @@
       "batchable": true,
       "supportedVariants": [
         "p0, p1",
-        "sketch (defaults to the active sketch)"
-      ],
-      "rejectedModes": [
+        "sketch (defaults to the active sketch)",
         "construction",
-        "connect (snapping a new corner onto an existing point)"
+        "connect (default true: a corner landing exactly on an existing point, the origin included, is tied to it)"
       ],
+      "rejectedModes": [],
       "dependencies": [
         "sketch.create"
       ],
@@ -1837,6 +1836,14 @@
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "draw the four sides as construction lines"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a corner landing exactly on an existing point to it"
           }
         },
         "$defs": {

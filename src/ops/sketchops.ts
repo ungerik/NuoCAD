@@ -1,0 +1,602 @@
+// Sketch editing commands, ported from solidcraft's crates/engine/src/cmd/sketch.rs (draw_line, circle_center,
+// arc_three, draw_point, the constraint commands, dimension, construction, sketch_delete). Each applies its params
+// to the open sketch's model and says how replay must solve it: geometry is kept even when the sketch does not
+// solve (upstream `edit` with strict = false), while a constraint or dimension that over-constrains the sketch is
+// refused (strict). Point arguments take upstream's forms: [x, y], a point id or `<curve>.start|end|center`, and
+// the snapped forms the UI sends, "mid:<line>" and "on:<curve>:x,y". Values are numbers in mm and degrees
+// (parameter expressions are not ported).
+
+import type { Vec2 } from "../kernel/types.js";
+import type { SolveReport } from "../sketch/solver.js";
+import {
+  addArc,
+  addCircle,
+  addConstraint,
+  addLineAt,
+  addPoint,
+  centerOf,
+  circumcircle,
+  connectPoints,
+  constraintRefs,
+  curveById,
+  curvePoints,
+  dist,
+  dropImpliedAxes,
+  fresh,
+  isDimension,
+  lineEnds,
+  pointById,
+  projectOnCurve,
+  radiusOf,
+  rectangleTwoPoint,
+  resolvePoint,
+  scaledForFirstDimension,
+  type ConstraintKind,
+  type Created,
+  type DimensionKind,
+  type PointArg,
+  type SketchModel,
+} from "../sketch/model.js";
+
+/** How replay solves the sketch after the edit. */
+export interface SketchEdit {
+  readonly created: Created;
+  /** Refused when the solve fails (a constraint or dimension); geometry stays unsolved instead. */
+  readonly strict: boolean;
+  /** The just-added constraint, when the command adds one, for the redundancy check. */
+  readonly constraint?: string;
+  /** Upstream apply_in_order: the first-picked entity's points stay put while the second moves. */
+  readonly holdFirst?: { readonly points: readonly string[]; readonly radii: readonly string[] };
+  readonly holdSecond?: { readonly points: readonly string[]; readonly radii: readonly string[] };
+  /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
+  readonly drivenIfRedundant?: boolean;
+  /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
+  readonly scaled?: number;
+}
+
+/** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
+export const SKETCH_EDIT_KEYS = {
+  "sketch.rectangle.two_point": ["p0", "p1", "construction", "connect", "sketch"],
+  "sketch.line": ["points", "closed", "construction", "infer", "connect", "sketch"],
+  "sketch.circle.center": ["center", "radius", "diameter", "construction", "connect", "sketch"],
+  "sketch.arc.three_point": ["start", "end", "through", "construction", "connect", "sketch"],
+  "sketch.arc.center_point": ["center", "start", "end", "sweep", "construction", "connect", "sketch"],
+  "sketch.point": ["point", "connect", "sketch"],
+  "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
+  "sketch.constraint.coincident": ["a", "b", "sketch"],
+  "sketch.constraint.tangent": ["a", "b", "sketch"],
+  "sketch.constraint.equal": ["a", "b", "sketch"],
+  "sketch.constraint.parallel": ["a", "b", "sketch"],
+  "sketch.constraint.perpendicular": ["a", "b", "sketch"],
+  "sketch.constraint.concentric": ["a", "b", "sketch"],
+  "sketch.constraint.collinear": ["a", "b", "sketch"],
+  "sketch.constraint.midpoint": ["point", "line", "sketch"],
+  "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
+  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "if_redundant", "sketch"],
+  "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
+  "sketch.construction": ["curves", "value", "sketch"],
+  "sketch.delete": ["entities", "sketch"],
+} as const;
+
+export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
+
+export function isSketchEdit(command: string): command is SketchEditCommand {
+  return Object.hasOwn(SKETCH_EDIT_KEYS, command);
+}
+
+/** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
+ *  not fit the sketch; the caller restores the model then. */
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel) => SolveReport): SketchEdit {
+  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const first = m.points.length;
+  const created = (): Created => {
+    const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
+    const cons = m.constraints.filter((c) => !old.has(c.id));
+    return {
+      points: m.points.filter((x) => !old.has(x.id)).map((x) => x.id),
+      curves: m.curves.filter((x) => !old.has(x.id)).map((x) => x.id),
+      constraints: cons.filter((c) => !isDimension(c.kind)).map((c) => c.id),
+      dimensions: cons.filter((c) => isDimension(c.kind)).map((c) => c.id),
+    };
+  };
+  const connect = p["connect"] !== false;
+  /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. */
+  const draw = (curves: string[], cons: string[] = []): SketchEdit => {
+    if (p["construction"] === true) for (const id of curves) curveById(m, id).construction = true;
+    if (connect) cons.push(...connectPoints(m, first));
+    dropImpliedAxes(m, cons);
+    return { created: created(), strict: false };
+  };
+  switch (command) {
+    case "sketch.rectangle.two_point": {
+      const r = rectangleTwoPoint(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), connect);
+      if (p["construction"] === true) for (const id of r.curves) curveById(m, id).construction = true;
+      return { created: created(), strict: false };
+    }
+    case "sketch.line": {
+      const list = p["points"];
+      if (!Array.isArray(list) || list.length < 2) throw new RangeError("a line needs 2 or more points");
+      const closed = p["closed"] === true, infer = p["infer"] === true;
+      const args = list.map((v) => pointArg(m, v));
+      const n = args.length, segs = closed ? n : n - 1;
+      const ids: (string | undefined)[] = args.map((a) => a.ref);
+      const curves: string[] = [], cons: string[] = [];
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % n;
+        const a = args[i]!, b = args[j]!;
+        const pa: PointArg = ids[i] ? { pos: a.pos, ref: ids[i]! } : { pos: a.pos };
+        const pb: PointArg = ids[j] ? { pos: b.pos, ref: ids[j]! } : { pos: b.pos };
+        if (dist(pa.pos, pb.pos) < 1e-9) throw new RangeError("zero-length line");
+        const l = addLineAt(m, pa, pb);
+        ids[i] = l.start, ids[j] = l.end;
+        if (infer) {
+          const d: Vec2 = [pb.pos[0] - pa.pos[0], pb.pos[1] - pa.pos[1]], len = Math.hypot(d[0], d[1]);
+          let axis = false;
+          if (Math.abs(d[1]) <= len * 1e-9) cons.push(addConstraint(m, { kind: "horizontal", curve: l.id }).id), (axis = true);
+          else if (Math.abs(d[0]) <= len * 1e-9) cons.push(addConstraint(m, { kind: "vertical", curve: l.id }).id), (axis = true);
+          const k = inferAtStart(m, l.id, axis);
+          if (k) cons.push(addConstraint(m, k).id);
+        }
+        curves.push(l.id);
+      }
+      return draw(curves, cons);
+    }
+    case "sketch.circle.center": {
+      const r = radiusArg(p);
+      const c = addCircle(m, pointArg(m, p["center"], "center"), r);
+      return draw([c.id]);
+    }
+    case "sketch.arc.three_point": {
+      const a = pointArg(m, p["start"], "start"), b = pointArg(m, p["end"], "end");
+      const t = vec2(p["through"], "through");
+      const circle = circumcircle(a.pos, t, b.pos);
+      if (!circle) throw new RangeError("the points are collinear");
+      const o = circle.center;
+      // Counter-clockwise from start to end must pass the through point; otherwise the arc runs from end to start.
+      const ang = (q: Vec2) => Math.atan2(q[1] - o[1], q[0] - o[0]);
+      const span = (from: number, to: number) => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const ccw = span(ang(a.pos), ang(t)) < span(ang(a.pos), ang(b.pos));
+      const [s, e] = ccw ? [a, b] : [b, a];
+      const arc = addArc(m, { pos: o }, s, e, !ccw);
+      return draw([arc.id]);
+    }
+    case "sketch.arc.center_point": {
+      const c = pointArg(m, p["center"], "center"), a = pointArg(m, p["start"], "start");
+      if (p["sweep"] !== undefined) {
+        // Start point and signed sweep (degrees); a clockwise arc keeps `<id>.start` at the start.
+        const sw = p["sweep"];
+        if (typeof sw !== "number" || !(Math.abs(sw) > 1e-9 && Math.abs(sw) < 360)) throw new RangeError("sweep must be between -360 and 360 degrees (not 0)");
+        const r = dist(a.pos, c.pos), t = Math.atan2(a.pos[1] - c.pos[1], a.pos[0] - c.pos[0]) + (sw * Math.PI) / 180;
+        const end: PointArg = { pos: [c.pos[0] + r * Math.cos(t), c.pos[1] + r * Math.sin(t)] };
+        const arc = sw > 0 ? addArc(m, c, a, end) : addArcReversed(m, c, a, end);
+        return draw([arc.id]);
+      }
+      const arc = addArc(m, c, a, pointArg(m, p["end"], "end"));
+      return draw([arc.id]);
+    }
+    case "sketch.point": {
+      const at = vec2(p["point"], "point");
+      addPoint(m, at);
+      return draw([]);
+    }
+    case "sketch.constraint.horizontal_vertical": {
+      const mode = p["mode"];
+      if (mode !== undefined && mode !== "horizontal" && mode !== "vertical") throw new RangeError("mode must be horizontal or vertical");
+      if (p["points"] !== undefined) {
+        const pts = p["points"];
+        if (!Array.isArray(pts) || pts.length !== 2) throw new RangeError("points must be [a, b]");
+        const a = pointRef(m, pts[0], "points[0]"), b = pointRef(m, pts[1], "points[1]");
+        const d = sub(pointById(m, b).pos, pointById(m, a).pos);
+        const horizontal = mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1]);
+        return constrain(m, created, horizontal ? { kind: "horizontal_points", a, b } : { kind: "vertical_points", a, b }, [{ point: a }], { point: b });
+      }
+      const l = curveRef(m, p["line"], "line");
+      const [a, b] = lineEnds(m, curveById(m, l));
+      const d = sub(b, a);
+      const horizontal = mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1]);
+      return constrain(m, created, { kind: horizontal ? "horizontal" : "vertical", curve: l }, null, null);
+    }
+    case "sketch.constraint.coincident": {
+      const aRef = str(p["a"], "a"), bRef = str(p["b"], "b");
+      const pa = resolvePoint(m, aRef), pb = resolvePoint(m, bRef);
+      const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
+      // Two lines: their closest endpoints.
+      if (!pa && !pb && ca?.type === "line" && cb?.type === "line") {
+        if (ca.id === cb.id) throw new RangeError("choose two distinct lines");
+        let best: [number, string, string] | null = null;
+        for (const x of [ca.start, ca.end]) for (const y of [cb.start, cb.end]) {
+          const d = dist(pointById(m, x).pos, pointById(m, y).pos);
+          if (!best || d < best[0]) best = [d, x, y];
+        }
+        if (best![1] === best![2]) throw new RangeError("the lines already share an endpoint");
+        return constrain(m, created, { kind: "coincident", a: best![1], b: best![2] }, [{ curve: ca.id }], { curve: cb.id });
+      }
+      if (!pa && ca && pb) return constrain(m, created, { kind: "point_on_curve", point: pb, curve: ca.id }, [{ curve: ca.id }], { point: pb });
+      if (!pa) throw new RangeError(`unknown sketch point ${aRef}`);
+      if (pb) {
+        if (pa === pb) throw new RangeError("choose two distinct points");
+        const existing = m.constraints.find((c) => c.kind.kind === "coincident" && ((c.kind.a === pa && c.kind.b === pb) || (c.kind.a === pb && c.kind.b === pa)));
+        if (existing) throw new RangeError(`${pa} and ${pb} are already coincident (${existing.id})`);
+        return constrain(m, created, { kind: "coincident", a: pa, b: pb }, [{ point: pa }], { point: pb });
+      }
+      if (!cb) throw new RangeError(`unknown entity ${bRef}`);
+      return constrain(m, created, { kind: "point_on_curve", point: pa, curve: cb.id }, [{ point: pa }], { curve: cb.id });
+    }
+    case "sketch.constraint.tangent":
+    case "sketch.constraint.equal":
+    case "sketch.constraint.parallel":
+    case "sketch.constraint.perpendicular":
+    case "sketch.constraint.concentric":
+    case "sketch.constraint.collinear": {
+      const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
+      const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
+      return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
+    }
+    case "sketch.constraint.midpoint": {
+      const point = pointRef(m, p["point"], "point"), line = curveRef(m, p["line"], "line");
+      return constrain(m, created, { kind: "midpoint", point, curve: line }, [{ point }], { curve: line });
+    }
+    case "sketch.constraint.fix": {
+      const refs: string[] = [];
+      if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
+      if (p["entities"] !== undefined) {
+        if (!Array.isArray(p["entities"])) throw new RangeError("entities must be a list of ids");
+        refs.push(...p["entities"].map((e, i) => str(e, `entities[${i}]`)));
+      }
+      if (!refs.length) throw new RangeError("entity or entities must name sketch points or curves");
+      // A curve is fixed by fixing its points (upstream fixes the curve, which also holds its radius).
+      const pts = new Set<string>();
+      for (const r of refs) {
+        const pid = resolvePoint(m, r);
+        if (pid) pts.add(pid);
+        else for (const q of curvePoints(curveById(m, r))) pts.add(q);
+      }
+      pts.delete("origin");
+      const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
+      const fix = typeof p["fixed"] === "boolean" ? p["fixed"] : ![...pts].every(has);
+      for (const q of pts) {
+        if (fix && !has(q)) addConstraint(m, { kind: "fix", point: q, at: pointById(m, q).pos });
+        if (!fix) m.constraints = m.constraints.filter((c) => !(c.kind.kind === "fix" && c.kind.point === q));
+      }
+      return { created: created(), strict: fix };
+    }
+    case "sketch.dimension":
+      return dimension(m, p, created);
+    case "sketch.draw.dimensioned": {
+      drawDimensioned(m, p, solve);
+      return { created: created(), strict: false };
+    }
+    case "sketch.construction": {
+      const ids = p["curves"];
+      if (!Array.isArray(ids) || !ids.length) throw new RangeError("curves must list curve ids");
+      const cs = ids.map((id, i) => curveById(m, str(id, `curves[${i}]`)));
+      const to = typeof p["value"] === "boolean" ? p["value"] : !cs.every((c) => c.construction);
+      for (const c of cs) c.construction = to;
+      return { created: created(), strict: false };
+    }
+    case "sketch.delete": {
+      const ids = p["entities"];
+      if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
+      deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      return { created: created(), strict: false };
+    }
+  }
+}
+
+/** A clockwise arc from `start` to `end`: stored counter-clockwise from `end` to `start`, reversed, with its own
+ *  points still named `<id>.start` (where it starts) and `<id>.end`. */
+function addArcReversed(m: SketchModel, c: PointArg, start: PointArg, end: PointArg) {
+  const id = fresh(m, "a");
+  const s = start.ref ?? addPoint(m, start.pos, `${id}.start`).id;
+  const e = addPoint(m, end.pos, `${id}.end`).id;
+  return addArc(m, c, { pos: end.pos, ref: e }, { pos: start.pos, ref: s }, true, id);
+}
+
+/** The creators `sketch.draw.dimensioned` takes, and the dimension roles each offers (upstream sketch_dimensioned.rs). */
+export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
+  "sketch.line": ["length", "angle"],
+  "sketch.rectangle.two_point": ["width", "height"],
+  "sketch.circle.center": ["radius", "diameter"],
+  "sketch.arc.center_point": ["radius", "sweep"],
+};
+
+/**
+ * Upstream `sketch.draw.dimensioned`: a shape and the values typed while drawing it, as one step. Each typed value
+ * becomes a driving dimension; one the sketch already determines (a rectangle drawn onto another's side) is placed
+ * driven instead of refused. A typed sweep places the arc's end (the sweep dimension itself is not ported).
+ */
+function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): void {
+  const create = p["command"];
+  const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
+  if (!roles || !isSketchEdit(create as string)) throw new RangeError("command must be sketch.line, sketch.rectangle.two_point, sketch.circle.center or sketch.arc.center_point");
+  const params = p["params"], dims = p["dimensions"];
+  if (params === null || typeof params !== "object" || Array.isArray(params)) throw new RangeError("params must be an object");
+  if (dims === null || typeof dims !== "object" || Array.isArray(dims)) throw new RangeError("dimensions must be an object");
+  const entries = Object.entries(dims as Record<string, unknown>);
+  const bad = entries.find(([role]) => !roles.includes(role));
+  if (bad) throw new RangeError(`${create} takes the dimensions ${roles.join(", ")}, not ${bad[0]}`);
+  if ("radius" in dims && "diameter" in dims) throw new RangeError("choose radius or diameter, not both");
+  const inner: Record<string, unknown> = { ...(params as Record<string, unknown>) };
+  for (const [role, v] of entries) {
+    if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e9) throw new RangeError(`the ${role} dimension must be a number`);
+    if (role !== "angle" && role !== "sweep" && !(v > 1e-9)) throw new RangeError(`the ${role} dimension must be positive`);
+    if (role === "sweep") {
+      if (!(Math.abs(v) > 1e-9 && Math.abs(v) < 360)) throw new RangeError("sweep must be nonzero and less than a full turn");
+      inner["sweep"] = v;
+      delete inner["end"];
+    }
+  }
+  if (create === "sketch.line") {
+    if (inner["closed"] === true || !Array.isArray(inner["points"]) || inner["points"].length !== 2) throw new RangeError("dimensioned line creation needs exactly two points");
+    if ("angle" in dims) inner["infer"] = false;
+  }
+  const curves = applySketchEdit(create as SketchEditCommand, inner, m).created.curves;
+  const curve = (i: number) => {
+    const c = curves[i];
+    if (!c) throw new RangeError("the creator did not return the expected curve");
+    return c;
+  };
+  let dof = solve?.(m).dof ?? Infinity;
+  for (const [role, value] of entries) {
+    if (role === "sweep") continue;
+    const [entities, type] =
+      create === "sketch.line" ? [[curve(0)], role]
+      : create === "sketch.rectangle.two_point" ? [[curve(role === "height" ? 1 : 0)], "length"]
+      : [[curve(0)], role];
+    const before = structuredClone(m);
+    dimension(m, { entities, type, value }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
+    const r = solve?.(m);
+    if (r && (r.status !== "ok" || r.dof >= dof)) {
+      // Already determined (or in conflict): a driven reference instead.
+      Object.assign(m, before);
+      dimension(m, { entities, type, driven: true }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
+    } else if (r) dof = r.dof;
+  }
+}
+
+type Ent = { point: string } | { curve: string };
+
+function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii: string[] } {
+  const points: string[] = [], radii: string[] = [];
+  for (const e of ents) {
+    if ("point" in e) points.push(e.point);
+    else {
+      const c = curveById(m, e.curve);
+      points.push(...curvePoints(c));
+      if (c.type === "circle") radii.push(c.id);
+    }
+  }
+  return { points, radii };
+}
+
+function constrain(m: SketchModel, created: () => Created, kind: ConstraintKind, first: Ent[] | null, second: Ent | null): SketchEdit {
+  const c = addConstraint(m, kind);
+  return {
+    created: created(),
+    strict: true,
+    constraint: c.id,
+    ...(first && second ? { holdFirst: holdOf(m, first), holdSecond: holdOf(m, [second]) } : {}),
+  };
+}
+
+/** Upstream infer_at_start: tangent to an arc, or perpendicular to a line, that the new line starts from exactly so
+ *  (parallel continuations are left alone; a perpendicular between two axis-aligned lines would be redundant). */
+function inferAtStart(m: SketchModel, lineId: string, axis: boolean): ConstraintKind | null {
+  const l = curveById(m, lineId);
+  if (l.type !== "line") return null;
+  const [pa, pb] = lineEnds(m, l);
+  const len = dist(pa, pb);
+  const u: Vec2 = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
+  for (const o of m.curves) {
+    if (o.id === lineId || !curvePoints(o).includes(l.start) || (o.type !== "line" && o.center === l.start)) continue;
+    if (o.type === "arc") {
+      const c = centerOf(m, o), rl = dist(pa, c);
+      if (rl > 0 && Math.abs(((pa[0] - c[0]) * u[0] + (pa[1] - c[1]) * u[1]) / rl) < 1e-9) return { kind: "tangent", a: o.id, b: lineId };
+    } else if (o.type === "line") {
+      const [oa, ob] = lineEnds(m, o), ol = dist(oa, ob);
+      const v: Vec2 = [(ob[0] - oa[0]) / ol, (ob[1] - oa[1]) / ol];
+      const oAxis = Math.abs(v[0]) < 1e-9 || Math.abs(v[1]) < 1e-9;
+      if (Math.abs(u[0] * v[0] + u[1] * v[1]) < 1e-9 && !(axis && oAxis)) return { kind: "perpendicular", a: o.id, b: lineId };
+    }
+  }
+  return null;
+}
+
+/** Upstream `dimension`: one or two entities, the type inferred from them (and from `text_at` for two points or a
+ *  slanted line), the value in mm (degrees for an angle; default: what the geometry measures now). */
+function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
+  const ents = p["entities"];
+  if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
+  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const textAt = p["text_at"] === undefined ? undefined : vec2(p["text_at"], "text_at");
+  const ent = (v: unknown, i: number): Ent => {
+    const r = str(v, `entities[${i}]`);
+    if (m.curves.some((c) => c.id === r)) return { curve: r };
+    const q = resolvePoint(m, r);
+    if (q) return { point: q };
+    throw new RangeError(`unknown sketch entity ${r}`);
+  };
+  const e0 = ent(ents[0], 0), e1 = ents.length > 1 ? ent(ents[1], 1) : null;
+  let k: DimensionKind;
+  let alt: DimensionKind | null = null; // the other reading of an angle between two lines
+  if (!e1 && "curve" in e0) {
+    const c = curveById(m, e0.curve);
+    if (c.type === "line" && ty === "angle") {
+      const [a, b] = lineEnds(m, c);
+      k = { kind: "line_angle", curve: c.id, value: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    } else if (c.type === "line") {
+      const [a, b] = lineEnds(m, c);
+      const o = autoOrientation(ty, a, b, textAt);
+      k = o === "horizontal" ? { kind: "distance_x", a: c.start, b: c.end, value: Math.abs(b[0] - a[0]) }
+        : o === "vertical" ? { kind: "distance_y", a: c.start, b: c.end, value: Math.abs(b[1] - a[1]) }
+        : { kind: "length", curve: c.id, value: dist(a, b) };
+    } else {
+      const r = radiusOf(m, c);
+      const diameter = ty === "diameter" || (ty !== "radius" && c.type === "circle");
+      k = diameter ? { kind: "diameter", curve: c.id, value: 2 * r } : { kind: "radius", curve: c.id, value: r };
+    }
+  } else if (e1 && "point" in e0 && "point" in e1) {
+    const a = pointById(m, e0.point).pos, b = pointById(m, e1.point).pos;
+    const o = autoOrientation(ty, a, b, textAt);
+    k = o === "horizontal" ? { kind: "distance_x", a: e0.point, b: e1.point, value: Math.abs(b[0] - a[0]) }
+      : o === "vertical" ? { kind: "distance_y", a: e0.point, b: e1.point, value: Math.abs(b[1] - a[1]) }
+      : { kind: "distance", a: e0.point, b: e1.point, value: dist(a, b) };
+  } else if (e1 && (("point" in e0 && "curve" in e1) || ("curve" in e0 && "point" in e1))) {
+    const q = "point" in e0 ? e0.point : (e1 as { point: string }).point;
+    const l = curveById(m, "curve" in e0 ? e0.curve : (e1 as { curve: string }).curve);
+    if (l.type !== "line") throw new RangeError("a point dimensions to a line (dimension a circle's centre point for its distance)");
+    const [a, b] = lineEnds(m, l), pq = pointById(m, q).pos;
+    const len = dist(a, b);
+    k = { kind: "point_line_distance", point: q, curve: l.id, value: Math.abs(((b[0] - a[0]) * (pq[1] - a[1]) - (b[1] - a[1]) * (pq[0] - a[0])) / len) };
+  } else if (e1 && "curve" in e0 && "curve" in e1) {
+    const ca = curveById(m, e0.curve), cb = curveById(m, e1.curve);
+    if (ca.type !== "line" || cb.type !== "line") throw new RangeError("cannot dimension that combination of entities (line-to-circle distances are not ported)");
+    const [a0, a1] = lineEnds(m, ca), [b0, b1] = lineEnds(m, cb);
+    const da = sub(a1, a0), db = sub(b1, b0);
+    const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
+    if (Math.abs(cross) < 1e-9 * Math.hypot(...da) * Math.hypot(...db) && ty !== "angle") {
+      // Parallel lines: the distance between them.
+      const la = Math.hypot(...da);
+      k = { kind: "point_line_distance", point: cb.start, curve: ca.id, value: Math.abs((da[0] * (b0[1] - a0[1]) - da[1] * (b0[0] - a0[0])) / la) };
+    } else {
+      let ang = Math.atan2(cross, dot);
+      let [ka, kb] = [ca.id, cb.id];
+      if (ang < 0) (ang = -ang), ([ka, kb] = [kb, ka]);
+      // Two lines make two angles, θ and 180° − θ: the acute one unless the value asks for the other.
+      const direct: DimensionKind = { kind: "angle", a: ka, b: kb, value: ang };
+      const supplement: DimensionKind = { kind: "angle", a: kb, b: ka, value: Math.PI - ang, flip: true };
+      [k, alt] = ang <= Math.PI / 2 ? [direct, supplement] : [supplement, direct];
+    }
+  } else {
+    throw new RangeError("cannot dimension that combination of entities");
+  }
+  const angle = k.kind === "angle" || k.kind === "line_angle";
+  let value = k.value;
+  if (p["value"] !== undefined) {
+    const v = p["value"];
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+    value = angle ? (v * Math.PI) / 180 : v;
+    if (alt && Math.abs(value - alt.value) < Math.abs(value - k.value)) k = alt;
+  }
+  if (p["driven"] === true) {
+    const c = addConstraint(m, k, true, textAt);
+    return { created: created(), strict: false, constraint: c.id };
+  }
+  let scaled: number | undefined;
+  // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
+  if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {
+    const factor = value / k.value;
+    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor) : null;
+    if (big) {
+      m.points = big.points;
+      m.curves = big.curves;
+      scaled = factor;
+    }
+  }
+  const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
+  return {
+    created: created(),
+    strict: true,
+    constraint: c.id,
+    ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
+    ...(scaled !== undefined ? { scaled } : {}),
+  };
+}
+
+/** Upstream auto_orientation: with `auto`, text placed past the two points' perpendiculars measures the horizontal
+ *  distance above or below them and the vertical one beside them; otherwise (or when they line up with an axis) the
+ *  distance between them. */
+function autoOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 | undefined): string {
+  if (ty !== "auto" || !textAt) return ty === "horizontal" || ty === "vertical" ? ty : "distance";
+  const d = sub(b, a), len = Math.hypot(d[0], d[1]);
+  const along = ((textAt[0] - a[0]) * d[0] + (textAt[1] - a[1]) * d[1]) / len;
+  const between = (v: number, p: number, q: number) => Math.min(p, q) <= v && v <= Math.max(p, q);
+  if (Math.abs(d[0]) <= 1e-9 * len || Math.abs(d[1]) <= 1e-9 * len || !Number.isFinite(along) || (along >= 0 && along <= len)) return "distance";
+  if (between(textAt[0], a[0], b[0])) return "horizontal";
+  if (between(textAt[1], a[1], b[1])) return "vertical";
+  return "distance";
+}
+
+/** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them
+ *  go too) and constraints; constraints that name anything removed go with it. The origin stays. */
+export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
+  const curves = new Set<string>(), points = new Set<string>(), cons = new Set<string>();
+  for (const id of ids) {
+    if (m.curves.some((c) => c.id === id)) curves.add(id);
+    else if (id === "origin") throw new RangeError("the sketch origin cannot be deleted");
+    else if (m.points.some((q) => q.id === id)) points.add(id);
+    else if (m.constraints.some((c) => c.id === id)) cons.add(id);
+    else throw new RangeError(`unknown sketch entity ${id}`);
+  }
+  for (const c of m.curves) if (curvePoints(c).some((q) => points.has(q))) curves.add(c.id);
+  const owned = m.curves.filter((c) => curves.has(c.id)).flatMap(curvePoints);
+  m.curves = m.curves.filter((c) => !curves.has(c.id));
+  const used = new Set(m.curves.flatMap(curvePoints));
+  for (const q of owned) if (q !== "origin" && !used.has(q)) points.add(q);
+  m.points = m.points.filter((q) => !points.has(q.id));
+  m.constraints = m.constraints.filter((c) => {
+    if (cons.has(c.id)) return false;
+    const r = constraintRefs(c.kind);
+    return !r.points.some((q) => points.has(q)) && !r.curves.some((x) => curves.has(x));
+  });
+}
+
+/** A point argument (upstream parg plus snap_points' string forms). */
+function pointArg(m: SketchModel, v: unknown, what = "point"): PointArg {
+  if (Array.isArray(v)) return { pos: vec2(v, what) };
+  if (typeof v !== "string") throw new RangeError(`${what} must be [x, y], a point id like "l1.end", "mid:<line>" or "on:<curve>:x,y"`);
+  if (v.startsWith("mid:")) {
+    const l = curveById(m, v.slice(4));
+    if (l.type !== "line") throw new RangeError(`${l.id} is not a line`);
+    const [a, b] = lineEnds(m, l);
+    const q = addPoint(m, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    addConstraint(m, { kind: "midpoint", point: q.id, curve: l.id });
+    return { pos: q.pos, ref: q.id };
+  }
+  if (v.startsWith("on:")) {
+    const rest = v.slice(3), colon = rest.lastIndexOf(":");
+    const c = curveById(m, rest.slice(0, colon));
+    const xy = rest.slice(colon + 1).split(",").map(Number);
+    if (colon < 0 || xy.length !== 2 || !xy.every(Number.isFinite)) throw new RangeError(`${what} must be "on:<curve>:x,y"`);
+    const q = addPoint(m, projectOnCurve(m, c, [xy[0]!, xy[1]!]));
+    addConstraint(m, { kind: "point_on_curve", point: q.id, curve: c.id });
+    return { pos: q.pos, ref: q.id };
+  }
+  const id = resolvePoint(m, v);
+  if (!id) throw new RangeError(`unknown sketch point ${v}`);
+  return { pos: pointById(m, id).pos, ref: id };
+}
+
+function pointRef(m: SketchModel, v: unknown, what: string): string {
+  const r = str(v, what);
+  const id = resolvePoint(m, r);
+  if (!id) throw new RangeError(`unknown sketch point ${r}`);
+  return id;
+}
+
+function curveRef(m: SketchModel, v: unknown, what: string): string {
+  const r = str(v, what);
+  return curveById(m, r).id;
+}
+
+function radiusArg(p: Record<string, unknown>): number {
+  const r = typeof p["radius"] === "number" ? p["radius"] : typeof p["diameter"] === "number" ? p["diameter"] / 2 : NaN;
+  if (p["radius"] === undefined && p["diameter"] === undefined) throw new RangeError("needs radius or diameter");
+  if (!(r > 1e-9) || !Number.isFinite(r)) throw new RangeError("radius must be positive");
+  return r;
+}
+
+function vec2(v: unknown, what: string): Vec2 {
+  if (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x))) return [v[0], v[1]];
+  throw new RangeError(`${what} must be [x, y]`);
+}
+
+function str(v: unknown, what: string): string {
+  if (typeof v !== "string" || !v) throw new RangeError(`${what} must be an id`);
+  return v;
+}
+
+function sub(a: Vec2, b: Vec2): Vec2 {
+  return [a[0] - b[0], a[1] - b[1]];
+}

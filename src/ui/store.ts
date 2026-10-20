@@ -21,7 +21,11 @@ export type Sel =
   | { readonly kind: "edge"; readonly body: string; readonly index: number }
   | { readonly kind: "feature"; readonly step: string }
   | { readonly kind: "plane"; readonly name: PlaneName }
-  | { readonly kind: "sketch"; readonly step: string };
+  | { readonly kind: "sketch"; readonly step: string }
+  /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
+  | { readonly kind: "skpoint"; readonly id: string }
+  | { readonly kind: "skcurve"; readonly id: string }
+  | { readonly kind: "skcons"; readonly id: string };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -41,16 +45,13 @@ export type Dialog =
       readonly distance: string;
       readonly direction: "one" | "symmetric";
       readonly reverse: boolean;
+      /** Picked profiles, each named by the curves of its outer loop (the `{curves}` pick the command takes). */
+      readonly profiles: readonly (readonly string[])[];
       /** The extrude step being edited (timeline double-click), else a new extrude. */
       readonly editing?: string;
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] };
-
-export interface RectTool {
-  readonly kind: "rectangle";
-  readonly first: readonly [number, number] | null;
-}
 
 export interface Status {
   readonly text: string;
@@ -69,7 +70,8 @@ export interface AppState {
   readonly tab: "SOLID" | "SKETCH";
   readonly selection: readonly Sel[];
   readonly hover: Sel | null;
-  readonly tool: RectTool | null;
+  /** The sketch tool's command id (sketch/tools.ts holds its state). */
+  readonly tool: string | null;
   readonly dialog: Dialog | null;
   readonly dialogError: string | null;
   readonly status: Status | null;
@@ -87,10 +89,12 @@ export interface AppState {
   connect(transport: Transport): Promise<void>;
   mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
   requestPreview(call: OpCall | null): void;
+  /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
+  dryRun(call: OpCall): Promise<Response | null>;
   setTheme(t: ThemeName): void;
   select(sel: Sel | null, mode?: "replace" | "toggle"): void;
   setHover(sel: Sel | null): void;
-  setTool(tool: RectTool | null): void;
+  setTool(tool: string | null): void;
   openDialog(d: Dialog | null): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
@@ -126,13 +130,18 @@ export const useStore = create<AppState>()((set, get) => {
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
     const steps = new Set(snap.state.steps.map((s) => s.stepId));
+    const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
+    const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
     set((s) => ({
       snapshot: snap,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
       selection: s.selection.filter((x) =>
-        x.kind === "body" || x.kind === "face" || x.kind === "edge" ? bodies.has(x.body) : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step) : true,
+        x.kind === "body" || x.kind === "face" || x.kind === "edge" ? bodies.has(x.body)
+        : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
+        : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
+        : true,
       ),
     }));
   };
@@ -209,7 +218,7 @@ export const useStore = create<AppState>()((set, get) => {
       set({ busy: false });
       if (r.kind !== "mutated") throw new Error(`unexpected runtime answer ${r.kind}`);
       adopt(r.snapshot);
-      const id = call.op === "execute" ? call.id : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
+      const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
       if (r.ok) {
         const ev = r.result.evaluation;
@@ -219,6 +228,11 @@ export const useStore = create<AppState>()((set, get) => {
       }
       get().say(`${name}: ${r.error.what}`, true);
       return { ok: false, error: r.error };
+    },
+
+    async dryRun(call) {
+      if (!client) return null;
+      return client.request({ kind: "preview", call });
     },
 
     requestPreview(call) {

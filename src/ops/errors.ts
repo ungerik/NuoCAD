@@ -127,6 +127,18 @@ export function evaluationFailed(stepId: string, command: string, detail: string
   };
 }
 
+/** A sketch edit the open sketch cannot take (an unknown point, a zero-length line, a constraint that over-constrains
+ *  the sketch): refused before it lands, with the evaluator's reason. */
+export function sketchRefused(id: string, reason: string): ErrorBase {
+  return {
+    code: "BadParams",
+    what: `${id}: ${clip(reason)}`,
+    recovery: "change the request (get_state lists the sketch's entities); nothing was changed",
+    sideEffects: "none",
+    context: { id, reason: clip(reason) },
+  };
+}
+
 /** A defect, not a refusal: whether the call landed is unknown, so the caller reconciles before retrying. */
 export function internal(detail: string): ErrorBase {
   const traceId = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

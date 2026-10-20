@@ -4,6 +4,7 @@
 
 import type { Snapshot } from "../runtime/protocol";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { endTool, preselectionCall, startTool, TOOLS } from "./sketch/tools";
 import { useStore, type EdgePick } from "./store";
 import { camera, DEFAULT_CAMERA, type OrbitCamera } from "./viewport/camera";
 
@@ -19,6 +20,12 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
+/** The profiles an extrude starts with: the sketch's only profile, else none until picked (dialogs.rs default_profiles). */
+export function defaultProfiles(snap: Snapshot, sketch: string | null): string[][] {
+  const sk = snap.sketches.find((k) => k.stepId === sketch);
+  return sk && sk.profiles.length === 1 ? [[...sk.profiles[0]!.curves]] : [];
+}
+
 /** Why a command cannot start now, or null when it can. */
 export function disabledReason(id: string): string | null {
   const s = useStore.getState();
@@ -26,9 +33,10 @@ export function disabledReason(id: string): string | null {
   if (!IMPLEMENTED.has(id)) return NOT_PORTED;
   if (!state) return "the CAD runtime is starting";
   const sketching = state.activeSketch !== null;
+  if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
   switch (id) {
-    case "sketch.rectangle.two_point":
-      return null; // outside a sketch it starts Create Sketch first
+    case "sketch.construction":
+      return sketching ? null : "no sketch is being edited";
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
     case "solid.fillet":
@@ -51,19 +59,34 @@ export async function start(id: string): Promise<void> {
   }
   const state = s.snapshot!.state;
   const sketching = state.activeSketch !== null;
+  if (Object.hasOwn(TOOLS, id)) {
+    if (!sketching) {
+      toolAfterSketch = id;
+      s.openDialog({ kind: "createSketch" });
+      return;
+    }
+    if (s.dialog) s.openDialog(null);
+    // A complete preselection applies at once (tools.rs constraint_preselection).
+    const pre = preselectionCall(id, s.selection);
+    if (pre) {
+      s.select(null);
+      await s.mutate(pre, `${label(id)} on the selection`);
+      return;
+    }
+    startTool(id);
+    return;
+  }
   switch (id) {
+    case "sketch.construction": {
+      // With curves selected they switch; with nothing selected there is no drawing mode to toggle yet.
+      const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
+      if (!curves.length) return s.say("Normal/Construction: select sketch curves first (the construction drawing mode is not ported yet)", true);
+      await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
+      return;
+    }
     case "sketch.create":
       if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
       s.openDialog({ kind: "createSketch" });
-      return;
-    case "sketch.rectangle.two_point":
-      if (!sketching) {
-        toolAfterSketch = id;
-        s.openDialog({ kind: "createSketch" });
-        return;
-      }
-      if (s.dialog) s.openDialog(null);
-      s.setTool({ kind: "rectangle", first: null });
       return;
     case "sketch.finish":
       await finishSketch();
@@ -71,7 +94,8 @@ export async function start(id: string): Promise<void> {
     case "solid.extrude": {
       if (sketching) await finishSketch();
       const snap = useStore.getState().snapshot!;
-      s.openDialog({ kind: "extrude", sketch: defaultProfileSketch(snap), distance: "10 mm", direction: "one", reverse: false });
+      const sketch = defaultProfileSketch(snap);
+      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
       return;
     }
     case "solid.fillet": {
@@ -116,13 +140,13 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
   if (!r.ok) return;
   s.openDialog(null);
   s.requestLookAtSketch();
-  if (toolAfterSketch === "sketch.rectangle.two_point") s.setTool({ kind: "rectangle", first: null });
+  if (toolAfterSketch) startTool(toolAfterSketch);
   toolAfterSketch = null;
 }
 
 export async function finishSketch(): Promise<void> {
   const s = useStore.getState();
-  s.setTool(null);
+  endTool();
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
   if (r.ok) {
     camera.animateTo(preSketchCamera ?? { ...DEFAULT_CAMERA, distance: camera.get().distance, target: camera.get().target });

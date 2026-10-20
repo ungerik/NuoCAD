@@ -212,8 +212,16 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 - 2026-10-20, `solid.extrude`: with `extent: "symmetric"`, `distance` is the total thickness. The pilot read
   it per side before, so a log written earlier builds half as thick on replay; double the distance of
   those steps. Upstream's `legacy_per_side` is not offered.
+- 2026-10-20, sketches (the sketch tools unit, aligning with upstream): constraint and dimension ids are `k1`…
+  (they were `c1`…, which upstream gives circles); every sketch has the fixed point `origin`, and a point a
+  command places exactly on an existing one is tied to it (`connect: true`), so a rectangle drawn from the
+  origin now creates five constraints; a sketch edit that does not apply is refused (`BadParams`, nothing
+  lands) instead of landing as a failed step; geometry steps report the sketch's solve
+  (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles` picked)
+  where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (160 of 167), the cap-role
+Draft until their units are ported: every `paramsSchema: null` entry (160 of 167; the sketch vocabulary
+ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
 `to`/`through_all` extents.

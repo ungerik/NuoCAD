@@ -1,8 +1,26 @@
-// Sketch-point snapping, ported from ui-egui viewport.rs:2281-2308 and sketch_tools.rs:316-417 (the parts the ported
-// tools use): an existing point within 8 px, then — unless Ctrl/Cmd or Alt suppresses snapping — a line midpoint
-// within 7 px (Shift: midpoints only, capture × 1.5), then the grid at minor/10.
+// Sketch-point snapping, ported from ui-egui viewport.rs:2281-2308 (sketch_point_at) and sketch_tools.rs:316-417
+// (refine_snap): an existing point within 8 px (+2 on the open sketch); unless Ctrl/Cmd or Alt suppresses snapping,
+// a line midpoint within 7 px (Shift: midpoints only, capture × 1.5), a point on a curve within 5.6 px, horizontal
+// or vertical alignment with the tool's previous point, then the grid at minor/10. A snapped point carries the id the
+// drawing command takes: the point's id, "mid:<line>" or "on:<curve>:x,y".
 
-export type P2 = readonly [number, number];
+import type { SketchCurve } from "../../sketch/model";
+import type { P2 } from "./geom";
+
+export type { P2 };
+
+export interface SnapCurve {
+  readonly id: string;
+  readonly type: SketchCurve["type"];
+  /** A line's ends. */
+  readonly a?: P2;
+  readonly b?: P2;
+  /** A circle's or an arc's centre and radius; an arc's counter-clockwise span. */
+  readonly center?: P2;
+  readonly r?: number;
+  readonly a0?: number;
+  readonly a1?: number;
+}
 
 export interface SnapInput {
   /** Cursor on the sketch plane, sketch coordinates. */
@@ -10,7 +28,11 @@ export interface SnapInput {
   /** mm per screen pixel. */
   readonly px: number;
   readonly points: readonly { readonly id: string; readonly pos: P2 }[];
-  readonly lines: readonly { readonly id: string; readonly a: P2; readonly b: P2 }[];
+  /** Lines (for midpoints and on-curve) as `lines`, or every curve as `curves`. */
+  readonly lines?: readonly { readonly id: string; readonly a: P2; readonly b: P2 }[];
+  readonly curves?: readonly SnapCurve[];
+  /** The tool's previous point: the cursor aligns with it horizontally or vertically. */
+  readonly prev?: P2 | null;
   /** Grid minor step (mm). */
   readonly minor: number;
   readonly snapOn: boolean;
@@ -22,13 +44,19 @@ export interface SnapInput {
 
 export interface Snapped {
   readonly pos: P2;
-  /** The snapped feature's label as the glyph shows it ("Pt", "Mid"), or null for grid and free points. */
+  /** The snapped feature's label as the glyph shows it ("Pt", "Mid", "On", "H", "V"), or null for grid and free points. */
   readonly label: string | null;
   readonly pointId?: string;
+  /** What the drawing command takes for this point instead of [x, y]: a point id, "mid:<line>", "on:<curve>:x,y". */
+  readonly ref?: string;
+  /** The inference guide (dashed), for H/V alignment: from the previous point to the cursor. */
+  readonly guide?: readonly [P2, P2];
 }
 
 const POINT_PX = 8;
 const MID_PX = 7;
+const ON_PX = 5.6;
+const ALIGN_PX = 7;
 
 export function snapPoint(s: SnapInput): Snapped {
   const d = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -38,18 +66,63 @@ export function snapPoint(s: SnapInput): Snapped {
       const dist = d(p.pos, s.cursor);
       if (dist <= POINT_PX * s.px && (!best || dist < best.dist)) best = { id: p.id, pos: p.pos, dist };
     }
-    if (best) return { pos: best.pos, label: "Pt", pointId: best.id };
+    if (best) return { pos: best.pos, label: "Pt", pointId: best.id, ...(s.curves ? { ref: best.id } : {}) };
   }
   if (s.suppress) return { pos: s.cursor, label: null };
+  const lines = s.lines ?? (s.curves ?? []).flatMap((c) => (c.type === "line" && c.a && c.b ? [{ id: c.id, a: c.a, b: c.b }] : []));
   const midTol = MID_PX * s.px * (s.midpointsOnly ? 1.5 : 1);
-  for (const l of s.lines) {
+  for (const l of lines) {
     const mid: P2 = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2];
-    if (d(mid, s.cursor) <= midTol) return { pos: mid, label: "Mid" };
+    if (d(mid, s.cursor) <= midTol) return { pos: mid, label: "Mid", ...(s.curves ? { ref: `mid:${l.id}` } : {}) };
+  }
+  if (s.midpointsOnly) return { pos: s.cursor, label: null };
+  if (s.curves) {
+    let best: { id: string; pos: P2; dist: number } | null = null;
+    for (const c of s.curves) {
+      const q = nearestOn(c, s.cursor);
+      if (!q) continue;
+      const dist = d(q, s.cursor);
+      if (dist <= ON_PX * s.px && (!best || dist < best.dist)) best = { id: c.id, pos: q, dist };
+    }
+    if (best) return { pos: best.pos, label: "On", ref: `on:${best.id}:${best.pos[0]},${best.pos[1]}` };
+  }
+  const grid = (v: number) => {
+    // Divide by the inverse step: 33 / 10 is exactly 3.3, while 33 × 0.1 is not, and snapped values land in the log.
+    const inv = 10 / s.minor;
+    return s.snapOn ? Math.round(v * inv) / inv : v;
+  };
+  if (s.prev) {
+    const tol = ALIGN_PX * s.px;
+    const dx = s.cursor[0] - s.prev[0], dy = s.cursor[1] - s.prev[1];
+    if (Math.abs(dy) < tol && Math.abs(dx) > tol) {
+      const pos: P2 = [grid(s.cursor[0]), s.prev[1]];
+      return { pos, label: "H", guide: [s.prev, pos] };
+    }
+    if (Math.abs(dx) < tol && Math.abs(dy) > tol) {
+      const pos: P2 = [s.prev[0], grid(s.cursor[1])];
+      return { pos, label: "V", guide: [s.prev, pos] };
+    }
   }
   if (!s.snapOn) return { pos: s.cursor, label: null };
-  // Divide by the inverse step: 33 / 10 is exactly 3.3, while 33 × 0.1 is not, and snapped values land in the log.
-  const inv = 10 / s.minor;
-  return { pos: [Math.round(s.cursor[0] * inv) / inv, Math.round(s.cursor[1] * inv) / inv], label: null };
+  return { pos: [grid(s.cursor[0]), grid(s.cursor[1])], label: null };
+}
+
+/** The nearest point of a curve to `q` (an arc's: within its span; null off it). */
+function nearestOn(c: SnapCurve, q: P2): P2 | null {
+  if (c.type === "line" && c.a && c.b) {
+    const dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1], l2 = dx * dx + dy * dy;
+    if (!(l2 > 0)) return null;
+    const t = ((q[0] - c.a[0]) * dx + (q[1] - c.a[1]) * dy) / l2;
+    if (t <= 0 || t >= 1) return null;
+    return [c.a[0] + dx * t, c.a[1] + dy * t];
+  }
+  if (!c.center || c.r === undefined) return null;
+  let t = Math.atan2(q[1] - c.center[1], q[0] - c.center[0]);
+  if (c.type === "arc" && c.a0 !== undefined && c.a1 !== undefined) {
+    while (t < c.a0) t += 2 * Math.PI;
+    if (t > c.a1) return null;
+  }
+  return [c.center[0] + c.r * Math.cos(t), c.center[1] + c.r * Math.sin(t)];
 }
 
 /** A length typed into a value box or dialog field: a number with an optional "mm". Expressions are not ported yet. */
@@ -60,7 +133,25 @@ export function parseLength(text: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
+/** An angle typed into a value box: a number of degrees with an optional "deg" or "°". */
+export function parseAngle(text: string): number | null {
+  const m = /^\s*([-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:e[-+]?\d+)?)\s*(deg|°)?\s*$/i.exec(text);
+  if (!m) return null;
+  const v = Number(m[1]!.replace(",", "."));
+  return Number.isFinite(v) ? v : null;
+}
+
 /** Lengths written by the UI: up to 3 decimals, trailing zeros trimmed, " mm" (canvas.rs:364-368 format_len). */
 export function formatLength(v: number): string {
   return `${Number(v.toFixed(3))} mm`;
+}
+
+/** Lengths a value box writes: bare, in mm (prefs.rs show_mm_bare), so a 66 px box shows the whole number. */
+export function formatBare(v: number): string {
+  return `${Number(v.toFixed(3))}`;
+}
+
+/** Angles written by a value box: one decimal, " deg" (sketch_dims.rs fmt). */
+export function formatAngle(degrees: number): string {
+  return `${degrees.toFixed(1)} deg`;
 }

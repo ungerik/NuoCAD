@@ -14,6 +14,11 @@ import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render
 import { featureList } from "../src/ui/shell/features.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
+import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
+import { arcThrough, pickSketch, profileAt } from "../src/ui/sketch/geom.js";
+import { dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
+import { preselectionCall } from "../src/ui/sketch/tools.js";
+import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, cross, dot, gridStep, HOME, interpolate, lookFrom, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub } from "../src/ui/viewport/camera.js";
 import { kernel, solver } from "./support.js";
 
@@ -48,6 +53,104 @@ describe("sketch snapping", () => {
     expect(parseLength("1 in")).toBeNull();
     expect(formatLength(12.5)).toBe("12.5 mm");
     expect(formatLength(1 / 3)).toBe("0.333 mm");
+  });
+});
+
+describe("sketch tool logic", () => {
+  // Value: protects=refine_snap's later stages: a point on a curve within 5.6 px names "on:<curve>:x,y", a line's
+  // midpoint "mid:<line>", a point its id, and the cursor aligns with the tool's previous point (H/V, with a guide);
+  // fails_when=the order, a tolerance or the id forms change; why_new=the line tool sends these; seam=none.
+  it("snaps onto curves and aligns with the previous point", () => {
+    const curves = [{ id: "c1", type: "circle" as const, center: [0, 0] as const, r: 10 }, { id: "l1", type: "line" as const, a: [20, -5] as const, b: [20, 5] as const }];
+    const base: SnapInput = { cursor: [10.3, 0.2], px: 0.1, points: [], curves, minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
+    const on = snapPoint(base);
+    expect(on.label).toBe("On");
+    expect(on.ref).toMatch(/^on:c1:/);
+    expect(snapPoint({ ...base, cursor: [20.2, 0.3] })).toMatchObject({ label: "Mid", ref: "mid:l1" });
+    expect(snapPoint({ ...base, cursor: [5, 30.4], prev: [-7, 30] })).toEqual({ pos: [5, 30], label: "H", guide: [[-7, 30], [5, 30]] });
+    expect(snapPoint({ ...base, cursor: [-6.6, 40], prev: [-7, 30] })).toMatchObject({ pos: [-7, 40], label: "V" });
+    expect(snapPoint({ ...base, points: [{ id: "p4", pos: [10, 0] }] })).toMatchObject({ label: "Pt", ref: "p4" });
+  });
+
+  // Value: protects=sketch_dims.rs: the boxes per tool and stage, typed values deciding the next point, the 2.5° axis
+  // snap of a line's free end, where the live boxes sit, and what typed values become (roles, mm and degrees);
+  // fails_when=a box, a rule or a role name drifts from upstream; why_new=value boxes generalised from the rectangle;
+  // seam=none; no_claim=expressions (not ported).
+  it("follows sketch_dims.rs for value boxes", () => {
+    expect(boxesFor("sketch.line", 1).map((b) => b.label)).toEqual(["Length", "Angle"]);
+    expect(boxesFor("sketch.arc.center_point", 2).map((b) => b.label)).toEqual(["Sweep"]);
+    expect(boxesFor("sketch.point", 0)).toEqual([]);
+    const locked = (label: DimBox["label"], kind: DimBox["kind"], text: string): DimBox => ({ label, kind, text, locked: true });
+    const e = effective("sketch.line", [[0, 0]], [locked("Length", "length", "10"), locked("Angle", "angle", "90")], [3, 1]);
+    expect(e[0]).toBeCloseTo(0, 9);
+    expect(e[1]).toBeCloseTo(10, 9);
+    expect(effective("sketch.rectangle.two_point", [[0, 0]], [locked("Width", "length", "30 mm")], [-5, 4])).toEqual([-30, 4]);
+    expect(placed("sketch.line", [[0, 0]], [], { pos: [10, 0.3] }).pos).toEqual([10.004498987955369, 0]); // within 2.5°: horizontal
+    expect(placed("sketch.line", [[0, 0]], [], { pos: [10, 0.3], ref: "p2" })).toEqual({ pos: [10, 0.3], ref: "p2" }); // a snapped point stays
+    expect(snapAxis(Math.PI / 2 + 0.01)).toBe(Math.PI / 2);
+    expect(axisAligned([0, 0], [0, 5])).toBe(false);
+    const lv = live("sketch.circle.center", [[0, 0]], [3, 4], 0.1);
+    expect(lv[0]!.value).toBe(10);
+    expect(dimensionsOf([locked("Diameter", "length", "12 mm"), { label: "Angle", kind: "angle", text: "5 deg", locked: false }])).toEqual({ diameter: 12 });
+    expect(validateBoxes([locked("Width", "length", "-2")])).toContain("positive");
+    expect(validateBoxes([locked("Sweep", "angle", "360")])).toContain("Sweep");
+  });
+
+  const sketch: SketchView = {
+    stepId: "s",
+    frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
+    points: [{ id: "origin", pos: [0, 0], fixed: true }, { id: "p1", pos: [10, 0], fixed: false }, { id: "p2", pos: [10, 10], fixed: false }],
+    curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }, { id: "c1", type: "circle", center: "origin", r: 3, construction: false }],
+    constraints: [
+      { id: "k1", kind: { kind: "vertical", curve: "l1" }, driven: false },
+      { id: "k2", kind: { kind: "length", curve: "l1", value: 10 }, driven: false },
+      { id: "k3", kind: { kind: "diameter", curve: "c1", value: 6 }, driven: true },
+    ],
+    closed: false,
+    finished: false,
+    report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" },
+    profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], area: 96 }],
+  };
+  const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
+
+  // Value: protects=viewport.rs pick for sketch entities (points before curves, 8 + 2 px and 6 + 2 px), the profile
+  // under a sketch point (a hole is not its profile), and a three-point arc's sense; fails_when=the order or the
+  // tolerances change; why_new=the sketch tools pick entities; seam=none.
+  it("picks points before curves, profiles without their holes, and arcs through their middle point", () => {
+    expect(pickSketch(sketch, project, 101, -5)).toEqual({ kind: "point", id: "p1" });
+    expect(pickSketch(sketch, project, 106, -50)).toEqual({ kind: "curve", id: "l1" });
+    expect(pickSketch(sketch, project, 120, -50)).toBeNull();
+    expect(pickSketch(sketch, project, 30, 0, { points: false })).toEqual({ kind: "curve", id: "c1" });
+    expect(profileAt(sketch, [3, 3])).toBe(0);
+    expect(profileAt(sketch, [0.5, 0])).toBeNull();
+    const arc = arcThrough([10, 0], [-10, 0], [0, -10])!;
+    expect(Math.min(...arc.map((p) => p[1]))).toBeCloseTo(-10, 6); // through the lower half
+  });
+
+  // Value: protects=dim_view.rs text forms ("12.5", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
+  // its stored position, and glyphs kept clear of each other and of dimension texts; fails_when=formats or the
+  // placement rule drift; why_new=sketch annotations are new; seam=none.
+  it("lays out dimensions and glyphs", () => {
+    expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.5");
+    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6)");
+    expect(dimensionText({ kind: "angle", a: "l1", b: "l2", value: Math.PI / 6 }, false)).toBe("30.0°");
+    const placedAt = { ...sketch, constraints: [{ ...sketch.constraints[1]!, textAt: [14, 5] as const }] };
+    const d = layoutDimensions(placedAt, project, 0.1);
+    expect(d[0]!.at).toEqual({ x: 140, y: -50 });
+    expect(d[0]!.lines.length).toBe(3); // two extension lines and the dimension line
+    const glyphs = layoutGlyphs({ ...sketch, constraints: [sketch.constraints[0]!, { id: "k4", kind: { kind: "vertical", curve: "l1" }, driven: false }] }, project);
+    expect(glyphs).toHaveLength(2);
+    expect(Math.hypot(glyphs[0]!.x - glyphs[1]!.x, glyphs[0]!.y - glyphs[1]!.y)).toBeGreaterThan(15);
+  });
+
+  // Value: protects=tools.rs constraint_preselection: a complete selection applies at once in the command's shape;
+  // anything incomplete or mixed starts the tool instead; fails_when=a partial selection runs; seam=none.
+  it("applies a complete constraint preselection at once", () => {
+    expect(preselectionCall("sketch.constraint.horizontal_vertical", [{ kind: "skcurve", id: "l1" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { line: "l1" } });
+    expect(preselectionCall("sketch.constraint.midpoint", [{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: "p3" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { point: "p3", line: "l1" } });
+    expect(preselectionCall("sketch.constraint.coincident", [{ kind: "skpoint", id: "p1" }])).toBeNull();
+    expect(preselectionCall("sketch.constraint.parallel", [{ kind: "skcurve", id: "l1" }, { kind: "skcurve", id: "l2" }])).toBeNull();
+    expect(preselectionCall("sketch.constraint.fix", [{ kind: "body", id: "B" }])).toBeNull();
   });
 });
 
@@ -143,19 +246,22 @@ describe("icons", () => {
 });
 
 describe("dialog calls", () => {
-  const extrude = { kind: "extrude" as const, sketch: "S1", distance: "10 mm", direction: "one" as const, reverse: false };
+  const extrude = { kind: "extrude" as const, sketch: "S1", profiles: [["l1", "l2", "l3", "l4"]], distance: "10 mm", direction: "one" as const, reverse: false };
+  const profiles = [{ curves: ["l1", "l2", "l3", "l4"] }];
   // Value: protects=the op each dialog state produces (upstream's apply_commands): symmetric and reversed extents, a
-  // negative distance flips the side, an edit amends and clears dropped keys with null, unparsable text is a reason
-  // not a call; fails_when=a field maps to the wrong param; why_new=dialogs are new; seam=none; no_claim=preview.
+  // negative distance flips the side, the picked profiles go as {curves} picks, an edit amends and clears dropped keys
+  // with null, unparsable text or no profile is a reason not a call; fails_when=a field maps to the wrong param;
+  // why_new=dialogs are new; seam=none; no_claim=preview.
   it("builds extrude and fillet calls", () => {
-    expect(extrudeCall(extrude)).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10 } });
-    expect(extrudeCall({ ...extrude, direction: "symmetric" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, extent: "symmetric" } });
-    expect(extrudeCall({ ...extrude, reverse: true })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, direction: "negative" } });
-    expect(extrudeCall({ ...extrude, distance: "-4" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 4, direction: "negative" } });
+    expect(extrudeCall(extrude)).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, profiles } });
+    expect(extrudeCall({ ...extrude, direction: "symmetric" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, extent: "symmetric", profiles } });
+    expect(extrudeCall({ ...extrude, reverse: true })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, direction: "negative", profiles } });
+    expect(extrudeCall({ ...extrude, distance: "-4" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 4, direction: "negative", profiles } });
     expect(extrudeCall({ ...extrude, distance: "0" })).toBe("extrude distance is zero");
     expect(typeof extrudeCall({ ...extrude, distance: "d1*2" })).toBe("string");
-    expect(typeof extrudeCall({ ...extrude, sketch: null })).toBe("string");
-    expect(extrudeCall({ ...extrude, editing: "E1" })).toEqual({ op: "amend", stepId: "E1", params: { distance: 10, extent: null, direction: null } });
+    expect(typeof extrudeCall({ ...extrude, sketch: null, profiles: [] })).toBe("string");
+    expect(extrudeCall({ ...extrude, profiles: [] })).toContain("select a profile");
+    expect(extrudeCall({ ...extrude, editing: "E1" })).toEqual({ op: "amend", stepId: "E1", params: { distance: 10, extent: null, direction: null, profiles } });
     const edge = { body: "Body1", index: 3, ref: { step: "E1", role: "side:l1|side:l2" }, label: "Body1 · edge 4" };
     expect(filletCall({ kind: "fillet", edges: [], radius: "2" })).toBe("select edges first");
     expect(filletCall({ kind: "fillet", edges: [edge], radius: "2 mm" })).toEqual({ op: "solid.fillet", params: { edges: [edge.ref], radius: 2 } });
@@ -174,7 +280,7 @@ describe("timeline features", () => {
     const run = (call: Parameters<CadRuntime["handle"]>[0]) => rt.handle(call);
     const mutate = (c: object, intent: string) => run({ kind: "mutate", mutation: { call: c as never, intent, expectedRevision: rt.ops.getState().revision } });
     mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
-    mutate({ op: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "outline");
+    mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "outline");
     mutate({ op: "sketch.finish", params: {} }, "done");
     let snap = rt.snapshot();
     expect(defaultProfileSketch(snap)).toBe(snap.sketches[0]!.stepId);
