@@ -1,2 +1,5 @@
 .DS_Store
 .context/
+
+# JavaScript
+node_modules/

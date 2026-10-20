@@ -1,0 +1,107 @@
+# TODOS
+
+Deferred items with context. Format per gstack `review/TODOS-format.md`.
+
+## DONE (moved into the plan) — Pilot-port one vertical slice under the porting guide
+
+- **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
+- **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
+
+## P3 — File the solidcraft inconsistencies as upstream issues
+
+- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP. Receipts: `docs/solidcraft-investigation.md` §16.
+- **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
+- **Pros:** Cheap; builds a relationship with upstream.
+- **Cons:** Outward-facing; the owner decides tone and timing.
+- **Context:** Found in the 2026-10-18 investigation (`docs/solidcraft-investigation.md`, section "Inconsistencies").
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** owner approval.
+
+## P3 — Attribution checker
+
+- **What:** A script that fails when a file under `src/` or `spec/` carries an `Adapted from solidcraft` marker (guide §2.2) without a row in `ATTRIBUTION.md`, mirroring solidcraft's `cargo xtask assets`.
+- **Why:** Keeps the MIT notice obligation mechanical once code is ported.
+- **Pros:** Small; prevents silent licence drift.
+- **Cons:** Nothing to check until the first ported file exists.
+- **Context:** Deferred by the 2026-10-18 CEO review (P5: no abstraction before the problem exists). Add it with the pilot slice.
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** the pilot slice.
+
+## P2 — Exposure-policy eval: typed tools vs execute+catalogue
+
+- **What:** Once a runtime exists, run ten oracle recipes under two MCP exposure policies (one tool per method; `execute` + `list_commands` + a scriptable TS SDK) and record completion rate, tool-call count, silent-error rate, latency and model cost per task.
+- **Why:** Both CEO voices (2026-10-18) said the exposure default should be chosen by task success, not by the D12 token count; large tool lists degrade selection.
+- **Pros:** Turns a taste decision into a measured one; the first skills are written against the winning policy.
+- **Cons:** Needs the pilot slice and an MCP server; costs model tokens.
+- **Context:** Plan §7 and §10 (hybrid recommended provisionally); D12 records the token floor. Clients to compare: Claude Code and Codex.
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** pilot slice, MCP server.
+
+## P1 — Port upstream 3b4db52c (move the pin)
+
+- **What:** Run `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft` against `3b4db52c10279251a068cfca5eb7447068bc28e7`, triage the report (guide §13.3), then follow the move-the-pin runbook (§13.4): publish the snapshot, regenerate, reconcile the ported rows, and add a CHANGELOG.md entry naming the new SHA.
+- **Why:** Upstream moved 22 commits past the pin (`f9342aa8`) on 2026-10-19; in-scope areas changed (chamfer, the timeline/MCP API, `eval.rs`).
+- **Pros:** Keeps the port one iteration behind at most; a git-only check found no change in the ported units, so it should be mostly mechanical.
+- **Cons:** The sync builds and runs upstream's CLI (see the sandbox item below).
+- **Context:** Deferred from the foundation PR by decision D13 (2026-10-19) so that PR stays at the commit it was reviewed at.
+- **Effort:** human S / CC S. **Priority:** P1. **Depends on:** the foundation PR merging.
+
+## P1 — Sandbox the upstream build in the weekly sync
+
+- **What:** `scripts/solidcraft-sync.sh` (through `solidcraft-extract.sh`) fetches and builds a new upstream head with `cargo build` and runs the resulting `solidcraft-cli`, with the maintainer's full user rights. Build and run it in a container or sandbox with no network after the fetch, and ask before building a head that is not the pin.
+- **Why:** Upstream (`bherbruck/solidcraft`) is third-party code; `build.rs`, proc-macros and new crates run at build time. The solidcraft-sync skill lets an agent trigger this weekly.
+- **Pros:** Closes the one path where this repo executes code it has not reviewed.
+- **Cons:** Needs a container setup on macOS (or a Linux CI job); slower sync.
+- **Context:** Raised by the /ship adversarial review (2026-10-19, Step 11, Claude subagent finding 8; the owner deferred it as needing judgment). The fetch output lands in `fetch.log` only.
+- **Effort:** human M / CC S. **Priority:** P1. **Depends on:** a decision on where the sync runs (laptop vs CI).
+
+## P2 — One document's WebAssembly trap stops every document
+
+- **What:** The replicad adapter latches on the first `WebAssembly.RuntimeError` and refuses every later build in the process, because the OCCT heap is shared. With several documents (or agents) in one process, one trap stops them all until a restart. Decide between a process (or worker) per document and a supervisor that restarts the kernel worker and replays the logs.
+- **Why:** Containment is right (a corrupt heap must not build), but the blast radius is the whole process.
+- **Pros:** The decision shapes the runtime's process model, so it is cheap to make before the MCP server exists.
+- **Cons:** A worker per document costs ~25 MB of WASM each.
+- **Context:** /ship adversarial review 2026-10-19 (Step 11, item 14). The latch is `src/kernel/replicad.ts` `refuseIfTrapped`; `tests/replicad.test.ts` covers it.
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+
+## P2 — Incremental replay
+
+- **What:** Every mutation folds the whole log and replays the whole path; the memo keeps the kernel calls down, but the walk itself is linear per mutation, so a long session is quadratic. Replay from the first changed step instead (the log knows which step an entry touches).
+- **Why:** An agent that adds hundreds of sketch entities pays for every earlier one on each call.
+- **Pros:** Removes the main CPU growth path the adversarial review found.
+- **Cons:** Needs a dependency index over steps; more state to keep right across undo/redo.
+- **Context:** /ship adversarial review 2026-10-19 (Codex finding 3). The memo bound (`MEMO_LIMIT` in `src/ops/replay.ts`) bounds memory, not the walk.
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+
+## P2 — get_state payload and redo from the log
+
+- **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. Redo comes from an in-memory stack (`PilotCadOps.undone`), so it does not survive reloading a saved log; derive it from the head entries instead.
+- **Why:** MCP payloads are model context; a reloaded document should behave like the one that was saved.
+- **Pros:** Smaller tool results; redo that survives a restart.
+- **Cons:** Changes `get_state`'s shape and the spec.
+- **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
+
+## P2 — Stable sketch entity ids across retracts
+
+- **What:** Sketch entity ids (`p1`, `l1`) are minted again on every replay, so retracting an earlier rectangle renumbers the later ones and a reference held from a reply can land on another entity. Store the minted ids in the op entry at append and replay them.
+- **Why:** The guide (§6) promises ids that are never reused.
+- **Pros:** References from replies stay valid.
+- **Cons:** The log entry grows the ids it minted.
+- **Context:** /ship review pass 2 (D10) and pass 3 red team (raised again). Harmless while the pilot allows one loop per sketch.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the sketch-constraint unit.
+
+## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
+
+- **What:** Fillet results compute their topology eagerly though nothing references a fillet's edges yet; `extrudeTopology` matches every edge against every face's edges (O(faces × edges)); planegcs solves a whole sketch as one system instead of per connected component.
+- **Why:** Each is CPU spent on every new body or solve.
+- **Pros:** Faster replays once bodies get larger than a box.
+- **Cons:** None of them matters at pilot sizes.
+- **Context:** /ship review pass 1 (D6) and pass 2 (D10).
+- **Effort:** human S / CC S each. **Priority:** P3. **Depends on:** fillet roles (lazy topology), the sketch-constraint unit (component split).
+
+## P2 — Live count_tokens run for D12
+
+- **What:** Run `bun scripts/count-tool-tokens.ts` with an `ANTHROPIC_API_KEY` and record the token count of the full tool list in the plan's D12 row. The dry run (no network) is in CI; the live run was dropped from the foundation PR.
+- **Why:** D12 decides the MCP exposure default partly by this number.
+- **Pros:** One command.
+- **Cons:** Needs a key and a network.
+- **Context:** /ship decision D8.1 (2026-10-19).
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** an API key.

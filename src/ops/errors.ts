@@ -1,0 +1,128 @@
+// Typed results and errors (plan §7, D3 contract). Errors are values, never thrown across an interface
+// or MCP boundary: every op returns `Result<T>`. ErrorBase carries what happened, the next safe action,
+// and whether anything was committed.
+
+export type SideEffects = "none" | "committed" | "unknown";
+
+export interface ErrorBase {
+  readonly code: ErrorCode;
+  /** One sentence: what went wrong, with the values involved. */
+  readonly what: string;
+  /** What to change before retrying, when there is a fix. */
+  readonly fix?: string;
+  /** The next safe action. */
+  readonly recovery: string;
+  readonly sideEffects: SideEffects;
+  readonly context: Record<string, unknown>;
+  readonly traceId?: string;
+}
+
+export type ErrorCode =
+  | "UnknownCommand"
+  | "Disabled"
+  | "BadParams"
+  | "Conflict"
+  | "UnresolvedReference"
+  | "KernelFailed"
+  | "EvaluationFailed"
+  | "Internal";
+
+export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorBase };
+
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+
+/** JSON text of a value for an error message, at most SHOW_CHARS long; a value JSON cannot hold (BigInt, a cycle)
+ *  is named, never thrown. A refusal never repeats a large input back. */
+const SHOW_CHARS = 200;
+function show(v: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(v) ?? String(v);
+  } catch {
+    return `(${typeof v === "bigint" ? "BigInt" : "not serialisable"})`;
+  }
+  return clip(text);
+}
+
+function clip(text: string): string {
+  return text.length > SHOW_CHARS ? `${text.slice(0, SHOW_CHARS)}… (${text.length} characters)` : text;
+}
+
+/** What an error's context keeps of an input: the value when its JSON is short, else the clipped text. */
+function preview(v: unknown): unknown {
+  try {
+    const text = JSON.stringify(v);
+    if (text !== undefined && text.length <= SHOW_CHARS) return v;
+  } catch {
+    /* named by show() */
+  }
+  return show(v);
+}
+export const fail = (error: ErrorBase): Result<never> => ({ ok: false, error });
+
+export function unknownCommand(id: string, nearest: string | null): ErrorBase {
+  return {
+    code: "UnknownCommand",
+    what: `no command ${show(id)}`,
+    ...(nearest ? { fix: `did you mean ${nearest}?` } : {}),
+    recovery: "call list_commands and use an id from it",
+    sideEffects: "none",
+    context: { id: preview(id), nearest },
+  };
+}
+
+export function disabled(id: string, precondition: string, satisfiedBy: string): ErrorBase {
+  return {
+    code: "Disabled",
+    what: `${id} is not available: ${precondition}`,
+    fix: `run ${satisfiedBy} first`,
+    recovery: "satisfy the precondition, then retry the same call",
+    sideEffects: "none",
+    context: { id, precondition, satisfiedBy },
+  };
+}
+
+export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
+  const pointer = clip(path); // an unknown key is part of the pointer
+  return {
+    code: "BadParams",
+    what: `${id}: ${pointer} must be ${expected}, got ${show(got)}`,
+    fix: `set ${pointer} to ${expected}`,
+    recovery: "fix the arguments and retry; nothing was changed",
+    sideEffects: "none",
+    context: { id, pointer, expected, got: preview(got) },
+  };
+}
+
+/** `changelog` holds the latest entries since expectedRevision; `omitted` counts the older ones left out. */
+export function conflict(expectedRevision: number, currentRevision: number, changelog: readonly unknown[], omitted = 0): ErrorBase {
+  return {
+    code: "Conflict",
+    what: `expected_revision ${expectedRevision} is stale; the document is at revision ${currentRevision}`,
+    recovery: "re-read with get_state, then retry once with the current revision",
+    sideEffects: "none",
+    context: { expectedRevision, currentRevision, changelog, ...(omitted ? { omitted } : {}) },
+  };
+}
+
+/** `noun` names what the candidates are: the roles a step exposes (default), or the sketches a reference may name. */
+export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" = "roles"): ErrorBase {
+  return {
+    code: "UnresolvedReference",
+    what: noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : `${show(ref)} names no sketch on the path that built`,
+    fix: candidates.length ? `use one of the ${noun} ${candidates.join(", ")}` : noun === "roles" ? "the step exposes no entities" : "create and finish a sketch first",
+    recovery: "pick a reference from get_state and retry; nothing was changed",
+    sideEffects: "none",
+    context: { ref: preview(ref), step: clip(step), candidates },
+  };
+}
+
+export function evaluationFailed(stepId: string, command: string, detail: string): ErrorBase {
+  return {
+    code: "EvaluationFailed",
+    what: `step ${stepId} (${command}) is unbuildable: ${detail}`,
+    recovery: "the entry landed; amend the step's parameters or retract the step; downstream steps are skipped until then",
+    sideEffects: "committed",
+    context: { stepId, command, detail },
+  };
+}

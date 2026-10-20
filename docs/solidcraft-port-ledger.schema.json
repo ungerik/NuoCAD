@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nuocad.invalid/schemas/solidcraft-port-ledger.schema.json",
+  "title": "solidcraft port ledger",
+  "description": "Source of truth for which upstream units are ported, at which upstream commit each was last reconciled, and what membership rules decide scope. Rendered to docs/solidcraft-port-ledger.md by scripts/solidcraft-sync.sh --render; validated by scripts/check-port-docs.sh (E_LEDGER_SCHEMA).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "pin", "pinDate", "scope", "watch", "renames", "pending", "units"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "pin": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "Full SHA of the upstream commit the committed docs/generated/ snapshot was extracted from (docs/generated/manifest.json must agree: E_MANIFEST)." },
+    "pinDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "pinVersion": { "type": "string" },
+    "upstream": { "type": "string", "pattern": "^https://" },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ids", "prefixes", "exclude", "featureKinds"],
+      "properties": {
+        "note": { "type": "string" },
+        "ids": { "type": "array", "items": { "$ref": "#/$defs/commandId" }, "uniqueItems": true },
+        "prefixes": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*\\.$" }, "uniqueItems": true },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/commandId" }, "uniqueItems": true },
+        "excludePrefixes": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "featureKinds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" }, "uniqueItems": true }
+      }
+    },
+    "watch": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "description": "Upstream paths scripts/solidcraft-sync.sh reports commits for." },
+    "renames": {
+      "type": "object",
+      "description": "Upstream id renames found by triage (old id → new id). Upstream keeps no alias table, so these are hand-maintained.",
+      "additionalProperties": { "$ref": "#/$defs/commandId" }
+    },
+    "pending": {
+      "type": "array",
+      "description": "Unresolved compatibility events from scripts/solidcraft-sync.sh; cleared only by a recorded compatibility decision.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["unit", "what", "seenAt"],
+        "properties": {
+          "unit": { "type": "string" },
+          "what": { "type": "string" },
+          "seenAt": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+          "since": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+        }
+      }
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "status", "notes"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Command id, FeatureKind variant name, sketch module path, oracle case folder or skill name, depending on kind." },
+          "kind": { "enum": ["command", "featureKind", "sketchModule", "fixture", "skill"] },
+          "source": { "type": ["string", "null"], "description": "Upstream path[:line] at the pin, or null when unknown (D10 tolerates null)." },
+          "target": { "type": ["string", "null"], "description": "NuoCAD path or symbol the unit became; required once status is ported or reconciled." },
+          "status": { "enum": ["not_started", "ported", "reconciled", "dropped"] },
+          "lastReconciled": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$", "description": "Full SHA of the upstream commit this unit was last compared against; required once status is ported or reconciled." },
+          "workflowTag": { "enum": ["required", "helpful", "unrelated", "unresolved"], "default": "unresolved" },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "commandId": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" }
+  }
+}

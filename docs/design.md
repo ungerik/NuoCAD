@@ -1247,6 +1247,11 @@ Fold amendments and retractions over ops in log order along the ancestor path ro
 (stepId, resolved params, resolved binding refs, active resolution set, input hashes)
 ```
 
+*Note 2026-10-19 (pilot, `src/ops/replay.ts`):* the pilot keys each step on its **own** resolutions
+rather than the whole active set: the step's resolved binding refs and its producers' hashes are already
+in the key, so a resolution elsewhere in the document never invalidates it. The memo is keyed by the full
+key (both sides of an undo stay cached) and bounded at 200 entries the latest replay did not use.
+
 **`resolved binding refs` is not optional.** Without it: a resolution that rebinds a chamfer
 from hole#1 to hole#2 changes no parameter and no input shape, so the memo returns the
 pre-resolution chamfer. Same for the active resolution set under an undo.
@@ -2052,3 +2057,31 @@ Write the reference unit that the other twenty get measured against.
 
 It should take an evening. If it takes a weekend, the format is too heavy and you have
 learned that before writing a line of TypeScript.
+
+## Revision note 2026-10-18 (solidcraft port plan)
+
+Three calls in this document were revised by the owner on 2026-10-18 and confirmed at the
+`/autoplan` gate on 2026-10-19 (`docs/plans/2026-10-18-solidcraft-port-plan.md`, §1 and §10):
+
+1. **OP-LAYER is a guided port, not a greenfield op set.** Where *Approach A* says OP-LAYER "is a
+   greenfield build, not a port" and names a small op set, the plan makes it a port of solidcraft's
+   command vocabulary and semantics scoped to basic CAD (167 of 396 upstream ids), tracked by a
+   ledger as upstream moves. The vocabulary exists, is MIT, is tested against 83 oracle cases and is
+   agent-proven over MCP.
+2. **The sketcher and its solver are in scope now, behind a seam.** Where *The 2D sketcher* defers
+   constraints and names `@salusoft89/planegcs` (LGPL WASM) for later, the plan ports solidcraft's
+   sketch model, constraint vocabulary, DOF reporting and tests behind a `SketchSolver` interface,
+   with planegcs as the first implementation (gate decision uc2b) and solidcraft's own LM solver as a
+   later second one.
+3. **Fillet, chamfer, shell, draft, hole, patterns, mirror, loft and sweep are interface methods.**
+   Where v1 excluded "fillet and chamfer as a general op surface", the plan puts them in the
+   interface; implementation order is the guide's roadmap, which (gate decision uc4c) puts a
+   human-usable CAD app before any AI workflow such as the rib.
+
+Unchanged: the append-only log, `intent` on every mutation, `expected_revision` (required),
+`(stepId, index, role?)` entity ids, mm and degrees, the knowledge library as the product, MIT, no
+AGPL. The port's documents: `docs/solidcraft-investigation.md` (findings), `docs/solidcraft-porting-guide.md`
+(the guide), `docs/cad-api.md` and `spec/cad-api.ts` (the interface), `docs/solidcraft-port-ledger.json`
+(what is ported, at which upstream commit). The question in *Whether the kernel needs its own
+process at all* has a first measurement in the guide's §7: replicad-opencascadejs 1.1.0 throws a
+catchable exception for an impossible fillet and the instance stays healthy.

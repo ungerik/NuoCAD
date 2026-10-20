@@ -1,0 +1,154 @@
+// The document is an append-only log (docs/design.md, "The Document Specification"). Entries are never
+// mutated. `revision` counts every append (head moves included) and is what expected_revision checks;
+// `head` names the entry the effective design ends at and moves backwards on undo. Entries form a tree
+// through `parent` (the head at append time), so the effective path is root→head and entries undone and
+// then superseded stay in the log but off the path.
+
+export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
+
+export interface EntryMeta {
+  readonly intent: string;
+  readonly operationId: string;
+  readonly at: string; // ISO timestamp
+}
+
+export type Entry =
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> } & EntryMeta)
+  | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown> } & EntryMeta)
+  | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
+  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice } & EntryMeta)
+  | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
+
+export type ResolutionChoice = { readonly rebind: EntityRef } | { readonly retract: true };
+
+export interface LogEntry {
+  readonly index: number;
+  readonly parent: number; // -1 at the root
+  readonly revision: number; // revision after this append
+  readonly entry: Entry;
+}
+
+/** Folded view of the effective path: the ops in order with amendments applied, retractions and resolutions. */
+export interface FoldedStep {
+  readonly stepId: string;
+  readonly command: string;
+  readonly params: Record<string, unknown>;
+  readonly intent: string;
+}
+
+export interface Folded {
+  readonly steps: readonly FoldedStep[];
+  readonly retracted: ReadonlySet<string>;
+  readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
+}
+
+export function conflictKey(ownerStepId: string, ref: EntityRef): string {
+  return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
+}
+
+export class DocumentLog {
+  private readonly entries: LogEntry[] = [];
+  private readonly byOperation = new Map<string, LogEntry>();
+  private _head = -1;
+  private _revision = 0;
+
+  get revision(): number {
+    return this._revision;
+  }
+  get head(): number {
+    return this._head;
+  }
+  all(): readonly LogEntry[] {
+    return this.entries;
+  }
+
+  /** The entry an operationId committed, kept as long as the log (the committed results are not). */
+  findOperation(operationId: string): LogEntry | undefined {
+    return this.byOperation.get(operationId);
+  }
+
+  /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. */
+  append(entry: Entry): LogEntry {
+    const index = this.entries.length;
+    const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
+    this.entries.push(record);
+    this.byOperation.set(entry.operationId, record);
+    this._revision = record.revision;
+    this._head = entry.kind === "head" ? entry.to : index;
+    return record;
+  }
+
+  /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). */
+  path(): LogEntry[] {
+    const out: LogEntry[] = [];
+    let i = this._head;
+    while (i >= 0) {
+      const e = this.entries[i]!;
+      if (e.entry.kind !== "head") out.push(e);
+      i = e.parent;
+    }
+    return out.reverse();
+  }
+
+  /** The op entry index before the one at the current head, for undo (`head` entry target). */
+  previousOnPath(): number {
+    if (this._head < 0) return -1;
+    return this.entries[this._head]!.parent;
+  }
+
+  /** Entries appended after `revision`, for the changelog in a Conflict error. */
+  since(revision: number): readonly LogEntry[] {
+    return this.entries.filter((e) => e.revision > revision);
+  }
+
+  fold(): Folded {
+    const steps: FoldedStep[] = [];
+    const byStep = new Map<string, number>();
+    const retracted = new Set<string>();
+    const resolutions = new Map<string, ResolutionChoice>();
+    for (const rec of this.path()) {
+      const e = rec.entry;
+      switch (e.kind) {
+        case "op":
+          byStep.set(e.stepId, steps.length);
+          // A JSON copy: what replay and its results hand out never aliases the log.
+          steps.push({ stepId: e.stepId, command: e.command, params: JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>, intent: e.intent });
+          break;
+        case "amend": {
+          const i = byStep.get(e.stepId);
+          if (i !== undefined) {
+            const s = steps[i]!;
+            // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
+            const params: Record<string, unknown> = { ...s.params, ...(JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>) };
+            for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
+            steps[i] = { ...s, params };
+          }
+          break;
+        }
+        case "retract":
+          retracted.add(e.stepId);
+          break;
+        case "resolution":
+          resolutions.set(e.conflictKey, e.choice); // latest on the path wins
+          break;
+        case "head":
+          break;
+      }
+    }
+    return { steps, retracted, resolutions };
+  }
+}
+
+/** ULID-shaped step ids: time-ordered, unique, never reused (design.md "Entity IDs"). */
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export function mintStepId(now = Date.now()): string {
+  let t = now;
+  let time = "";
+  for (let i = 0; i < 10; i++) {
+    time = ALPHABET[t % 32] + time;
+    t = Math.floor(t / 32);
+  }
+  let rand = "";
+  for (let i = 0; i < 16; i++) rand += ALPHABET[Math.floor(Math.random() * 32)];
+  return time + rand;
+}

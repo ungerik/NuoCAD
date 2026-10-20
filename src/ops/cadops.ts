@@ -1,0 +1,737 @@
+// CadOps for the pilot slice: sketch.create → sketch.rectangle.two_point → sketch.finish → solid.extrude
+// → solid.fillet → inspect.measure, plus the log-level verbs every mutation needs (amend, retract,
+// resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
+// takes `intent`, `expected_revision` (required) and `operationId` (idempotency key).
+//
+// Method names are the upstream id with the part after the namespace camel-cased
+// (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
+
+import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
+import { MIN_LENGTH_MM, type GeometryKernel, type Measures } from "../kernel/types.js";
+import type { SketchSolver, SolveReport } from "../sketch/solver.js";
+import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { badParams, conflict, disabled, evaluationFailed, fail, ok, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+
+export interface Meta {
+  readonly intent: string;
+  readonly expected_revision: number;
+  readonly operationId: string;
+}
+
+export interface OpResult {
+  readonly revision: number;
+  readonly head: number;
+  readonly feature: string;
+  readonly name?: string;
+  readonly created_bodies: readonly string[];
+  readonly changed_bodies: readonly string[];
+  readonly removed_bodies: readonly string[];
+  readonly created?: { points: string[]; curves: string[]; constraints: string[]; dimensions: string[] };
+  readonly faces?: readonly { index: number; role: string }[];
+  readonly edges?: readonly { index: number; role: string }[];
+  readonly evaluation: {
+    readonly status: StepResult["status"];
+    readonly error?: ErrorBase;
+    /** Why a `skipped` step did not build. */
+    readonly reason?: string;
+    readonly conflict?: Conflict;
+    readonly sketch?: SolveReport;
+  };
+  readonly warnings: readonly string[];
+  readonly operationId: string;
+}
+
+export interface State {
+  readonly revision: number;
+  readonly head: number;
+  readonly steps: readonly (StepResult & { readonly intent: string })[];
+  readonly bodies: readonly { readonly name: string; readonly step: string; readonly measures: Measures }[];
+  readonly conflicts: readonly Conflict[];
+  readonly activeSketch: string | null;
+}
+
+export type OperationStatus =
+  | { readonly status: "committed"; readonly revision: number; readonly result?: OpResult }
+  | { readonly status: "unknown" };
+
+/** spec/cad-api.ts HistoryEntry: one line per log entry, as a Conflict's changelog lists them. */
+export type HistoryEntry =
+  | { readonly revision: number; readonly kind: "op"; readonly stepId: string; readonly command: string; readonly intent: string }
+  | { readonly revision: number; readonly kind: "amend" | "retract"; readonly stepId: string; readonly intent: string }
+  | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
+  | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string };
+
+export interface CadOps {
+  readonly sketch: {
+    create(params: { plane: unknown; name?: string }, meta: Meta): Result<OpResult>;
+    rectangleTwoPoint(params: { p0: [number, number]; p1: [number, number]; sketch?: string }, meta: Meta): Result<OpResult>;
+    finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
+  };
+  readonly solid: {
+    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string }, meta: Meta): Result<OpResult>;
+    fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
+  };
+  readonly inspect: {
+    measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
+  };
+  execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  retract(stepId: string, meta: Meta): Result<OpResult>;
+  resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;
+  undo(meta: Meta): Result<OpResult>;
+  redo(meta: Meta): Result<OpResult>;
+  getState(): State;
+  getOperation(operationId: string): OperationStatus;
+  listCommands(): readonly { id: string; method: string; toolName: string }[];
+}
+
+/** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
+ *  would change the design silently). */
+const KEYS = {
+  "sketch.create": ["plane", "name"],
+  "sketch.rectangle.two_point": ["p0", "p1", "sketch"],
+  "sketch.finish": ["sketch"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "name"],
+  "solid.fillet": ["edges", "radius"],
+  "inspect.measure": ["body"],
+  "edit.undo": [],
+  "edit.redo": [],
+} as const;
+type KeyedCommand = keyof typeof KEYS;
+
+/** The same commands named as the catalogue overlay names them. */
+const COMMANDS: readonly { id: string; method: string; toolName: string }[] = (Object.keys(KEYS) as KeyedCommand[]).map((id) => {
+  const [ns, ...rest] = id.split(".");
+  return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
+});
+
+/** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
+export const MODEL_RANGE_MM = 1e6;
+/** A stale write's Conflict lists at most this many of the latest entries (and counts the rest). */
+const CHANGELOG_LIMIT = 20;
+/** Text an agent sends is bounded: it is stored in the log and repeated in later results (a conflict's phrase). */
+export const MAX_INTENT_CHARS = 1000;
+export const MAX_ID_CHARS = 200;
+/** Committed results kept for retries and get_operation. An older operationId still answers committed (without
+ *  its result), and any resend of it is BadParams: the log keeps every operationId, so nothing is applied twice. */
+export const COMMITTED_LIMIT = 1000;
+/** Warnings one result carries; the rest are counted. */
+export const WARNINGS_LIMIT = 20;
+/** References one fillet may name (each edge once). */
+export const MAX_FILLET_REFS = 1000;
+
+export class PilotCadOps implements CadOps {
+  private readonly log = new DocumentLog();
+  private readonly replayer: Replayer;
+  private folded: Folded = this.log.fold();
+  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null };
+  /** Committed results by operationId, with the canonical form of the request they answered. */
+  private readonly committed = new Map<string, { result: OpResult; request: string }>();
+  private undone: number[] = []; // entry indices moved off by undo, for redo
+
+  constructor(kernel: GeometryKernel, solver: SketchSolver) {
+    this.replayer = new Replayer(kernel, solver);
+  }
+
+  readonly sketch = {
+    create: (params: { plane: unknown; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.create", params, meta, () => {
+        const bad = paramsError("sketch.create", params);
+        if (bad) return fail(bad);
+        const open = this.state.openSketch;
+        if (open) return fail(disabled("sketch.create", `sketch ${open} is being edited`, "sketch.finish"));
+        return this.appendOp("sketch.create", { plane: params.plane, ...(params.name ? { name: params.name } : {}) }, meta);
+      }),
+    rectangleTwoPoint: (params: { p0: [number, number]; p1: [number, number]; sketch?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.rectangle.two_point", params, meta, () => {
+        const bad = paramsError("sketch.rectangle.two_point", params);
+        if (bad) return fail(bad);
+        const sketch = this.editedSketch("sketch.rectangle.two_point", params.sketch);
+        if (!sketch.ok) return sketch;
+        return this.appendOp("sketch.rectangle.two_point", { sketch: sketch.value, p0: params.p0, p1: params.p1 }, meta);
+      }),
+    finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.finish", params, meta, () => {
+        const bad = paramsError("sketch.finish", params);
+        if (bad) return fail(bad);
+        const sketch = this.editedSketch("sketch.finish", params.sketch);
+        if (!sketch.ok) return sketch;
+        return this.appendOp("sketch.finish", { sketch: sketch.value }, meta);
+      }),
+  };
+
+  readonly solid = {
+    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.extrude", params, meta, () => {
+        const bad = paramsError("solid.extrude", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.extrude", "a sketch is being edited", "sketch.finish"));
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled("solid.extrude", "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
+        const unusable = this.sketchError(sketch);
+        if (unusable) return fail(unusable);
+        // The body name is fixed when the op lands, so a later retract never renames another body.
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch, distance: params.distance, name };
+        if (params.extent) p["extent"] = params.extent;
+        if (params.direction) p["direction"] = params.direction;
+        return this.appendOp("solid.extrude", p, meta);
+      }),
+    fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.fillet", params, meta, () => {
+        const bad = paramsError("solid.fillet", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.fillet", "a sketch is being edited", "sketch.finish"));
+        const refused = this.filletRefsError("solid.fillet", params.edges);
+        if (refused) return fail(refused);
+        return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta);
+      }),
+  };
+
+  /** spec/cad-api.ts EditOps: the namespace listCommands names for edit.undo and edit.redo. */
+  readonly edit = {
+    undo: (meta: Meta): Result<OpResult> => this.undo(meta),
+    redo: (meta: Meta): Result<OpResult> => this.redo(meta),
+  };
+
+  readonly inspect = {
+    measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => {
+      const bad = paramsError("inspect.measure", params);
+      if (bad) return fail(bad);
+      const out: { name: string; measures: Measures }[] = [];
+      for (const [name, b] of this.state.bodies) {
+        if (params.body && params.body !== name) continue;
+        out.push({ name, measures: structuredClone(this.replayer.measure(b.body)) });
+      }
+      if (params.body && out.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
+      return ok({ bodies: out });
+    },
+  };
+
+  execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
+    switch (id) {
+      case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
+      case "sketch.rectangle.two_point": return this.sketch.rectangleTwoPoint(params as { p0: [number, number]; p1: [number, number]; sketch?: string }, meta);
+      case "sketch.finish": return this.sketch.finish(params as { sketch?: string }, meta);
+      case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
+      case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
+      case "edit.undo":
+      case "edit.redo": {
+        const bad = shapeError(id, params);
+        if (bad) return fail(bad);
+        return id === "edit.undo" ? this.undo(meta) : this.redo(meta);
+      }
+      case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
+      default: {
+        const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
+        return fail(unknownCommand(id, nearest));
+      }
+    }
+  }
+
+  amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate("amend", { stepId, params }, meta, () => {
+      const target = this.liveStep("amend", stepId);
+      if (!target.ok) return target;
+      const bad = this.amendError(target.value.command, stepId, params);
+      if (bad) return fail(bad);
+      return this.appendEntry({ kind: "amend", stepId, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+    });
+  }
+
+  retract(stepId: string, meta: Meta): Result<OpResult> {
+    return this.mutate("retract", { stepId }, meta, () => {
+      const target = this.liveStep("retract", stepId);
+      if (!target.ok) return target;
+      if (target.value.command === "sketch.finish") {
+        // Reopening an earlier sketch while a later one exists would leave it neither open nor finished.
+        const later = this.laterSketch(stepId);
+        if (later) return fail(disabled("retract", `sketch ${later} comes after this finish on the path; retracting it would strand the earlier sketch`, `a retract or undo of sketch ${later} first`));
+      }
+      return this.appendEntry({ kind: "retract", stepId, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+    });
+  }
+
+  resolve(key: string, choice: ResolutionChoice, meta: Meta): Result<OpResult> {
+    return this.mutate("resolve", { conflictKey: key, choice }, meta, () => {
+      const c = this.state.conflicts.find((x) => x.conflictKey === key);
+      if (!c) return fail(badParams("resolve", "/conflictKey", `one of ${this.state.conflicts.map((x) => x.conflictKey).join(", ") || "(no open conflicts)"}`, key));
+      const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
+      const bodyRef = parseFilletEdges(owner?.params["edges"])?.all === true; // an {all: <step>} fillet
+      if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
+        return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
+      }
+      if ("rebind" in choice) {
+        const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
+        if (refused) return fail(refused);
+      }
+      return this.appendEntry({ kind: "resolution", conflictKey: key, choice: json(choice), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, c.ownerStep);
+    });
+  }
+
+  undo(meta: Meta): Result<OpResult> {
+    return this.mutate("edit.undo", {}, meta, () => {
+      const from = this.log.head;
+      if (from < 0) return fail(disabled("edit.undo", "nothing to undo", "any mutation"));
+      const r = this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, "");
+      if (r.ok) this.undone.push(from);
+      return r;
+    });
+  }
+
+  redo(meta: Meta): Result<OpResult> {
+    return this.mutate("edit.redo", {}, meta, () => {
+      const to = this.undone[this.undone.length - 1];
+      if (to === undefined) return fail(disabled("edit.redo", "nothing to redo, or something was appended since", "edit.undo"));
+      const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, "");
+      if (r.ok) this.undone.pop();
+      return r;
+    });
+  }
+
+  getState(): State {
+    const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
+    return {
+      revision: this.log.revision,
+      head: this.log.head,
+      // Copies: a caller that edits what it read must not reach the memo's topology or the log.
+      steps: this.state.steps.map((s) => ({ ...structuredClone(s), intent: intents.get(s.stepId) ?? "" })),
+      bodies: [...this.state.bodies].map(([name, b]) => ({ name, step: b.step, measures: structuredClone(this.replayer.measure(b.body)) })),
+      conflicts: structuredClone([...this.state.conflicts]),
+      activeSketch: this.state.openSketch,
+    };
+  }
+
+  getOperation(operationId: string): OperationStatus {
+    const c = this.committed.get(operationId);
+    if (c) return { status: "committed", revision: c.result.revision, result: structuredClone(c.result) };
+    const landed = this.log.findOperation(operationId);
+    return landed ? { status: "committed", revision: landed.revision } : { status: "unknown" };
+  }
+
+  listCommands(): readonly { id: string; method: string; toolName: string }[] {
+    return COMMANDS.map((c) => ({ ...c }));
+  }
+
+  /** The log itself, for tests and for a future get_history. */
+  entries(): readonly LogEntry[] {
+    return structuredClone([...this.log.all()]);
+  }
+
+  /**
+   * Every mutation runs through here. The meta triad is checked first; a retry (an operationId already
+   * committed with the same request, compared in canonical form) returns the committed result before any
+   * guard runs, so it can never be refused by state its first attempt changed, nor change state twice. An
+   * operationId reused for a different request is refused. A stale expected_revision is a Conflict before
+   * any guard reads state the writer has not seen.
+   */
+  private mutate(id: string, request: unknown, meta: Meta, run: () => Result<OpResult>): Result<OpResult> {
+    const bad = metaError(id, meta);
+    if (bad) return fail(bad);
+    let fingerprint: string;
+    try {
+      // The whole request: the same operationId with another intent or another expected_revision is not a retry.
+      fingerprint = canonical([id, request, meta.intent, meta.expected_revision]);
+    } catch {
+      return fail(badParams(id, "/", "JSON-serialisable params (no BigInt, no cycles)", "(not serialisable)"));
+    }
+    const prior = this.committed.get(meta.operationId);
+    if (prior) {
+      if (prior.request === fingerprint) return ok(structuredClone(prior.result));
+      return fail(badParams(id, "/operationId", `a fresh operationId (this one committed a different request at revision ${prior.result.revision})`, meta.operationId));
+    }
+    // A result too old to keep still has its entry: the operationId is spent, whatever the request.
+    const landed = this.log.findOperation(meta.operationId);
+    if (landed) return fail(badParams(id, "/operationId", `a fresh operationId (this one committed at revision ${landed.revision}; its result is no longer kept)`, meta.operationId));
+    if (meta.expected_revision !== this.log.revision) {
+      const since = this.log.since(meta.expected_revision);
+      const tail = since.slice(-CHANGELOG_LIMIT);
+      return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
+    }
+    const r = run();
+    if (r.ok) {
+      this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
+      if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
+    }
+    return r;
+  }
+
+  /** The sketch a sketch op edits: the open sketch, named or implied. */
+  private editedSketch(id: string, named: string | undefined): Result<string> {
+    const open = this.state.openSketch;
+    if (!open) return fail(disabled(id, "no sketch is being edited", "sketch.create"));
+    if (named !== undefined && named !== open) return fail(badParams(id, "/sketch", `the open sketch ${open} (a finished sketch cannot be edited yet)`, named));
+    return ok(open);
+  }
+
+  /** The sketch.finish steps on the path for a sketch, last one last, with their replay status. */
+  private finishesOf(sketch: string): StepResult[] {
+    const ids = new Set(this.folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sketch).map((s) => s.stepId));
+    return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
+  }
+
+  /** An extrude may build from a sketch.create that built and whose last finish solved. */
+  private sketchError(sketch: string): ErrorBase | null {
+    const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
+    if (!create || create.status !== "ok") {
+      const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok").map((s) => s.stepId);
+      return unresolvedReference({ step: sketch }, sketch, usable, "sketches");
+    }
+    const last = this.finishesOf(sketch).at(-1);
+    if (!last) return disabled("solid.extrude", `sketch ${sketch} is not finished`, "sketch.finish");
+    if (last.status !== "ok") return disabled("solid.extrude", `sketch ${sketch} did not solve (${last.error ?? "failed"})`, "an amend or retract of its geometry");
+    return null;
+  }
+
+  /** The sketch of the last sketch.finish on the path, whatever its status (an unsolved one is refused, never skipped). */
+  private lastSketch(): string | null {
+    const finishIds = new Set(this.state.steps.filter((s) => s.command === "sketch.finish" && s.status !== "retracted").map((s) => s.stepId));
+    const last = this.folded.steps.filter((s) => finishIds.has(s.stepId)).at(-1);
+    return last ? String(last.params["sketch"]) : null;
+  }
+
+  /** A later sketch.create on the path than the given finish step, if any. */
+  private laterSketch(finishStep: string): string | null {
+    const order = this.folded.steps.map((s) => s.stepId);
+    const at = order.indexOf(finishStep);
+    const later = this.folded.steps.slice(at + 1).find((s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId));
+    return later?.stepId ?? null;
+  }
+
+  /** A step amend and retract may target: on the path and not retracted. */
+  private liveStep(id: string, stepId: string): Result<StepResult> {
+    const step = this.state.steps.find((s) => s.stepId === stepId);
+    if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));
+    if (step.status === "retracted") return fail(badParams(id, "/stepId", "a step that is not retracted", stepId));
+    return ok(step);
+  }
+
+  /** An amend must pass what the typed call checks, on the params the step will have after it. */
+  private amendError(command: string, stepId: string, params: Record<string, unknown>): ErrorBase | null {
+    const shape = shapeError("amend", params);
+    if (shape) return shape;
+    if (!(command in KEYS)) return badParams("amend", "/stepId", "a step of a command this pilot implements", command);
+    // The keys as sent: a null removes a key below, so an unknown key set to null must be refused here.
+    const allowed: readonly string[] = KEYS[command as KeyedCommand];
+    for (const [k, v] of Object.entries(params)) if (!allowed.includes(k)) return badParams("amend", `/${brief(k)}`, `absent: ${command} takes ${allowed.join(", ")}`, v);
+    const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
+    // An amend sets keys; null removes an optional one (as DocumentLog.fold does).
+    const merged: Record<string, unknown> = { ...current, ...params };
+    for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+    const bad = paramsError(command as KeyedCommand, merged);
+    if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
+    if ((command === "sketch.rectangle.two_point" || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
+      return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
+    }
+    if (command === "solid.extrude") {
+      if ("sketch" in params) {
+        const unusable = this.sketchError(String(params["sketch"]));
+        if (unusable) return unusable;
+      }
+      if (params["name"] === null) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+        return badParams("amend", "/name", "a name no other body uses", params["name"]);
+      }
+    }
+    if (command === "solid.fillet" && "edges" in params) {
+      const refused = this.filletRefsError("amend", params["edges"]);
+      if (refused) return refused;
+      // A fillet may not build on itself, or on a step that builds on it.
+      const loop = parseFilletEdges(params["edges"])!.refs.find((r) => r.step === stepId || this.dependsOn(r.step, stepId));
+      if (loop) return badParams("amend", "/edges", `a step that does not depend on ${stepId} (the fillet would build on itself)`, loop);
+    }
+    return null;
+  }
+
+  /** Whether `step` consumes `target`, directly or through its producers (after resolutions). */
+  private dependsOn(step: string, target: string): boolean {
+    const byId = new Map(this.folded.steps.map((s) => [s.stepId, s]));
+    const seen = new Set<string>();
+    for (const todo = [step]; todo.length; ) {
+      const id = todo.pop()!;
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const s = byId.get(id);
+      if (!s) continue;
+      if (typeof s.params["sketch"] === "string") todo.push(s.params["sketch"]);
+      for (const ref of parseFilletEdges(s.params["edges"])?.refs ?? []) {
+        const res = this.folded.resolutions.get(conflictKey(id, ref));
+        todo.push(res && "rebind" in res ? res.rebind.step : ref.step);
+      }
+    }
+    return false;
+  }
+
+  /** The references of a fillet: one body, each ref resolvable now (role or index on an extrude; {all} on any body). */
+  private filletRefsError(id: string, edges: unknown): ErrorBase | null {
+    const parsed = parseFilletEdges(edges);
+    if (!parsed) return badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", edges);
+    if (parsed.refs.length > MAX_FILLET_REFS) return badParams(id, "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
+    if (new Set(parsed.refs.map((r) => r.step)).size !== 1) return badParams(id, "/edges", "edges of one body (one producing step)", edges);
+    for (const ref of parsed.refs) {
+      const refused = this.edgeRefError(id, "/edges", ref, parsed.all);
+      if (refused) return refused;
+    }
+    // Each edge once: a role and an index may name the same edge, so compare the edges they resolve to.
+    if (!parsed.all) {
+      const edgesOf = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)!.topology!.edges;
+      const seen = new Set<number>();
+      for (const ref of parsed.refs) {
+        const edge = edgesOf.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))!;
+        if (seen.has(edge.index)) return badParams(id, "/edges", "each edge once", ref);
+        seen.add(edge.index);
+      }
+    }
+    return null;
+  }
+
+  /** A reference a fillet or a rebind may use: an extrude's role or index, or (for {all}) any step that built a body. */
+  private edgeRefError(id: string, pointer: string, ref: EntityRef, wholeBody: boolean): ErrorBase | null {
+    const producer = this.state.steps.find((s) => s.stepId === ref.step);
+    if (!producer || !producer.topology) return unresolvedReference(ref, ref.step, []);
+    if (wholeBody) return null;
+    if (producer.command !== "solid.extrude") {
+      return badParams(id, pointer, `edges of a solid.extrude step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+    }
+    if (!producer.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))) {
+      return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
+    }
+    return null;
+  }
+
+  /** A rebind must keep the fillet on one body: the steps its other references resolve to, when on the path. */
+  private otherBodyError(c: Conflict, target: string): ErrorBase | null {
+    const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
+    const parsed = parseFilletEdges(owner?.params["edges"]);
+    if (!parsed || parsed.all) return null;
+    const onPath = onPathOf(this.folded);
+    for (const ref of parsed.refs) {
+      const key = conflictKey(c.ownerStep, ref);
+      if (key === c.conflictKey) continue;
+      const res = this.folded.resolutions.get(key);
+      const step = res && "rebind" in res ? res.rebind.step : ref.step;
+      if (onPath.has(step) && step !== target) {
+        return badParams("resolve", "/choice/rebind/step", `the body the fillet's other edges are on (step ${step})`, target);
+      }
+    }
+    return null;
+  }
+
+  /** Names a new or renamed extrude may not take: every built body, and every extrude on the path (built or not). */
+  private namesHeld(exceptStep?: string): Set<string> {
+    const held = new Set<string>();
+    for (const [name, b] of this.state.bodies) if (b.step !== exceptStep) held.add(name);
+    for (const s of this.folded.steps) {
+      if (s.command !== "solid.extrude" || s.stepId === exceptStep || this.folded.retracted.has(s.stepId)) continue;
+      if (typeof s.params["name"] === "string") held.add(s.params["name"]);
+    }
+    return held;
+  }
+
+  /** `BodyN` with the smallest N no held name and no logged op has used (a retracted extrude may come back). */
+  private freshBodyName(): string {
+    const used = this.namesHeld();
+    for (const rec of this.log.all()) {
+      const e = rec.entry;
+      if ((e.kind === "op" || e.kind === "amend") && typeof e.params["name"] === "string") used.add(e.params["name"]);
+    }
+    for (let n = 1; ; n++) if (!used.has(`Body${n}`)) return `Body${n}`;
+  }
+
+  private appendOp(command: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const stepId = mintStepId();
+    return this.appendEntry({ kind: "op", stepId, command, params: json(params), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+  }
+
+  private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    const before = new Set(this.state.bodies.keys());
+    const beforeHashes = new Map([...this.state.bodies].map(([n, b]) => [n, b.body]));
+    const rec = this.log.append(entry);
+    if (entry.kind !== "head") this.undone = [];
+    this.folded = this.log.fold();
+    this.state = this.replayer.replay(this.folded);
+    const after = new Set(this.state.bodies.keys());
+    const step = this.state.steps.find((s) => s.stepId === feature);
+    const created_bodies = [...after].filter((n) => !before.has(n));
+    const removed_bodies = [...before].filter((n) => !after.has(n));
+    const changed_bodies = [...after].filter((n) => before.has(n) && beforeHashes.get(n) !== this.state.bodies.get(n)!.body);
+    const evaluation: OpResult["evaluation"] = step
+      ? {
+          status: step.status,
+          ...(step.status === "failed" && step.error ? { error: evaluationFailed(step.stepId, step.command, step.error) } : {}),
+          ...(step.status === "skipped" && step.error ? { reason: step.error } : {}),
+          ...(step.conflict ? { conflict: structuredClone(step.conflict) } : {}),
+          ...(step.sketch?.report ? { sketch: structuredClone(step.sketch.report) } : {}),
+        }
+      : { status: "ok" };
+    const warnings: string[] = [];
+    for (const c of this.state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
+    for (const s of this.state.steps) {
+      if (s.stepId === feature) continue;
+      if (s.status === "failed") warnings.push(`step ${s.stepId} (${s.command}) is unbuildable: ${s.error}`);
+      if (s.status === "skipped") warnings.push(`step ${s.stepId} (${s.command}) is skipped: ${s.error}`);
+    }
+    // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
+    if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
+    const created = step?.sketch?.created;
+    // An extrude's name is fixed when it lands, so it is reported even when the step did not build.
+    const folded = this.folded.steps.find((s) => s.stepId === feature);
+    const name = step?.bodyName ?? (folded?.command === "solid.extrude" && typeof folded.params["name"] === "string" ? folded.params["name"] : undefined);
+    return ok({
+      revision: rec.revision,
+      head: this.log.head,
+      feature,
+      ...(name ? { name } : {}),
+      created_bodies,
+      changed_bodies,
+      removed_bodies,
+      ...(created ? { created: { points: [...created.points], curves: [...created.curves], constraints: [...created.constraints], dimensions: [...created.dimensions] } } : {}),
+      ...(step?.topology
+        ? { faces: step.topology.faces.map((f) => ({ index: f.index, role: f.role })), edges: step.topology.edges.map((e) => ({ index: e.index, role: e.role })) }
+        : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
+      evaluation,
+      warnings,
+      operationId: meta.operationId,
+    });
+  }
+}
+
+function historyEntry(e: LogEntry): HistoryEntry {
+  const x = e.entry;
+  switch (x.kind) {
+    case "op": return { revision: e.revision, kind: "op", stepId: x.stepId, command: x.command, intent: x.intent };
+    case "amend":
+    case "retract": return { revision: e.revision, kind: x.kind, stepId: x.stepId, intent: x.intent };
+    case "resolution": return { revision: e.revision, kind: "resolution", conflictKey: x.conflictKey, intent: x.intent };
+    case "head": return { revision: e.revision, kind: "head", to: x.to, intent: x.intent };
+  }
+}
+
+/** A long string cut for an error or a warning, so a refusal never repeats a megabyte back. */
+function brief(v: unknown): unknown {
+  return typeof v === "string" && v.length > 120 ? `${v.slice(0, 120)}… (${v.length} characters)` : v;
+}
+
+/** A JSON copy: the log never holds an object the caller can still change. */
+function json<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** The meta triad of every mutation. */
+function metaError(id: string, meta: Meta): ErrorBase | null {
+  if (meta === null || typeof meta !== "object") return badParams(id, "/meta", "{intent, expected_revision, operationId}", meta);
+  if (typeof meta.intent !== "string" || !meta.intent || meta.intent.length > MAX_INTENT_CHARS) return badParams(id, "/intent", `a non-empty sentence of at most ${MAX_INTENT_CHARS} characters`, brief(meta.intent));
+  if (!Number.isInteger(meta.expected_revision) || meta.expected_revision < 0) return badParams(id, "/expected_revision", "the revision you read (a non-negative integer)", meta.expected_revision);
+  if (typeof meta.operationId !== "string" || !meta.operationId || meta.operationId.length > MAX_ID_CHARS) return badParams(id, "/operationId", `a non-empty string of at most ${MAX_ID_CHARS} characters (a client-generated idempotency key)`, brief(meta.operationId));
+  return null;
+}
+
+/** Params arrive as JSON from agents: anything but an object, or an unknown key, is a BadParams value. */
+function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | null {
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return badParams(id, "/", "an object of named parameters", params);
+  if (id === "amend") return null; // the target command's keys are checked on the merged params
+  const allowed: readonly string[] = KEYS[id];
+  for (const [k, v] of Object.entries(params)) {
+    if (!allowed.includes(k)) return badParams(id, `/${k}`, `absent: ${id} takes ${allowed.join(", ") || "no params"}`, v);
+  }
+  return null;
+}
+
+/** What a command's params must be, independent of the document's state (typed calls and amends share it). */
+function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
+  const shape = shapeError(id, params);
+  if (shape) return shape;
+  const p = params as Record<string, unknown>;
+  switch (id) {
+    case "sketch.create": {
+      const plane = p["plane"];
+      if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
+        for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
+        const origin = (plane as Record<string, unknown>)["origin"];
+        if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
+      }
+      if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ or {origin, x_dir, y_dir} with non-zero perpendicular axes", plane);
+      return optionalString(id, p, "name");
+    }
+    case "sketch.rectangle.two_point": {
+      const bad = optionalString(id, p, "sketch");
+      if (bad) return bad;
+      for (const k of ["p0", "p1"] as const) if (!inRangeVec(p[k], 2)) return badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]);
+      const [x0, y0] = p["p0"] as [number, number], p1 = p["p1"] as [number, number];
+      if (Math.abs(x0 - p1[0]) < MIN_LENGTH_MM || Math.abs(y0 - p1[1]) < MIN_LENGTH_MM) return badParams(id, "/p1", `a corner at least ${MIN_LENGTH_MM} mm from p0 in both x and y`, p1);
+      return null;
+    }
+    case "sketch.finish":
+      return optionalString(id, p, "sketch");
+    case "solid.extrude":
+      return (
+        optionalString(id, p, "sketch") ??
+        optionalString(id, p, "name") ??
+        positiveLength(id, p, "distance") ??
+        oneOf(id, p, "extent", ["distance", "symmetric"]) ??
+        oneOf(id, p, "direction", ["positive", "negative"]) ??
+        (p["extent"] === "symmetric" && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null)
+      );
+    case "solid.fillet":
+      return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
+    case "inspect.measure":
+      return optionalString(id, p, "body");
+    case "edit.undo":
+    case "edit.redo":
+      return null;
+  }
+}
+
+function inRangeVec(v: unknown, n: number): boolean {
+  return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM);
+}
+
+function optionalString(id: string, params: object, key: string): ErrorBase | null {
+  const v = (params as Record<string, unknown>)[key];
+  return v === undefined || (typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS) ? null : badParams(id, `/${key}`, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
+}
+
+function positiveLength(id: string, params: object, key: string): ErrorBase | null {
+  const v = (params as Record<string, unknown>)[key];
+  return typeof v === "number" && Number.isFinite(v) && v >= MIN_LENGTH_MM && v <= MODEL_RANGE_MM ? null : badParams(id, `/${key}`, `a number in mm from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} (expressions are not ported yet)`, v);
+}
+
+function oneOf(id: string, params: object, key: string, values: readonly string[]): ErrorBase | null {
+  const v = (params as Record<string, unknown>)[key];
+  return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
+}
+
+function isRetractChoice(c: unknown): boolean {
+  return c !== null && typeof c === "object" && Object.keys(c).length === 1 && (c as { retract?: unknown }).retract === true;
+}
+
+function isRebindChoice(c: unknown, bodyRef: boolean): c is { rebind: EntityRef } {
+  if (c === null || typeof c !== "object" || Object.keys(c).length !== 1) return false;
+  const r = (c as { rebind?: unknown }).rebind;
+  // A whole-body conflict is answered by a step alone; a role or index there would be dropped silently.
+  if (bodyRef) return r !== null && typeof r === "object" && Object.keys(r).length === 1 && typeof (r as { step?: unknown }).step === "string";
+  return isEdgeRef(r);
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function lev(a: string, b: string): number {
+  const m = a.length, n = b.length;
+  const d: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = d[0]!;
+    d[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = d[j]!;
+      d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return d[n]!;
+}

@@ -1,0 +1,526 @@
+// Replay semantics through PilotCadOps (src/ops/replay.ts): the fillet conflict matrix (reference kind × the
+// action that settles the conflict), undo/redo over every entry kind, a replay that never throws, and the memo's
+// keys and bound. The state matrix behind these cases is the /ship review's (2026-10-19). Oracle values are
+// analytic: a 40 × 30 × 20 box has 6 faces, 7 with one vertical edge filleted, 26 with every edge filleted.
+
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { canonical, hash, Replayer } from "../src/ops/replay.js";
+import type { EntityRef, Folded, FoldedStep } from "../src/log/document.js";
+import type { GeometryKernel } from "../src/kernel/types.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
+
+const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
+const faces = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.measures.faces);
+const CORNER = "side:l1|side:l2";
+
+type Kind = "role" | "index" | "all";
+/** The edges param of a fillet of `kind` on `extrude`, and the faces the filleted box has. */
+function edgesOf(kind: Kind, extrude: OpResult): { edges: EntityRef[] | { all: string }; faces: number } {
+  if (kind === "all") return { edges: { all: extrude.feature }, faces: 26 };
+  if (kind === "role") return { edges: [{ step: extrude.feature, role: CORNER }], faces: 7 };
+  return { edges: [{ step: extrude.feature, index: extrude.edges!.find((e) => e.role === CORNER)!.index }], faces: 7 };
+}
+function rebindOf(kind: Kind, extrude: OpResult): EntityRef {
+  const e = edgesOf(kind, extrude).edges;
+  return Array.isArray(e) ? e[0]! : { step: extrude.feature };
+}
+/** A box, a fillet of `kind` on it, the extrude retracted (the fillet is orphaned), and a second extrude of the same sketch. */
+function orphaned(kind: Kind) {
+  const ops = new PilotCadOps(kernel, solver);
+  const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+  const fillet = must(ops.solid.fillet({ edges: edgesOf(kind, extrude).edges, radius: 2 }, meta(ops, "round it")));
+  must(ops.retract(extrude.feature, meta(ops, "drop the first extrude")));
+  const second = must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "extrude again")));
+  const conflicts = ops.getState().conflicts;
+  expect(conflicts.map((c) => c.ownerStep)).toEqual([fillet.feature]);
+  return { ops, fillet, second, key: conflicts[0]!.conflictKey, filleted: edgesOf(kind, second).faces };
+}
+
+describe("fillet conflicts: every reference kind × every way to settle one", () => {
+  // Value: protects=an orphaned fillet of each reference kind (role, index, {all}) is settled by a rebind, a
+  // retract resolution, retracting or amending the fillet itself, and reopened by undoing its resolution;
+  // fails_when=a kind ignores resolutions (the {all} branch did), a settled conflict stays listed, or an undo of
+  // a resolution does not reopen it; why_new=the pilot covered role × rebind and role × retract only; seam=none;
+  // no_claim=conflicts with more than one reference per fillet (tests/pilot.test.ts covers four role refs).
+  const kinds: Kind[] = ["role", "index", "all"];
+  it.each(kinds)("%s reference: rebind", (kind) => {
+    const { ops, fillet, second, key, filleted } = orphaned(kind);
+    must(ops.resolve(key, { rebind: rebindOf(kind, second) }, meta(ops, "onto the new extrude")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(status(ops, fillet.feature)).toBe("ok");
+    expect(faces(ops)).toEqual([filleted]);
+  });
+  it.each(kinds)("%s reference: retract resolution, then undo reopens it", (kind) => {
+    const { ops, fillet, key } = orphaned(kind);
+    must(ops.resolve(key, { retract: true }, meta(ops, "forget the fillet")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(status(ops, fillet.feature)).toBe("retracted");
+    expect(faces(ops)).toEqual([6]);
+    must(ops.undo(meta(ops, "bring the question back")));
+    expect(ops.getState().conflicts.map((c) => c.conflictKey)).toEqual([key]);
+    expect(status(ops, fillet.feature)).toBe("conflict");
+  });
+  it.each(kinds)("%s reference: retract the fillet itself", (kind) => {
+    const { ops, fillet } = orphaned(kind);
+    must(ops.retract(fillet.feature, meta(ops, "drop the fillet")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(status(ops, fillet.feature)).toBe("retracted");
+  });
+  it.each(kinds)("%s reference: amend the fillet onto the new extrude", (kind) => {
+    const { ops, fillet, second, filleted } = orphaned(kind);
+    must(ops.amend(fillet.feature, { edges: edgesOf(kind, second).edges }, meta(ops, "point at the new extrude")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(status(ops, fillet.feature)).toBe("ok");
+    expect(faces(ops)).toEqual([filleted]);
+  });
+});
+
+describe("undo and redo over every entry kind", () => {
+  // Value: protects=undo removes an amend, a retract or a resolution from the path and redo puts it back; an
+  // append after an undo discards the redo; fails_when=head moves skip non-op entries or the redo stack survives
+  // an append; why_new=the undo/redo tests moved over op entries only; seam=none; no_claim=redo after a reload
+  // (the redo stack is session state).
+  const width = (ops: PilotCadOps) => Math.round(ops.getState().bodies[0]!.measures.bbox.max[0]);
+
+  it("amend", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
+    must(ops.undo(meta(ops, "not wider")));
+    expect(width(ops)).toBe(40);
+    must(ops.redo(meta(ops, "wider after all")));
+    expect(width(ops)).toBe(50);
+    must(ops.undo(meta(ops, "not wider")));
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "even wider")));
+    refused(ops.redo(meta(ops, "the old amend")), "Disabled");
+    expect(width(ops)).toBe(60);
+  });
+
+  it("retract", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    must(ops.retract(extrude.feature, meta(ops, "drop the body")));
+    must(ops.undo(meta(ops, "keep it")));
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box"]);
+    must(ops.redo(meta(ops, "drop it after all")));
+    expect(ops.getState().bodies).toEqual([]);
+    must(ops.undo(meta(ops, "keep it")));
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "wider")));
+    refused(ops.redo(meta(ops, "the old retract")), "Disabled");
+    expect(width(ops)).toBe(60);
+  });
+
+  it("resolution", () => {
+    const { ops, fillet, second, key } = orphaned("role");
+    must(ops.resolve(key, { rebind: rebindOf("role", second) }, meta(ops, "onto the new extrude")));
+    must(ops.undo(meta(ops, "not yet")));
+    expect(ops.getState().conflicts.map((c) => c.conflictKey)).toEqual([key]);
+    must(ops.redo(meta(ops, "yes")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(faces(ops)).toEqual([7]);
+    must(ops.undo(meta(ops, "not yet")));
+    must(ops.resolve(key, { retract: true }, meta(ops, "forget it instead")));
+    refused(ops.redo(meta(ops, "the old rebind")), "Disabled");
+    expect(status(ops, fillet.feature)).toBe("retracted");
+  });
+});
+
+describe("refusals that keep the log clean", () => {
+  // Value: protects=an amend passes what the typed call checks (keys, enums, types, finiteness, references), so a
+  // typo or a non-finite value never lands; a resolution must be one of the two documented shapes, name a real edge
+  // and keep the fillet on one body; an edge of a fillet result is refused until fillet roles are ported; fails_when=
+  // amend lands its params unchecked again (an Infinity distance hung OCCT), a choice is tested with `in`, or a
+  // resolve guard is dropped; why_new=pass-2 review reproduced each as landing silently; seam=none; no_claim=none
+  // beyond protects.
+  it("refuses an amend the typed call would refuse", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
+    const revision = ops.getState().revision;
+    for (const params of [{ taper: 10 }, { extent: "symetric" }, { direction: "up" }, { distance: "5" }, { distance: Number.POSITIVE_INFINITY }, { distance: 1e308 }, { extent: "symmetric", direction: "negative" }]) {
+      refused(ops.amend(extrude.feature, params, meta(ops, "a malformed amend")), "BadParams");
+    }
+    refused(ops.amend(rect.feature, { p1: [0, 30] }, meta(ops, "a degenerate corner")), "BadParams");
+    refused(ops.amend(rect.feature, { sketch: "elsewhere" }, meta(ops, "move the geometry")), "BadParams");
+    refused(ops.amend(f.feature, { edges: [null] }, meta(ops, "a null edge")), "BadParams");
+    refused(ops.amend(f.feature, { radius: "2" }, meta(ops, "a string radius")), "BadParams");
+    refused(ops.amend(f.feature, { edges: [{ step: extrude.feature, role: "bogus" }] }, meta(ops, "a role that does not exist")), "UnresolvedReference");
+    refused(ops.amend(extrude.feature, { sketch: "no-such-sketch" }, meta(ops, "a sketch that does not exist")), "UnresolvedReference");
+    for (const params of [null, [], "distance"]) refused(ops.amend(extrude.feature, params as never, meta(ops, "not an object")), "BadParams");
+    expect(ops.getState().revision).toBe(revision);
+    const open = must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch still being edited")));
+    expect(refused(ops.amend(extrude.feature, { sketch: open.feature }, meta(ops, "onto the open sketch")), "Disabled").what).toContain("not finished");
+    expect(ops.getState().revision).toBe(revision + 1);
+  });
+
+  it("refuses what cannot settle a conflict", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }, { step: extrude.feature, role: "side:l2|side:l3" }], radius: 2 }, meta(ops, "two corners")));
+    must(ops.retract(extrude.feature, meta(ops, "drop the extrude")));
+    const e2 = must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "again")));
+    const other = box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "Other" }).extrude;
+    const first = ops.getState().conflicts[0]!;
+    const revision = ops.getState().revision;
+    refused(ops.resolve(first.conflictKey, { retract: false } as never, meta(ops, "not really")), "BadParams");
+    refused(ops.resolve(first.conflictKey, {} as never, meta(ops, "nothing")), "BadParams");
+    refused(ops.resolve(first.conflictKey, { rebind: { step: e2.feature, role: first.ref.role! }, retract: true } as never, meta(ops, "both")), "BadParams");
+    refused(ops.resolve(first.conflictKey, { rebind: { step: e2.feature, role: "bogus" } }, meta(ops, "no such edge")), "UnresolvedReference");
+    expect(ops.getState().revision).toBe(revision);
+    must(ops.resolve(first.conflictKey, { rebind: { step: e2.feature, role: first.ref.role! } }, meta(ops, "the first edge onto e2")));
+    const second = ops.getState().conflicts[0]!; // replay surfaces one orphan per fillet at a time
+    expect(refused(ops.resolve(second.conflictKey, { rebind: { step: other.feature, role: second.ref.role! } }, meta(ops, "onto another body")), "BadParams").what).toContain("other edges");
+    must(ops.resolve(second.conflictKey, { rebind: { step: e2.feature, role: second.ref.role! } }, meta(ops, "the second edge onto e2")));
+    expect(status(ops, f.feature)).toBe("ok");
+    expect(refused(ops.solid.fillet({ edges: [{ step: f.feature, index: 0 }], radius: 1 }, meta(ops, "an edge of the fillet result")), "BadParams").what).toContain("no stable roles");
+    // Value: protects=a whole-body fillet may name a fillet's result (the only way to fillet a filleted body as a
+    // whole); fails_when=the {all} exemption is narrowed to extrudes; why_new=untested; seam=none; no_claim=none.
+    expect(must(ops.solid.fillet({ edges: { all: f.feature }, radius: 0.5 }, meta(ops, "then soften everything"))).revision).toBe(ops.getState().revision);
+    // A whole-body conflict takes a step alone: a role or index there would be dropped silently.
+    const whole = orphaned("all");
+    for (const rebind of [{ step: whole.second.feature, role: CORNER }, { step: whole.second.feature, index: 0 }]) {
+      refused(whole.ops.resolve(whole.key, { rebind }, meta(whole.ops, "an edge for a whole-body conflict")), "BadParams");
+    }
+  });
+
+  it("refuses a second loop's extrude by evaluation, and a used body name by amend", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "two")));
+    expect(ops.getState().steps.at(-1)!.sketch!.report).toBeUndefined(); // geometry ops solve nothing, so they report nothing
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const two = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "extrude both")));
+    expect(two.evaluation.status).toBe("failed");
+    expect(two.evaluation.error!.what).toContain("exactly one closed loop");
+    expect(two.name).toBe("Plate"); // a landed extrude reports its name even when it did not build
+
+    const named = new PilotCadOps(kernel, solver);
+    const a = box(named, { plane: "XY", distance: 20, name: "Box" }).extrude;
+    const b = box(named, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "Other" }).extrude;
+    refused(named.amend(b.feature, { name: "Box" }, meta(named, "rename onto a used name")), "BadParams");
+    refused(named.amend(a.feature, { name: "Other" }, meta(named, "rename the earlier one onto a later name")), "BadParams");
+    expect(status(named, a.feature)).toBe("ok");
+    expect(status(named, b.feature)).toBe("ok");
+  });
+});
+
+describe("second fillets, retract resolutions and stranded sketches", () => {
+  // Value: protects=a second fillet on the same body builds on the body as it is (the first fillet stays); a fillet
+  // dropped by a {retract} resolution orphans its {all} dependents like a retracted one; retracting an earlier
+  // sketch's finish while a later sketch exists is refused; fails_when=a fillet starts from the extrude's original
+  // body, a resolution-retracted step stays on the path, or the retract guard is dropped; why_new=coverage and
+  // state-machine reviews (pass 2) reproduced each; seam=none; no_claim=fillet roles on fillet results (not ported).
+  it("keeps the first fillet when a second one rounds more edges", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
+    must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
+    const once = ops.getState().bodies[0]!.measures.volume_mm3;
+    expect(Math.abs(once - (40 * 30 * 20 - (4 - Math.PI) * 25 * 20))).toBeLessThan(1e-6);
+    must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "and one top edge")));
+    const twice = ops.getState().bodies[0]!.measures;
+    expect(twice.volume_mm3).toBeLessThan(once); // the second fillet removes more material from the filleted body
+    expect(twice.faces).toBeGreaterThan(10);
+    // Amending the first fillet rebuilds the second on the amended body: the result equals a fresh build at radius 4.
+    const first = ops.getState().steps.find((s) => s.command === "solid.fillet")!;
+    must(ops.amend(first.stepId, { radius: 4 }, meta(ops, "smaller corners")));
+    const fresh = new PilotCadOps(kernel, solver);
+    const e = box(fresh, { plane: "XY", distance: 20, name: "Box" }).extrude;
+    must(fresh.solid.fillet({ edges: vertical.map((role) => ({ step: e.feature, role })), radius: 4 }, meta(fresh, "round the corners")));
+    must(fresh.solid.fillet({ edges: [{ step: e.feature, role: "side:l1|top" }], radius: 2 }, meta(fresh, "and one top edge")));
+    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(fresh.getState().bodies[0]!.measures.volume_mm3, 9);
+  });
+
+  // Value: protects=a fillet reference to an edge an earlier fillet rounded away makes the fillet fail loudly, also
+  // when an amend of the earlier fillet takes the edge; fails_when=the kernel's per-reference check is dropped (the
+  // fillet rounded the edges that still matched and reported ok); why_new=pass-3 red team (guide §6: no geometric
+  // fallback); seam=none; no_claim=a conflict with candidates (references resolve against the extrude's topology).
+  it("fails a fillet whose edge an earlier fillet took", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    const ref = (role: string) => ({ step: extrude.feature, role });
+    const f1 = must(ops.solid.fillet({ edges: [ref(CORNER)], radius: 5 }, meta(ops, "corner A")));
+    const f2 = must(ops.solid.fillet({ edges: [ref("side:l2|side:l3"), ref("side:l3|side:l4")], radius: 2 }, meta(ops, "corners B and C")));
+    expect(f2.evaluation.status).toBe("ok");
+    const amended = must(ops.amend(f1.feature, { edges: [ref(CORNER), ref("side:l2|side:l3")] }, meta(ops, "corner A and B")));
+    expect(amended.warnings.some((w) => w.includes(f2.feature) && w.includes("no longer has"))).toBe(true);
+    expect(status(ops, f2.feature)).toBe("failed");
+    const again = must(ops.solid.fillet({ edges: [ref(CORNER), ref("side:l1|side:l4")], radius: 2 }, meta(ops, "A again, and D")));
+    expect(again.evaluation.error!.what).toContain("reference 1 of 2");
+  });
+
+  it("orphans the {all} dependent of a fillet dropped by a resolution", () => {
+    const { ops, fillet, key } = orphaned("role");
+    const dependent = must(ops.solid.fillet({ edges: { all: ops.getState().steps.find((s) => s.command === "solid.extrude" && s.status === "ok")!.stepId }, radius: 1 }, meta(ops, "soften the new body")));
+    expect(status(ops, dependent.feature)).toBe("ok");
+    must(ops.resolve(key, { retract: true }, meta(ops, "forget the orphaned fillet")));
+    expect(status(ops, fillet.feature)).toBe("retracted");
+    expect(status(ops, dependent.feature)).toBe("ok"); // it names the extrude, not the dropped fillet
+    const chained = new PilotCadOps(kernel, solver);
+    const e = box(chained, { plane: "XY", distance: 20, name: "Box" }).extrude;
+    const f1 = must(chained.solid.fillet({ edges: [{ step: e.feature, role: CORNER }], radius: 2 }, meta(chained, "one corner")));
+    const f2 = must(chained.solid.fillet({ edges: { all: f1.feature }, radius: 0.5 }, meta(chained, "then everything")));
+    must(chained.retract(e.feature, meta(chained, "drop the extrude")));
+    const k = chained.getState().conflicts.find((c) => c.ownerStep === f1.feature)!.conflictKey;
+    must(chained.resolve(k, { retract: true }, meta(chained, "forget the corner")));
+    expect(status(chained, f2.feature)).toBe("conflict"); // f1 left the path by resolution: f2 is orphaned, not skipped
+  });
+
+  it("refuses to strand an earlier sketch", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { plane: "XY", distance: 20, name: "First" });
+    const finish = ops.getState().steps.find((s) => s.command === "sketch.finish")!;
+    box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "Second" });
+    expect(refused(ops.retract(finish.stepId, meta(ops, "reopen the first sketch")), "Disabled").what).toContain("strand");
+    refused(ops.retract("no-such-step", meta(ops, "nothing")), "BadParams");
+  });
+
+  // Value: protects=an extrude waits for its sketch's last finish, so finishing a reopened sketch again brings back
+  // the extrude and its fillets; a fillet rebound onto a later extrude runs right after it, before later fillets on
+  // the same body; fails_when=the extrude's producers omit the finish (it stayed skipped forever) or deferred steps run
+  // only after the main pass (the rebound fillet ran after a later {all} fillet and failed); why_new=pass-3
+  // state-machine review reproduced both; seam=none; no_claim=a finish retracted while a later sketch exists (refused).
+  it("re-finishing a sketch and rebinding onto a later extrude keep log order", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
+    const finish = ops.getState().steps.find((s) => s.command === "sketch.finish")!;
+    must(ops.retract(finish.stepId, meta(ops, "reopen the sketch")));
+    expect(status(ops, extrude.feature)).toBe("skipped");
+    must(ops.sketch.finish({}, meta(ops, "finish it again")));
+    expect([status(ops, extrude.feature), status(ops, f.feature)]).toEqual(["ok", "ok"]);
+    expect(faces(ops)).toEqual([7]);
+
+    const late = new PilotCadOps(kernel, solver);
+    const e1 = box(late, { plane: "XY", distance: 20, name: "Box" }).extrude;
+    const fa = must(late.solid.fillet({ edges: [{ step: e1.feature, role: CORNER }], radius: 2 }, meta(late, "a corner")));
+    must(late.retract(e1.feature, meta(late, "orphan it")));
+    const e2 = must(late.solid.extrude({ distance: 20, name: "Box" }, meta(late, "extrude again")));
+    const fc = must(late.solid.fillet({ edges: { all: e2.feature }, radius: 0.5 }, meta(late, "soften everything")));
+    const key = late.getState().conflicts[0]!.conflictKey;
+    expect(must(late.resolve(key, { rebind: { step: e2.feature, role: CORNER } }, meta(late, "the corner onto e2"))).evaluation.status).toBe("ok");
+    expect([status(late, fa.feature), status(late, fc.feature)]).toEqual(["ok", "ok"]);
+    expect(faces(late)).toEqual([26]);
+  });
+});
+
+describe("replay rules at the Replayer seam", () => {
+  // Value: protects=the replay rules the API now refuses up front still hold for a log that reaches them (a log
+  // written by hand, a future loader): references settle in the order orphan → unbuilt producer → one body → missing
+  // edge; a sketch op whose sketch did not build is skipped; a name clash fails the later step; waiting steps run in
+  // passes so a chain of late producers builds; fails_when=a check is reordered or dropped, or the deferred pass runs
+  // once; why_new=the typed guards refuse these inputs, so no API test reaches replay's own checks; seam=Replayer over
+  // a hand-built Folded (its own contract); no_claim=log loading (not ported).
+  const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: stepId });
+  const plate = (id: string, origin: number[], name: string): FoldedStep[] => [
+    step(`${id}s`, "sketch.create", { plane: { origin, x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }),
+    step(`${id}r`, "sketch.rectangle.two_point", { sketch: `${id}s`, p0: [0, 0], p1: [40, 30] }),
+    step(`${id}f`, "sketch.finish", { sketch: `${id}s` }),
+    step(`${id}e`, "solid.extrude", { sketch: `${id}s`, distance: 20, name }),
+  ];
+  const run = (steps: FoldedStep[], retracted: string[] = [], resolutions: [string, unknown][] = []) =>
+    new Replayer(kernel, solver).replay({ steps, retracted: new Set(retracted), resolutions: new Map(resolutions) as Folded["resolutions"] });
+  const statusOf = (s: ReturnType<typeof run>, id: string) => s.steps.find((x) => x.stepId === id)!;
+
+  it("settles references in order and skips what did not build", () => {
+    const two = [...plate("a", [0, 0, 0], "A"), ...plate("b", [100, 0, 0], "B")];
+    const across = (role: string) => step("f", "solid.fillet", { edges: [{ step: "ae", role: CORNER }, { step: "be", role }], radius: 2 });
+    for (const role of [CORNER, "bogus"]) expect(statusOf(run([...two, across(role)]), "f")).toMatchObject({ status: "failed", error: expect.stringContaining("one body") });
+    const brokenB = two.map((s) => (s.stepId === "be" ? { ...s, params: { ...s.params, distance: -1 } } : s));
+    expect(statusOf(run([...brokenB, across(CORNER)]), "f").status).toBe("skipped");
+    expect(statusOf(run([...two, across("bogus")], ["be"]), "f")).toMatchObject({ status: "conflict", conflict: { ref: { step: "be", role: "bogus" } } });
+    const missing = statusOf(run([...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", { edges: [{ step: "ae", role: "bogus" }], radius: 2 })]), "f");
+    expect(missing).toMatchObject({ status: "conflict", conflict: { candidates: expect.arrayContaining([CORNER]) } });
+
+    const badSketch = plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "as" ? { ...s, params: { plane: "QQ" } } : s));
+    const chain = run(badSketch);
+    expect(chain.steps.map((s) => s.status)).toEqual(["failed", "skipped", "skipped", "skipped"]);
+
+    const clash = run([...plate("a", [0, 0, 0], "Box"), ...plate("b", [100, 0, 0], "Box")]);
+    expect(statusOf(clash, "be")).toMatchObject({ status: "failed", error: expect.stringContaining("already used") });
+
+    // Lengths OCCT does not return on fail as steps: 2 × 1e308 overflows to an infinite extrusion, 1e-200 is below the minimum.
+    const extent = (params: Record<string, unknown>) => plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "ae" ? { ...s, params: { ...s.params, ...params } } : s));
+    expect(statusOf(run(extent({ distance: 1e308, extent: "symmetric" })), "ae")).toMatchObject({ status: "failed", error: expect.stringContaining("finite") });
+    expect(statusOf(run(extent({ distance: 1e-200 })), "ae").status).toBe("failed");
+  });
+
+  // Value: protects=replay passes each referenced edge to the kernel once, whatever a log holds; fails_when=the
+  // midpoint dedupe is removed (OCCT scanned 40,000 copies of one edge for 11 s); why_new=Claude adversarial review;
+  // seam=a GeometryKernel that records what fillet receives; no_claim=the API refusal (tests/cadops-edges.test.ts).
+  it("passes each edge to the kernel once", () => {
+    let received = 0;
+    const recording: GeometryKernel = { extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
+    const corner = statusOf(run(plate("a", [0, 0, 0], "A")), "ae").topology!.edges.find((e) => e.role === CORNER)!.index;
+    const twice = { edges: [{ step: "ae", role: CORNER }, { step: "ae", role: CORNER }, { step: "ae", index: corner }, { step: "ae", role: "side:l3|side:l4" }], radius: 2 };
+    const s = new Replayer(recording, solver).replay({ steps: [...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", twice)], retracted: new Set(), resolutions: new Map() });
+    expect(statusOf(s, "f").status).toBe("ok");
+    expect(received).toBe(2); // the role twice and the index of the same edge are one edge
+  });
+
+  it("runs waiting steps as soon as a chain of late producers has built", () => {
+    // c waits for p, p for e2, e2 for the sketch b appended after it: each runs once its producer has run.
+    const steps = [
+      step("c", "solid.fillet", { edges: { all: "p" }, radius: 0.5 }),
+      step("p", "solid.fillet", { edges: [{ step: "e2", role: CORNER }], radius: 2 }),
+      step("e2", "solid.extrude", { sketch: "bs", distance: 10, name: "B" }),
+      ...plate("b", [100, 0, 0], "unused").slice(0, 3),
+    ];
+    const s = run(steps);
+    expect(["e2", "p", "c"].map((id) => statusOf(s, id).status)).toEqual(["ok", "ok", "ok"]);
+  });
+});
+
+describe("memo keys and bound", () => {
+  // Value: protects=a resolution on one fillet keeps every other fillet's memo; both sides of an undo/redo stay
+  // cached; the bound evicts only entries the last replay did not use, so a path longer than 200 memoised steps still
+  // hits; fails_when=the document-wide resolution set returns to the key, the memo goes back to one entry per step,
+  // or eviction ignores use; why_new=performance reviews (passes 1 and 2) measured each; seam=a counting
+  // GeometryKernel and a stub kernel, both the seam's own contract; no_claim=memory freed inside OCCT (shapes are
+  // released by replicad's finalizers, not asserted).
+  const counting = () => {
+    const calls = { extrude: 0, fillet: 0 };
+    const k: GeometryKernel = { extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b) };
+    return { k, calls };
+  };
+
+  it("a resolution elsewhere keeps a fillet's memo", () => {
+    const { k, calls } = counting();
+    const ops = new PilotCadOps(k, solver);
+    const a = box(ops, { plane: "XY", distance: 20, name: "A" }).extrude;
+    const fa = must(ops.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(ops, "round A")));
+    const b = box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, distance: 20, name: "B" }).extrude;
+    must(ops.solid.fillet({ edges: [{ step: b.feature, role: CORNER }], radius: 2 }, meta(ops, "round B")));
+    must(ops.retract(b.feature, meta(ops, "drop B's extrude")));
+    const b2 = must(ops.solid.extrude({ distance: 20, name: "B" }, meta(ops, "B again")));
+    const key = ops.getState().conflicts[0]!.conflictKey;
+    calls.fillet = 0;
+    must(ops.resolve(key, { rebind: { step: b2.feature, role: CORNER } }, meta(ops, "B's fillet onto the new extrude")));
+    expect(calls.fillet).toBe(1);
+    expect(ops.getState().steps.find((s) => s.stepId === fa.feature)!.memoHit).toBe(true);
+  });
+
+  it("undo and redo of an amend hit the memo on both sides", () => {
+    const { k, calls } = counting();
+    const ops = new PilotCadOps(k, solver);
+    const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
+    must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round everything")));
+    must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "wider")));
+    calls.extrude = calls.fillet = 0;
+    must(ops.undo(meta(ops, "not wider")));
+    must(ops.redo(meta(ops, "wider after all")));
+    expect(calls).toEqual({ extrude: 0, fillet: 0 });
+  });
+
+  // Value: protects=a step that failed to build is memoised like one that built, so it does not run again on every
+  // later replay; fails_when=buildBody stops caching failures (a deterministically trapping fillet re-ran ~400 times
+  // and corrupted the OCCT heap); why_new=pass-3 security review; seam=a counting GeometryKernel; no_claim=none.
+  it("caches a failed build", () => {
+    const { k, calls } = counting();
+    const ops = new PilotCadOps(k, solver);
+    const { extrude } = box(ops, { plane: "XY", p1: [10, 10], distance: 10, name: "Box" });
+    const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 50 }, meta(ops, "a fillet that cannot fit")));
+    expect(f.evaluation.status).toBe("failed");
+    calls.fillet = 0;
+    box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Other" });
+    expect(calls.fillet).toBe(0);
+    expect(status(ops, f.feature)).toBe("failed");
+  });
+
+  it("keeps what a long path uses and trims what it no longer uses", () => {
+    let extrudes = 0;
+    const stub: GeometryKernel = {
+      extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
+      fillet: (b) => b,
+      measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
+      topology: () => ({ faces: [], edges: [] }),
+    };
+    const replayer = new Replayer(stub, solver);
+    const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });
+    const sketch = [step("s", "sketch.create", { plane: "XY" }), step("r", "sketch.rectangle.two_point", { sketch: "s", p0: [0, 0], p1: [1, 1] }), step("f", "sketch.finish", { sketch: "s" })];
+    const long: FoldedStep[] = [...sketch];
+    for (let i = 0; i < 230; i++) long.push(step(`e${i}`, "solid.extrude", { sketch: "s", distance: 1, name: `B${i}` }));
+    const folded = (steps: FoldedStep[]): Folded => ({ steps, retracted: new Set(), resolutions: new Map() });
+    expect(replayer.replay(folded(long)).bodies.size).toBe(230);
+    expect(replayer.memoSize()).toBe(231); // the finish and 230 extrudes: all used by this replay
+    extrudes = 0;
+    replayer.replay(folded(long));
+    expect(extrudes).toBe(0); // past the bound, a second replay of the same path still hits
+    replayer.replay(folded(long));
+    expect(extrudes).toBe(0); // and a third: a hit marks the entry used, so eviction keeps it
+    replayer.replay(folded(long.slice(0, 13))); // ten extrudes: the other 220 entries go stale
+    expect(replayer.memoSize()).toBe(200);
+  });
+});
+
+describe("memo keys", () => {
+  // Value: protects=memo keys are SHA-256 of the canonical inputs, so two different inputs never share a memo entry;
+  // fails_when=hash() goes back to a 32-bit hash (two reviewers found colliding values in under a second and an amend
+  // got the previous body back with status ok); why_new=Step 11 adversarial reviews; seam=none; no_claim=none.
+  it("are SHA-256, and separate inputs a 32-bit hash collides", () => {
+    // Lengths around the 56-byte padding boundary and across a second block.
+    const sized = [54, 55, 56, 57, 63, 64, 65, 119, 120, 121, 1000].map((n) => "x".repeat(n - 2)); // JSON adds two quotes
+    for (const v of [{}, { d: 1 }, ["äöü 🙂", 1.5, null], ...sized]) expect(hash(v)).toBe(createHash("sha256").update(canonical(v, true), "utf8").digest("hex"));
+    // The old key: FNV-1a over the canonical string, plus its length. Same-length inputs collide by the birthday bound.
+    const fnv = (text: string) => {
+      let h = 0x811c9dc5;
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+      return h;
+    };
+    const seen = new Map<number, number>();
+    let pair: [number, number] | undefined;
+    for (let d = 100_000; d < 1_000_000 && !pair; d++) {
+      const h = fnv(canonical({ d }, true));
+      const prior = seen.get(h);
+      if (prior === undefined) seen.set(h, d);
+      else pair = [prior, d];
+    }
+    expect(pair).toBeDefined();
+    expect(hash({ d: pair![0] })).not.toBe(hash({ d: pair![1] }));
+  });
+});
+
+describe("a solver abort", () => {
+  // Value: protects=a sketch.finish whose solver throws lands as a committed failure that closes the sketch (like a
+  // failed solve), the call returns a value, and the document keeps accepting mutations; fails_when=the throw escapes
+  // replay or leaves the sketch open; why_new=pass-2 review: the catch landed the step but kept the sketch open; seam=a
+  // throwing SketchSolver (the seam allows a throw for a malformed model); no_claim=a real planegcs WASM abort.
+  it("closes the sketch and the document stays usable", () => {
+    let broken = true;
+    const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };
+    const ops = new PilotCadOps(kernel, flaky);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
+    const finish = must(ops.sketch.finish({}, meta(ops, "the solver aborts")));
+    expect(finish.evaluation.status).toBe("failed");
+    expect(finish.evaluation.error).toMatchObject({ code: "EvaluationFailed", sideEffects: "committed" });
+    expect(finish.evaluation.error!.what).toContain("solver aborted");
+    expect(ops.getState().activeSketch).toBeNull();
+    expect(refused(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "nothing solved")), "Disabled").what).toContain("did not solve");
+    must(ops.retract(finish.feature, meta(ops, "drop the failed finish")));
+    broken = false;
+    must(ops.sketch.finish({}, meta(ops, "the solver works again")));
+    expect(must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "thickness"))).evaluation.status).toBe("ok");
+    expect(faces(ops)).toEqual([6]);
+  });
+
+  // Value: protects=a solver abort is never memoised: once the solver works, the next replay solves the same finish
+  // again and it turns ok; fails_when=the thrown solve is cached (the sketch stays failed after the solver recovers);
+  // why_new=pass-3 testing audit: the abort test re-finishes under a new step id, so it never read the cache;
+  // seam=a throwing SketchSolver; no_claim=a real planegcs abort.
+  it("solves again once the solver recovers", () => {
+    let broken = true;
+    const flaky = { solve: (m: Parameters<typeof solver.solve>[0]) => { if (broken) throw new Error("solver aborted"); return solver.solve(m); } };
+    const ops = new PilotCadOps(kernel, flaky);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
+    const finish = must(ops.sketch.finish({}, meta(ops, "the solver aborts")));
+    expect(finish.evaluation.status).toBe("failed");
+    broken = false;
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "any mutation replays")));
+    expect(status(ops, finish.feature)).toBe("ok");
+  });
+});

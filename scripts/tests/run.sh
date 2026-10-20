@@ -1,0 +1,450 @@
+#!/usr/bin/env bash
+# Negative fixtures (plan §9): each case runs a script against a fake upstream checkout (fake-repo.sh)
+# or a scratch copy of the repo's docs, and asserts an exit code and a substring of stderr. No cargo,
+# no network. Prints one line per case; exit 1 when any case fails.
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+S="$ROOT/scripts"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT INT TERM
+PASS=0 FAIL=0
+
+# expect <name> <expected-exit> <stderr-substring> -- command...
+expect() {
+  local name=$1 want=$2 needle=$3; shift 3; [ "$1" = "--" ] && shift
+  local err="$TMP/$RANDOM.err" got=0
+  "$@" >"$TMP/out" 2>"$err" || got=$?
+  if [ "$got" = "$want" ] && { [ -z "$needle" ] || grep -q -- "$needle" "$err" "$TMP/out"; }; then
+    PASS=$((PASS + 1)); printf '  ok   %s\n' "$name" >&2
+  else
+    FAIL=$((FAIL + 1)); printf '  FAIL %s: exit %s (want %s)%s\n' "$name" "$got" "$want" "${needle:+, looked for \"$needle\"}" >&2
+    sed 's/^/       | /' "$err" | head -12 >&2
+  fi
+}
+
+# A scratch copy of the repo's docs, scripts and spec so checks that render or diff never touch the checkout.
+scratch() {
+  local d="$TMP/scratch-$1"
+  mkdir -p "$d"
+  cp -R "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
+  ln -s "$ROOT/node_modules" "$d/node_modules"
+  cp "$ROOT/README.md" "$ROOT/package.json" "$d/"
+  printf '%s' "$d"
+}
+
+FAKE="$TMP/fake"
+CLI=$("$HERE/fake-repo.sh" "$FAKE")
+SHA=$(git -C "$FAKE" rev-parse HEAD)
+
+# --- D8 extract against the fake repo (stub CLI, no cargo) ---------------------------------------------
+expect "extract: --help exits 0" 0 "usage:" -- "$S/solidcraft-extract.sh" --help
+expect "extract: unknown flag exits 2 with usage" 2 "usage:" -- "$S/solidcraft-extract.sh" --bogus
+expect "extract: stub registry, 7 commands, 3 variants" 0 "extracted 7 commands (1 planned, 0 without a source line), 3 feature variants" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$TMP/snap"
+expect "extract: const CMD id has a source line" 0 "" -- sh -c "jq -e '.commands[] | select(.id==\"inspect.silhouette\") | .source | test(\"features.rs:1\")' '$TMP/snap/solidcraft-commands.json' >/dev/null"
+expect "extract: E_COUNT_MISMATCH on a wrong expectation" 1 "E_COUNT_MISMATCH" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$TMP/snap2" --expect-commands 99
+expect "extract: E_ENUM_NOT_FOUND when the features file is wrong" 1 "E_ENUM_NOT_FOUND" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$TMP/snap3" --features-file crates/doc/src/nope.rs
+expect "extract: E_PIN_MISSING for an unknown rev" 2 "E_PIN_MISSING" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev deadbeef --cli-bin "$CLI" --out "$TMP/snap4"
+# worktree path: a dirty checkout forces the worktree branch; the trap removes it afterwards
+printf 'dirty\n' >> "$FAKE/README.fixture"
+expect "extract: dirty checkout → throwaway worktree, cleaned up" 0 "checked out" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$TMP/snap5"
+expect "extract: no worktree left behind" 0 "" -- sh -c "test \$(git -C '$FAKE' worktree list | wc -l) -eq 1"
+# E_WORKTREE_EXISTS has no fixture: the worktree path sits under a fresh mktemp directory, so a collision
+# cannot be arranged from outside the script; the branch stays as a guard.
+rm -f "$FAKE/README.fixture"
+# kill -TERM during extraction: the trap must still remove the worktree
+cat > "$TMP/slow-cli" <<'EOF'
+#!/usr/bin/env bash
+sleep 5; echo '[]'
+EOF
+chmod +x "$TMP/slow-cli"
+( printf 'dirty\n' >> "$FAKE/README.fixture"; "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$TMP/slow-cli" --out "$TMP/snap6" & echo $! > "$TMP/pid"; wait ) >/dev/null 2>&1 &
+SAW_WT=no
+for _ in $(seq 1 20); do [ -f "$TMP/pid" ] && [ "$(git -C "$FAKE" worktree list | wc -l)" -gt 1 ] && { SAW_WT=yes; break; }; sleep 0.25; done
+if [ -f "$TMP/pid" ]; then kill -TERM "$(cat "$TMP/pid")" 2>/dev/null || true; fi
+# bash runs a trapped signal's handler only after the foreground child (the 5 s stub) exits: wait for the process to go.
+for _ in $(seq 1 40); do kill -0 "$(cat "$TMP/pid" 2>/dev/null || echo 0)" 2>/dev/null || break; sleep 0.25; done
+rm -f "$FAKE/README.fixture"
+expect "extract: the worktree existed when TERM was sent" 0 "" -- test "$SAW_WT" = yes
+expect "extract: TERM mid-run leaves no worktree" 0 "" -- sh -c "test \$(git -C '$FAKE' worktree list | wc -l) -eq 1"
+
+# --- enum parser --------------------------------------------------------------------------------------
+printf 'pub enum FeatureKind {\n    A {\n        x: u8,\n' > "$TMP/unbalanced.rs"
+expect "parse_feature_kinds: E_ENUM_PARSE on an unbalanced brace" 1 "E_ENUM_PARSE" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/unbalanced.rs"
+printf '#[weird]\npub enum FeatureKind {\n    A { x: u8 },\n}\n' > "$TMP/attr.rs"
+expect "parse_feature_kinds: E_ENUM_PARSE on an unknown attribute" 1 "unknown attribute" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/attr.rs"
+# Value: protects=a one-line struct variant keeps its fields and their types join the closure; fails_when=the
+# parser drops fields of `Name { a: T, b: U },` (it did for PlaneRef, ProfileSel and AxisRef at the pin);
+# why_new=every fixture variant spanned several lines; seam=none; no_claim=shapes the line parser does not support.
+printf 'pub enum FeatureKind {\n    A { base: Box<Inner>, d: Expr },\n}\npub struct Inner {\n    pub x: u8,\n}\n' > "$TMP/inline.rs"
+expect "parse_feature_kinds: one-line variant keeps its fields and their types" 0 "" -- sh -c "python3 -I '$S/lib/parse_feature_kinds.py' --file '$TMP/inline.rs' | jq -e '(.variants[0].fields | map(.name)) == [\"base\", \"d\"] and (.types | has(\"Inner\"))' >/dev/null"
+
+# --- D10 doc checks on scratch copies -----------------------------------------------------------------
+D=$(scratch clean)
+git -C "$ROOT" status --porcelain > "$TMP/status.before"
+expect "check-port-docs: clean copy passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+git -C "$ROOT" status --porcelain > "$TMP/status.after"
+D=$(scratch typo); printf '\nThe command `sketch.rectangel.two_point` is wrong.\n' >> "$D/docs/cad-api.md"
+expect "check-port-docs: namespace typo → E_UNKNOWN_ID with nearest" 1 'nearest: "sketch.rectangle.two_point"' -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch prefix); printf '\nAll of `sketch.constraint.*` and none of `sketch.nothing.*`.\n' >> "$D/docs/cad-api.md"
+expect "check-port-docs: prefix rule passes a real prefix, fails a bogus one" 1 'no catalogue id has the prefix "sketch.nothing."' -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch allow); printf '\nUpstream names it `control.pending`.\n' >> "$D/docs/cad-api.md"
+expect "check-port-docs: allowlisted upstream name passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch frag); printf '\nSee [the runbook](solidcraft-porting-guide.md#no-such-heading).\n' >> "$D/docs/cad-api.md"
+expect "check-port-docs: broken #fragment → E_BROKEN_LINK" 1 "E_BROKEN_LINK" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch stale); printf '\nedited by hand\n' >> "$D/docs/generated/solidcraft-features.md"
+expect "check-port-docs: hand-edited render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect "check-port-docs: never writes into the checkout" 0 "" -- diff -q "$TMP/status.before" "$TMP/status.after"
+D=$(scratch dup); jq '.entries["sketch.finish"].toolName = "sketch_create" | .entries["sketch.finish"].authored = true' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
+expect "check-port-docs: duplicate toolName → E_OVERLAY" 1 "duplicate toolName" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch kinds); jq '.scope.featureKinds += ["Unicorn"]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: featureKinds mismatch → E_FEATUREKINDS" 1 "E_FEATUREKINDS" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch manifest); jq '.pin = "0000000000000000000000000000000000000000"' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: pin ≠ manifest → E_MANIFEST" 1 "E_MANIFEST" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch discipline); jq '.units |= map(if .status == "ported" then .lastReconciled = null else . end)' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: ported row without lastReconciled → E_LEDGER_DISCIPLINE" 1 "E_LEDGER_DISCIPLINE" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch schema); jq '.units[0].status = "done"' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: bad status → E_LEDGER_SCHEMA" 1 "E_LEDGER_SCHEMA" -- "$S/check-port-docs.sh" --root "$D" --quiet
+# check-port-docs sources errors.sh from its own directory, so a code added to the scratch copy's errors.sh
+# reaches the used-code scan only; the anchor check itself is the #### E_NETWORK case further down.
+D=$(scratch unanchored); python3 -I - "$D/scripts/lib/errors.sh" <<'PY'
+import sys; p=sys.argv[1]; s=open(p).read(); s=s.replace("E_NETWORK|3|e_network|network error: %s", "E_IMAGINARY|1|e_imaginary|made up %s\nE_NETWORK|3|e_network|network error: %s"); open(p,'w').write(s)
+PY
+expect "check-port-docs: code used by a script but not registered → E_CODE_UNANCHORED" 1 "E_IMAGINARY is used by a script but not defined" -- "$S/check-port-docs.sh" --root "$D" --quiet
+
+# --- batch validation ------------------------------------------------------------------------------------
+jq '.steps[1].params.sketch = {"$ref": "#/steps/4/result/feature"}' "$ROOT/spec/examples/plate.batch.json" > "$TMP/fwd.json"
+expect "validate-batch: forward \$ref rejected" 1 "forward reference" -- bun "$S/lib/validate-batch.ts" "$TMP/fwd.json"
+jq '.steps += [{"command":"inspect.measure","params":{},"intent":"x"}]' "$ROOT/spec/examples/plate.batch.json" > "$TMP/ro.json"
+expect "validate-batch: read-only step rejected" 1 "not batchable" -- bun "$S/lib/validate-batch.ts" "$TMP/ro.json"
+# Value: protects=the batch envelope rules (operationId, expected_revision, non-empty steps, well-formed $ref,
+# a step intent) and the ledger discipline rules the schema cannot express; fails_when=one of those checks is
+# dropped; why_new=no case reached them; seam=none; no_claim=none beyond protects.
+for c in 'del(.operationId)@@operationId must be a non-empty string' 'del(.expected_revision)@@expected_revision is required' '.steps = []@@steps must be a non-empty array' '.steps[1].params.sketch = {"$ref": "#/bogus"}@@malformed $ref' '.steps[0].intent = ""@@intent must be a non-empty sentence'; do
+  jq "${c%%@@*}" "$ROOT/spec/examples/plate.batch.json" > "$TMP/env.json"
+  expect "validate-batch: ${c%%@@*} rejected" 1 "${c#*@@}" -- bun "$S/lib/validate-batch.ts" "$TMP/env.json"
+done
+for c in '(.units[] | select(.status == "ported")) |= (.target = null)@@needs a target' '(.units[] | select(.status == "ported")) |= (.target = "docs/nope.md")@@target docs/nope.md does not exist' '.units[0] |= (.status = "dropped" | .notes = "")@@a dropped row needs a note'; do
+  jq "${c%%@@*}" "$ROOT/docs/solidcraft-port-ledger.json" > "$TMP/ledger.json"
+  expect "validate-ledger: ${c#*@@}" 1 "${c#*@@}" -- bun "$S/lib/validate-ledger.ts" "$TMP/ledger.json" --root "$ROOT"
+done
+
+# Value: protects=history and camera commands are refused inside a batch, and gen-catalogue never drops a
+# hand-written overlay entry silently: a rename in the ledger carries it, anything else stops the run;
+# fails_when=batchable is derived from effects alone again, or the drop guard / rename carry is removed;
+# why_new=edit.undo was batchable and a rename deleted authored fields without a message; seam=none;
+# no_claim=renames the ledger does not record (they stop the run by design).
+jq '.steps += [{"command":"edit.undo","params":{},"intent":"undo inside a batch"}]' "$ROOT/spec/examples/plate.batch.json" > "$TMP/undo.json"
+expect "validate-batch: edit.undo in a batch rejected" 1 "edit.undo is not batchable" -- bun "$S/lib/validate-batch.ts" "$TMP/undo.json"
+D=$(scratch drop); jq '.scope.exclude += ["solid.fillet"]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-catalogue: an authored entry leaving the scope stops the run" 1 "authored overlay entry solid.fillet is no longer in scope" -- bun "$D/scripts/gen-catalogue.ts" --check
+expect "gen-catalogue: --allow-drop lets it go" 0 "" -- bun "$D/scripts/gen-catalogue.ts" --allow-drop
+D=$(scratch carry)
+jq '(.commands[] | select(.id == "solid.fillet") | .id) = "solid.round"' "$D/docs/generated/solidcraft-commands.json" > "$D/c.json" && mv "$D/c.json" "$D/docs/generated/solidcraft-commands.json"
+jq '.renames = {"solid.fillet": "solid.round"} | .scope.ids = ((.scope.ids - ["solid.fillet"]) + ["solid.round"])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-catalogue: a ledger rename carries the authored entry" 0 "carried authored entry solid.fillet → solid.round" -- bun "$D/scripts/gen-catalogue.ts"
+expect "gen-catalogue: the carried entry keeps its schema and notes the rename" 0 "" -- jq -e '.entries["solid.round"] | .authored and .paramsSchema != null and (.note | test("renamed upstream from solid.fillet"))' "$D/docs/cad-catalogue.overlay.json"
+
+# --- D12 redaction and dry run ----------------------------------------------------------------------------
+expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
+expect "count-tool-tokens: E_NO_API_KEY without a key" 3 "E_NO_API_KEY" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts"
+# The SDK honours ANTHROPIC_BASE_URL: a closed local port fails fast with E_NETWORK and keeps the lane offline.
+expect "count-tool-tokens: a network failure is E_NETWORK, exit 3" 3 "E_NETWORK" -- sh -c "ANTHROPIC_BASE_URL=http://127.0.0.1:9 ANTHROPIC_API_KEY=sk-ant-FIXTURE-SECRET-123 bun '$S/count-tool-tokens.ts' --model no-such-model > '$TMP/ctt.all' 2>&1; rc=\$?; cat '$TMP/ctt.all' >&2; exit \$rc"
+expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q FIXTURE-SECRET "$TMP/ctt.all"
+
+# --- every entrypoint: --help exits 0, an unknown flag exits 2 with the usage on stderr (plan §9) -----------
+# Value: protects=the CLI contract of every script (--help never runs the script, a mistyped flag never runs it);
+# fails_when=an entrypoint finds flags by substring or ignores unknown ones; why_new=only the extractor's flags
+# were covered; seam=none; no_claim=the wording of each usage text.
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py"; do
+  name=${s##*/}
+  # shellcheck disable=SC2086
+  expect "$name: --help exits 0" 0 "usage" -- $s --help
+  # shellcheck disable=SC2086
+  expect "$name: unknown flag exits 2 with usage" 2 "usage" -- $s --no-such-flag
+done
+
+# --- D5 sync against the fake repo (renames entry, pending event visible) ----------------------------------
+D=$(scratch sync)
+"$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
+jq --arg pin "$SHA" '.pin = $pin | .renames = {"inspect.silhouette": "inspect.outline"} | .pending = [{"unit":"command:solid.extrude","what":"fixture event","seenAt":"abc1234"}] | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"fixture"},{"id":"Sketch","kind":"featureKind","source":null,"target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"fixture: unknown source"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+# upstream moves: rename inspect.silhouette → inspect.outline, add a key to solid.extrude's params, touch features.rs
+sed -i.bak 's/inspect.silhouette/inspect.outline/' "$FAKE/bin/solidcraft-cli" "$FAKE/crates/engine/src/cmd/features.rs" && rm -f "$FAKE/bin/solidcraft-cli.bak" "$FAKE/crates/engine/src/cmd/features.rs.bak"
+sed -i.bak 's/distance: expr; sketch?: id/distance: expr; taper?: angle; sketch?: id/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
+git -C "$FAKE" commit -q -am "fixture: rename and a new key"
+HEAD2=$(git -C "$FAKE" rev-parse HEAD)
+expect "sync: reports the rename, the type-level change on a ported unit, and the pending event" 0 "1 skipped" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD2' > '$TMP/sync.md'"
+expect "sync: rename per renames map" 0 "" -- grep -q 'inspect.silhouette` → `inspect.outline' "$TMP/sync.md"
+# Value: protects=a ported unit with source null is skipped with a note and counted as skipped, never silently dropped; fails_when=the skip branch is removed or the count omits it; why_new=no other fixture has a source-less unit; seam=none; no_claim=none beyond protects
+expect "sync: source null unit is skipped with a note" 0 "" -- grep -q 'featureKind:Sketch`: skipped (source unknown)' "$TMP/sync.md"
+expect "sync: type-level params change on the ported unit" 0 "" -- grep -q 'solid.extrude` \*\*(ported)\*\*: +\[.taper' "$TMP/sync.md"
+expect "sync: existing pending event stays visible" 0 "" -- grep -q 'fixture event' "$TMP/sync.md"
+expect "sync: --render is the only writer" 0 "rendered" -- sh -c "cd '$D' && scripts/solidcraft-sync.sh --render"
+
+# --- error guards the cases above do not reach (added by the /ship test coverage audit) ---------------------
+# Value: protects=each script refuses its malformed input with the documented E_* code and exit status, and the
+# sync classifies a params-doc change as wording-only when the key set is unchanged; fails_when=a guard is dropped,
+# an exit status drifts, or KEY_RE in catalogue_diff.py stops separating key changes from wording;
+# why_new=the fixtures above only reach E_CLI_SHAPE/E_PREREQ/E_ENUM_NOT_FOUND through other scripts' checks and never
+# produce a wording-only change or an empty unit set; seam=none; no_claim=green does not prove the cargo build paths
+# (E_TOOLCHAIN, E_BUILD) or the network paths of count-tool-tokens.
+printf '#!/usr/bin/env bash\necho "{}"\n' > "$TMP/object-cli"; chmod +x "$TMP/object-cli"
+expect "extract: registry that is not an array → E_CLI_SHAPE" 1 "E_CLI_SHAPE" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$TMP/object-cli" --out "$TMP/snap7"
+mkdir -p "$TMP/notgit"
+expect "extract: --repo that is not a git checkout → E_PREREQ" 3 "E_PREREQ" -- "$S/solidcraft-extract.sh" --repo "$TMP/notgit" --rev "$SHA" --cli-bin "$CLI" --out "$TMP/snap8"
+printf 'pub struct Nothing;\n' > "$TMP/noenum.rs"
+expect "parse_feature_kinds: file without the enum → E_ENUM_NOT_FOUND" 1 "E_ENUM_NOT_FOUND" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/noenum.rs"
+jq '.steps[0].command = "sketch.nothing"' "$ROOT/spec/examples/plate.batch.json" > "$TMP/unknown.json"
+expect "validate-batch: command outside the scope rejected" 1 "not in the catalogue scope" -- bun "$S/lib/validate-batch.ts" "$TMP/unknown.json"
+jq '.steps[3].params.distance = "thick"' "$ROOT/spec/examples/plate.batch.json" > "$TMP/schema.json"
+expect "validate-batch: authored paramsSchema violation rejected" 1 "params/distance: must be number" -- bun "$S/lib/validate-batch.ts" "$TMP/schema.json"
+# upstream rewords sketch.create's params doc without changing its keys: wording-only, not a type-level change
+sed -i.bak 's/plane: XY|XZ|YZ; name?/plane: XY|XZ|YZ (named); name?/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
+git -C "$FAKE" commit -q -am "fixture: reword a params doc"
+HEAD3=$(git -C "$FAKE" rev-parse HEAD)
+expect "sync: reworded params doc counts as wording-only" 0 "1 params-changed, 1 wording-only" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync2.md'"
+expect "sync: wording-only change named in the report" 0 "" -- grep -q 'Wording-only params changes:\*\* `sketch.create`' "$TMP/sync2.md"
+jq '.units = []' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "sync: no ported unit to compare → exit 1" 1 "checked 0 units" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' >/dev/null"
+jq '.sha = "0000000000000000000000000000000000000000"' "$D/docs/generated/manifest.json" > "$D/m.json" && mv "$D/m.json" "$D/docs/generated/manifest.json"
+expect "sync: manifest sha ≠ pin → E_MANIFEST" 1 "E_MANIFEST" -- sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3'"
+
+# --- per-unit baselines, compatibility events, generator drift (added by the /ship test coverage audit) -------
+# Value: protects=sync compares each ported|reconciled unit with its own lastReconciled commit, so a change made before
+# the pin still shows for a unit reconciled earlier; it strips the :line suffix and skips a lastReconciled missing from
+# the checkout; fails_when=the baseline falls back to the pin, the path keeps its :line, or the missing-commit branch is
+# dropped; why_new=the sync cases above set lastReconciled equal to the pin, so the own-baseline rule is never tested;
+# seam=none; no_claim=green does not prove cargo-built extractions (the stub CLI prints the registry).
+D=$(scratch baseline)
+"$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$HEAD2" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
+jq --arg pin "$HEAD2" --arg old "$SHA" '.pin = $pin | .renames = {} | .pending = [] | .units = [
+  {"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$old,"workflowTag":"unresolved","notes":"reconciled before the pin; features.rs changed in between"},
+  {"id":"sketch.finish","kind":"command","source":"crates/engine/src/cmd/sketch.rs:4","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"reconciled at the pin, nothing since"},
+  {"id":"sketch.create","kind":"command","source":"crates/engine/src/cmd/sketch.rs:2","target":"docs/cad-api.md","status":"reconciled","lastReconciled":"1111111111111111111111111111111111111111","workflowTag":"unresolved","notes":"baseline never fetched"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+expect "sync: each unit against its own lastReconciled" 0 "checked 2 units at ${HEAD2:0:12}..${HEAD3:0:12}: 1 changed, 0 params-changed, 0 wording-only, 1 skipped, 0 pending" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync3.md'"
+expect "sync: a change before the pin shows for a unit reconciled earlier" 0 "" -- grep -q "command:solid.extrude\`: \*\*1 commits\*\* touch \`crates/engine/src/cmd/features.rs\` since \`${SHA:0:12}\`" "$TMP/sync3.md"
+expect "sync: a unit reconciled at the pin with no later change is not listed" 1 "" -- grep -q 'command:sketch.finish' "$TMP/sync3.md"
+expect "sync: a lastReconciled missing from the checkout is skipped with a note" 0 "" -- grep -q 'command:sketch.create`: skipped (lastReconciled 111111111111 not in the checkout)' "$TMP/sync3.md"
+
+# Value: protects=catalogue_diff raises a pending[] event for each upstream move on a tracked or in-scope unit (type-level
+# params change, in-scope id removed without a renames entry, field added or retyped on a tracked variant, in-scope
+# variant removed) and none for renamed, excluded, out-of-scope or untracked ones; fails_when=an event branch is dropped,
+# reconciled rows stop counting as tracked, exclusions or renames raise events, or field types are no longer compared;
+# why_new=the sync cases produce only one type-level change and never read the events or the summary counts;
+# seam=none; no_claim=none beyond protects.
+CD="$TMP/catdiff"; mkdir -p "$CD/base" "$CD/head"
+cat > "$CD/ledger.json" <<'EOF'
+{"scope": {"ids": ["solid.extrude", "solid.fillet"], "prefixes": ["sketch."], "exclude": ["sketch.legacy"], "featureKinds": ["Extrude", "Fillet", "Sketch"]},
+ "renames": {"solid.chamfer_old": "solid.chamfer"},
+ "units": [{"kind": "command", "id": "solid.extrude", "status": "ported"}, {"kind": "command", "id": "sketch.create", "status": "not_started"},
+           {"kind": "featureKind", "id": "Extrude", "status": "reconciled"}, {"kind": "featureKind", "id": "Sketch", "status": "ported"}]}
+EOF
+cat > "$CD/base/solidcraft-commands.json" <<'EOF'
+{"commands": [
+ {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; sketch?: id"},
+ {"id": "solid.fillet", "label": "Fillet", "tab": "SOLID", "panel": "MODIFY", "params": "edges: [refs]; radius: expr"},
+ {"id": "solid.chamfer_old", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
+ {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ"},
+ {"id": "sketch.legacy", "label": "Legacy", "tab": "", "panel": "", "params": ""},
+ {"id": "inspect.x", "label": "X", "tab": "", "panel": "", "params": ""}]}
+EOF
+cat > "$CD/head/solidcraft-commands.json" <<'EOF'
+{"commands": [
+ {"id": "solid.extrude", "label": "Extrude", "tab": "SOLID", "panel": "CREATE", "params": "distance: expr; taper?: deg; sketch?: id"},
+ {"id": "solid.chamfer", "label": "Chamfer", "tab": "SOLID", "panel": "MODIFY", "params": "distance: expr"},
+ {"id": "sketch.create", "label": "Create Sketch", "tab": "SKETCH", "panel": "CREATE", "params": "plane: XY|XZ|YZ (named)"}]}
+EOF
+cat > "$CD/base/solidcraft-features.json" <<'EOF'
+{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "Extent"}]},
+              {"name": "Fillet", "fields": [{"name": "edges", "type": "Vec<EdgeRef>"}]},
+              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Loft", "fields": []}]}
+EOF
+cat > "$CD/head/solidcraft-features.json" <<'EOF'
+{"variants": [{"name": "Extrude", "fields": [{"name": "sketch", "type": "SketchId"}, {"name": "extent", "type": "ExtentV2"}, {"name": "taper", "type": "Angle"}]},
+              {"name": "Sketch", "fields": [{"name": "plane", "type": "PlaneRef"}]}, {"name": "Revolve", "fields": []}]}
+EOF
+expect "catalogue_diff: runs on two crafted snapshots" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/base' --head '$CD/head' --out-events '$CD/events.json' > '$CD/diff.md' 2> '$CD/summary.json'"
+expect "catalogue_diff: summary counts (a rename absorbs its removal)" 0 "" -- jq -e '. == {"ids_added": 0, "ids_removed": 3, "renamed": 1, "params_changed": 1, "wording_only": 1, "variants_added": 1, "variants_removed": 2, "fields_changed": 1, "types_changed": 0, "events": 4}' "$CD/summary.json"
+expect "catalogue_diff: one event per tracked or in-scope move, none for excluded or untracked" 0 "" -- jq -e '[.[].unit] == ["command:solid.extrude", "command:solid.fillet", "featureKind:Extrude", "featureKind:Fillet"]' "$CD/events.json"
+expect "catalogue_diff: the field event names the added and the retyped field" 0 "" -- jq -e '.[] | select(.unit == "featureKind:Extrude") | .what | test("^fields \\+\\[.taper.\\] -\\[\\] changed\\[.extent.\\]$")' "$CD/events.json"
+# a tracked command renamed upstream with a params change in the same window still raises an event
+jq '.commands |= map(if .id == "solid.fillet" then .id = "solid.round" | .params = "edges: [refs]; radius: expr; setback?: expr" else . end)' "$CD/base/solidcraft-commands.json" > "$CD/rn.json"
+mkdir -p "$CD/rh"; mv "$CD/rn.json" "$CD/rh/solidcraft-commands.json"; cp "$CD/base/solidcraft-features.json" "$CD/rh/"
+jq '.renames = {"solid.fillet": "solid.round"} | .units += [{"kind": "command", "id": "solid.fillet", "status": "ported"}]' "$CD/ledger.json" > "$CD/rledger.json"
+expect "catalogue_diff: a rename with a params change is an event for the tracked unit" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/rledger.json' --base '$CD/base' --head '$CD/rh' --out-events '$CD/revents.json' >/dev/null 2>'$CD/rsummary.json' && jq -e '.renamed == 1 and .params_changed == 1' '$CD/rsummary.json' >/dev/null && jq -e 'any(.[]; .unit == \"command:solid.fillet\" and (.what | test(\"renamed upstream to solid.round\")))' '$CD/revents.json' >/dev/null"
+
+# a convention change inside a type a tracked variant reaches (Extent's serde default) is an event for it,
+# and a changed field default on the variant itself counts as a field change
+jq '.variants[0].fields[1].serdeDefault = "Extent::one_side" | .types = {"Extent": {"kind": "enum", "attrs": [], "variants": [{"name": "Distance", "attrs": [], "fields": [{"name": "d", "type": "Expr", "attrs": [], "serdeDefault": null}]}]}}' "$CD/base/solidcraft-features.json" > "$CD/tbase.json"
+jq '.types = {"Extent": {"kind": "enum", "attrs": [], "variants": [{"name": "Distance", "attrs": [], "fields": [{"name": "d", "type": "Expr", "attrs": [], "serdeDefault": "total"}]}]}}' "$CD/base/solidcraft-features.json" > "$CD/thead.json"
+mkdir -p "$CD/tb" "$CD/th"; cp "$CD/base/solidcraft-commands.json" "$CD/tb/"; cp "$CD/base/solidcraft-commands.json" "$CD/th/"; mv "$CD/tbase.json" "$CD/tb/solidcraft-features.json"; mv "$CD/thead.json" "$CD/th/solidcraft-features.json"
+expect "catalogue_diff: a changed referenced type is an event for the tracked variant" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/tb' --head '$CD/th' --out-events '$CD/tevents.json' >/dev/null 2>'$CD/tsummary.json' && jq -e '.types_changed == 1 and .fields_changed == 1' '$CD/tsummary.json' >/dev/null && jq -e 'map(select(.unit == \"featureKind:Extrude\") | .what) | any(test(\"referenced types changed\"))' '$CD/tevents.json' >/dev/null"
+
+# Value: protects=check-port-docs fails when a generator output drifts from its inputs (hand-edited
+# spec/cad-catalogue.generated.ts, a ledger missing an in-scope row), when the TypeScript error-code mirror drifts from
+# errors.sh, and when a registered E_* code loses its #### heading in the guide; fails_when=a --check exit status is
+# lost, or the mirror diff or the anchor loop is dropped; why_new=the cases above prove these four checks pass on a
+# clean copy, never that they fail (the "code without an anchor" case above reaches the used-code scan instead: --root
+# does not change which errors.sh is sourced); seam=none; no_claim=none beyond protects.
+D=$(scratch gencat); printf '// edited by hand\n' >> "$D/spec/cad-catalogue.generated.ts"
+expect "check-port-docs: hand-edited generated catalogue → E_STALE_RENDER" 1 "catalogue outputs are stale: stale: spec/cad-catalogue.generated.ts" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch rows); jq '.units |= map(select(.id != "body.rename"))' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: ledger missing an in-scope row → E_STALE_RENDER" 1 "ledger rows are stale" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch mirror); sed -i.bak 's/"E_RATE_LIMIT", "E_NETWORK",/"E_RATE_LIMIT",/' "$D/scripts/count-tool-tokens.ts" && rm -f "$D/scripts/count-tool-tokens.ts.bak"
+expect "check-port-docs: TypeScript code mirror drifts → E_CODE_UNANCHORED" 1 "error code set in scripts/count-tool-tokens.ts differs from scripts/lib/errors.sh" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch anchor); grep -v '^#### E_NETWORK$' "$D/docs/solidcraft-porting-guide.md" > "$D/g.md" && mv "$D/g.md" "$D/docs/solidcraft-porting-guide.md"
+expect "check-port-docs: registered code without its guide heading → E_CODE_UNANCHORED" 1 "error code E_NETWORK has no anchor in docs/solidcraft-porting-guide.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
+
+# --- second /ship coverage pass: scope typos, piped dry run, sync at the pin --------------------------------
+# Value: protects=a Python check that crashes (here on a non-UTF-8 byte) fails the doc check instead of reading as
+# "no findings"; fails_when=the crash guard reads the exit code again (python exits 1 on a traceback, as on findings);
+# why_new=pass-2 coverage audit reproduced "all checks passed" after two tracebacks; seam=none; no_claim=crashes in
+# the bun steps (they exit non-zero and are caught by their own checks).
+D=$(scratch crash); printf '\377\n' >> "$D/docs/cad-api.md"
+expect "check-port-docs: a crashing python check fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+# Each guard on its own: docs/design.md is read by the link check only, spec/cad-api.ts by the id check only.
+D=$(scratch crash-links); printf '\377\n' >> "$D/docs/design.md"
+expect "check-port-docs: a crash in the link check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch crash-ids); printf '\377\n' >> "$D/spec/cad-api.ts"
+expect "check-port-docs: a crash in the id check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+
+# --- third /ship coverage pass: schema validity, registry shape, $ref types ---------------------------------
+# Value: protects=an input schema that is not valid JSON Schema stops count-tool-tokens with E_OVERLAY before any
+# request; the extractor refuses an id outside the dotted grammar (ids are emitted as code) and an entry without a
+# string tab; a $ref to a numeric result field passes batch validation; fails_when=the Ajv validateSchema loop or a
+# jq shape branch is dropped, or validate-batch reports schema errors at $ref positions again; why_new=pass-3
+# testing audit (G7, G8) and red team (a numeric $ref was rejected with a misleading fix); seam=none; no_claim=API-side
+# schema rules beyond the JSON Schema meta-schema.
+D=$(scratch badschema); jq '.entries["solid.fillet"].paramsSchema.properties.radius.type = "nonsense"' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
+expect "count-tool-tokens: an invalid input schema → E_OVERLAY, exit 1" 1 "E_OVERLAY" -- bun "$D/scripts/count-tool-tokens.ts" --dry-run
+cat > "$TMP/badid-cli" <<'EOF'
+#!/usr/bin/env bash
+echo '[{"id":"solid.Extrude","label":"x","params":"","tab":"t","panel":"p"}]'
+EOF
+chmod +x "$TMP/badid-cli"
+expect "extract: an id outside the dotted grammar → E_CLI_SHAPE" 1 "outside the dotted grammar" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$TMP/badid-cli" --out "$TMP/snap-badid"
+cat > "$TMP/nulltab-cli" <<'EOF'
+#!/usr/bin/env bash
+echo '[{"id":"solid.extrude","label":"x","params":"","tab":null,"panel":"p"}]'
+EOF
+chmod +x "$TMP/nulltab-cli"
+expect "extract: an entry without a string tab → E_CLI_SHAPE" 1 "lacks a string label, params, tab or panel" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$TMP/nulltab-cli" --out "$TMP/snap-nulltab"
+jq '.steps[3].params.distance = {"$ref": "#/steps/1/result/revision"}' "$ROOT/spec/examples/plate.batch.json" > "$TMP/numref.json"
+expect "validate-batch: a \$ref to a numeric result field is valid" 0 "steps valid" -- bun "$S/lib/validate-batch.ts" "$TMP/numref.json"
+jq '.steps[4].params.edges = [{"step": {"$ref": "#/steps/3/result/feature"}, "index": {"$ref": "#/steps/1/result/revision"}}]' "$ROOT/spec/examples/plate.batch.json" > "$TMP/oneofref.json"
+expect "validate-batch: \$refs inside a oneOf branch (a string and a number) are valid" 0 "steps valid" -- bun "$S/lib/validate-batch.ts" "$TMP/oneofref.json"
+
+# Value: protects=a ledger scope id or prefix that names nothing at the pin fails the doc check instead of silently
+# shrinking the port scope; fails_when=the scope-id or prefix loop in check-port-docs.sh is dropped; why_new=no case
+# edits scope.ids or scope.prefixes for check-port-docs; seam=none; no_claim=none beyond protects.
+D=$(scratch scopeid); jq '.scope.ids += ["solid.extrud"]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: scope id that names no catalogue id → E_UNKNOWN_ID" 1 'ledger scope names "solid.extrud", which is not in the catalogue' -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch scopeprefix); jq '.scope.prefixes += ["nothing."]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: scope prefix that matches no catalogue id → E_UNKNOWN_ID" 1 'ledger scope prefix "nothing." matches no catalogue id' -- "$S/check-port-docs.sh" --root "$D" --quiet
+
+# Value: protects=the dry run's JSON survives a pipe whole (about 160 KB, past a 64 KB pipe buffer), a draft schema turns
+# `a|b` into an enum and ` | ` into alternative keys, and a mutating tool gets the meta triad; fails_when=a process.exit
+# follows the stdout write again (the pipe gets 65536 bytes), or draftSchema's enum, alternative-key or meta rule
+# regresses; why_new=the dry-run case above writes to a file, which never truncates, and reads only stderr; seam=none;
+# no_claim=draft fidelity beyond these rules (the drafts give a token floor, not the contract).
+cat > "$TMP/ctt.jq" <<'EOF'
+(.toolCount == (.tools | length)) and (.toolCount > 100)
+and ([.tools[] | select(.name == "expr_evaluate") | .input_schema | (.properties.kind.enum == ["length", "angle", "unitless"]) and (.properties | has("intent") | not)] == [true])
+and ([.tools[] | select(.name == "sketch_constraint_horizontal_vertical") | .input_schema | (.properties | has("line") and has("points") and .mode.enum == ["horizontal", "vertical"]) and (.required | contains(["intent", "expected_revision", "operationId"]))] == [true])
+EOF
+expect "count-tool-tokens: --dry-run JSON survives a pipe, with enum, alternative-key and meta drafts" 0 "" -- sh -c "bun '$S/count-tool-tokens.ts' --dry-run | jq -e -f '$TMP/ctt.jq' >/dev/null"
+
+# Value: protects=at the pin the sync reads the committed JSON (no extraction) and prints nothing, with the zero summary
+# that scripts/test.sh --integration greps for; fails_when=the head-is-pin shortcut or the nothing-to-report guard is
+# dropped; why_new=every sync case above runs with --head past the pin; seam=none (a CLI stub that always fails proves
+# no extraction ran); no_claim=a real checkout at the real pin (scripts/test.sh --integration covers that).
+D=$(scratch atpin)
+"$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$HEAD3" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
+jq --arg pin "$HEAD3" '.pin = $pin | .renames = {} | .pending = [] | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"reconciled at the pin"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/failing-cli"; chmod +x "$TMP/failing-cli"
+expect "sync: at the pin nothing is extracted, with a zero summary" 0 "checked 1 units at ${HEAD3:0:12}..${HEAD3:0:12}: 0 changed, 0 params-changed, 0 wording-only, 0 skipped, 0 pending" -- env NUOCAD_FAKE_CLI="$TMP/failing-cli" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync-pin.md'"
+expect "sync: at the pin stdout is empty" 0 "" -- test ! -s "$TMP/sync-pin.md"
+
+# --- /ship adversarial review (Step 11) fixes ------------------------------------------------------------
+# Value: protects=catalogue_diff treats a param turning optional or required as type-level and raises an event for a
+# reworded params doc on a ported unit; fails_when=KEY_RE drops the `?` again or the wording-only event is removed;
+# why_new=three reviewers reproduced `name?:` → `name:` and `mm` → `[x,y]` classed wording-only with no event;
+# seam=none; no_claim=prose changes on units that are not ported (reported, no event).
+for c in 'distance?: expr; sketch?: id@@params_changed@@params keys changed' 'distance: mm; sketch?: id@@wording_only@@params doc reworded'; do
+  params=${c%%@@*}; rest=${c#*@@}; field=${rest%%@@*}; what=${rest#*@@}
+  q="$CD/q-$field"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
+  jq --arg p "$params" '.commands |= map(if .id == "solid.extrude" then .params = $p else . end)' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
+  expect "catalogue_diff: solid.extrude params → '$params' is $field with an event" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/base' --head '$q' --out-events '$q/events.json' >/dev/null 2>'$q/summary.json' && jq -e '.$field == 1' '$q/summary.json' >/dev/null && jq -e 'any(.[]; .unit == \"command:solid.extrude\" and (.what | test(\"$what\")))' '$q/events.json' >/dev/null"
+done
+
+# a renamed ported unit whose params doc is reworded with the same keys still raises the wording event
+jq '.commands |= map(if .id == "solid.fillet" then .id = "solid.round" | .params = "edges: [refs]; radius: expr (an expression now)" else . end)' "$CD/base/solidcraft-commands.json" > "$CD/rw.json"
+mkdir -p "$CD/rw"; mv "$CD/rw.json" "$CD/rw/solidcraft-commands.json"; cp "$CD/base/solidcraft-features.json" "$CD/rw/"
+expect "catalogue_diff: a rename with a reworded params doc is an event for the tracked unit" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/rledger.json' --base '$CD/base' --head '$CD/rw' --out-events '$CD/rwevents.json' >/dev/null 2>/dev/null && jq -e 'any(.[]; .unit == \"command:solid.fillet\" and (.what | test(\"renamed upstream to solid.round; params doc reworded\")))' '$CD/rwevents.json' >/dev/null"
+
+# Value: protects=the extractor never runs a binary another revision left in the shared target dir: it removes it
+# before building and requires cargo's exit status; NUOCAD_FAKE_CLI (the fixtures' hook) is refused with --publish;
+# fails_when=the rm, the exit-status check or the publish guard is dropped; why_new=two reviewers: a failed build that
+# printed "Finished" ran the stale CLI and labelled its registry with the new SHA; seam=stub cargo, rustup and rustc
+# on PATH; no_claim=a real cargo build.
+TC="$TMP/toolchain"; mkdir -p "$TC" "$TMP/target/debug"
+printf '#!/bin/sh\necho "rustc 1.90.0 (fixture)"\n' > "$TC/rustc"; printf '#!/bin/sh\nexit 0\n' > "$TC/rustup"
+cat > "$TC/cargo" <<'EOF'
+#!/bin/sh
+[ "$1" = build ] || exit 0
+# FIXTURE_CARGO_BIN: a binary the build leaves behind even though it fails (only cargo's exit status tells).
+[ -z "${FIXTURE_CARGO_BIN:-}" ] || cp "$FIXTURE_CARGO_BIN" "$CARGO_TARGET_DIR/debug/solidcraft-cli"
+echo "    Finished dev [unoptimized] target(s) in 0.01s"
+exit "${FIXTURE_CARGO_EXIT:-0}"
+EOF
+chmod +x "$TC/rustc" "$TC/rustup" "$TC/cargo"
+stale() { cp "$CLI" "$TMP/target/debug/solidcraft-cli"; chmod +x "$TMP/target/debug/solidcraft-cli"; }
+stale
+expect "extract: a failed build that prints Finished and leaves a binary → E_BUILD" 3 "E_BUILD" -- env -u NUOCAD_FAKE_CLI PATH="$TC:$PATH" CARGO_TARGET_DIR="$TMP/target" FIXTURE_CARGO_EXIT=101 FIXTURE_CARGO_BIN="$CLI" "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --out "$TMP/snap-stale1"
+expect "extract: the same under --verbose (cargo's status through tee)" 3 "E_BUILD" -- env -u NUOCAD_FAKE_CLI PATH="$TC:$PATH" CARGO_TARGET_DIR="$TMP/target" FIXTURE_CARGO_EXIT=101 FIXTURE_CARGO_BIN="$CLI" BUILD_RC=0 "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --out "$TMP/snap-stale1v" --verbose
+expect "extract: an exported BUILD_RC is ignored" 0 "extracted" -- env NUOCAD_FAKE_CLI="$CLI" BUILD_RC=1 "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --out "$TMP/snap-rc"
+stale
+expect "extract: a build that leaves no binary never runs the stale one → E_BUILD" 3 "E_BUILD" -- env -u NUOCAD_FAKE_CLI PATH="$TC:$PATH" CARGO_TARGET_DIR="$TMP/target" "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --out "$TMP/snap-stale2"
+D=$(scratch fakepublish)
+expect "extract: NUOCAD_FAKE_CLI with --publish → E_PREREQ" 3 "NUOCAD_FAKE_CLI is set" -- env NUOCAD_FAKE_CLI="$CLI" "$D/scripts/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --publish
+expect "extract: the refused publish wrote nothing" 0 "" -- diff -rq "$ROOT/docs/generated" "$D/docs/generated"
+
+# Value: protects=validate-batch refuses what the runtime would refuse or drop (a fractional or negative revision, a
+# non-object step or params, unknown keys); fails_when=an envelope check is removed or a null step throws again;
+# why_new=Codex reviews reproduced each passing validation; seam=none; no_claim=none beyond protects.
+for c in '.operationId = ("o" * 201)@@at most 200 characters' '.steps[0].intent = ("i" * 1001)@@at most 1000 characters' '.expected_revision = -1.5@@non-negative integer' '.steps[0].params = 42@@params must be an object' '.steps[0] = null@@must be an object {command' '.extra = 1@@unknown key extra' '.steps[0].note = "x"@@unknown key note'; do
+  jq "${c%%@@*}" "$ROOT/spec/examples/plate.batch.json" > "$TMP/envelope.json"
+  expect "validate-batch: ${c%%@@*} rejected" 1 "${c#*@@}" -- bun "$S/lib/validate-batch.ts" "$TMP/envelope.json"
+done
+
+# Value: protects=the TS tooling and the doc check run from a checkout whose path contains a space; fails_when=a script
+# goes back to new URL(import.meta.url).pathname (it keeps %20 and every read fails); why_new=red team; seam=none;
+# no_claim=other special characters.
+D=$(scratch "with space")
+expect "gen-catalogue: runs from a path with a space" 0 "" -- bun "$D/scripts/gen-catalogue.ts" --check
+expect "check-port-docs: runs from a path with a space" 0 "all checks passed" -- "$D/scripts/check-port-docs.sh" --root "$D" --quiet
+
+# Value: protects=the sync reports a unit whose source path is not at head (a typo, or moved upstream) and one whose
+# lastReconciled is not an ancestor of head, instead of counting zero commits as unchanged; fails_when=either guard is
+# dropped; why_new=Codex adversarial review; seam=a side commit made with commit-tree (HEAD does not move);
+# no_claim=paths renamed upstream (reported as missing, not followed).
+SIDE=$(git -C "$FAKE" commit-tree "$SHA^{tree}" -p "$SHA" -m "fixture: a side commit")
+D=$(scratch srcmiss)
+"$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$HEAD2" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
+jq --arg pin "$HEAD2" --arg side "$SIDE" '.pin = $pin | .renames = {} | .pending = [] | .units = [
+  {"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/featurez.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"a typo in the source path"},
+  {"id":"sketch.finish","kind":"command","source":"crates/engine/src/cmd/sketch.rs:4","target":"docs/cad-api.md","status":"ported","lastReconciled":$side,"workflowTag":"unresolved","notes":"reconciled on a side commit"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+expect "sync: a missing source path and a non-ancestor baseline both count as changed" 0 "2 changed" -- env NUOCAD_FAKE_CLI="$CLI" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync-miss.md'"
+expect "sync: the missing source path is named" 0 "" -- grep -q 'source `crates/engine/src/cmd/featurez.rs` does not exist at' "$TMP/sync-miss.md"
+expect "sync: the non-ancestor baseline is named" 0 "" -- grep -q "lastReconciled \`${SIDE:0:12}\` is not an ancestor of" "$TMP/sync-miss.md"
+
+# Value: protects=the FeatureKind parser reads a one-line struct's and enum's members, and refuses a body that opens on
+# a later line (a where clause) instead of reading it as empty; fails_when=the one-line branch or the refusal is
+# removed; why_new=Codex adversarial review; seam=none; no_claim=other layouts (they fail with E_ENUM_PARSE).
+printf 'pub enum FeatureKind {\n    A { e: Extent, d: Dir, g: G<f64> },\n}\npub struct Extent { pub d: Expr, pub dir: Dir }\npub enum Dir { Up { by: u8 }, Down }\npub struct G<T = f64> { pub v: T }\npub struct Unreached<T>\nwhere\n    T: Clone,\n{\n    pub x: T,\n}\n' > "$TMP/oneline.rs"
+expect "parse_feature_kinds: one-line bodies (nested braces, generic defaults) keep their members; an unreached where clause is ignored" 0 "" -- sh -c "python3 -I '$S/lib/parse_feature_kinds.py' --file '$TMP/oneline.rs' | jq -e '(.types.Extent.fields | map(.name)) == [\"d\", \"dir\"] and (.types.Dir.variants | map(.name)) == [\"Up\", \"Down\"] and (.types.Dir.variants[0].fields | map(.name)) == [\"by\"] and (.types.G.fields | map(.name)) == [\"v\"]' >/dev/null"
+printf 'pub enum FeatureKind {\n    A { w: Wrap<u8> },\n}\npub struct Wrap<T>\nwhere\n    T: Clone,\n{\n    pub x: T,\n}\n' > "$TMP/where.rs"
+expect "parse_feature_kinds: a body after a where clause → E_ENUM_PARSE" 1 "does not open its body on the declaration line" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/where.rs"
+
+printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
+[ "$FAIL" -eq 0 ]
