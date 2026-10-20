@@ -53,9 +53,11 @@ export interface ReplayState {
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
+  /** Every sketch on the path by its sketch.create step, with solved positions once finished; for display only. */
+  readonly sketches: ReadonlyMap<string, Readonly<SketchState>>;
 }
 
-interface SketchState {
+export interface SketchState {
   readonly stepId: string;
   readonly frame: Frame;
   model: SketchModel;
@@ -138,7 +140,7 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */

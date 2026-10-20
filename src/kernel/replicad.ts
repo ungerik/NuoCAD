@@ -18,6 +18,7 @@ import {
   KernelFailure,
   MIN_LENGTH_MM,
   type Body,
+  type BodyMesh,
   type EdgeInfo,
   type Extent,
   type FaceInfo,
@@ -213,6 +214,39 @@ export class ReplicadKernel implements GeometryKernel {
       };
     } catch (e) {
       throw explain("measure", e, "body measures");
+    }
+  }
+
+  tessellate(body: Body, tolerance = 0.01): BodyMesh {
+    refuseIfTrapped("tessellate");
+    const { shape } = body as ReplicadBody;
+    try {
+      // replicad tags each mesh group with its face's or edge's hash code; the topology order is shape.faces/edges.
+      const faces = shape.faces, edges = shape.edges;
+      const faceAt = new Map(faces.map((f, k) => [f.hashCode, k]));
+      const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
+      const m = shape.mesh({ tolerance, angularTolerance: 0.3 });
+      const em = shape.meshEdges({ tolerance, angularTolerance: 0.3 });
+      const faceRanges = faces.map((f) => ({ start: 0, count: 0, center: tuple(f.center) }));
+      for (const g of m.faceGroups) {
+        const k = faceAt.get(g.faceId);
+        if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
+      }
+      const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.boundingBox.center) }));
+      for (const g of em.edgeGroups) {
+        const k = edgeAt.get(g.edgeId);
+        if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
+      }
+      return {
+        positions: Float32Array.from(m.vertices),
+        normals: Float32Array.from(m.normals),
+        indices: Uint32Array.from(m.triangles),
+        faces: faceRanges,
+        lines: Float32Array.from(em.lines),
+        edges: edgeRanges,
+      };
+    } catch (e) {
+      throw explain("tessellate", e, `tolerance ${tolerance}`);
     }
   }
 

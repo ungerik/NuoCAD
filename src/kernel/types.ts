@@ -60,6 +60,23 @@ export interface Measures {
   readonly edges: number;
 }
 
+/** A body's display mesh. `faces[k]` and `edges[k]` follow the body's own face and edge order (the order
+ *  `topology(body)` indexes); `center` and `midpoint` are computed as the topology computes them, so a caller
+ *  can map a picked triangle or segment to a role. */
+export interface BodyMesh {
+  /** xyz per vertex. */
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  /** Three vertex indices per triangle. */
+  readonly indices: Uint32Array;
+  /** Per face: the range of `indices` (start, count) its triangles occupy. */
+  readonly faces: readonly { readonly start: number; readonly count: number; readonly center: Vec3 }[];
+  /** Edge polylines as segment pairs (xyz, xyz), ready for line-segment rendering. */
+  readonly lines: Float32Array;
+  /** Per edge: the range of points in `lines` (start, count) its segments occupy. */
+  readonly edges: readonly { readonly start: number; readonly count: number; readonly midpoint: Vec3 }[];
+}
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -79,4 +96,6 @@ export interface GeometryKernel {
   measure(body: Body): Measures;
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
+  /** Triangles and edge polylines for display, within `tolerance` mm of the exact surface. */
+  tessellate(body: Body, tolerance?: number): BodyMesh;
 }

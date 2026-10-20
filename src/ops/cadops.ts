@@ -7,7 +7,8 @@
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
 import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
-import { MIN_LENGTH_MM, type GeometryKernel, type Measures } from "../kernel/types.js";
+import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
+import type { SketchConstraint, SketchCurve } from "../sketch/model.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -48,6 +49,32 @@ export interface State {
   readonly bodies: readonly { readonly name: string; readonly step: string; readonly measures: Measures }[];
   readonly conflicts: readonly Conflict[];
   readonly activeSketch: string | null;
+}
+
+/** A body as the UI runtime draws it: the opaque kernel body and the roles of the step that built it. */
+export interface DisplayBody {
+  readonly name: string;
+  readonly step: string;
+  readonly body: Body;
+  readonly topology?: Topology;
+}
+
+/** A sketch on the path as the UI runtime draws it (solved positions once finished). */
+export interface SketchView {
+  readonly stepId: string;
+  readonly frame: Frame;
+  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean }[];
+  readonly curves: readonly SketchCurve[];
+  readonly constraints: readonly SketchConstraint[];
+  readonly closed: boolean;
+  readonly finished: boolean;
+}
+
+/** What a live preview built: the draft's result and the design as it would be, never an entry. */
+export interface Preview {
+  readonly result: OpResult;
+  readonly bodies: readonly DisplayBody[];
+  readonly sketches: readonly SketchView[];
 }
 
 export type OperationStatus =
@@ -124,10 +151,13 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null };
+  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   private undone: number[] = []; // entry indices moved off by undo, for redo
+  /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
+  private draft: { state: ReplayState } | null = null;
+  private previews = 0;
 
   constructor(kernel: GeometryKernel, solver: SketchSolver) {
     this.replayer = new Replayer(kernel, solver);
@@ -321,6 +351,35 @@ export class PilotCadOps implements CadOps {
     return structuredClone([...this.log.all()]);
   }
 
+  /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
+  displayBodies(): readonly DisplayBody[] {
+    return displayBodiesOf(this.state);
+  }
+
+  /** The sketches on the path, for a UI runtime to draw. */
+  sketches(): readonly SketchView[] {
+    return sketchesOf(this.state);
+  }
+
+  /**
+   * A live preview (docs/solidcraft-porting-guide.md §11): `run` calls one mutation (a typed op or amend) with the
+   * meta it is given; the mutation is checked as usual but lands on a copy of the log, so it is never an entry and
+   * the document, its revision and its committed results stay as they were.
+   */
+  preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
+    const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
+    this.draft = { state: this.state };
+    const undone = [...this.undone];
+    try {
+      const r = run(meta);
+      if (!r.ok) return r;
+      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state) });
+    } finally {
+      this.draft = null;
+      this.undone = undone;
+    }
+  }
+
   /**
    * Every mutation runs through here. The meta triad is checked first; a retry (an operationId already
    * committed with the same request, compared in canonical form) returns the committed result before any
@@ -338,7 +397,7 @@ export class PilotCadOps implements CadOps {
     } catch {
       return fail(badParams(id, "/", "JSON-serialisable params (no BigInt, no cycles)", "(not serialisable)"));
     }
-    const prior = this.committed.get(meta.operationId);
+    const prior = this.draft ? undefined : this.committed.get(meta.operationId);
     if (prior) {
       if (prior.request === fingerprint) return ok(structuredClone(prior.result));
       return fail(badParams(id, "/operationId", `a fresh operationId (this one committed a different request at revision ${prior.result.revision})`, meta.operationId));
@@ -352,7 +411,7 @@ export class PilotCadOps implements CadOps {
       return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
     }
     const r = run();
-    if (r.ok) {
+    if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
     }
@@ -550,15 +609,22 @@ export class PilotCadOps implements CadOps {
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
     const before = new Set(this.state.bodies.keys());
     const beforeHashes = new Map([...this.state.bodies].map(([n, b]) => [n, b.body]));
-    const rec = this.log.append(entry);
-    if (entry.kind !== "head") this.undone = [];
-    this.folded = this.log.fold();
-    this.state = this.replayer.replay(this.folded);
-    const after = new Set(this.state.bodies.keys());
-    const step = this.state.steps.find((s) => s.stepId === feature);
+    // A draft (preview) appends to a copy of the log and leaves this document as it was.
+    const log = this.draft ? this.log.clone() : this.log;
+    const rec = log.append(entry);
+    const folded = log.fold();
+    const state = this.replayer.replay(folded);
+    if (this.draft) this.draft.state = state;
+    else {
+      if (entry.kind !== "head") this.undone = [];
+      this.folded = folded;
+      this.state = state;
+    }
+    const after = new Set(state.bodies.keys());
+    const step = state.steps.find((s) => s.stepId === feature);
     const created_bodies = [...after].filter((n) => !before.has(n));
     const removed_bodies = [...before].filter((n) => !after.has(n));
-    const changed_bodies = [...after].filter((n) => before.has(n) && beforeHashes.get(n) !== this.state.bodies.get(n)!.body);
+    const changed_bodies = [...after].filter((n) => before.has(n) && beforeHashes.get(n) !== state.bodies.get(n)!.body);
     const evaluation: OpResult["evaluation"] = step
       ? {
           status: step.status,
@@ -569,8 +635,8 @@ export class PilotCadOps implements CadOps {
         }
       : { status: "ok" };
     const warnings: string[] = [];
-    for (const c of this.state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
-    for (const s of this.state.steps) {
+    for (const c of state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
+    for (const s of state.steps) {
       if (s.stepId === feature) continue;
       if (s.status === "failed") warnings.push(`step ${s.stepId} (${s.command}) is unbuildable: ${s.error}`);
       if (s.status === "skipped") warnings.push(`step ${s.stepId} (${s.command}) is skipped: ${s.error}`);
@@ -579,11 +645,11 @@ export class PilotCadOps implements CadOps {
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
     const created = step?.sketch?.created;
     // An extrude's name is fixed when it lands, so it is reported even when the step did not build.
-    const folded = this.folded.steps.find((s) => s.stepId === feature);
-    const name = step?.bodyName ?? (folded?.command === "solid.extrude" && typeof folded.params["name"] === "string" ? folded.params["name"] : undefined);
+    const op = folded.steps.find((s) => s.stepId === feature);
+    const name = step?.bodyName ?? (op?.command === "solid.extrude" && typeof op.params["name"] === "string" ? op.params["name"] : undefined);
     return ok({
       revision: rec.revision,
-      head: this.log.head,
+      head: log.head,
       feature,
       ...(name ? { name } : {}),
       created_bodies,
@@ -734,4 +800,24 @@ function lev(a: string, b: string): number {
     }
   }
   return d[n]!;
+}
+
+function displayBodiesOf(state: ReplayState): DisplayBody[] {
+  const topo = new Map(state.steps.map((s) => [s.stepId, s.topology]));
+  return [...state.bodies].map(([name, b]) => {
+    const topology = topo.get(b.step);
+    return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}) };
+  });
+}
+
+function sketchesOf(state: ReplayState): SketchView[] {
+  return [...state.sketches.values()].map((s) => ({
+    stepId: s.stepId,
+    frame: structuredClone(s.frame),
+    points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
+    curves: structuredClone(s.model.curves),
+    constraints: structuredClone(s.model.constraints),
+    closed: s.closed,
+    finished: s.finished,
+  }));
 }

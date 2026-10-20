@@ -62,6 +62,17 @@ export class DocumentLog {
     return this.entries;
   }
 
+  /** A copy that appends independently: a live preview's draft entry never reaches this log. Entries are
+   *  immutable, so the copy shares them. */
+  clone(): DocumentLog {
+    const c = new DocumentLog();
+    c.entries.push(...this.entries);
+    for (const [k, v] of this.byOperation) c.byOperation.set(k, v);
+    c._head = this._head;
+    c._revision = this._revision;
+    return c;
+  }
+
   /** The entry an operationId committed, kept as long as the log (the committed results are not). */
   findOperation(operationId: string): LogEntry | undefined {
     return this.byOperation.get(operationId);

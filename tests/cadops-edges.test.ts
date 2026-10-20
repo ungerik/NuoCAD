@@ -267,7 +267,7 @@ describe("pre-landing review fixes", () => {
   // no_claim=none beyond protects.
   it("renaming a filleted extrude renames the fillet step's body; measures are computed once per body", () => {
     let measured = 0;
-    const counting = { ...kernel, extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
+    const counting = { ...kernel, extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: kernel.tessellate.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
     const ops = new PilotCadOps(counting, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round everything")));
@@ -856,6 +856,7 @@ describe("Step 11 adversarial review fixes", () => {
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => kernel.fillet(...a),
       topology: (b) => kernel.topology(b),
+      tessellate: (b, t) => kernel.tessellate(b, t),
       measure: () => { throw new KernelFailure("measure", "out of bounds memory access", "body measures"); },
     };
     const ops = new PilotCadOps(broken, solver);
@@ -908,6 +909,7 @@ describe("Step 11 adversarial review fixes", () => {
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
       topology: (b) => kernel.topology(b),
+      tessellate: (b, t) => kernel.tessellate(b, t),
       measure: (b) => { if (filleted.has(b)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.measure(b); },
     };
     const ops = new PilotCadOps(picky, solver);
