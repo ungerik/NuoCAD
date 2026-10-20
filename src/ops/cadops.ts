@@ -9,12 +9,12 @@
 
 import { conflictKey, DocumentLog, mintStepId, type Entry, type EntityRef, type Folded, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
-import type { SketchConstraint, SketchCurve } from "../sketch/model.js";
-import { findProfiles, loopPolyline, type ProfileResult } from "../sketch/profiles.js";
+import { constraintRefs, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
+import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, isEdgeRef, onPathOf, parseFilletEdges, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { DIMENSIONED_ROLES, isScalePin, isSketchEdit, SCALE_PIN_RANGE, SKETCH_EDIT_KEYS, type SketchEditCommand } from "./sketchops.js";
+import { DIMENSIONED_ROLES, frozenToggle, isScalePin, isSketchEdit, SCALE_PIN_RANGE, SKETCH_EDIT_KEYS, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -487,7 +487,9 @@ export class PilotCadOps implements CadOps {
         if (bad) return fail(bad);
         const sketch = this.editedSketch(command, (params as { sketch?: string }).sketch);
         if (!sketch.ok) return sketch;
-        const p = { ...(params as Record<string, unknown>), sketch: sketch.value };
+        const model = this.state.sketches.get(sketch.value)?.model;
+        const given = { ...(params as Record<string, unknown>), sketch: sketch.value };
+        const p = model ? frozenToggle(command, given, model) : given;
         const stepId = mintStepId();
         const refused = this.editRefusal(command, () => this.appendOp(command, p, meta, stepId));
         if (refused) return fail(refused);
@@ -518,9 +520,11 @@ export class PilotCadOps implements CadOps {
   }
 
   /**
-   * Sketch ids are numbered in step order, so an amend or retract that changes what a step creates renumbers what
-   * follows, and profiles are numbered by area, so one that resizes a region can reorder them. The first entity a later
-   * step names, or profile an extrude picks by index, that `trial` would make another one than `base` does, or null.
+   * The replay decides some things again on every pass: sketch ids are numbered in step order, profiles by area,
+   * extrude edges by position, and a point landing on another is tied to it by where it lands. An amend or retract of
+   * an earlier sketch edit can therefore change what a later step means without failing it. The first such change
+   * (an entity a later step names, a profile or edge it picks by index, or what a later step of the sketch tied or
+   * constrained), or null. Freezing these decisions when a step lands would remove the need (TODOS.md).
    */
   private retargeted(base: ReplayState, trial: ReplayState, changed: string): string | null {
     const sketchOf = new Map(this.folded.steps.map((s) => [s.stepId, s.params["sketch"]]));
@@ -538,29 +542,66 @@ export class PilotCadOps implements CadOps {
       return by;
     };
     const was = made(base), now = made(trial);
-    // A profile picked by index is the region at that place in the area order, named by its outline's entities.
-    const regions = (st: ReplayState, ids: ReadonlyMap<string, string>, sk: string): string[] | null => {
-      const model = st.sketches.get(sk)?.model;
-      if (!model) return null;
-      try {
-        return findProfiles(model).profiles.map((p) => p.outer.segments.map((x) => ids.get(`${sk}/${x.curveId}`) ?? x.curveId).sort().join(", "));
-      } catch {
-        return null;
-      }
+    // A profile picked by index is the region at that place in the area order, named by its outline's entities. Only
+    // the changed step's own sketch can reorder; its regions are traced once for every extrude that picks from it.
+    const changedSketch = sketchOf.get(changed);
+    const regions = (st: ReplayState, ids: ReadonlyMap<string, string>): string[] | null => {
+      const sk = typeof changedSketch === "string" ? st.sketches.get(changedSketch) : undefined;
+      return sk ? this.replayer.profiles(sk).profiles.map((p) => p.outer.segments.map((x) => ids.get(`${changedSketch}/${x.curveId}`) ?? x.curveId).sort().join(", ")) : null;
     };
+    let before: string[] | null | undefined, after: string[] | null | undefined;
+    const still = new Set(now.values());
+    // What each later step of the sketch tied, inferred or dimensioned (the replay decides connections by position):
+    // its constraints by kind and by the entities they hold, values aside.
+    const ties = (st: ReplayState, ids: ReadonlyMap<string, string>, step: StepResult): string => {
+      const model = typeof changedSketch === "string" ? st.sketches.get(changedSketch)?.model : undefined;
+      const c = step.sketch?.created;
+      if (!model || !c) return "";
+      const label = (id: string) => ids.get(`${changedSketch}/${id}`) ?? id;
+      return [...c.constraints, ...c.dimensions].map((id) => {
+        const k = model.constraints.find((x) => x.id === id);
+        if (!k) return `${id} gone`;
+        const r = constraintRefs(k.kind);
+        return `${k.driven ? "driven " : ""}${k.kind.kind}(${[...r.points, ...r.curves].map(label).join(", ")})`;
+      }).sort().join("; ");
+    };
+    const edgeRole = (st: ReplayState, ref: EntityRef) =>
+      typeof ref.index === "number" ? st.steps.find((x) => x.stepId === ref.step)?.topology?.edges.find((e) => e.index === ref.index)?.role : undefined;
     const at = this.folded.steps.findIndex((s) => s.stepId === changed);
-    for (const s of this.folded.steps.slice(at + 1)) {
-      if (this.folded.retracted.has(s.stepId)) continue;
-      for (const { sketch, name } of namedEntities(s.params, sketchOf)) {
+    // Names and edge picks are checked on every step: an earlier fillet rebound to a later extrude runs after it.
+    for (const [i, s] of this.folded.steps.entries()) {
+      if (i === at || this.folded.retracted.has(s.stepId)) continue;
+      const later = i > at;
+      // A fillet's edges, and what its conflicts were rebound to, name entities as its params do.
+      const refs = s.command === "solid.fillet" ? (parseFilletEdges(s.params["edges"])?.refs ?? []).filter((r) => r.role !== undefined || r.index !== undefined) : [];
+      const rebinds = refs.flatMap((r) => {
+        const res = this.folded.resolutions.get(conflictKey(s.stepId, r));
+        return res && "rebind" in res ? [res.rebind] : [];
+      });
+      for (const { sketch, name } of [...namedEntities(s.params, sketchOf), ...namedEntities({ rebinds }, sketchOf)]) {
         const from = was.get(`${sketch}/${name}`), to = now.get(`${sketch}/${name}`);
         if (from && to && from !== to) return `step ${s.stepId} names ${name}, which would then be another entity (${to}, not ${from})`;
+        if (from && !to && still.has(from)) return `step ${s.stepId} names ${name}, which would then be named otherwise (${from} keeps another id)`;
       }
-      const picks = s.params["profiles"], sk = s.params["sketch"];
-      if (s.command !== "solid.extrude" || !Array.isArray(picks) || typeof sk !== "string" || !picks.some(Number.isInteger)) continue;
-      const before = regions(base, was, sk), after = regions(trial, now, sk);
+      // An edge picked by index is the edge at that place in its extrude's list.
+      for (const r of [...refs, ...rebinds]) {
+        const a = edgeRole(base, r), b = edgeRole(trial, r);
+        if (a && b && a !== b) return `step ${s.stepId} picks edge ${r.index} of step ${r.step}, which would then be another edge (${b}, not ${a}); pick it by its role instead`;
+      }
+      if (!later) continue;
+      const baseStep = base.steps.find((x) => x.stepId === s.stepId), trialStep = trial.steps.find((x) => x.stepId === s.stepId);
+      if (baseStep && trialStep && sketchOf.get(s.stepId) === changedSketch) {
+        const t0 = ties(base, was, baseStep), t1 = ties(trial, now, trialStep);
+        if (t0 && t1 && t0 !== t1) return `step ${s.stepId} would then tie or constrain other entities (${t1}, not ${t0})`;
+      }
+      const picks = s.params["profiles"];
+      if (s.command !== "solid.extrude" || s.params["sketch"] !== changedSketch || !Array.isArray(picks) || !picks.some(Number.isInteger)) continue;
+      before ??= regions(base, was);
+      after ??= regions(trial, now);
       for (const pick of picks) {
-        if (!Number.isInteger(pick) || !before?.[pick]) continue;
-        if (after?.[pick] !== before[pick]) return `step ${s.stepId} picks profile ${pick}, which would then be another region (the areas reorder); pick it by its curves ({curves: [...]}) first`;
+        // No region at that place any more fails the extrude loudly, as a {curves} pick of a gone region would.
+        if (!Number.isInteger(pick) || !before?.[pick] || !after?.[pick]) continue;
+        if (after[pick] !== before[pick]) return `step ${s.stepId} picks profile ${pick}, which would then be another region (profiles are numbered by area); pick it by its curves instead`;
       }
     }
     return null;
@@ -656,11 +697,12 @@ export class PilotCadOps implements CadOps {
     const folded = this.folded.steps.find((s) => s.stepId === step.stepId)?.params ?? {};
     const pins: Record<string, unknown> = {};
     // An amend that names scale, scale_sketch, reading, entities or type decides those itself.
+    const target = !("entities" in params) && !("type" in params);
     const scaling = !("scale_sketch" in params) && folded["scale_sketch"] === true && !("scale" in params);
-    if (scaling && typeof params["value"] === "number" && folded["scale"] === undefined) pins["scale"] = step.sketch?.scaled ?? 1;
-    // Back to the measured value: the replay places the dimension afresh, so an earlier pin goes.
-    if (scaling && params["value"] === null && folded["scale"] !== undefined) pins["scale"] = null;
-    const same = !("entities" in params) && !("type" in params) && !("reading" in params);
+    if (scaling && target && typeof params["value"] === "number" && folded["scale"] === undefined) pins["scale"] = step.sketch?.scaled ?? 1;
+    // Back to the measured value, or another entity or type: the replay places the dimension afresh, so an earlier pin goes.
+    if (scaling && (params["value"] === null || !target) && folded["scale"] !== undefined) pins["scale"] = null;
+    const same = target && !("reading" in params);
     const id = step.sketch?.created?.dimensions[0];
     const kind = this.state.sketches.get(String(folded["sketch"]))?.model.constraints.find((c) => c.id === id)?.kind;
     if (same && typeof params["value"] === "number" && kind?.kind === "angle" && folded["reading"] === undefined) pins["reading"] = kind.flip ? "supplement" : "direct";
@@ -1089,7 +1131,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
 /**
  * The sketch entities a step's params name, with the sketch each belongs to: identifiers in its string values ("l2",
  * "l2.start", "mid:l2", a profile pick's curves) belong to the step's own sketch, and an edge or face reference
- * ({step, role}) names the curves in its role ("side:l2|top") in the sketch its step extruded. Keys are not names.
+ * ({step, role}) names the curves in its role ("side:l2|top") in the sketch its step extruded. Keys are not names,
+ * and neither is a body's `name`.
  */
 function namedEntities(params: Record<string, unknown>, sketchOf: ReadonlyMap<string, unknown>): { sketch: string; name: string }[] {
   const out: { sketch: string; name: string }[] = [];
@@ -1103,7 +1146,8 @@ function namedEntities(params: Record<string, unknown>, sketchOf: ReadonlyMap<st
       for (const [k, x] of Object.entries(o)) if (k !== "sketch") walk(x, sketch);
     }
   };
-  for (const [k, v] of Object.entries(params)) if (k !== "sketch") walk(v, params["sketch"]);
+  // `sketch` is the sketch itself and `name` free text (a body called "Plate l3" names no curve).
+  for (const [k, v] of Object.entries(params)) if (k !== "sketch" && k !== "name") walk(v, params["sketch"]);
   return out;
 }
 
@@ -1168,13 +1212,7 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
 function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
-    let found: ProfileResult;
-    try {
-      found = findProfiles(s.model);
-    } catch (e) {
-      // One sketch the tracer cannot read must not fail every snapshot.
-      found = { profiles: [], error: `profiles could not be found: ${e instanceof Error ? e.message : String(e)}` };
-    }
+    const found = replayer.profiles(s);
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,

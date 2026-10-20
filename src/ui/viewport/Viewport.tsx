@@ -161,7 +161,14 @@ export function Viewport() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
-  const busy = useStore((s) => s.busy);
+  // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
+  const editing = useStore((s) => s.busy);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!editing) return setBusy(false);
+    const t = setTimeout(() => setBusy(true), 250);
+    return () => clearTimeout(t);
+  }, [editing]);
   const toolPicks = useTool((s) => s.picks);
   const toolHit = useTool((s) => s.hoverHit);
   const snap = useStore((s) => s.snapshot);
@@ -457,7 +464,7 @@ export function Viewport() {
       }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ cursor: mode ? "move" : undefined }}
+      style={{ cursor: mode && !busy ? "move" : undefined }}
     >
       <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />

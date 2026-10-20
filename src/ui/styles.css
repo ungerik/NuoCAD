@@ -54,7 +54,8 @@ input { font: inherit; }
 .tbtab.sketch { color: var(--sketch_accent); }
 .tbtab.sketch.active::after { background: var(--sketch_accent); }
 /* Narrower than the panels: the strip scrolls sideways rather than cutting off SELECT and FINISH SKETCH. */
-.panels { position: absolute; left: 112px; top: 26px; right: 0; height: 64px; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.panels { position: absolute; left: 112px; top: 26px; right: 0; height: 64px; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.panels::-webkit-scrollbar { display: none; } /* a scrollbar would cover the panel labels */
 .panel { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 4px; margin-right: 2px; flex-shrink: 0; }
 .panel::after { content: ""; position: absolute; right: -2px; top: 4px; height: 54px; width: 1px; background: var(--border); }
 .panel .buttons { display: flex; height: 40px; padding-top: 2px; justify-content: center; min-width: 64px; }

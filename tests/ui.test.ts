@@ -19,7 +19,7 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt } from "../src/ui/sketch/geom.js";
 import { dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
@@ -447,6 +447,30 @@ describe("app state and sketch tools", () => {
     expect([p3[0], p3[1]].map((v) => Number(v.toFixed(9)))).toEqual([40, 20]);
     const ref = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], driven: true } }, "the height, for reference");
     expect(dimensionAmend(ref.created!.dimensions[0]!, 30)).toBeNull();
+    // A second sketch numbers its dimensions afresh: its k-id is the first sketch's too, and the open one is edited.
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [7, 7] } }, "a small square");
+    const w2 = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 7, scale_sketch: true } }, "7 wide");
+    expect(w2.created!.dimensions[0]).toBe(w.created!.dimensions[0]);
+    expect(dimensionAmend(w2.created!.dimensions[0]!, 9)!.stepId).toBe(w2.feature);
+  });
+
+  // Value: protects=a preview the runtime accepts but whose step would not build (a fillet too large to fit) shows its
+  // error like a refusal, so OK stays off and no failed step lands; fails_when=the preview counts as good and each OK
+  // appends another failed fillet; why_new=pre-landing review pass 3 (red team); seam=an in-process transport;
+  // no_claim=the dialog's rendering.
+  it("shows an unbuildable preview's error", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "a plate");
+    useStore.setState({ previewError: null });
+    useStore.getState().requestPreview({ op: "solid.fillet", params: { edges: { all: e.feature }, radius: 50 } });
+    for (let i = 0; i < 100 && !useStore.getState().previewError; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(useStore.getState().previewError).toBeTruthy();
+    useStore.getState().requestPreview(null);
   });
 
   // Value: protects=a dialog takes Enter only from its own fields or with nothing focused (Enter on its buttons is the
@@ -461,10 +485,11 @@ describe("app state and sketch tools", () => {
     const body = { contains: () => false };
     g.document = { body };
     try {
-      const field = { tagName: "INPUT" }, ok = { tagName: "BUTTON" }, cmdline = { tagName: "INPUT" };
-      const dialog = { contains: (n: unknown) => n === field || n === ok } as unknown as Element;
+      const field = { tagName: "INPUT" }, select = { tagName: "SELECT" }, ok = { tagName: "BUTTON" }, cmdline = { tagName: "INPUT" };
+      const dialog = { contains: (n: unknown) => n === field || n === select || n === ok } as unknown as Element;
       const act = (key: string, target: object, repeat = false) => dialogKeyAction(key, target as Element, dialog, repeat);
       expect(act("Enter", field)).toBe("apply");
+      expect(act("Enter", select)).toBe("apply"); // the Direction list keeps focus after a click
       expect(act("Enter", body)).toBe("apply");
       expect(act("Enter", ok)).toBeNull(); // the button clicks itself
       expect(act("Enter", cmdline)).toBeNull();
@@ -484,7 +509,8 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=a held key acts once: undo, redo, Delete and command keys skip the browser's auto-repeat; Delete
-  // with a dialog open retracts nothing, and Backspace with nothing selected keeps a tool's pending points;
+  // with a dialog open retracts nothing, Esc leaves a dialog whose edit is in flight, and Backspace with nothing
+  // selected keeps a tool's pending points;
   // fails_when=holding Ctrl+Z undoes the whole history at the repeat rate, Delete retracts the feature a dialog edits,
   // or a stray Backspace drops a line's chain; why_new=pre-landing review passes 1 and 2; seam=the keydown listener
   // with stand-in events and a counting mutate; no_claim=focus handling (checked in the browser).
@@ -509,12 +535,21 @@ describe("app state and sketch tools", () => {
       key("z", false, true);
       useStore.setState({ selection: [{ kind: "feature", step: useStore.getState().snapshot!.state.steps[0]!.stepId }] });
       key("Delete", true);
+      useTool.setState({ pts: [{ pos: [0, 0] }] }); // a pending point the retract may remove
       key("Delete", false);
       expect(calls).toEqual(["undo", "retract"]);
+      expect(useTool.getState().pts).toEqual([]);
       // With a dialog open its picks are not the selection: Delete retracts nothing.
       useStore.setState({ dialog: { kind: "measure", items: [] } });
       key("Delete", false);
       expect(calls).toEqual(["undo", "retract"]);
+      // Esc does not cancel a dialog whose edit is in flight; once it answers, Esc closes it.
+      useStore.setState({ busy: true });
+      key("Escape", false);
+      expect(useStore.getState().dialog?.kind).toBe("measure");
+      useStore.setState({ busy: false });
+      key("Escape", false);
+      expect(useStore.getState().dialog).toBeNull();
       useStore.setState({ dialog: null, selection: [] });
       // Backspace with nothing selected deletes nothing, so a line's pending chain stays.
       startTool("sketch.line");
@@ -817,16 +852,6 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(useStore.getState().tool).toBeNull();
     }],
-    ["line: a click while an edit is in flight places nothing", async () => {
-      const rt = await sketchWith("sketch.line");
-      await place({ pos: [20, 0] });
-      const before = sent(rt).length;
-      useStore.setState({ busy: true });
-      await clickMid("l1");
-      useStore.setState({ busy: false });
-      expect(pending().pts).toBe(1);
-      expect(sent(rt)).toHaveLength(before);
-    }],
     ["shape: Esc and another command drop the first corner, the tool stays", async () => {
       await sketchWith("sketch.rectangle.two_point");
       await place({ pos: [20, 0] });
@@ -910,6 +935,72 @@ describe("sketch tool states", () => {
       useStore.setState({ busy: false });
       expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
       expect(sent(rt).filter((c) => c === "sketch.dimension")).toHaveLength(0);
+    }],
+    ["line and shape: a click or Enter while an edit is in flight places nothing", async () => {
+      for (const tool of ["sketch.line", "sketch.rectangle.two_point"]) {
+        const rt = await sketchWith(tool);
+        await place({ pos: [20, 0] });
+        const at = projector(activeSketch()!)([30, 5])!;
+        toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false }); // a hover, so only the busy gate can stop it
+        const before = sent(rt).length;
+        useStore.setState({ busy: true });
+        await toolClick(at.x, at.y, false);
+        await enterBoxes();
+        useStore.setState({ busy: false });
+        expect(pending().pts).toBe(1);
+        expect(sent(rt)).toHaveLength(before);
+      }
+    }],
+    ["pick: an answer after another tool started leaves that tool alone", async () => {
+      const rt = await sketchWith("sketch.constraint.equal");
+      await clickMid("l1");
+      const out = clickMid("l2");
+      expect(pending().picks).toBe(0);
+      startTool("sketch.constraint.parallel");
+      await out;
+      expect(useStore.getState().tool).toBe("sketch.constraint.parallel");
+      expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
+      expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.constraint.equal" });
+    }],
+    ["horizontal/vertical: a second point sends both; another command or tool drops a first one", async () => {
+      const rt = await sketchWith("sketch.constraint.horizontal_vertical");
+      await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [30, 3] } }, "a free point");
+      const a = screenOf("p2"), b = screenOf("p5");
+      await toolClick(a.x, a.y, false);
+      expect(pending().picks).toBe(1);
+      await toolClick(b.x, b.y, false);
+      expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.constraint.horizontal_vertical", params: { points: ["p2", "p5"] } });
+      expect(pending().picks).toBe(0);
+      await toolClick(a.x, a.y, false);
+      await start("sketch.construction");
+      expect(pending().picks).toBe(0);
+      expect(useStore.getState().tool).toBe("sketch.constraint.horizontal_vertical");
+      await toolClick(a.x, a.y, false);
+      const out = toolClick(b.x, b.y, false);
+      startTool("sketch.constraint.equal");
+      await out;
+      expect(useStore.getState().tool).toBe("sketch.constraint.equal");
+      expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
+    }],
+    ["dimension: Enter while an edit is in flight commits nothing", async () => {
+      const rt = await sketchWith("sketch.dimension");
+      await clickMid("l1");
+      setDimensionText("25");
+      useStore.setState({ busy: true });
+      await commitDimension();
+      useStore.setState({ busy: false });
+      expect(pending().dim).toBe(true);
+      expect(sent(rt).filter((c) => c === "sketch.dimension")).toHaveLength(0);
+    }],
+    ["deferred tool: an undo that reopens a sketch, then Esc, drops it", async () => {
+      await connected();
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+      await start("sketch.line");
+      await start("edit.undo"); // the sketch is open again, Create Sketch still shows
+      useStore.getState().openDialog(null);
+      expect(pendingToolAfterSketch()).toBeNull();
     }],
     ["deferred tool: another command drops it, a refused sketch keeps it, another tool replaces it", async () => {
       const rt = await connected();

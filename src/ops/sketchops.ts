@@ -237,21 +237,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return constrain(m, created, { kind: "midpoint", point, curve: line }, [{ point }], { curve: line });
     }
     case "sketch.constraint.fix": {
-      const refs: string[] = [];
-      if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
-      if (p["entities"] !== undefined) {
-        if (!Array.isArray(p["entities"])) throw new RangeError("entities must be a list of ids");
-        refs.push(...p["entities"].map((e, i) => str(e, `entities[${i}]`)));
-      }
-      if (!refs.length) throw new RangeError("entity or entities must name sketch points or curves");
-      // A curve is fixed by fixing its points (upstream fixes the curve, which also holds its radius).
-      const pts = new Set<string>();
-      for (const r of refs) {
-        const pid = resolvePoint(m, r);
-        if (pid) pts.add(pid);
-        else for (const q of curvePoints(curveById(m, r))) pts.add(q);
-      }
-      pts.delete("origin");
+      const pts = fixTargets(m, p);
       const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
       const fix = typeof p["fixed"] === "boolean" ? p["fixed"] : ![...pts].every(has);
       for (const q of pts) {
@@ -281,6 +267,47 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false };
     }
   }
+}
+
+/** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
+ *  curve, which also holds its radius), never the origin. */
+function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
+  const refs: string[] = [];
+  if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
+  if (p["entities"] !== undefined) {
+    if (!Array.isArray(p["entities"])) throw new RangeError("entities must be a list of ids");
+    refs.push(...p["entities"].map((e, i) => str(e, `entities[${i}]`)));
+  }
+  if (!refs.length) throw new RangeError("entity or entities must name sketch points or curves");
+  const pts = new Set<string>();
+  for (const r of refs) {
+    const pid = resolvePoint(m, r);
+    if (pid) pts.add(pid);
+    else for (const q of curvePoints(curveById(m, r))) pts.add(q);
+  }
+  pts.delete("origin");
+  return pts;
+}
+
+/**
+ * A toggle's value as it lands: fix/unfix and normal/construction are decided from the sketch when `fixed` or `value`
+ * is absent, so the step records the value it took, and a replay after an earlier step changed does not flip it. The
+ * params as they are when the step names its value or names entities the sketch lacks (the edit refuses those).
+ */
+export function frozenToggle(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel): Record<string, unknown> {
+  try {
+    if (command === "sketch.constraint.fix" && typeof p["fixed"] !== "boolean") {
+      const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
+      return { ...p, fixed: ![...fixTargets(m, p)].every(has) };
+    }
+    if (command === "sketch.construction" && typeof p["value"] !== "boolean" && Array.isArray(p["curves"]) && p["curves"].length) {
+      const cs = p["curves"].map((id, i) => curveById(m, str(id, `curves[${i}]`)));
+      return { ...p, value: !cs.every((c) => c.construction) };
+    }
+  } catch {
+    // Unknown entities: the edit itself refuses them.
+  }
+  return p;
 }
 
 /** A clockwise arc from `start` to `end`: stored counter-clockwise from `end` to `start`, reversed, with its own

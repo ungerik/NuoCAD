@@ -218,7 +218,9 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   origin now creates five constraints; a sketch edit that does not apply is refused (`BadParams`, nothing
   lands) instead of landing as a failed step, its `context` carrying the evaluator's `reason` and, for a
   dimension the sketch already determines, `cause: "determined"`; an amend or retract of a sketch edit that
-  would renumber an entity a later step names is refused the same way; geometry steps report the sketch's
+  would change what a later step means (an entity it names renumbered, a profile or edge it picks by index
+  moved, a later shape tied or constrained differently) is refused the same way; fix and construction steps
+  record the value they took (`fixed`, `value`); geometry steps report the sketch's
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 

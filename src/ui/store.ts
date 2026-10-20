@@ -165,7 +165,11 @@ export const useStore = create<AppState>()((set, get) => {
     void client.request({ kind: "preview", call }).then((r: Response) => {
       previewInFlight = false;
       if (r.kind === "preview" && gen === previewGen) {
-        if (r.ok) {
+        const ev = r.ok ? r.preview.result.evaluation : null;
+        if (ev && (ev.status === "failed" || ev.status === "conflict")) {
+          // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
+          set({ previewError: ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}` });
+        } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
           set({ preview: { snapshot: r.preview, meshes }, previewError: null });

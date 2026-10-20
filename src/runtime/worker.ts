@@ -28,6 +28,7 @@ async function start(): Promise<void> {
     try {
       scope.postMessage({ id, body: runtime.handle(body) } satisfies Envelope<Response>);
     } catch (err) {
+      runtime.forgetHeld(); // the answer that failed to post may have carried meshes
       scope.postMessage({ id, body: { kind: "failed", error: internal(err instanceof Error ? err.message : String(err)) } } satisfies Envelope<Response>);
     }
   };

@@ -32,7 +32,7 @@ export class CadRuntime {
     try {
       return this.answer(req);
     } catch (e) {
-      this.held.clear(); // what the client holds is unknown now: the next snapshot sends every mesh
+      this.forgetHeld(); // what the client holds is unknown now
       return { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
     }
   }
@@ -62,6 +62,11 @@ export class CadRuntime {
       default:
         return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview or measure", (req as { kind?: unknown }).kind) };
     }
+  }
+
+  /** Forget which meshes the client holds (an answer it never received): the next snapshot sends every mesh. */
+  forgetHeld(): void {
+    this.held.clear();
   }
 
   /** The committed design as the client draws it. Meshes the client already holds are not sent again. */

@@ -34,15 +34,18 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   edges (one wall per curve, a circle's included) and fuses several profiles into one body; two picks of one profile
   fail the step. Curves on top of each other between the same two vertices (a rectangle drawn onto another's side) are
   one boundary named by the earlier curve (upstream `without_overlaps`), so both sides of it are profiles. Crossing
-  curves are not split (upstream splits them); such a sketch names the crossing curves instead of building.
+  curves are not split (upstream splits them); such a sketch names the crossing curves instead of building. Tracing has
+  a work budget (circles that cannot meet cost nothing), and the profiles shown are cached per sketch.
 - **Solving:** every sketch edit solves (memoised with the solved model), so the degrees of freedom are known while
   drawing; the views of the open sketch carry which points and curves the constraints determine. Driven dimensions stay
   out of the solve (planegcs counts their value as a free parameter) and follow it.
 - **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
   refused with the evaluator's reason before anything lands; an amend that would do the same is refused too, and so is
-  an amend or retract that would renumber an entity a later step names (sketch ids are numbered in step order; an
-  extrude's `{curves}` pick and a fillet's edge role count) or reorder the profile an extrude picks by index. A
-  dimension the sketch already determines carries `context.cause: "determined"`.
+  an amend or retract that would change what a later step means: an entity it names would be another one or named
+  otherwise (sketch ids are numbered in step order; an extrude's `{curves}` pick, a fillet's edge role and a rebind
+  count), a profile or edge it picks by index would move, or a later shape would be tied or constrained differently
+  (a corner snapped onto a point is tied by where it lands). Fix and construction steps record the value they took.
+  A dimension the sketch already determines carries `context.cause: "determined"`.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
 Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,
@@ -54,9 +57,10 @@ points coloured by determination, curves white once determined; the DOF line and
 picking in the Extrude dialog (one profile is the default only when the sketch has exactly one). Edits go to the
 runtime one at a time and the tools ignore clicks while one is in flight; undo, redo and other commands clear what a
 tool has pending; held keys act once; an open menu keeps Esc, Enter and the arrows to itself; a dialog takes Enter and
-Esc only from its own fields or with nothing focused, its OK waits while an edit is in flight (the viewport shows a
-busy cursor meanwhile), and it docks left while the sketch palette holds the right edge; the toolbar's panels scroll
-sideways in a narrow window. The runtime answers every request with a value (a defect, or a worker that
+Esc only from its own fields or with nothing focused, its OK and Cancel wait while an edit is in flight (the viewport
+shows a busy cursor once one takes longer than 250 ms), an unbuildable preview shows its error, and it docks left
+while the sketch palette holds the right edge; the toolbar's panels scroll sideways in a narrow window. The inline
+dimension editor edits the open sketch's dimension (ids are numbered per sketch). The runtime answers every request with a value (a defect, or a worker that
 died, is a `failed` answer, after which the UI reads the design again), and works out what the open sketch determines
 only for committed snapshots of up to 150 points and circles.
 

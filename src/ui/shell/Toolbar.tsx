@@ -109,7 +109,10 @@ export function Toolbar() {
           SOLID
         </button>
       </div>
-      <div className="panels" key={current}>
+      {/* Narrower than its panels the strip scrolls sideways, by the wheel too (upstream collapses panels: TODOS.md). */}
+      <div className="panels" key={current} onWheel={(e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+      }}>
         {panels.map((p) => (
           <Panel key={p} tab={current} name={p} />
         ))}

@@ -12,9 +12,10 @@ let preSketchCamera: OrbitCamera | null = null;
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
 
-// Create Sketch closed without a sketch (Cancel, Esc, another command): the tool it was opened for is dropped.
+// Create Sketch closed (Cancel, Esc, another command, or after its sketch was made): the tool it was opened for is
+// dropped; createSketchOn takes it before closing the dialog.
 useStore.subscribe((s, prev) => {
-  if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch" && s.snapshot?.state.activeSketch == null) toolAfterSketch = null;
+  if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch") toolAfterSketch = null;
 });
 
 /** The tool Create Sketch will start once its sketch exists (for tests). */
@@ -148,11 +149,12 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
   const s = useStore.getState();
   preSketchCamera = camera.get();
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
-  if (!r.ok) return;
+  // Refused: the dialog stays for another plane. Closed meanwhile (another command): its tool was dropped with it.
+  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch") return;
+  const tool = toolAfterSketch;
   s.openDialog(null);
   s.requestLookAtSketch();
-  if (toolAfterSketch) startTool(toolAfterSketch);
-  toolAfterSketch = null;
+  if (tool) startTool(tool);
 }
 
 export async function finishSketch(): Promise<void> {

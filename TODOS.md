@@ -83,6 +83,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
 
+## P1 — Freeze replay-derived decisions when a step lands
+
+- **What:** The replay decides several things again on every pass: sketch ids (numbered in step order), profile indices (numbered by area), extrude edge indices (by position), connections (a point landing on another is tied by where it lands), inferred constraints (`infer`), and which dimensions a typed value makes driven. Record each decision in the log entry when the step lands (minted ids, snapped corners as point refs, inferred and typed constraints as explicit lists), so a replay after an earlier amend or retract reuses them.
+- **Why:** Today `PilotCadOps.retargeted` refuses an amend or retract that would change what a later step means (a renamed id, a moved profile or edge pick, a rectangle tied to another corner after a dimension edit). That keeps the log honest but refuses edits a user expects to work, and each new kind of reference needs another check (review passes 1–3 each found one).
+- **Pros:** Removes the class rather than guarding it; amends of early steps land and later steps keep their meaning; the guard shrinks to the cases where an entity is really gone.
+- **Cons:** A log-format change: entries grow, and a log written before it replays the old way (a migration or a version flag).
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (state machines and red team); owner decision A: extend the guard now, freeze in its own unit. Fix and construction toggles already record their value when they land.
+- **Effort:** human L / CC M. **Priority:** P1. **Depends on:** nothing.
+
 ## P2 — Stable sketch entity ids across retracts
 
 - **What:** Sketch entity ids (`p1`, `l1`) are minted again on every replay, so retracting an earlier rectangle renumbers the later ones and a reference held from a reply can land on another entity. Store the minted ids in the op entry at append and replay them.
@@ -139,7 +148,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Simplifications the review advised
 
-- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders.
+- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; share the Extrude and Fillet dialogs' preview plumbing (one hook returning `ok` and `apply`).
 - **Why:** Each is dead or duplicated code a later port would trip over.
 - **Pros:** Less code; one place per rule.
 - **Cons:** Touches many UI files for no behaviour change.
@@ -171,4 +180,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Pros:** About 20 lines fewer.
 - **Cons:** One more generated file.
 - **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Collapse toolbar panels as upstream does in a narrow window
+
+- **What:** In a narrow window the toolbar's panel strip scrolls sideways (wheel or trackpad). Upstream instead moves promoted buttons into each panel's dropdown, drops the Sketch > Create labels, collapses panels to a caret, and finally adds a "»" menu of the remaining panels (`toolbar.rs:770-800, 1030-1056`). Port that.
+- **Why:** Scrolling hides SELECT and FINISH SKETCH without saying they are there.
+- **Pros:** Upstream parity; nothing is ever off-screen.
+- **Cons:** Measuring panel widths in React.
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (design; owner decision: keep scrolling for now).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — One operationId per user action
+
+- **What:** The runtime mints the idempotency key for every mutation, so a retry after an unclear failure (a `failed` answer whose mutation may have landed) is a new operation and can land twice. Let the client mint the operationId per user action, carry it in `Mutation`, and reuse it when retrying.
+- **Why:** The core's retry protection (committed results by operationId) then covers the UI too.
+- **Pros:** Small protocol change.
+- **Cons:** The store must remember the key of an action until it settles.
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (red team, informational; deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.

@@ -48,7 +48,9 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   const s = useStore.getState();
   const snap = s.snapshot;
   if (!snap) return null;
-  const step = snap.state.steps.find((x) => x.sketch?.created?.dimensions.includes(id));
+  // Ids are numbered per sketch: only the open sketch's steps made this dimension (another sketch has its own k6).
+  const open = new Set(snap.steps.filter((x) => x.params["sketch"] === snap.state.activeSketch).map((x) => x.stepId));
+  const step = snap.state.steps.find((x) => open.has(x.stepId) && x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
   if (!step || !params) return null;
   // The amend changes the value only: the core pins the scale and angle reading the step applied (PilotCadOps.amend).

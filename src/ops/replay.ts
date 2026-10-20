@@ -7,7 +7,7 @@
 // a resolution entry.
 
 import { emptySketch, isDimension, type Created, type SketchModel } from "../sketch/model.js";
-import { findProfiles, type Profile } from "../sketch/profiles.js";
+import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
 import { applySketchEdit, isSketchEdit, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
@@ -25,8 +25,8 @@ const MEMO_LIMIT = 200;
 /** The most probes `determined()` runs (one per point and one per circle's radius): each costs a solve, and the
  *  worker answers nothing while it runs. */
 export const DETERMINED_PROBES = 150;
-/** Entries kept by the display-only cache of what a sketch determines. */
-const DETERMINED_CACHE_LIMIT = 50;
+/** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
+const DISPLAY_CACHE_LIMIT = 50;
 
 export interface Conflict {
   readonly conflictKey: string;
@@ -77,6 +77,8 @@ export interface SketchState {
   finished: boolean;
   /** The last solve: after the latest edit, or the finish. */
   report: SolveReport;
+  /** The replay's chain hash of the sketch as it is now: equal hashes, equal models (display caches key on it). */
+  hash: string;
 }
 
 interface Memo {
@@ -106,6 +108,7 @@ export class Replayer {
   private readonly measures = new WeakMap<Body, Measures>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
+  private readonly profileCache = new Map<string, ProfileResult>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -196,9 +199,9 @@ export class Replayer {
       case "sketch.create": {
         const frame = resolveFrame(p["plane"]);
         if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
-        const s: SketchState = { stepId: step.stepId, frame, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" } };
+        const s: SketchState = { stepId: step.stepId, frame, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash([step.stepId, p]) };
         ctx.sketches.set(step.stepId, s);
-        ctx.stepHash.set(step.stepId, hash([step.stepId, p]));
+        ctx.stepHash.set(step.stepId, s.hash);
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: s };
       }
       case "sketch.finish": {
@@ -229,6 +232,7 @@ export class Replayer {
         const contentHash = hash([key, serialiseSketch(target.model), target.frame]);
         ctx.stepHash.set(step.stepId, contentHash);
         ctx.stepHash.set(target.stepId, contentHash);
+        target.hash = contentHash;
         const error = thrown ? `the solver aborted: ${thrown}` : `sketch does not solve: conflicting ${report.conflicting.join(",") || "none"}`;
         const result: StepResult = {
           ...base,
@@ -325,7 +329,8 @@ export class Replayer {
     if (hit) {
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
-      ctx.stepHash.set(target.stepId, hash([key, hit.result.status, false])); // as the miss that stored it chained
+      target.hash = hash([key, hit.result.status, false]); // as the miss that stored it chained
+      ctx.stepHash.set(target.stepId, target.hash);
       return { result: { ...hit.result, memoHit: true } };
     }
     const before = structuredClone(target.model);
@@ -342,7 +347,8 @@ export class Replayer {
     const settle = (result: StepResult): { result: StepResult } => {
       if (result.status !== "ok") target.model = before;
       if (!aborted) this.memoSet(step.stepId, key, { result, ...(result.status === "ok" ? { model: structuredClone(target.model) } : {}), gen: this.gen });
-      ctx.stepHash.set(target.stepId, hash([key, result.status, aborted]));
+      target.hash = hash([key, result.status, aborted]);
+      ctx.stepHash.set(target.stepId, target.hash);
       return { result };
     };
     const failed = (error: string, cause?: "determined") => settle({ ...base, status: "failed", error, ...(cause ? { cause } : {}), memoHit: false });
@@ -405,6 +411,24 @@ export class Replayer {
     return solve(model);
   }
 
+  /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
+   *  every sketch). A sketch the tracer throws on has none, with the reason. */
+  profiles(sk: Readonly<SketchState>): ProfileResult {
+    let found = this.profileCache.get(sk.hash);
+    if (found) {
+      this.profileCache.delete(sk.hash); // most recently used last, so eviction takes the stale ones
+    } else {
+      try {
+        found = findProfiles(sk.model);
+      } catch (e) {
+        found = { profiles: [], error: `profiles could not be found: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
+    this.profileCache.set(sk.hash, found);
+    if (this.profileCache.size > DISPLAY_CACHE_LIMIT) this.profileCache.delete(this.profileCache.keys().next().value!);
+    return found;
+  }
+
   /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
    *  point and circle, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
   determined(model: SketchModel): Determination | null {
@@ -419,7 +443,7 @@ export class Replayer {
         d = null;
       }
       this.determinations.set(key, d);
-      if (this.determinations.size > DETERMINED_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
+      if (this.determinations.size > DISPLAY_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
     }
     return d;
   }

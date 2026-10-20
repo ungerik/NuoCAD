@@ -948,7 +948,7 @@
       "status": "ported",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "entity | entities, fixed (default toggles); a curve is fixed through its points (upstream flags the curve, which also holds a circle's radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
+      "notes": "entity | entities, fixed (default toggles; the step records the value it took, so a replay after an earlier change cannot flip it); a curve is fixed through its points (upstream flags the curve, which also holds a circle's radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
     {
       "id": "sketch.constraint.horizontal_vertical",
@@ -1028,7 +1028,7 @@
       "status": "ported",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "curves, value; centerline and infinite line types not ported"
+      "notes": "curves, value (default toggles; the step records the value it took); centerline and infinite line types not ported"
     },
     {
       "id": "sketch.create",

@@ -1,8 +1,8 @@
 // Command dialogs, ported from ui-egui dialogs.rs and frame.rs: docked to the viewport's right edge 168 px below its
 // top (left while the sketch palette holds the right edge), an upper-case title band with a fold button, a two-column
 // grid of fields (labels 92–150 px, fields 124 px), selection chips, an error row, and OK / Cancel. Enter applies and
-// Esc cancels, from the dialog's own fields or with nothing focused (never from the command line); OK waits while an
-// edit is in flight. A dialog never changes the design until OK; its live preview is a replay with the draft
+// Esc cancels, from the dialog's own fields or with nothing focused (never from the command line); OK and Cancel
+// wait while an edit is in flight. A dialog never changes the design until OK; its live preview is a replay with the draft
 // (preview.rs), asked again when the design changes underneath it.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,7 +20,8 @@ function Frame(props: { title: string; children: ReactNode; ok?: { enabled: bool
   const busy = useStore((s) => s.busy);
   const okEnabled = Boolean(props.ok?.enabled) && !busy;
   const ref = useRef<HTMLDivElement>(null);
-  const cancel = () => useStore.getState().openDialog(null);
+  // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
+  const cancel = () => void (useStore.getState().busy || useStore.getState().openDialog(null));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const action = dialogKeyAction(e.key, e.target as Element, ref.current, e.repeat);
@@ -51,7 +52,7 @@ function Frame(props: { title: string; children: ReactNode; ok?: { enabled: bool
                 OK
               </button>
             )}
-            <button className="btn" onClick={cancel}>
+            <button className="btn" disabled={busy} onClick={cancel}>
               {props.cancelLabel ?? "Cancel"}
             </button>
           </div>
@@ -63,7 +64,7 @@ function Frame(props: { title: string; children: ReactNode; ok?: { enabled: bool
 
 /**
  * What a key does to the open dialog (dialogs.rs:3230-3244): Esc cancels and Enter applies, from the dialog's own
- * fields or with nothing focused. Enter on a button is the button's own (OK clicks once, Cancel cancels), a held key
+ * fields (inputs and selects) or with nothing focused. Enter on a button is the button's own (OK clicks once, Cancel cancels), a held key
  * acts once, and keys typed elsewhere (the command line) are not the dialog's.
  */
 export function dialogKeyAction(key: string, target: Element | null, dialog: Element | null, repeat: boolean): "apply" | "cancel" | null {
@@ -71,7 +72,7 @@ export function dialogKeyAction(key: string, target: Element | null, dialog: Ele
   const nothing = target === null || target === document.body;
   const inside = Boolean(target && dialog?.contains(target));
   if (key === "Escape") return nothing || inside ? "cancel" : null;
-  if (key === "Enter") return nothing || (inside && target!.tagName === "INPUT") ? "apply" : null;
+  if (key === "Enter") return nothing || (inside && (target!.tagName === "INPUT" || target!.tagName === "SELECT")) ? "apply" : null;
   return null;
 }
 
@@ -130,9 +131,10 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   }, [JSON.stringify(call), revision]);
   const ok = typeof call !== "string" && preview !== null && !previewError;
   const apply = async () => {
-    if (typeof call === "string") return;
+    if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
-    if (r.ok && r.result.evaluation.status !== "failed") s.openDialog(null);
+    // Close this dialog only: another may have opened while the edit was in flight.
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "extrude") s.openDialog(null);
   };
   return (
     <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={{ enabled: ok, run: () => void apply() }}>
@@ -190,9 +192,9 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   }, [JSON.stringify(call), revision]);
   const ok = typeof call !== "string" && preview !== null && !previewError;
   const apply = async () => {
-    if (typeof call === "string") return;
+    if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
-    if (r.ok && r.result.evaluation.status !== "failed") s.openDialog(null);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "fillet") s.openDialog(null);
   };
   return (
     <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={{ enabled: ok, run: () => void apply() }}>

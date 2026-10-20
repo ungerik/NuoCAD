@@ -112,6 +112,30 @@ describe("CadRuntime", () => {
     expect(s.meshes[s.bodies[0]!.meshId]!.positions).toHaveLength(0);
   });
 
+  // Value: protects=a snapshot that fails to build after the mutation landed leaves the runtime holding no mesh the
+  // client never got: the next snapshot sends the body's mesh; fails_when=views() commits the held set before the
+  // snapshot is built, or handle()'s catch keeps it (the body stays invisible); why_new=pre-landing review pass 3
+  // (testing); seam=an instance method replaced; no_claim=the worker's own postMessage guard.
+  it("sends a body's mesh again after a snapshot that failed to build", () => {
+    const rt = new CadRuntime(kernel, solver);
+    mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
+    mutate(rt, { op: "sketch.finish", params: {} }, "done");
+    const sketches = rt.ops.sketches.bind(rt.ops);
+    let boom = true;
+    rt.ops.sketches = () => {
+      if (boom) {
+        boom = false;
+        throw new Error("tracer defect");
+      }
+      return sketches();
+    };
+    const failed = rt.handle({ kind: "mutate", mutation: { call: { op: "solid.extrude", params: { distance: 10 } }, intent: "thickness", expectedRevision: rt.ops.getState().revision } });
+    expect(failed.kind).toBe("failed");
+    const next = mutate(rt, { op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
+    expect(Object.keys(next.snapshot.meshes)).toContain(next.snapshot.bodies[0]!.meshId);
+  });
+
   // Value: protects=what the open sketch determines (one solve per point) is computed for committed snapshots only,
   // and not past DETERMINED_PROBES probes, so a big sketch or a tool's dry run never stalls the worker; fails_when=a
   // 600-point sketch probes every point on each snapshot (the worker ran out of memory) or every preview pays for it;

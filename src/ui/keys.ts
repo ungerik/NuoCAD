@@ -36,7 +36,7 @@ export function installKeys(): () => void {
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         if (s.tool) return toolEscape();
-        if (s.dialog) return s.openDialog(null);
+        if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
       case "s":
       case "S":

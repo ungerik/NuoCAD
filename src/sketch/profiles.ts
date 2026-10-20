@@ -42,7 +42,12 @@ export interface ProfileResult {
   readonly error?: string;
 }
 
-export function findProfiles(m: SketchModel): ProfileResult {
+/** The most segment pairs the crossing test compares (each costs a few flops): past it a sketch reports that it is too
+ *  large to trace, rather than holding the worker for seconds. Pairs of circles and arcs whose circles cannot meet
+ *  cost nothing. */
+export const PROFILE_WORK = 4_000_000;
+
+export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
   const groups = coincidentGroups(m);
   const curves = m.curves.filter((c) => !c.construction);
   // Points at the same place are one vertex, as the coincident constraints that tie them would make them.
@@ -85,7 +90,20 @@ export function findProfiles(m: SketchModel): ProfileResult {
   }
   const kept = withoutOverlaps(edges);
   const at = new Map(reps.map((r) => [r.id, r.pos]));
-  const crossing = findCrossing([...kept.map((e) => ({ id: e.curveId, poly: e.poly, ends: [e.u, e.v] })), ...loops.map((l) => ({ id: l.curveId, poly: l.poly, ends: [] as string[] }))], at);
+  let crossing: [string, string] | null;
+  try {
+    crossing = findCrossing(
+      [
+        ...kept.map((e) => ({ id: e.curveId, poly: e.poly, ends: [e.u, e.v], ...(e.round ? { round: { c: e.round.center, r: e.round.r } } : {}) })),
+        ...loops.map((l) => ({ id: l.curveId, poly: l.poly, ends: [] as string[], round: l.seg.kind === "circle" ? { c: l.seg.center, r: l.seg.r } : undefined })),
+      ],
+      at,
+      { left: opts.work ?? PROFILE_WORK },
+    );
+  } catch (e) {
+    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} segment pairs to compare)` };
+    throw e;
+  }
   if (crossing) return { profiles: [], error: `curves ${crossing[0]} and ${crossing[1]} cross; profiles are found only where curves meet at their ends (splitting crossing curves is not ported)` };
 
   // Prune dangling chains: a vertex with one edge bounds no region.
@@ -238,19 +256,28 @@ function inside(p: Vec2, poly: readonly Vec2[]): boolean {
   return hit;
 }
 
-/** The first two curves whose polylines cross or touch away from the vertices they share. */
-function findCrossing(items: { id: string; poly: Vec2[]; ends: string[] }[], at: ReadonlyMap<string, Vec2>): [string, string] | null {
-  type Box = readonly [number, number, number, number];
-  const box = (poly: Vec2[]): Box => poly.reduce<Box>((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
-  const boxes = items.map((it) => box(it.poly));
+class OutOfWork extends Error {}
+
+type Box = readonly [number, number, number, number];
+const boxOf = (poly: readonly Vec2[]): Box => poly.reduce<Box>((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+const apart = (a: Box, b: Box) => a[0] > b[2] + 1e-9 || b[0] > a[2] + 1e-9 || a[1] > b[3] + 1e-9 || b[1] > a[3] + 1e-9;
+
+/** The first two curves whose polylines cross or touch away from the vertices they share. Two circles or arcs whose
+ *  circles cannot meet (apart, or one inside the other: concentric rings) are passed over without comparing segments. */
+function findCrossing(items: { id: string; poly: Vec2[]; ends: string[]; round?: { c: Vec2; r: number } | undefined }[], at: ReadonlyMap<string, Vec2>, work: { left: number }): [string, string] | null {
+  const boxes = items.map((it) => boxOf(it.poly));
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
-      const a = boxes[i]!, b = boxes[j]!;
-      if (a[0] > b[2] + 1e-9 || b[0] > a[2] + 1e-9 || a[1] > b[3] + 1e-9 || b[1] > a[3] + 1e-9) continue;
+      if (apart(boxes[i]!, boxes[j]!)) continue;
+      const ri = items[i]!.round, rj = items[j]!.round;
+      if (ri && rj) {
+        const d = Math.hypot(ri.c[0] - rj.c[0], ri.c[1] - rj.c[1]);
+        if (d > ri.r + rj.r + 1e-6 || d < Math.abs(ri.r - rj.r) - 1e-6) continue;
+      }
       const shared = items[i]!.ends.filter((e) => items[j]!.ends.includes(e)).map((e) => at.get(e)!);
       // A curve's own ends (a circle has none): one landing on the other curve's interior is a T-junction.
       const ends = [items[i]!, items[j]!].flatMap((it) => (it.ends.length ? [it.poly[0]!, it.poly.at(-1)!] : []));
-      if (polylinesCross(items[i]!.poly, items[j]!.poly, ends, shared)) return [items[i]!.id, items[j]!.id];
+      if (polylinesCross(items[i]!.poly, items[j]!.poly, ends, shared, work)) return [items[i]!.id, items[j]!.id];
     }
   }
   return null;
@@ -261,10 +288,15 @@ function findCrossing(items: { id: string; poly: Vec2[]; ends: string[] }[], at:
  * other's interior (a T-junction, which upstream splits and this port does not). Contact at the vertices the curves
  * share is their joint; two interiors only touching (a line tangent to a circle) splits nothing.
  */
-function polylinesCross(p: Vec2[], q: Vec2[], ends: readonly Vec2[], shared: readonly Vec2[]): boolean {
+function polylinesCross(p: Vec2[], q: Vec2[], ends: readonly Vec2[], shared: readonly Vec2[], work: { left: number }): boolean {
   const near = (x: Vec2, y: Vec2) => Math.hypot(x[0] - y[0], x[1] - y[1]) < 1e-6;
+  const qBox = boxOf(q);
   for (let i = 0; i + 1 < p.length; i++) {
+    const pBox = boxOf([p[i]!, p[i + 1]!]);
+    if (apart(pBox, qBox)) continue; // only segments near the other curve are compared
     for (let j = 0; j + 1 < q.length; j++) {
+      if (apart(pBox, boxOf([q[j]!, q[j + 1]!]))) continue;
+      if (--work.left < 0) throw new OutOfWork();
       const hit = segmentHit(p[i]!, p[i + 1]!, q[j]!, q[j + 1]!);
       if (!hit || shared.some((v) => near(hit.at, v))) continue;
       const inside = (t: number) => t > 1e-9 && t < 1 - 1e-9;

@@ -12,6 +12,7 @@ import type { GeometryKernel } from "../src/kernel/types.js";
 import { addCircle, emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
+const expectArea = (a: number, e: number) => expect(Math.abs(a - e) / e).toBeLessThan(5e-3); // a circle traced as a 0.01 mm polyline
 const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
 const faces = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.measures.faces);
 const CORNER = "side:l1|side:l2";
@@ -470,6 +471,23 @@ describe("memo keys and bound", () => {
     broken = false;
     must(ops.sketch.point({ point: [5, 5] }, meta(ops, "any edit replays")));
     expect(status(ops, plate.feature)).toBe("ok");
+  });
+
+  // Value: protects=a sketch's profiles are cached by the replay's chain hash, so a replay that rebuilds the same sketch
+  // reuses them while an edited sketch is traced again; fails_when=every snapshot traces every sketch (circles cost
+  // milliseconds to seconds each) or a changed sketch gets the old profiles; why_new=pre-landing review pass 3
+  // (performance); seam=the Replayer; no_claim=eviction order.
+  it("caches profiles by the sketch's chain hash", () => {
+    const replayer = new Replayer(kernel, solver);
+    const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });
+    const folded = (steps: FoldedStep[]): Folded => ({ steps, retracted: new Set(), resolutions: new Map() });
+    const path = [step("s", "sketch.create", { plane: "XY" }), step("c", "sketch.circle.center", { sketch: "s", center: [0, 0], radius: 5 }), step("f", "sketch.finish", { sketch: "s" })];
+    const a = replayer.profiles(replayer.replay(folded(path)).sketches.get("s")!);
+    expect(replayer.profiles(replayer.replay(folded(path)).sketches.get("s")!)).toBe(a);
+    const wider = [path[0]!, step("c", "sketch.circle.center", { sketch: "s", center: [0, 0], radius: 6 }), path[2]!];
+    const b = replayer.profiles(replayer.replay(folded(wider)).sketches.get("s")!);
+    expect(b).not.toBe(a);
+    expectArea(b.profiles[0]!.area, Math.PI * 36);
   });
 
   // Value: protects=what a sketch determines (one solve per point and per circle radius) is skipped past
