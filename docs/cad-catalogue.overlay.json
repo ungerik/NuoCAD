@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "f9342aa8b6346716f67b43a993e9026d3084142e",
+  "pin": "e9b1a077d7e33420791791c651f2e293962a2da1",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -2158,7 +2158,7 @@
         "profiles selection (the pilot takes the single closed loop)",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side",
-        "distance2",
+        "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
         "to / to_offset / from (To Object, From Object)",
         "operation: join|cut|intersect|auto",

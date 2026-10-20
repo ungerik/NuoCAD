@@ -10,7 +10,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 396 commands at the pin)
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 401 commands at the pin)
 filtered by the ledger's `scope` block (167 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);

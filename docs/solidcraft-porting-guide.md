@@ -4,9 +4,11 @@ Deliverable D2 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **com
 pilot scope, draft for the rest** (2026-10-19). The findings this guide rests on are in
 `docs/solidcraft-investigation.md` (D1); the generated tables it links are in `docs/generated/`
 (D8); the ledger is `docs/solidcraft-port-ledger.json` (D4); the interface is `spec/cad-api.ts`
-and `docs/cad-api.md` (D3). Receipts `path:line` are relative to the solidcraft repo at the pin.
+and `docs/cad-api.md` (D3).
 
-Pin: solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2).
+Written against solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2):
+receipts `path:line` and every count "at the pin" in this guide refer to that commit. The current
+pin is the ledger's `pin`; `CHANGELOG.md` records each move.
 
 ## 0. First ten minutes
 

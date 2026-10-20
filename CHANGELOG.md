@@ -4,6 +4,41 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to e9b1a077 (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (2026-10-20, Cargo version 0.16.2), the
+new ledger pin, 139 commits past `f9342aa8` (it includes `3b4db52c`, the target the previous entry named).
+No unit was newly ported; the pilot's units were re-read against this commit.
+
+Reconciled at this commit (ledger status `reconciled`; each decision is in the row's `notes`):
+
+- `solid.extrude`: upstream documents `distance2` as Two Sides (a second distance the other way from the
+  first side, which may be through all or To Object). Preserve behaviour: the pilot keeps rejecting
+  `distance2`, and the overlay's `rejectedModes` now says what it is.
+- `solid.fillet`: the params doc changed only for `type: curvature`, which may now end on sloped faces.
+  Preserve behaviour: the pilot ports constant radius only.
+- feature kinds `Extrude` (a two-sided extrude now follows `direction`, with a format step for older
+  designs) and `Sketch` (points placed by parameter expressions, a line-to-circle distance dimension):
+  both changes lie outside the pilot subsets; milestone 1 ports the sketch ones.
+
+Re-read and unchanged (status stays `ported`, `lastReconciled` moved to this commit): `sketch.create`,
+`sketch.finish`, `sketch.rectangle.two_point`, `inspect.measure`, feature kind `Fillet`, and the fixtures
+`tests/oracle/01-box`, `06-symmetric-extrude` and `07-fillet-all-edges`. The ledger's `source` for
+`sketch.rectangle.two_point` named `sketch_create.rs`; the command lives in `sketch.rs`, so the sync now
+watches the right file.
+
+Catalogue: 396 → 401 commands. The 5 new ids (`assembly.bom`, `component.metadata`,
+`component.metadata.set`, `component.relink`, `joint.sweep`) are out of scope; `assembly.` joins
+`excludePrefixes`. The in-scope ids whose params changed (batched `parameters.change`, multi-feature
+`timeline.suppress`/`timeline.delete`, expression-placed `sketch.point`, line-to-circle
+`sketch.dimension`, loft guide rails, and others) are all `not_started`, so their units start from the
+new docs. Feature kinds stay at 71; `Loft` gained `rails` and `rail_fit`. No oracle case changed.
+
+Upstream build: `rust-version` stays 1.95; one new crate (`chardetng` 0.1.17, MIT OR Apache-2.0); a new
+`crates/io/build.rs` only runs `git rev-parse HEAD`.
+
+Still pending in the ledger's `pending[]`: the symmetric-extent convention (unchanged since `f9342aa8`).
+
 ## Unreleased: solidcraft port foundation (2026-10-19)
 
 **solidcraft commit:** `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, Cargo version 0.16.2), the

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "pin": "f9342aa8b6346716f67b43a993e9026d3084142e",
-  "pinDate": "2026-10-19",
+  "pin": "e9b1a077d7e33420791791c651f2e293962a2da1",
+  "pinDate": "2026-10-20",
   "pinVersion": "0.16.2",
   "upstream": "https://github.com/bherbruck/solidcraft",
   "scope": {
@@ -135,6 +135,7 @@
       "sheet.",
       "plastic.",
       "surface.",
+      "assembly.",
       "component.",
       "joint.",
       "config.",
@@ -618,9 +619,9 @@
       "source": "crates/engine/src/cmd/inspect.rs",
       "target": "src/ops/cadops.ts#inspect.measure",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body"
+      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces)"
     },
     {
       "id": "inspect.section",
@@ -1038,9 +1039,9 @@
       "source": "crates/engine/src/cmd/sketch.rs:32",
       "target": "src/ops/cadops.ts#sketch.create",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported"
+      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag)"
     },
     {
       "id": "sketch.delete",
@@ -1118,9 +1119,9 @@
       "source": "crates/engine/src/cmd/sketch.rs",
       "target": "src/ops/cadops.ts#sketch.finish",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: closes the sketch and solves it through SketchSolver"
+      "notes": "pilot: closes the sketch and solves it through SketchSolver; e9b1a077: unchanged"
     },
     {
       "id": "sketch.include_3d",
@@ -1305,12 +1306,12 @@
     {
       "id": "sketch.rectangle.two_point",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs",
+      "source": "crates/engine/src/cmd/sketch.rs",
       "target": "src/sketch/model.ts#rectangleTwoPoint",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: four points, four lines, horizontal/vertical constraints; returns created{points,curves,constraints,dimensions}"
+      "notes": "pilot: four points, four lines, horizontal/vertical constraints; returns created{points,curves,constraints,dimensions}; e9b1a077: unchanged (rect_two_point identical; source corrected from sketch_create.rs, where the command never lived)"
     },
     {
       "id": "sketch.redefine",
@@ -1487,20 +1488,20 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs",
       "target": "src/ops/cadops.ts#solid.extrude",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "status": "reconciled",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported"
+      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes"
     },
     {
       "id": "solid.fillet",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs",
       "target": "src/ops/cadops.ts#solid.fillet",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "status": "reconciled",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported"
+      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected"
     },
     {
       "id": "solid.hole",
@@ -2007,10 +2008,10 @@
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:523",
       "target": "src/ops/replay.ts#solid.extrude",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "status": "reconciled",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: Extent distance|symmetric; operation new only"
+      "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change"
     },
     {
       "id": "Fillet",
@@ -2018,9 +2019,9 @@
       "source": "crates/doc/src/document.rs:523",
       "target": "src/ops/replay.ts#solid.fillet",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: constant radius; style/fit/corner fields not ported"
+      "notes": "pilot subset: constant radius; style/fit/corner fields not ported; e9b1a077: unchanged"
     },
     {
       "id": "Hole",
@@ -2177,10 +2178,10 @@
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:523",
       "target": "src/sketch/model.ts",
-      "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "status": "reconciled",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: points, lines, five constraint kinds; curves other than lines, links, patterns, offsets, wires not ported"
+      "notes": "pilot subset: points, lines, five constraint kinds; curves other than lines, links, patterns, offsets, wires not ported; e9b1a077: points may carry exprs (fixed, placed by parameters) and a line_circle_distance dimension exists (format steps sketch-point-expressions, line-circle-distance); outside the pilot subset, milestone 1 ports them"
     },
     {
       "id": "Sphere",
@@ -2248,9 +2249,9 @@
       "source": "tests/oracle/01-box/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-6"
+      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged"
     },
     {
       "id": "tests/oracle/06-symmetric-extrude",
@@ -2258,9 +2259,9 @@
       "source": "tests/oracle/06-symmetric-extrude/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-6"
+      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged"
     },
     {
       "id": "tests/oracle/07-fillet-all-edges",
@@ -2268,9 +2269,9 @@
       "source": "tests/oracle/07-fillet-all-edges/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "f9342aa8b6346716f67b43a993e9026d3084142e",
+      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream"
+      "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged"
     }
   ]
 }

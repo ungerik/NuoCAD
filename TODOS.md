@@ -34,14 +34,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Plan §7 and §10 (hybrid recommended provisionally); D12 records the token floor. Clients to compare: Claude Code and Codex.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** pilot slice, MCP server.
 
-## P1 — Port upstream 3b4db52c (move the pin)
+## DONE (2026-10-20) — Move the pin past 3b4db52c
 
-- **What:** Run `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft` against `3b4db52c10279251a068cfca5eb7447068bc28e7`, triage the report (guide §13.3), then follow the move-the-pin runbook (§13.4): publish the snapshot, regenerate, reconcile the ported rows, and add a CHANGELOG.md entry naming the new SHA.
-- **Why:** Upstream moved 22 commits past the pin (`f9342aa8`) on 2026-10-19; in-scope areas changed (chamfer, the timeline/MCP API, `eval.rs`).
-- **Pros:** Keeps the port one iteration behind at most; a git-only check found no change in the ported units, so it should be mostly mechanical.
-- **Cons:** The sync builds and runs upstream's CLI (see the sandbox item below).
-- **Context:** Deferred from the foundation PR by decision D13 (2026-10-19) so that PR stays at the commit it was reviewed at.
-- **Effort:** human S / CC S. **Priority:** P1. **Depends on:** the foundation PR merging.
+- **What:** The pin moved to `e9b1a077` (139 commits past `f9342aa8`, `3b4db52c` included); the triage and the decisions are in `CHANGELOG.md` and the ledger rows' `notes`.
 
 ## P1 — Sandbox the upstream build in the weekly sync
 
