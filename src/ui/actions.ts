@@ -13,14 +13,20 @@ let preSketchCamera: OrbitCamera | null = null;
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
 /** The last command started that has a tool or a dialog, for Shift+R (lib.rs last_command, upstream #3045). */
-let lastCommand: string | null = null;
-/** Commands that open a dialog (the others with UI are the sketch tools). */
+let repeatable: string | null = null;
+/** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
+ *  too but is not repeated. */
 const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure"]);
+
+/** The command Shift+R repeats, or null before any tool or dialog was started. */
+export function lastCommand(): string | null {
+  return repeatable;
+}
 
 /** Shift+R: the last tool or dialog started, again (lib.rs repeat_last); false when none was started yet. */
 export function repeatLast(): boolean {
-  if (!lastCommand) return false;
-  void start(lastCommand);
+  if (!repeatable) return false;
+  void start(repeatable);
   return true;
 }
 
@@ -81,7 +87,7 @@ export async function start(id: string): Promise<void> {
   }
   const state = s.snapshot!.state;
   const sketching = state.activeSketch !== null;
-  if ((Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) && id !== "sketch.create") lastCommand = id;
+  if (Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) repeatable = id;
   // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
   if (!Object.hasOwn(TOOLS, id)) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
@@ -204,8 +210,10 @@ export function isBlankSketch(sk: SketchView): boolean {
 }
 
 /** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch left blank away (one
- *  retract of its sketch.create, so no empty sketch stays behind) and puts the view back. */
+ *  retract of its sketch.create, so no empty sketch stays behind) and puts the view back. An edit still queued lands
+ *  first, so a sketch that just got its first entity is finished, not taken away. */
 export async function escapeSketch(): Promise<void> {
+  await idle();
   const s = useStore.getState();
   const id = s.snapshot?.state.activeSketch;
   const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
@@ -214,4 +222,16 @@ export async function escapeSketch(): Promise<void> {
   endTool();
   const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
   if (r.ok) restoreCamera();
+}
+
+/** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
+function idle(): Promise<void> {
+  if (!useStore.getState().busy) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useStore.subscribe((st) => {
+      if (st.busy) return;
+      stop();
+      resolve();
+    });
+  });
 }

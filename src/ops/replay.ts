@@ -5,14 +5,16 @@
 // that fails lands as `failed` (the entry stays, downstream dependents are skipped, revision has already
 // advanced); a binding that does not resolve is a `conflict` with a conflictKey the owner answers through
 // a resolution entry. A step whose entry records what it decided when it landed (a sketch edit's ids, ties and
-// inferred constraints, an extrude's regions, a fillet's edges) is replayed from that record; one without is decided
-// here, and what it decided is handed back (ReplayState.decided) for the append to record.
+// inferred constraints, an extrude's regions, a fillet's edges) is replayed from that record. A sketch edit without
+// one is decided here, and what it decided is handed back (ReplayState.decided) for its append to record; an
+// extrude's or fillet's index picks are read from the document by cadops when it appends (profileDecision,
+// edgeDecision).
 
 import { emptySketch, isDimension, type Created, type SketchModel } from "../sketch/model.js";
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decisionFloor, decisionOf, drivenDecision, isSketchEdit, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchEdit, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -105,7 +107,7 @@ interface Ctx {
   openSketch: SketchState | null;
   bodies: Map<string, { body: Body; step: string }>;
   decided: Map<string, Decided>;
-  /** Per sketch, the counters past every id a recorded decision on the path minted (sketchops.ts decisionFloor). */
+  /** Per sketch, the counters past every id a recorded decision on the path minted (floorOf). */
   floors: Map<string, Record<string, number>>;
 }
 
@@ -329,11 +331,11 @@ export class Replayer {
 
   /**
    * A sketch edit (sketchops.ts): applied to the open sketch's model, then solved. A step with a recorded decision is
-   * applied as recorded; one without is run and decides (an amended one keeping the ids it gave, a new one minting above
-   * every id recorded on the path), and its decision goes to ReplayState.decided. Memoised on the step, its params, its
-   * decision and the sketch's state before it; a hit restores the solved model. An edit that throws, or a strict one (a
-   * constraint or dimension) that over-constrains the sketch, fails and leaves the model as it was, so later edits still
-   * apply.
+   * applied as recorded; one without is run and decides (an amended one keeping the ids it gave and minting above every id
+   * recorded on the path, any other above the ids recorded before it), and its decision goes to ReplayState.decided.
+   * Memoised on the step, its params, its decision (or the floor it mints above) and the sketch's state before it; a hit
+   * restores the solved model. An edit that throws, or a strict one (a constraint or dimension) that over-constrains the
+   * sketch, fails and leaves the model as it was, so later edits still apply.
    */
   private sketchEdit(step: FoldedStep, command: SketchEditCommand, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
@@ -344,7 +346,10 @@ export class Replayer {
     const decided = step.decided?.["sketch"] as SketchDecision | undefined;
     const prior = decided ? undefined : (step.prior?.["sketch"] as SketchDecision | undefined);
     const input = ctx.stepHash.get(target.stepId) ?? "";
-    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input]);
+    // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
+    // new op must not reuse ids that op has taken since.
+    const floor = decided ? undefined : this.floorOf(step, folded, ctx, prior !== undefined);
+    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input, d ? null : floor!]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
@@ -373,7 +378,7 @@ export class Replayer {
     let made: SketchDecision | undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       if (d) return applyDecision(command, params, target.model, d);
-      for (const [prefix, n] of Object.entries(this.floorOf(target.stepId, folded, ctx))) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
+      for (const [prefix, n] of Object.entries(floor!)) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       const e = applySketchEdit(command, params, target.model, (m) => solve(m));
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
@@ -411,6 +416,11 @@ export class Replayer {
       // Geometry stays where it was drawn, as for a solve that fails.
       report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error" };
     }
+    // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
+    // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
+    if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
+      return failed(`a typed dimension conflicts with the sketch: other constraints already determine it with a different value (conflicting ${report.conflicting.join(",") || "none"})`);
+    }
     const added = edit.constraint ? target.model.constraints.find((c) => c.id === edit.constraint) : undefined;
     // A constraint satisfied only by shrinking a curve to nothing (two parallel lines made perpendicular) is a conflict.
     if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed("that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)");
@@ -421,7 +431,10 @@ export class Replayer {
       const conflicts = report.status !== "ok";
       const redundant = !conflicts && added !== undefined && target.report.status === "ok" && report.dof >= target.report.dof;
       const dimension = added !== undefined && isDimension(added.kind);
-      if (redundant && dimension && edit.drivenIfRedundant) {
+      // A recorded if_redundant dimension with no value of its own recorded what it measured: once an earlier change
+      // determines that otherwise, it follows as the reference it asked to be (a typed value conflicts, as it lands).
+      const follows = conflicts && decided !== undefined && p["value"] === undefined && target.report.status === "ok";
+      if ((redundant || follows) && dimension && edit.drivenIfRedundant) {
         target.model = structuredClone(before);
         try {
           edit = decided
@@ -443,19 +456,25 @@ export class Replayer {
     return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}) }, memoHit: false });
   }
 
-  /** The counters a sketch edit decided on this pass mints above: past every id a recorded decision of the sketch on the
-   *  path minted, a later step's and a retracted step's included. */
-  private floorOf(sketch: string, folded: Folded, ctx: Ctx): Record<string, number> {
-    let floor = ctx.floors.get(sketch);
-    if (!floor) {
-      const decisions: SketchDecision[] = [];
-      for (const s of folded.steps) {
-        if (s.params["sketch"] !== sketch) continue;
-        for (const d of [s.decided?.["sketch"], s.prior?.["sketch"]]) if (d) decisions.push(d as SketchDecision);
+  /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
+   *  it on its sketch minted, so a log decided step by step replays as it was decided; with `all`, past every id recorded
+   *  on the sketch's path, a later step's and a retracted step's included (an amended step, whose new ids must meet
+   *  none of them). A counter a log written by hand got wrong is left out: the step that recorded it fails on it. */
+  private floorOf(step: FoldedStep, folded: Folded, ctx: Ctx, all: boolean): Record<string, number> {
+    const sketch = String(step.params["sketch"]);
+    const cached = all ? ctx.floors.get(sketch) : undefined;
+    if (cached) return cached;
+    const floor: Record<string, number> = {};
+    for (const s of folded.steps) {
+      if (!all && s.stepId === step.stepId) break;
+      if (s.params["sketch"] !== sketch) continue;
+      for (const d of [s.decided?.["sketch"], s.prior?.["sketch"]]) {
+        const counters = (d as { counters?: unknown } | undefined)?.counters;
+        if (counters === null || typeof counters !== "object") continue;
+        for (const [prefix, n] of Object.entries(counters)) if (isCounter(prefix, n)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
       }
-      floor = decisionFloor(decisions);
-      ctx.floors.set(sketch, floor);
     }
+    if (all) ctx.floors.set(sketch, floor);
     return floor;
   }
 

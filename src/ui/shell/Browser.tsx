@@ -86,7 +86,9 @@ function Row(p: RowProps) {
         onPointerEnter={(e) => {
           // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
           const el = e.currentTarget;
-          el.title = el.scrollWidth > el.clientWidth ? p.label : "";
+          // A label that fits keeps no title of its own, so the row's hint shows through.
+          if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
+          else el.removeAttribute("title");
         }}
       >
         {p.label}
@@ -216,8 +218,9 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: its {curves} picks, an index, or (none named) every profile of its sketch.
-    const named = Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+    // The profiles it builds: the regions its index picks recorded, its {curves} picks, or (none named) every profile of its
+    // sketch. An index is read in the current order only for a step that recorded none.
+    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
     const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
       typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
     );
@@ -234,8 +237,11 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.fillet") {
     const p = params.params;
+    // The edges as the step names them (an amend that sends them back keeps what they recorded), labelled with the edge an
+    // index pick recorded.
+    const recorded = params.picks as readonly { role?: string }[] | undefined;
     const edges = Array.isArray(p["edges"])
-      ? (p["edges"] as { step: string; role?: string; index?: number }[]).map((ref) => ({ body: "", index: -1, ref, label: ref.role ?? `#${ref.index}` }))
+      ? (p["edges"] as { step: string; role?: string; index?: number }[]).map((ref, i) => ({ body: "", index: -1, ref, label: ref.role ?? recorded?.[i]?.role ?? `#${ref.index}` }))
       : [];
     s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
     return;

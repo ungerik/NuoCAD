@@ -61,6 +61,8 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
+  /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
+  readonly incidental?: readonly string[];
 }
 
 /** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
@@ -104,8 +106,9 @@ export interface Hold {
  * and curves it made under the ids it minted, and every constraint it added, so the ties and constraints it inferred by
  * position, the closest ends it joined, a dimension's kind, reading and value and whether a typed value went driven are
  * kept. A later replay applies it as recorded (applyDecision): an amend or retract of an earlier step then never
- * renumbers, re-ties or re-reads what this step made. Construction switches, deletes and unfixing act on the ids their
- * params name and record nothing.
+ * renumbers, re-ties or re-reads what this step made. A fix records the ids it gave and is replayed on the points its
+ * params name, where they are then. Construction switches, deletes and unfixing act on the ids their params name and
+ * record nothing.
  */
 export interface SketchDecision {
   readonly points: readonly SketchPoint[];
@@ -120,6 +123,10 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
+  /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
+   *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
+   *  the primary as incidental. */
+  readonly incidental?: readonly string[];
 }
 
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
@@ -131,10 +138,12 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   if (!decides(command, p)) return undefined;
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
+  const constraints = made(after.constraints);
   return {
     points: made(after.points),
     curves: made(after.curves),
-    constraints: made(after.constraints),
+    constraints,
+    incidental: (edit.incidental ?? []).filter((id) => constraints.some((c) => c.id === id)),
     counters: { ...after.counters },
     strict: edit.strict,
     ...(edit.constraint ? { primary: edit.constraint } : {}),
@@ -146,11 +155,15 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
 
 /**
  * Applies a recorded decision to `m` in place: the sketch scaled by the recorded factor (when nothing sizes it yet), then
- * the recorded points, curves and constraints under their ids. A curve on a point that is gone, or a primary constraint
- * on an entity that is gone, fails the step (RangeError, as the edit itself would); a tie or inferred constraint on an
- * entity that is gone goes with it, as upstream's delete takes the constraints on what it removes.
+ * the recorded points, curves and constraints under their ids. A curve on a point that is gone, or a constraint other
+ * than a tie or an inferred one on an entity that is gone, fails the step (RangeError, as the edit itself would); a tie
+ * or inferred constraint on an entity that is gone goes with it, as upstream's delete takes the constraints on what it
+ * removes. A fix pins the points its params name where they are now, each under the id it recorded for that point (a
+ * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
+ * it.
  */
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
+  const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled) : null;
   if (big) {
@@ -160,14 +173,24 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   for (const q of d.points) addPoint(m, q.pos, q.id, q.fixed);
   for (const c of d.curves) placeCurve(m, c);
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
-  for (const k of d.constraints) {
-    const r = constraintRefs(k.kind);
-    if (k.id !== d.primary && ![...r.points, ...r.curves].every(exists)) continue;
-    // Fixing a point already fixed adds nothing, as the edit itself.
-    if (k.kind.kind === "fix" && m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === (k.kind as { point: string }).point)) continue;
-    placeConstraint(m, k);
+  const incidental = d.incidental ? new Set(d.incidental) : null;
+  if (command === "sketch.constraint.fix") {
+    const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
+    for (const q of fixTargets(m, p)) {
+      // Fixing a point already fixed adds nothing, as the edit itself.
+      if (m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q)) continue;
+      const id = ids.get(q);
+      placeConstraint(m, { id: id !== undefined && !m.constraints.some((c) => c.id === id) ? id : `${q}.fix`, kind: { kind: "fix", point: q, at: pointById(m, q).pos }, driven: false });
+    }
+  } else {
+    for (const k of d.constraints) {
+      const r = constraintRefs(k.kind);
+      // A tie or an inferred constraint goes with what it held; placing any other fails on what is gone.
+      if (k.id !== d.primary && (incidental === null || incidental.has(k.id)) && ![...r.points, ...r.curves].every(exists)) continue;
+      placeConstraint(m, k);
+    }
   }
-  for (const [prefix, n] of Object.entries(d.counters)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
     created: createdBetween(before, m),
@@ -178,6 +201,21 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
   };
+}
+
+/** A recorded counter: a lower-case prefix and a safe non-negative integer (a larger one would stop fresh() counting). */
+export function isCounter(prefix: string, n: unknown): n is number {
+  return /^[a-z]+$/.test(prefix) && Number.isSafeInteger(n) && (n as number) >= 0;
+}
+
+/** A recorded decision's id counters; a log written by hand with one out of range fails the step instead. */
+function countersOf(d: SketchDecision): [string, number][] {
+  const c: unknown = d.counters;
+  if (c === null || typeof c !== "object") throw new RangeError("the recorded decision has no id counters");
+  const out = Object.entries(c);
+  const bad = out.find(([prefix, n]) => !isCounter(prefix, n));
+  if (bad) throw new RangeError(`the recorded id counter ${JSON.stringify(bad[0])} is ${JSON.stringify(bad[1]) ?? String(bad[1])}, not a non-negative integer`);
+  return out as [string, number][];
 }
 
 /** A recorded decision placed driven: the dimension a typed value or if_redundant made a reference, scaling nothing. */
@@ -259,17 +297,10 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...edit,
     created: { points: edit.created.points.map(id), curves: edit.created.curves.map(id), constraints: edit.created.constraints.map(id), dimensions: edit.created.dimensions.map(id) },
     ...(edit.constraint ? { constraint: id(edit.constraint) } : {}),
+    ...(edit.incidental ? { incidental: edit.incidental.map(id) } : {}),
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
   };
-}
-
-/** The counters past every id the given decisions minted: a step decided afresh mints above them, so its ids never
- *  meet a later step's or a retracted one's. */
-export function decisionFloor(decisions: readonly SketchDecision[]): Record<string, number> {
-  const floor: Record<string, number> = {};
-  for (const d of decisions) for (const [prefix, n] of Object.entries(d.counters)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
-  return floor;
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -279,18 +310,21 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
   const connect = p["connect"] !== false;
-  /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. */
-  const draw = (curves: string[], cons: string[] = []): SketchEdit => {
+  /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. The ties
+   *  and `inferred` are incidental (SketchDecision); `required` (a snap's constraint) holds what the user picked. */
+  const draw = (curves: string[], inferred: string[] = [], required: string[] = []): SketchEdit => {
     if (p["construction"] === true) for (const id of curves) curveById(m, id).construction = true;
-    if (connect) cons.push(...connectPoints(m, first));
-    dropImpliedAxes(m, cons);
-    return { created: created(), strict: false };
+    const ties = connect ? connectPoints(m, first) : [];
+    dropImpliedAxes(m, [...inferred, ...required, ...ties]);
+    return { created: created(), strict: false, incidental: [...inferred, ...ties] };
   };
   switch (command) {
     case "sketch.rectangle.two_point": {
       const r = rectangleTwoPoint(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), connect);
       if (p["construction"] === true) for (const id of r.curves) curveById(m, id).construction = true;
-      return { created: created(), strict: false };
+      // Its axis constraints hold its own sides; its ties are where it landed.
+      const made = created();
+      return { created: made, strict: false, incidental: made.constraints };
     }
     case "sketch.line": {
       const list = p["points"];
@@ -338,7 +372,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ccw = span(ang(a.pos), ang(t.pos)) < span(ang(a.pos), ang(b.pos));
       const [s, e] = ccw ? [a, b] : [b, a];
       const arc = addArc(m, { pos: o }, s, e, !ccw);
-      return draw([arc.id], t.ref ? [addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id }).id] : []);
+      return draw([arc.id], [], t.ref ? [addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id }).id] : []);
     }
     case "sketch.arc.center_point": {
       const c = pointArg(m, p["center"], "center"), a = pointArg(m, p["start"], "start");
@@ -434,8 +468,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.dimension":
       return dimension(m, p, created);
     case "sketch.draw.dimensioned": {
-      drawDimensioned(m, p, solve);
-      return { created: created(), strict: false };
+      const incidental = drawDimensioned(m, p, solve);
+      return { created: created(), strict: false, incidental };
     }
     case "sketch.construction": {
       const ids = p["curves"];
@@ -518,7 +552,7 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
  * driven instead of refused, and one it determines with another value refuses the step. A typed sweep places the
  * arc's end (the sweep dimension itself is not ported).
  */
-function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): void {
+function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): readonly string[] {
   const create = p["command"];
   const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
   if (!roles || !isSketchEdit(create as string)) throw new RangeError("command must be sketch.line, sketch.rectangle.two_point, sketch.circle.center or sketch.arc.center_point");
@@ -543,7 +577,8 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
     if (inner["closed"] === true || !Array.isArray(inner["points"]) || inner["points"].length !== 2) throw new RangeError("dimensioned line creation needs exactly two points");
     if ("angle" in dims) inner["infer"] = false;
   }
-  const curves = applySketchEdit(create as SketchEditCommand, inner, m).created.curves;
+  const shape = applySketchEdit(create as SketchEditCommand, inner, m);
+  const curves = shape.created.curves;
   const curve = (i: number) => {
     const c = curves[i];
     if (!c) throw new RangeError("the creator did not return the expected curve");
@@ -569,6 +604,7 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
       dimension(m, { entities, type, driven: true }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
     } else if (r) dof = r.dof;
   }
+  return shape.incidental ?? [];
 }
 
 type Ent = { point: string } | { curve: string };

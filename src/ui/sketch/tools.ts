@@ -200,6 +200,14 @@ export function midpointAt(sk: SketchView, x: number, y: number, radius: number)
   return s && Math.hypot(s.x - x, s.y - y) <= radius ? { line: c.id, at } : null;
 }
 
+/** Shift pressed or released: the Horizontal/Vertical tool offers or withdraws a line's midpoint at once, as upstream
+ *  reads the modifiers every frame, not only when the pointer moves. */
+export function shiftChanged(down: boolean): void {
+  const st = useTool.getState();
+  if (useStore.getState().tool !== "sketch.constraint.horizontal_vertical" || !st.cursorPx) return;
+  toolMove(st.cursorPx.x, st.cursorPx.y, { ctrl: false, alt: false, shift: down });
+}
+
 /** A Horizontal/Vertical pick as the command takes it: a point id, or a midpoint pick ("mid:<line>") as {midpoint}. */
 function alignArg(pick: string): string | { midpoint: string } {
   return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
@@ -524,16 +532,18 @@ export function setDimensionText(text: string): void {
   if (d) useTool.setState({ dim: { ...d, text, typed: true } });
 }
 
-/** Enter: the dimension with the typed value (or the measured one), placed where its text is. */
+/** Enter: the dimension with the typed value (or the measured one), placed where its text is. Nothing typed, the core
+ *  measures the kind the text position gives: the box may still show the previous kind's value while its re-derivation
+ *  is out. */
 export async function commitDimension(): Promise<void> {
   const d = useTool.getState().dim;
   if (!d || useStore.getState().busy) return;
-  const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
-  if (v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
-  if (!d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
-  const params = { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
+  const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
+  if (d.typed && v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
+  if (v !== null && !d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
+  const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
   const mine = session;
-  const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} to ${d.angle ? `${v}°` : `${v} mm`}`);
+  const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
   if (r && mine === session) useTool.setState({ dim: null, picks: [] });
 }
 

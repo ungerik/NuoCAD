@@ -37,6 +37,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
     <button
       className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
       title={tooltip(c, why)}
+      aria-label={c.label}
       onClick={() => void start(c.id)}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
@@ -64,8 +65,9 @@ function Panel({ tab, name }: { tab: string; name: string }) {
       : all.length
         ? all.map((c) => {
             const why = disabledReason(c.id);
-            // A drop-down row's tooltip (command_help.rs row_tip): why it is disabled, else its help when it has some.
-            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, ...(COMMAND_HELP[c.id] ? { tip: tooltip(c, null) } : {}), run: () => void start(c.id) };
+            // A drop-down row's tooltip (command_help.rs row_tip): why it is disabled, and its help when it has some.
+            const tip = COMMAND_HELP[c.id] ? (why ? `${why}\n\n${COMMAND_HELP[c.id]}` : tooltip(c, null)) : undefined;
+            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, ...(tip ? { tip } : {}), run: () => void start(c.id) };
           })
         : [{ label: "Not available yet", disabled: "no command of this panel is in the port scope yet" }]; // toolbar.rs: cmds.is_empty()
   return (

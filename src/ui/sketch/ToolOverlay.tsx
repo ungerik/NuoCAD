@@ -181,7 +181,7 @@ export function ToolOverlay() {
         </svg>
       )}
       {offered && (
-        <div className="snaplabel" style={{ left: st.cursorPx.x + 12, top: st.cursorPx.y - 24 }}>
+        <div className="snaplabel" style={{ left: offered.x + 12, top: offered.y - 24 }}>
           Midpoint
         </div>
       )}

@@ -119,12 +119,32 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Sketch edits replay twice and clone the model per step
 
-- **What:** Every typed sketch edit, and every amend or retract of one, replays the whole log twice (the trial that refuses an edit the sketch cannot take or one that would renumber what later steps name, then the real append), and the replayer `structuredClone`s the sketch model on each edit's miss and hit. Reuse the trial's state for the append when nothing else changed, and keep the model copy-on-write.
-- **Why:** Drawing in the browser feels it first: each click costs two replays of the path.
-- **Pros:** Halves the replay work per edit; less garbage per step.
-- **Cons:** The trial state must be provably the state the append would build (same revision, same step id).
-- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14). The memo keeps solves down; the walk and the clones remain. Related: "Incremental replay".
-- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
+- **What:** Replay and preview work that grows with the sketch. Measured by the 2026-10-21 /ship re-run review (performance specialist):
+  - **Two replays per edit:** every typed sketch edit, and every amend of one, replays the whole log twice: first the trial, which refuses an edit the sketch cannot take and records what it decided, then the real append. A preview does both inside its draft, so a one-point preview on a 100-rectangle sketch takes 76 ms (355 ms at 200). It also leaves two memo entries, each holding a full model copy, under a step id that never lands, and they push useful entries out. Fix: return the trial's draft state in preview mode, skip the alias for preview-only steps, and adopt the trial's state for a commit whose recorded decision is the trial's.
+  - **A model clone per edit:** the replayer `structuredClone`s the sketch model on each edit's miss and hit, so an all-hit replay of a sketch with k edits copies it k times. 100 rectangles take 30 ms, 23 ms of it cloning; 200 take 168 ms, 121 ms of it cloning. Memory grows O(k²) as well. Fix: keep memo models frozen and copy on write: clone once before the first write on a miss, the finish solve or the drivenIfRedundant retry.
+  - **Two hashes per finish:** `sketch.finish` hashes the whole serialised model twice on every replay (the memo key and the content hash): 8 of 36 ms for 8 sketches of 25 rectangles. Fix: key it on the edit chain hash (`target.hash`) and reuse `key` in `chain()` when there is no prior.
+  - **Uncoalesced dry runs:** the Dimension tool's re-derivation sends a `dryRun` on every pointer move that crosses an orientation boundary. Unlike `requestPreview`, these are not coalesced, so they queue in the single worker ahead of Enter. Fix: one request in flight with the latest pending, and drop an answer whose text position no longer matches.
+  - **Viewport rebuilds:** the Viewport builds a new `sketches` array on every render, so while the Extrude dialog is open its sketch re-tessellates, re-triangulates and re-uploads on every hover change, preview answer and status chip; the open sketch does the same on every hover change between curves. Fix: memoise `sketches`, and memoise geometry apart from highlighting.
+  - **Standalone points per tick:** `SketchOverlay` recomputes the other sketches' standalone points on every camera tick, also in solid mode. Fix: memoise them on the snapshot and only project per tick.
+- **Why:** Drawing in the browser feels it first: each click costs two replays of the path, and big sketches slow every orbit and hover.
+- **Pros:** Halves the replay work per edit; less garbage per step; steady frame times with a dialog open.
+- **Cons:** The trial state must be provably the state the append would build (same revision, same step id); copy-on-write needs every write site to clone first.
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14), and the 2026-10-21 re-run (D1 item 12, deferred). The memo keeps solves down; the walk, the clones and the hashes remain. Related: "Incremental replay".
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — planegcs runs out of memory far below MAX_ENTITIES
+
+- **What:** The vendored planegcs WASM build has a fixed heap (its `emscripten_resize_heap` stub calls `abort("OOM")`). A solve aborts at about 1,800 entities: 140 disjoint rectangles (1,681 entities) solve in 29 ms, and 150 (1,801) throw `Aborted(OOM)`. `MAX_ENTITIES` (src/sketch/model.ts) allows 10,000. Past the limit, every solve aborts:
+  - constraints and dimensions are refused;
+  - geometry lands unsolved;
+  - `sketch.finish` fails.
+
+  Aborts are never memoised, so each replay repeats every deterministic OOM. With 150 rectangles, 6 aborting steps make a replay take 68 ms instead of 41 ms.
+- **Why:** An agent may send what `MAX_ENTITIES` allows and get a sketch that can never solve, with a solver abort as the only explanation.
+- **Pros:** The cap then states what the solver can really hold.
+- **Cons:** Lowering the cap (to about 1,500) changes what agents may send; rebuilding planegcs with `ALLOW_MEMORY_GROWTH` means owning a WASM build.
+- **Context:** /ship re-run review 2026-10-21 (performance, D1 item 13, deferred). Options: lower `MAX_ENTITIES`; refuse an edit past a measured solver capacity with a clear error; rebuild or replace planegcs with memory growth; memoise aborts that are deterministic for the same input (an OOM) and retry only transient ones.
+- **Effort:** human S / CC S (cap or check), human M / CC M (WASM rebuild). **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — Fuse several profiles at once
 

@@ -450,9 +450,14 @@ export class PilotCadOps implements CadOps {
     return structuredClone([...this.log.all()]);
   }
 
-  /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean }[] {
-    return this.folded.steps.map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId) }));
+  /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
+   *  the regions or edges an extrude's or fillet's index picks recorded (what the step builds, which the current index
+   *  order may no longer give). */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[] }[] {
+    return this.folded.steps.map((s) => {
+      const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
+      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(Array.isArray(picks) ? { picks: structuredClone(picks) } : {}) };
+    });
   }
 
   /** The bodies as built, for a UI runtime to tessellate (not an agent tool: a Body is opaque). */
@@ -605,24 +610,26 @@ export class PilotCadOps implements CadOps {
 
   /**
    * The decision an amend records without trying the step, or undefined when the amended step decides afresh (a sketch
-   * edit's trial then supplies it). An extrude keeps the regions it recorded unless the amend names its profiles or its
-   * sketch, a fillet its edges unless the amend names them. A new value for a dimension is a value edit, as upstream's
-   * parameter edit: it keeps what the step decided (its kind and reading, the factor it scaled the sketch by) and changes
-   * the value only.
+   * edit's trial then supplies it). An extrude keeps the regions it recorded unless the amend changes its profiles or its
+   * sketch, a fillet its edges unless the amend changes them (an edit dialog sends them back as they are). A new value for
+   * a driving dimension is a value edit, as upstream's parameter edit: it keeps what the step decided (its kind and
+   * reading, the factor it scaled the sketch by) and changes the value only. A reference has no value to change: its amend
+   * is tried afresh and refused as the typed call would be.
    */
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+    const changed = (key: string) => key in params && canonical(params[key] ?? null) !== canonical(step.params[key] ?? null);
     switch (step.command) {
       case "solid.extrude":
-        return "profiles" in params || "sketch" in params ? this.extrudeDecision(merged) : step.decided;
+        return changed("profiles") || changed("sketch") ? this.extrudeDecision(merged) : step.decided;
       case "solid.fillet":
-        return "edges" in params ? this.filletDecision(merged["edges"]) : step.decided;
+        return changed("edges") ? this.filletDecision(merged["edges"]) : step.decided;
       case "sketch.dimension": {
         const d = step.decided?.["sketch"] as SketchDecision | undefined;
         const value = params["value"];
         const k = d?.constraints.find((c) => c.id === d.primary);
-        if (!d || !k || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value")) return undefined;
+        if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value")) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
       }

@@ -9,11 +9,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { createSketchOn, defaultProfileSketch, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { createSketchOn, defaultProfileSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
+import { editFeature } from "../src/ui/shell/Browser.js";
 import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
@@ -25,7 +26,7 @@ import { activeSketch, commitDimension, endTool, enterBoxes, place, preselection
 import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, useStore } from "../src/ui/store.js";
+import { mergeMeshes, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -503,7 +504,7 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=the inline dimension editor amends the step that placed the dimension with the new value, and only
-  // that length changes (the core pins the scale the first dimension applied); a driven dimension has no value to
+  // that length changes (the core keeps the dimension the step recorded, its scale factor included); a driven dimension has no value to
   // edit; fails_when=the edit rescales the sketch (QA ISSUE-002) or targets another step; why_new=pre-landing QA;
   // seam=an in-process transport.
   it("edits a dimension's value from the inline editor", async () => {
@@ -916,6 +917,55 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
   });
 
+  // Value: protects=a quick double Esc right after a blank sketch's first entity is placed decides on the sketch that edit
+  // leaves: it is finished with its line, never taken away; fails_when=escapeSketch reads the snapshot before the queued
+  // edit lands and retracts the sketch.create after it (the sketch and its line are gone); why_new=/ship re-run review D1
+  // item 6 (state machines: edit in flight × quick second Esc); seam=the keydown listener with stand-in events and an
+  // in-process runtime that answers after a tick; no_claim=an edit refused while queued (the sketch is blank again).
+  // Value: protects=QA ISSUE-002: after an earlier amend reorders the profiles, Edit Feature on an index-picked extrude shows
+  // the region it recorded and OK keeps building it (14400 mm³, A), and the fillet dialog labels an index pick with the
+  // edge it recorded and sends the pick back unchanged, so the record stays; fails_when=the dialog reads the index in the
+  // current area order and OK switches the extrude to B (120000 mm³), or the fillet's amend decides its index again;
+  // why_new=/ship re-run QA and Red Team, D1 item 8; seam=an in-process runtime; no_claim=the dialogs' drawing.
+  it("edits an extrude and a fillet in their dialogs on what they recorded", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "A 40x30");
+    const b = await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [100, 0], p1: [110, 10] } }, "B 10x10");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10, profiles: [0], name: "X" } }, "the largest region (A)");
+    await mutated({ op: "amend", stepId: b.feature, params: { p1: [200, 100] } }, "B grows past A");
+    await editFeature(e.feature);
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.profiles.map((c) => [...c].sort())).toEqual([["l1", "l2", "l3", "l4"]]);
+    await mutated(extrudeCall({ ...d, distance: "12 mm" }) as OpCall, "thicker, from the dialog");
+    const volume = () => useStore.getState().snapshot!.state.bodies.find((x) => x.name === "X")!.measures.volume_mm3;
+    expect(volume()).toBeCloseTo(40 * 30 * 12, 6);
+    const corner = useStore.getState().snapshot!.state.steps.find((x) => x.stepId === e.feature)!.topology!.edges.find((x) => x.role === "side:l1|side:l2")!.index;
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, index: corner }], radius: 1 } }, "a corner by index");
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(fd.edges.map((x) => x.label)).toEqual(["side:l1|side:l2"]);
+    await mutated(filletCall({ ...fd, radius: "2 mm" }) as OpCall, "rounder, from the dialog");
+    expect(useStore.getState().snapshot!.steps.find((x) => x.stepId === f.feature)!.picks).toEqual([{ step: e.feature, role: "side:l1|side:l2" }]);
+    expect(volume()).toBeCloseTo(40 * 30 * 12 - (1 - Math.PI / 4) * 4 * 12, 6);
+    useStore.getState().openDialog(null);
+  });
+
+  it("finishes, not discards, a sketch whose first entity is still landing on a quick double Esc", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
+    void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "its first line");
+    expect(useStore.getState().busy).toBe(true);
+    key("Escape", 1000), key("Escape", 1100);
+    await settled();
+    expect(sketching()).toBe(false);
+    const snap = useStore.getState().snapshot!;
+    expect(snap.steps.find((x) => x.command === "sketch.create")!.retracted).toBe(false);
+    expect(snap.sketches[0]!.curves.map((c) => c.id)).toEqual(["l1"]);
+  });
+
   // Value: protects=upstream #3045 (ported at e94900933daf): Shift+R starts the last tool or dialog again, while R alone
   // is still the rectangle; fails_when=Shift+R starts the rectangle or nothing; why_new=solidcraft sync to e94900933daf;
   // seam=the keydown listener with stand-in events; no_claim=a Repeat menu item (the radial menu is not ported).
@@ -925,8 +975,10 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await start("sketch.line");
     endTool();
+    await start("sketch.construction"); // runs at once (and only says so): not a tool or dialog, so not repeated
     key("R", 100, true);
     expect(useStore.getState().tool).toBe("sketch.line");
+    expect(lastCommand()).toBe("sketch.line"); // the viewport menu's Repeat row names it
     endTool();
     key("r", 200);
     expect(useStore.getState().tool).toBe("sketch.rectangle.two_point");
@@ -983,6 +1035,27 @@ describe("app state and sketch tools", () => {
     endTool();
   });
 
+  // Value: protects=Enter while a moved text's re-derivation is still out places what the text position measures (the
+  // horizontal span, 20), not the previous kind's value the box still shows, so the first dimension scales nothing;
+  // fails_when=commitDimension sends the shown aligned 22.361 as the span's value (l1.end moves to (22.361, 11.18));
+  // why_new=/ship re-run review D1 item 5 (state machines: re-derivation in flight × Enter); seam=an in-process runtime
+  // that answers after a tick; no_claim=a typed value (it is sent as typed).
+  it("commits what the text position measures when Enter comes while its re-derivation is out", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]] } }, "a slanted line");
+    startTool("sketch.dimension");
+    const a = screenOf("l1.start"), b = screenOf("l1.end");
+    await toolClick((a.x + b.x) / 2, (a.y + b.y) / 2, false);
+    const above = projector(activeSketch()!)([15, 40])!;
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false }); // its dry run is still out...
+    expect(Number(useTool.getState().dim!.text)).toBeCloseTo(Math.hypot(20, 10), 2);
+    await commitDimension(); // ...when Enter comes
+    expect(activeSketch()!.constraints.find((c) => c.kind.kind === "distance_x")?.kind).toMatchObject({ value: 20 });
+    expect(activeSketch()!.points.find((p) => p.id === "l1.end")!.pos.map((v) => Number(v.toFixed(9)))).toEqual([20, 10]);
+    endTool();
+  });
+
   // Value: protects=upstream #2087's tool part (ported at e94900933daf): in Horizontal/Vertical, Shift offers a line's
   // midpoint (hovered, then picked within 12 px) and the alignment is sent as {midpoint}, placing a midpoint point that
   // lines up with the other pick; fails_when=Shift picks the line itself or the line's end; why_new=solidcraft sync to
@@ -1005,6 +1078,11 @@ describe("app state and sketch tools", () => {
     const m = sk.constraints.find((k) => k.kind.kind === "midpoint")!.kind as { point: string };
     expect(sk.constraints.some((k) => k.kind.kind === "vertical_points")).toBe(true);
     expect(sk.points.find((p) => p.id === m.point)!.pos[0]).toBeCloseTo(sk.points.find((p) => p.id === "c1.center")!.pos[0], 9);
+    // A refused alignment (the midpoint with the point that already holds it) keeps the first pick for another try.
+    await toolClick(mid.x, mid.y, false, { shift: true });
+    const held = projector(sk)(sk.points.find((p) => p.id === m.point)!.pos)!;
+    await toolClick(held.x, held.y, false);
+    expect(useTool.getState().picks).toEqual(["mid:l1"]);
     endTool();
   });
 });

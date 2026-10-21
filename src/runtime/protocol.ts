@@ -55,6 +55,8 @@ export interface StepParams {
   readonly params: Readonly<Record<string, unknown>>;
   readonly intent: string;
   readonly retracted: boolean;
+  /** The regions ({curves} picks) or edges ({step, role}) an extrude's or fillet's index picks recorded (cadops.ts foldedSteps). */
+  readonly picks?: readonly unknown[];
 }
 
 export interface Snapshot {

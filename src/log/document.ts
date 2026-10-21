@@ -154,7 +154,7 @@ export class DocumentLog {
           retracted.add(e.stepId);
           break;
         case "resolution":
-          resolutions.set(e.conflictKey, copy(e.decided ?? e.choice)); // latest on the path wins
+          resolutions.set(e.conflictKey, copy(isRoleRebind(e.decided) ? e.decided : e.choice)); // latest on the path wins
           break;
         case "head":
           break;
@@ -162,6 +162,12 @@ export class DocumentLog {
     }
     return { steps, retracted, resolutions };
   }
+}
+
+/** A resolution's recorded decision as resolve() writes it, `{rebind: {step, role}}`; a log written by hand may carry anything. */
+function isRoleRebind(c: unknown): c is ResolutionChoice {
+  const r = c !== null && typeof c === "object" ? (c as { rebind?: unknown }).rebind : undefined;
+  return r !== null && typeof r === "object" && typeof (r as EntityRef).step === "string" && typeof (r as EntityRef).role === "string";
 }
 
 function copy<T>(value: T): T {

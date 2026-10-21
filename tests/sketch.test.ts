@@ -444,7 +444,7 @@ describe("constraints and dimensions", () => {
     const [s0, b, t] = [pos(o, "l1.start"), pos(o, "l1.end"), pos(o, "l2.end")];
     const [u, w] = [[b[0] - s0[0], b[1] - s0[1]], [t[0] - s0[0], t[1] - s0[1]]] as const;
     expectClose((Math.acos((u[0] * w[0] + u[1] * w[1]) / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI, 100, 1e-6);
-    // An angle never value-edited, turned into a length: no reading is pinned for the old angle.
+    // An angle turned into a length is placed afresh: it measures the new entity, not the old angle.
     const fresh = new PilotCadOps(kernel, solver);
     sketchOn(fresh);
     must(fresh.sketch.line({ points: [[0, 0], [30, 0]] }, meta(fresh, "base")));
@@ -459,7 +459,7 @@ describe("constraints and dimensions", () => {
     const w40 = must(moved.sketch.dimension({ entities: ["l1"], value: 40, scale_sketch: true }, meta(moved, "40 wide")));
     must(moved.amend(w40.feature, { entities: ["l2"], value: 30 }, meta(moved, "30 tall instead")));
     expectClose(pos(moved, "p3"), [60, 30], 1e-9);
-    // An amend that turns the angle into a length gets no reading pinned.
+    // An amend that turns the angle into a length is placed afresh as a length.
     must(o.amend(ang.feature, { entities: ["l1"], value: 12 }, meta(o, "the base 12 long instead")));
     expectClose(Math.hypot(pos(o, "l1.end")[0] - pos(o, "l1.start")[0], pos(o, "l1.end")[1] - pos(o, "l1.start")[1]), 12, 1e-6);
   });
@@ -913,7 +913,7 @@ describe("editing", () => {
   // Value: protects=an extrude's index pick, a fillet's index pick, a rebind by index and the ties a drawing made are
   // recorded when they land, so an amend or retract of an earlier step lands and later steps keep what they meant: the
   // small disc stays the extruded profile after it grows past the large one, the l1/l2 corner stays rounded after the
-  // puck before it goes, a rebind by role keeps its edge after a construction line before the outline goes, a rectangle
+  // puck before it goes, a rebind by index keeps its edge after a construction line before the outline goes, a rectangle
   // drawn onto a corner follows that corner when a dimension moves it and loses only its tie when the corner goes, and
   // a region that is gone fails the extrude loudly; fix and construction steps keep the value they took;
   // fails_when=a later pick or tie is decided again from the changed design (the other disc, another edge, another
@@ -935,12 +935,14 @@ describe("editing", () => {
     must(f.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(f, "a plate")));
     must(f.sketch.finish({}, meta(f, "done")));
     const e = must(f.solid.extrude({ distance: 10, name: "B" }, meta(f, "plate and puck")));
-    const corner = e.edges!.find((x) => x.role === "side:l1|side:l2")!.index;
-    const byIndex = must(f.solid.fillet({ edges: [{ step: e.feature, index: corner }], radius: 2 }, meta(f, "the l1/l2 corner by index")));
+    // The 40 mm bottom edge by index: without the puck its index names the 30 mm edge.
+    const bottom = e.edges!.find((x) => x.role === "bottom|side:l1")!.index;
+    const byIndex = must(f.solid.fillet({ edges: [{ step: e.feature, index: bottom }], radius: 2 }, meta(f, "the l1 bottom edge by index")));
     must(f.retract(disc.feature, meta(f, "no puck")));
     expect(f.getState().steps.find((x) => x.stepId === byIndex.feature)!.status).toBe("ok");
-    expect(e.edges!.find((x) => x.index === corner)!.role).toBe("side:l1|side:l2");
-    expectClose(body(f, "B").volume_mm3, 40 * 30 * 10 - (4 - Math.PI) * 10, 1e-6); // a 10 mm vertical corner, not a 40 or 30 mm edge
+    const now = f.getState().steps.find((x) => x.stepId === e.feature)!.topology!.edges;
+    expect(now.find((x) => x.index === bottom)!.role).not.toBe("bottom|side:l1"); // the index moved
+    expectClose(40 * 30 * 10 - body(f, "B").volume_mm3, (4 - Math.PI) * 40, 1e-6); // the 40 mm edge, not the 30 mm one
 
     const rb = new PilotCadOps(kernel, solver);
     must(rb.sketch.create({ plane: "XY" }, meta(rb, "s1")));
@@ -1081,7 +1083,11 @@ describe("amend and retract of each sketch edit kind", () => {
         return must(o.sketch.dimension({ entities: ["l2"], value: 10, scale_sketch: true }, meta(o, "10 tall, as drawn")));
       });
       must(ops.amend(step.feature, { value: 15 }, meta(ops, "15 tall")));
-      expect(ops.foldedSteps().find((x) => x.stepId === step.feature)!.params).not.toHaveProperty("scale");
+      // The amend kept the recorded dimension (no scale factor: it scaled nothing) with the new value.
+      const amended = [...ops.entries()].map((x) => x.entry).reverse().find((x) => x.kind === "amend" && x.stepId === step.feature) as { decided?: { sketch?: { scaled?: number; primary?: string; constraints: { id: string; kind: { value?: number } }[] } } };
+      const d = amended.decided!.sketch!;
+      expect(d.scaled).toBeUndefined();
+      expect(d.constraints.find((c) => c.id === d.primary)!.kind.value).toBe(15);
       expectClose([len(ops, "p1", "p2"), len(ops, "p2", "p3")], [20, 15], 1e-9);
       must(ops.retract(step.feature, meta(ops, "drop it")));
       expect(kinds(ops).filter((k) => k === "length")).toHaveLength(1);

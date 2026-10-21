@@ -224,8 +224,9 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   dimension the sketch already determines, `cause: "determined"`; sketch edits, index picks and rebinds by
   index record what they decided when they land (§4), so an amend or retract of an earlier step lands and
   later steps keep what they named (a step on an entity that is gone fails loudly; a tie to it goes with
-  it); fix and construction steps record the value they took (`fixed`, `value`); a value-only amend of a
-  dimension keeps its kind, reading and scale factor; geometry steps report the sketch's
+  it; a fix pins its points where they are then); fix and construction steps record the value they took
+  (`fixed`, `value`); a value-only amend of a driving dimension keeps its kind, reading and scale factor,
+  and one of a reference is refused; geometry steps report the sketch's
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 

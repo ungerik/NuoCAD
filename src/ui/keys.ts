@@ -1,13 +1,13 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
-// S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the dialog, else clears the selection (an open
-// sketch stays open), and a second Esc within 0.4 s finishes the sketch; command keys start their command; arrows turn
-// the view 15° (Shift 90°).
+// S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
+// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one is
+// retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°).
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
-import { resetToolPending, toolEscape } from "./sketch/tools";
+import { resetToolPending, shiftChanged, toolEscape } from "./sketch/tools";
 import { useStore } from "./store";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
@@ -22,6 +22,7 @@ export function installKeys(): () => void {
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
     const s = useStore.getState();
+    if (e.key === "Shift" && !e.repeat) shiftChanged(true);
     // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
     if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();
     const mod = e.ctrlKey || e.metaKey;
@@ -96,10 +97,15 @@ export function installKeys(): () => void {
       if (!e.repeat) void start(pick.id);
     }
   };
+  const up = (e: KeyboardEvent) => {
+    if (e.key === "Shift") shiftChanged(false);
+  };
   addEventListener("pointermove", move, true);
   addEventListener("keydown", key);
+  addEventListener("keyup", up);
   return () => {
     removeEventListener("pointermove", move, true);
     removeEventListener("keydown", key);
+    removeEventListener("keyup", up);
   };
 }

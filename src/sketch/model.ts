@@ -148,31 +148,9 @@ export function constraintName(kind: ConstraintKind): string {
 
 /** The point and curve ids a constraint refers to. */
 export function constraintRefs(kind: ConstraintKind): { points: string[]; curves: string[] } {
-  switch (kind.kind) {
-    case "horizontal":
-    case "vertical":
-    case "length":
-    case "line_angle":
-    case "radius":
-    case "diameter": return { points: [], curves: [kind.curve] };
-    case "horizontal_points":
-    case "vertical_points":
-    case "coincident":
-    case "distance":
-    case "distance_x":
-    case "distance_y": return { points: [kind.a, kind.b], curves: [] };
-    case "point_on_curve":
-    case "midpoint":
-    case "point_line_distance": return { points: [kind.point], curves: [kind.curve] };
-    case "parallel":
-    case "perpendicular":
-    case "collinear":
-    case "tangent":
-    case "equal":
-    case "concentric":
-    case "angle": return { points: [], curves: [kind.a, kind.b] };
-    case "fix": return { points: [kind.point], curves: [] };
-  }
+  const points: string[] = [], curves: string[] = [];
+  mapConstraintRefs(kind, (p) => (points.push(p), p), (c) => (curves.push(c), c));
+  return { points, curves };
 }
 
 /** The points a curve is built on. */
@@ -188,9 +166,10 @@ function idTaken(m: SketchModel, id: string): boolean {
   return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id);
 }
 
-/** A new unused id with the given prefix (`l` → `l3`). */
+/** A new unused id with the given prefix (`l` → `l3`). Throws past the safe integers, where `n++` stops counting. */
 export function fresh(m: SketchModel, prefix: string): string {
   for (let n = (m.counters[prefix] ?? 0) + 1; ; n++) {
+    if (!Number.isSafeInteger(n)) throw new RangeError(`the ${prefix} id counter is out of range`);
     const id = `${prefix}${n}`;
     if (!idTaken(m, id)) {
       m.counters[prefix] = n;

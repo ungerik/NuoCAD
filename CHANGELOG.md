@@ -115,8 +115,12 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   and value and a typed value placed driven are kept), an extrude's index picks as the `{curves}` they named, a
   fillet's index picks and a rebind by index as the edge roles they named; fix and construction steps record the value
   they took. An amend or retract of an earlier step therefore lands and later steps keep what they named: a step on an
-  entity that is gone fails loudly, and a tie to it goes with it. An amended sketch edit keeps its ids, and no id is
-  ever minted twice, a retracted step's included. Entries without a record decide on every replay as before.
+  entity that is gone fails loudly (a midpoint or on-curve snap it picked included), and a tie or inferred constraint
+  goes with it. A fix pins its points where they are when it replays; a reference-if-determined dimension follows a
+  changed determining value; a dimensioned shape whose typed value an earlier change determines otherwise fails alone.
+  An amended sketch edit keeps its ids, and no id is ever minted twice, a retracted step's included. Edit Feature shows
+  an extrude's or fillet's recorded regions or edges and keeps them when OK leaves the picks as they are. Entries
+  without a record decide on every replay as before.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
 Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,

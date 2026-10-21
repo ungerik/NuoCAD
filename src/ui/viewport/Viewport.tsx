@@ -7,7 +7,8 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { createSketchOn, finishSketch, start } from "../actions";
+import { createSketchOn, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
@@ -219,10 +220,12 @@ export function Viewport() {
     const n = activeFrame.normal;
     const o = lookFrom(n, cur.yaw);
     if (Math.abs(n[2]) > 0.999) o.yaw = Math.atan2(-activeFrame.xDir[1], activeFrame.xDir[0]);
-    const poly = sk.curves.flatMap((c) => curvePolyline(sk, c));
-    const lo = [Math.min(...poly.map((p) => p[0])), Math.min(...poly.map((p) => p[1]))] as const;
-    const hi = [Math.max(...poly.map((p) => p[0])), Math.max(...poly.map((p) => p[1]))] as const;
-    const corners = poly.length ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
+    // The bounds in one pass: a sketch of many circles has more polyline points than a spread call may take.
+    const lo: [number, number] = [Infinity, Infinity], hi: [number, number] = [-Infinity, -Infinity];
+    for (const c of sk.curves) for (const p of curvePolyline(sk, c)) {
+      lo[0] = Math.min(lo[0], p[0]), lo[1] = Math.min(lo[1], p[1]), hi[0] = Math.max(hi[0], p[0]), hi[1] = Math.max(hi[1], p[1]);
+    }
+    const corners = sk.curves.length ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
     camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
   }, [lookReq]);
 
@@ -388,11 +391,11 @@ export function Viewport() {
               "sep",
             ] as MenuItem[])
           : []),
-        { label: "Line", icon: "line", key: "L", run: () => startTool("sketch.line") },
-        { label: "2-Point Rectangle", icon: "rect", key: "R", run: () => startTool("sketch.rectangle.two_point") },
-        { label: "Center Diameter Circle", icon: "circle", key: "C", run: () => startTool("sketch.circle.center") },
-        { label: "3-Point Arc", icon: "arc3", run: () => startTool("sketch.arc.three_point") },
-        { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => startTool("sketch.dimension") },
+        { label: "Line", icon: "line", key: "L", run: () => void start("sketch.line") },
+        { label: "2-Point Rectangle", icon: "rect", key: "R", run: () => void start("sketch.rectangle.two_point") },
+        { label: "Center Diameter Circle", icon: "circle", key: "C", run: () => void start("sketch.circle.center") },
+        { label: "3-Point Arc", icon: "arc3", run: () => void start("sketch.arc.three_point") },
+        { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => void start("sketch.dimension") },
         "sep",
         { label: "Finish Sketch", icon: "finish", run: () => void finishSketch() },
         "sep",
@@ -434,6 +437,9 @@ export function Viewport() {
         { label: s.showOrigin ? "Hide Origin" : "Show Origin", run: () => s.setShowOrigin(!s.showOrigin) },
       ];
     }
+    // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
+    const last = lastCommand();
+    if (last) items = [{ label: `Repeat ${label(last)}`, key: "Shift+R", run: () => void repeatLast() }, "sep", ...items];
     setMenu({ x: cx, y: cy, items });
   };
 
