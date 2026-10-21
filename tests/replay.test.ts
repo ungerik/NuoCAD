@@ -628,6 +628,75 @@ describe("recorded decisions", () => {
     must(rb.resolve(rb.getState().conflicts[0]!.conflictKey, { rebind: { step: a2.feature, index } }, meta(rb, "the same corner, by index")));
     expect(rb.entries().map((x) => x.entry).find((x) => x.kind === "resolution")).toMatchObject({ choice: { rebind: { step: a2.feature, index } }, decided: { rebind: { step: a2.feature, role: CORNER } } });
   });
+
+  // Value: protects=an amend previewed first (the inline dimension editor and the edit dialogs preview every amend) still
+  // records what it decided when it lands: its trial hits the preview's memo entry and must hand the decision back, so
+  // a later amend of an earlier step does not decide the amended step again (R2 is not tied to R1's corner moved under
+  // it); fails_when=the memo-hit branch of the sketch-edit replay stops reporting the decision it stored (the amend then
+  // lands without `decided` and R2 re-ties by position on every replay); why_new=only an amend without a preview was
+  // tested, and dropping that branch passed the whole suite; seam=none; no_claim=the preview's own result.
+  it("records the decision of an amend that was previewed first", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r1 = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "R1")));
+    const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [20, 20], p1: [30, 30] }, meta(ops, "R2, apart from R1")));
+    must(ops.preview((m) => ops.amend(r2.feature, { p0: [25, 25], p1: [35, 35] }, m)));
+    must(ops.amend(r2.feature, { p0: [25, 25], p1: [35, 35] }, meta(ops, "R2 moved, as previewed")));
+    const d = decidedOf(ops, r2.feature)?.["sketch"] as SketchDecision | undefined;
+    expect(d?.curves.map((c) => c.id)).toEqual(["l5", "l6", "l7", "l8"]);
+    // R1's corner moved onto R2's first corner: R2 keeps what it recorded and gains no tie.
+    must(ops.amend(r1.feature, { p1: [25, 25] }, meta(ops, "R1 up to R2's corner")));
+    const ties = ops.sketches().at(-1)!.constraints.filter((c) => c.kind.kind === "coincident").map((c) => c.kind);
+    expect(ties).toEqual([{ kind: "coincident", a: "origin", b: "p1" }]);
+  });
+
+  // Value: protects=the fold applies a resolution's recorded role, not its index: a fillet rebound by index to an edge of
+  // a body whose edges later reorder (a puck drawn in its sketch is retracted) keeps rounding the edge it meant, the 40 mm
+  // bottom edge of l1, not the 30 mm edge that takes its index; fails_when=DocumentLog.fold reads `choice` instead of
+  // `decided ?? choice` (the fillet silently moves to another edge); why_new=the resolve test checks only the entry,
+  // and the sketch test's retract keeps every index; seam=none; no_claim=the edge order itself.
+  it("keeps a rebind by index on its edge when the producer's edges reorder", () => {
+    const rb = new PilotCadOps(kernel, solver);
+    must(rb.sketch.create({ plane: "XY" }, meta(rb, "s1")));
+    must(rb.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(rb, "outline 1")));
+    must(rb.sketch.finish({}, meta(rb, "done 1")));
+    const e1 = must(rb.solid.extrude({ distance: 10, name: "A" }, meta(rb, "A")));
+    const fa = must(rb.solid.fillet({ edges: [{ step: e1.feature, role: CORNER }], radius: 2 }, meta(rb, "round A")));
+    must(rb.sketch.create({ plane: "XY" }, meta(rb, "s2")));
+    const puck = must(rb.sketch.circleCenter({ center: [200, 0], radius: 5 }, meta(rb, "a puck")));
+    must(rb.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(rb, "outline 2")));
+    must(rb.sketch.finish({}, meta(rb, "done 2")));
+    must(rb.retract(e1.feature, meta(rb, "drop A")));
+    const e2 = must(rb.solid.extrude({ distance: 10, name: "A" }, meta(rb, "A from s2, with the puck")));
+    const index = e2.edges!.find((x) => x.role === "bottom|side:l1")!.index;
+    must(rb.resolve(rb.getState().conflicts[0]!.conflictKey, { rebind: { step: e2.feature, index } }, meta(rb, "the l1 bottom edge, by index")));
+    must(rb.retract(puck.feature, meta(rb, "no puck")));
+    const edges = rb.getState().steps.find((s) => s.stepId === e2.feature)!.topology!.edges;
+    expect(edges.find((x) => x.index === index)!.role).not.toBe("bottom|side:l1"); // the index now names another edge
+    expect(status(rb, fa.feature)).toBe("ok");
+    const v = rb.getState().bodies.find((b) => b.name === "A")!.measures.volume_mm3;
+    expect(Math.abs(v - (40 * 30 * 10 - (1 - Math.PI / 4) * 4 * 40))).toBeLessThanOrEqual(1e-6 * v);
+  });
+
+  // Value: protects=a dimension placed with if_redundant: "driven" that drove when it landed and that an amend of an
+  // earlier step makes determined is replayed from its record as a driven reference (drivenDecision): the step stays ok
+  // under its own id and stops driving; fails_when=the replay applies the record as driving (the reference
+  // over-constrains or is refused as determined) or decides it again (a new id); why_new=no test replayed a recorded
+  // dimension into the if_redundant branch; seam=none; no_claim=a determined dimension whose recorded value disagrees.
+  it("turns a recorded if_redundant dimension driven when an earlier amend determines it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "outline")));
+    const a = must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "10 tall")));
+    const b = must(ops.sketch.dimension({ entities: ["l3"], if_redundant: "driven" }, meta(ops, "the top, a reference once determined")));
+    const k = b.created!.dimensions[0]!;
+    const top = () => ops.sketches().at(-1)!.constraints.find((c) => c.id === k);
+    expect(top()).toMatchObject({ kind: { kind: "length", curve: "l3" }, driven: false }); // nothing sized the width yet
+    must(ops.amend(a.feature, { entities: ["l1"], value: 20 }, meta(ops, "20 wide instead")));
+    expect(status(ops, b.feature)).toBe("ok");
+    expect(top()).toMatchObject({ kind: { kind: "length", curve: "l3" }, driven: true });
+    expect((top()!.kind as { value: number }).value).toBeCloseTo(20, 9);
+  });
 });
 
 describe("memo keys", () => {

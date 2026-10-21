@@ -566,9 +566,12 @@ describe("constraints and dimensions", () => {
 
   // Value: protects=upstream #2087 (ported at e94900933daf): horizontal/vertical takes {midpoint: <line>} for either point,
   // reusing the point a driving midpoint constraint already holds on that line (one a drawing made included) or placing
-  // one with a midpoint constraint in the same step; two picks of one midpoint and a midpoint of a circle are refused;
-  // fails_when=a second midpoint point lands beside an existing one, or the alignment holds the line's end instead;
-  // why_new=solidcraft sync to e94900933daf; seam=none.
+  // one with a midpoint constraint in the same step; two picks of one midpoint, a midpoint of a circle, a midpoint whose
+  // reused point is the other pick (a point aligned with itself) and a malformed {midpoint} object (a non-string line,
+  // another key; refused at /points) are refused with nothing appended; fails_when=a second midpoint point lands beside
+  // an existing one, the alignment holds the line's end instead, or a self-alignment lands as a degenerate
+  // horizontal_points(p, p); why_new=solidcraft sync to e94900933daf, the last two refusals added by the ship coverage
+  // audit; seam=none; no_claim=the wording beyond the substrings checked.
   it("aligns a line's midpoint, reusing a midpoint point that is already there", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -592,6 +595,14 @@ describe("constraints and dimensions", () => {
     expect(view(ops).constraints.find((c) => hv.created!.constraints.includes(c.id))!.kind).toEqual({ kind: "horizontal_points", a: spoke.created!.points[0], b: "l3.end" });
     expect(refused(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l1" }, { midpoint: "l1" }] }, meta(ops, "one midpoint twice")), "BadParams").what).toContain("distinct");
     expect(refused(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "c1" }, "l2.end"] }, meta(ops, "a circle's midpoint")), "BadParams").what).toContain("needs a line");
+    // The midpoint of l1 is `mid` already: aligning it with `mid` aligns one point with itself.
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l1" }, mid] }, meta(ops, "l1's middle with itself")), "BadParams").what).toContain("distinct points");
+    for (const bad of [{ midpoint: 3 }, { midpoint: "l1", line: "l2" }]) {
+      const no = refused(ops.sketch.constraintHorizontalVertical({ points: [bad as unknown as { midpoint: string }, "l2.end"] }, meta(ops, "a malformed midpoint pick")), "BadParams");
+      expect(no.context["pointer"]).toBe("/points");
+    }
+    expect(ops.getState().revision).toBe(rev);
   });
 
   // Value: protects=upstream auto_orientation and the angle reading: text past a slanted line's perpendiculars and

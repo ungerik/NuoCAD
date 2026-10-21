@@ -957,6 +957,32 @@ describe("app state and sketch tools", () => {
     endTool();
   });
 
+  // Value: protects=the re-derivation's stale-answer guard and its click path: a value typed while the dry run for a
+  // moved text is still out wins over that run's answer, and a click that places the text where it measures something
+  // else re-derives before the text is pinned; fails_when=the late answer overwrites what the user typed (25 becomes 20)
+  // or a click-placed text keeps the aligned length; why_new=the re-derive test covers only a move with nothing typed;
+  // seam=an in-process runtime; no_claim=a run answered after Esc (the dimension is gone either way).
+  it("keeps a value typed while a re-derivation is out and re-derives on a click-placed text", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]] } }, "a slanted line");
+    startTool("sketch.dimension");
+    const a = screenOf("l1.start"), b = screenOf("l1.end");
+    const onLine = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const above = projector(activeSketch()!)([15, 40])!;
+    await toolClick(onLine.x, onLine.y, false);
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false }); // its dry run is still out...
+    setDimensionText("25"); // ...when the user types
+    await settled();
+    expect(useTool.getState().dim).toMatchObject({ text: "25", typed: true });
+    toolEscape();
+    await toolClick(onLine.x, onLine.y, false);
+    expect(Number(useTool.getState().dim!.text)).toBeCloseTo(Math.hypot(20, 10), 2);
+    await toolClick(above.x, above.y, false); // places the text above the line: the horizontal span
+    expect(useTool.getState().dim).toMatchObject({ text: "20", typed: false, pinned: true });
+    endTool();
+  });
+
   // Value: protects=upstream #2087's tool part (ported at e94900933daf): in Horizontal/Vertical, Shift offers a line's
   // midpoint (hovered, then picked within 12 px) and the alignment is sent as {midpoint}, placing a midpoint point that
   // lines up with the other pick; fails_when=Shift picks the line itself or the line's end; why_new=solidcraft sync to
