@@ -880,16 +880,16 @@ describe("editing", () => {
   });
 
   // Value: protects=profile finding stays cheap and bounded: circles that cannot meet (concentric rings) cost no segment
-  // comparisons, and a sketch past the work budget reports that it is too large instead of holding the worker;
-  // fails_when=40 concentric circles take seconds per snapshot (review pass 3 measured 2.4 s) or a huge sketch traces
-  // without bound; why_new=pre-landing review pass 3 (performance, security); seam=findProfiles' work option;
-  // no_claim=the budget's exact size.
-  it("traces concentric circles quickly and stops at its work budget", () => {
+  // comparisons (they trace within a budget of zero), and a sketch past the work budget reports that it is too large
+  // instead of holding the worker; fails_when=40 concentric circles are compared segment by segment (review pass 3
+  // measured 2.4 s per snapshot) or a huge sketch traces without bound; why_new=pre-landing review pass 3 (performance,
+  // security); seam=findProfiles' work option; no_claim=the budget's exact size.
+  it("traces concentric circles without comparing them and stops at its work budget", () => {
     const m = emptySketch();
     for (let i = 0; i < 40; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 2000 + 10 * i);
-    const t0 = performance.now();
-    const rings = findProfiles(m);
-    expect(performance.now() - t0).toBeLessThan(500);
+    // A budget of no segment comparisons at all: circles that cannot meet are never compared.
+    const rings = findProfiles(m, { work: 0 });
+    expect(rings.error).toBeUndefined();
     expect(rings.profiles).toHaveLength(40); // 39 rings and the inner disc
     const r = emptySketch();
     const q = ([[0, 0], [10, 0], [10, 10], [0, 10]] as const).map((p) => addPoint(r, p).id);
