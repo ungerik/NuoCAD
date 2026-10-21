@@ -132,13 +132,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-20 with `--dry-run`
-(no API key was available in the implementation session): 173 tools (167 catalogue + 6 non-catalogue),
-7 authored params schemas, 160 of 167 fell back to a draft from the params doc (112 params were opaque
-and carry only a description; every draft validates as JSON Schema), 132,073 bytes of serialised tool definitions. The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-21 with `--dry-run`
+(no API key was available in the implementation session): 175 tools (169 catalogue + 6 non-catalogue),
+7 authored params schemas, 162 of 169 fell back to a draft from the params doc (113 params were opaque
+and carry only a description; every draft validates as JSON Schema), 134,002 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 131 KB of
+paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 134 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
