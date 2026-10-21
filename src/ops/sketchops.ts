@@ -4,7 +4,9 @@
 // solve (upstream `edit` with strict = false), while a constraint or dimension that over-constrains the sketch is
 // refused (strict). Point arguments take upstream's forms: [x, y], a point id or `<curve>.start|end|center`, and
 // the snapped forms the UI sends, "mid:<line>" and "on:<curve>:x,y". Values are numbers in mm and degrees
-// (parameter expressions are not ported).
+// (parameter expressions are not ported). What an edit decides from the sketch as it lands (the ids it mints, the
+// ties and constraints it infers by position, a dimension's kind and value) is recorded with it (SketchDecision) and
+// applied as recorded on later replays.
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveReport } from "../sketch/solver.js";
@@ -26,6 +28,9 @@ import {
   dropImpliedAxes,
   fresh,
   lineEnds,
+  mapConstraintRefs,
+  placeConstraint,
+  placeCurve,
   pointById,
   projectOnCurve,
   radiusOf,
@@ -36,7 +41,10 @@ import {
   type Created,
   type DimensionKind,
   type PointArg,
+  type SketchConstraint,
+  type SketchCurve,
   type SketchModel,
+  type SketchPoint,
 } from "../sketch/model.js";
 
 /** How replay solves the sketch after the edit. */
@@ -47,8 +55,8 @@ export interface SketchEdit {
   /** The just-added constraint, when the command adds one, for the redundancy check. */
   readonly constraint?: string;
   /** Upstream apply_in_order: the first-picked entity's points stay put while the second moves. */
-  readonly holdFirst?: { readonly points: readonly string[]; readonly radii: readonly string[] };
-  readonly holdSecond?: { readonly points: readonly string[]; readonly radii: readonly string[] };
+  readonly holdFirst?: Hold;
+  readonly holdSecond?: Hold;
   /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
@@ -73,7 +81,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.collinear": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
@@ -81,15 +89,187 @@ export const SKETCH_EDIT_KEYS = {
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
 
-/** The factors sketch.dimension's `scale` pin takes (exclusive). */
-export const SCALE_PIN_RANGE = [1e-6, 1e6] as const;
-
-export function isScalePin(v: unknown): v is number {
-  return typeof v === "number" && v > SCALE_PIN_RANGE[0] && v < SCALE_PIN_RANGE[1];
-}
-
 export function isSketchEdit(command: string): command is SketchEditCommand {
   return Object.hasOwn(SKETCH_EDIT_KEYS, command);
+}
+
+/** Points (and circle radii) a solve holds where they are. */
+export interface Hold {
+  readonly points: readonly string[];
+  readonly radii: readonly string[];
+}
+
+/**
+ * What a sketch edit made when it landed, recorded in its log entry: the points (where it drew them, before the solve)
+ * and curves it made under the ids it minted, and every constraint it added, so the ties and constraints it inferred by
+ * position, the closest ends it joined, a dimension's kind, reading and value and whether a typed value went driven are
+ * kept. A later replay applies it as recorded (applyDecision): an amend or retract of an earlier step then never
+ * renumbers, re-ties or re-reads what this step made. Construction switches, deletes and unfixing act on the ids their
+ * params name and record nothing.
+ */
+export interface SketchDecision {
+  readonly points: readonly SketchPoint[];
+  readonly curves: readonly SketchCurve[];
+  readonly constraints: readonly SketchConstraint[];
+  /** The id counters after the step: an id the step minted, kept or not, is never minted again. */
+  readonly counters: Readonly<Record<string, number>>;
+  readonly strict: boolean;
+  /** The constraint the step exists to add (a constraint command's, a dimension's): the step fails without it. */
+  readonly primary?: string;
+  readonly holdFirst?: Hold;
+  readonly holdSecond?: Hold;
+  /** The factor a first dimension scaled the sketch by. */
+  readonly scaled?: number;
+}
+
+function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+  return command !== "sketch.construction" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+}
+
+/** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
+export function decisionOf(command: SketchEditCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
+  if (!decides(command, p)) return undefined;
+  const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
+  const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
+  return {
+    points: made(after.points),
+    curves: made(after.curves),
+    constraints: made(after.constraints),
+    counters: { ...after.counters },
+    strict: edit.strict,
+    ...(edit.constraint ? { primary: edit.constraint } : {}),
+    ...(edit.holdFirst ? { holdFirst: edit.holdFirst } : {}),
+    ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
+    ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
+  };
+}
+
+/**
+ * Applies a recorded decision to `m` in place: the sketch scaled by the recorded factor (when nothing sizes it yet), then
+ * the recorded points, curves and constraints under their ids. A curve on a point that is gone, or a primary constraint
+ * on an entity that is gone, fails the step (RangeError, as the edit itself would); a tie or inferred constraint on an
+ * entity that is gone goes with it, as upstream's delete takes the constraints on what it removes.
+ */
+export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
+  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled) : null;
+  if (big) {
+    m.points = big.points;
+    m.curves = big.curves;
+  }
+  for (const q of d.points) addPoint(m, q.pos, q.id, q.fixed);
+  for (const c of d.curves) placeCurve(m, c);
+  const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
+  for (const k of d.constraints) {
+    const r = constraintRefs(k.kind);
+    if (k.id !== d.primary && ![...r.points, ...r.curves].every(exists)) continue;
+    // Fixing a point already fixed adds nothing, as the edit itself.
+    if (k.kind.kind === "fix" && m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === (k.kind as { point: string }).point)) continue;
+    placeConstraint(m, k);
+  }
+  for (const [prefix, n] of Object.entries(d.counters)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
+  return {
+    created: createdBetween(before, m),
+    strict: d.strict,
+    ...(primary ? { constraint: primary.id } : {}),
+    ...(d.holdFirst ? { holdFirst: d.holdFirst } : {}),
+    ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
+    ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
+    ...(big ? { scaled: d.scaled } : {}),
+  };
+}
+
+/** A recorded decision placed driven: the dimension a typed value or if_redundant made a reference, scaling nothing. */
+export function drivenDecision(d: SketchDecision): SketchDecision {
+  const { scaled, ...rest } = d;
+  void scaled;
+  return { ...rest, strict: false, constraints: d.constraints.map((c) => (c.id === d.primary ? { ...c, driven: true } : c)) };
+}
+
+/**
+ * An amended step keeps its ids: what the re-run made (the ids in `edit`) takes the ids the step's earlier decision gave
+ * the same entities: curves by position, a curve's own points by its role, other points by position, the primary
+ * constraint as the primary and other constraints by the kind and entities they hold. Anything without a counterpart
+ * keeps the fresh id it was minted. The counters go back to `counters` (where they stood before the re-run) past the
+ * ids kept: the ids the re-run minted and gave up never left it.
+ */
+export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision, counters: Readonly<Record<string, number>>): SketchEdit {
+  const made = new Set([...edit.created.points, ...edit.created.curves, ...edit.created.constraints, ...edit.created.dimensions]);
+  const held = new Set([...m.points, ...m.curves, ...m.constraints].map((x) => x.id).filter((id) => !made.has(id)));
+  const map = new Map<string, string>();
+  const given = new Set<string>();
+  const adopt = (from: string, to: string | undefined) => {
+    if (to === undefined || held.has(to) || given.has(to) || map.has(from)) return;
+    map.set(from, to);
+    given.add(to);
+  };
+  edit.created.curves.forEach((id, i) => {
+    const was = prior.curves[i];
+    if (was && was.id[0] === id[0]) adopt(id, was.id);
+  });
+  const own = (id: string) => /^(.+)\.(start|end|center)$/.exec(id);
+  const priorPoints = new Set(prior.points.map((q) => q.id));
+  const plain = prior.points.filter((q) => !own(q.id)).map((q) => q.id);
+  let next = 0;
+  for (const id of edit.created.points) {
+    const o = own(id);
+    if (o) {
+      const curve = map.get(o[1]!);
+      const to = curve ? `${curve}.${o[2]}` : undefined;
+      if (to && priorPoints.has(to)) adopt(id, to);
+    } else adopt(id, plain[next++]);
+  }
+  const holds = (kind: SketchConstraint["kind"]) => {
+    const r = constraintRefs(kind);
+    return `${kind.kind}(${[...r.points, ...r.curves].join(",")})`;
+  };
+  if (edit.constraint && prior.primary) adopt(edit.constraint, prior.primary);
+  const rest = prior.constraints.filter((c) => c.id !== prior.primary).map((c) => ({ id: c.id, holds: holds(c.kind) }));
+  const renamed = (x: string) => map.get(x) ?? x;
+  for (const c of m.constraints) {
+    if (!made.has(c.id) || c.id === edit.constraint) continue;
+    const key = holds(mapConstraintRefs(c.kind, renamed, renamed));
+    adopt(c.id, rest.find((x) => x.holds === key && !given.has(x.id))?.id);
+  }
+  const recount = (ids: readonly string[]) => {
+    m.counters = { ...counters };
+    for (const x of ids) {
+      const n = /^([a-z]+)(\d+)$/.exec(x);
+      if (n) m.counters[n[1]!] = Math.max(m.counters[n[1]!] ?? 0, Number(n[2]));
+    }
+  };
+  if (!map.size) {
+    recount([...made]);
+    return edit;
+  }
+  const id = renamed;
+  m.points = m.points.map((q) => (made.has(q.id) ? { ...q, id: id(q.id) } : q));
+  m.curves = m.curves.map((c) => {
+    if (!made.has(c.id)) return c;
+    if (c.type === "line") return { ...c, id: id(c.id), start: id(c.start), end: id(c.end) };
+    if (c.type === "circle") return { ...c, id: id(c.id), center: id(c.center) };
+    return { ...c, id: id(c.id), center: id(c.center), start: id(c.start), end: id(c.end) };
+  });
+  m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
+  recount([...made].map(id));
+  const hold = (h: Hold | undefined) => (h ? { points: h.points.map(id), radii: h.radii.map(id) } : undefined);
+  const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
+  return {
+    ...edit,
+    created: { points: edit.created.points.map(id), curves: edit.created.curves.map(id), constraints: edit.created.constraints.map(id), dimensions: edit.created.dimensions.map(id) },
+    ...(edit.constraint ? { constraint: id(edit.constraint) } : {}),
+    ...(holdFirst ? { holdFirst } : {}),
+    ...(holdSecond ? { holdSecond } : {}),
+  };
+}
+
+/** The counters past every id the given decisions minted: a step decided afresh mints above them, so its ids never
+ *  meet a later step's or a retracted one's. */
+export function decisionFloor(decisions: readonly SketchDecision[]): Record<string, number> {
+  const floor: Record<string, number> = {};
+  for (const d of decisions) for (const [prefix, n] of Object.entries(d.counters)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
+  return floor;
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -364,8 +544,9 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
     if (!c) throw new RangeError("the creator did not return the expected curve");
     return c;
   };
-  // Each typed value is checked against the solve before it; a sketch that does not solve takes them unchecked.
-  const base = solve?.(m);
+  // Each typed value is checked against the solve before it; a sketch that does not solve takes them unchecked. The checks
+  // solve copies: the step moves nothing until replay solves it, so its recorded decision places what this placed.
+  const base = solve?.(structuredClone(m));
   let dof = base?.status === "ok" ? base.dof : Infinity;
   for (const [role, value] of entries) {
     if (role === "sweep") continue;
@@ -375,7 +556,7 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
       : [[curve(0)], role];
     const before = structuredClone(m);
     dimension(m, { entities, type, value }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
-    const r = base?.status === "ok" ? solve?.(m) : undefined;
+    const r = base?.status === "ok" ? solve?.(structuredClone(m)) : undefined;
     if (r && r.status !== "ok") throw new RangeError(`the ${role} dimension conflicts with the sketch: other constraints already determine it with a different value`);
     if (r && r.dof >= dof) {
       // Already determined: a driven reference instead.
@@ -434,9 +615,8 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
 }
 
 /** Upstream `dimension`: one or two entities, the type inferred from them (and from `text_at` for two points or a
- *  slanted line), the value in mm (degrees for an angle; default: what the geometry measures now). A value edit is an
- *  amend that replays the step, so `scale` pins the factor a first dimension scaled the sketch by and `reading` the
- *  angle the dimension measures (upstream edits a parameter instead and leaves both as they were). */
+ *  slanted line), the value in mm (degrees for an angle; default: what the geometry measures now). `reading` picks
+ *  which of the two angles between two lines it measures (upstream picks by the text's sector, not ported). */
 function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
@@ -520,12 +700,9 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
-  const pinned = p["scale"];
-  if (pinned !== undefined && !isScalePin(pinned)) throw new RangeError(`scale must be a factor between ${SCALE_PIN_RANGE[0]} and ${SCALE_PIN_RANGE[1]}`);
-  if (pinned !== undefined && p["scale_sketch"] !== true) throw new RangeError("scale pins the factor of scale_sketch: send scale_sketch: true with it");
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
   if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {
-    const factor = pinned ?? value / k.value;
+    const factor = value / k.value;
     const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor) : null;
     if (big) {
       m.points = big.points;

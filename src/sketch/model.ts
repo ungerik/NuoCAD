@@ -3,7 +3,7 @@
 // the CONSTRAINTS panel, and the dimensions `sketch.dimension` places. Ids follow upstream: point 0 is the
 // fixed `origin`; free points are `p1`…; curves are `l1`… (lines), `c1`… (circles), `a1`… (arcs), and a curve's
 // own points are `<curve>.start`, `.end`, `.center`; every constraint, dimensions included, is `k1`…. Ids are
-// minted from per-prefix counters and never reused.
+// minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
 import type { Vec2 } from "../kernel/types.js";
 
@@ -270,6 +270,52 @@ export function addArc(m: SketchModel, center: PointArg, start: PointArg, end: P
   const a: SketchArc = { id: aid, type: "arc", center: c, start: s, end: e, reversed, construction: false };
   m.curves.push(a);
   return a;
+}
+
+/** A curve as a step recorded it (sketchops.ts SketchDecision), under its own id and on its own points. */
+export function placeCurve(m: SketchModel, c: SketchCurve): void {
+  checkSize(m);
+  curveId(m, c.id[0]!, c.id);
+  for (const p of curvePoints(c)) pointById(m, p);
+  if (c.type === "circle" && !(c.r > 1e-9 && c.r < 1e8)) throw new RangeError(`radius ${c.r} out of range`);
+  m.curves.push(structuredClone(c));
+}
+
+/** A constraint as a step recorded it, under its own id; checked as a new one is. */
+export function placeConstraint(m: SketchModel, c: SketchConstraint): void {
+  checkSize(m);
+  validate(m, c.kind);
+  if (idTaken(m, c.id)) throw new RangeError(`sketch id ${c.id} is taken`);
+  m.constraints.push(structuredClone(c));
+}
+
+/** A constraint kind with its point and curve ids passed through `point` and `curve`. */
+export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => string, curve: (id: string) => string): ConstraintKind {
+  switch (kind.kind) {
+    case "horizontal":
+    case "vertical":
+    case "length":
+    case "line_angle":
+    case "radius":
+    case "diameter": return { ...kind, curve: curve(kind.curve) };
+    case "horizontal_points":
+    case "vertical_points":
+    case "coincident":
+    case "distance":
+    case "distance_x":
+    case "distance_y": return { ...kind, a: point(kind.a), b: point(kind.b) };
+    case "point_on_curve":
+    case "midpoint":
+    case "point_line_distance": return { ...kind, point: point(kind.point), curve: curve(kind.curve) };
+    case "parallel":
+    case "perpendicular":
+    case "collinear":
+    case "tangent":
+    case "equal":
+    case "concentric":
+    case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
+    case "fix": return { ...kind, point: point(kind.point) };
+  }
 }
 
 export function addConstraint(m: SketchModel, kind: ConstraintKind, driven = false, textAt?: Vec2): SketchConstraint {

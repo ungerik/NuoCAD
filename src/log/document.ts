@@ -12,11 +12,21 @@ export interface EntryMeta {
   readonly at: string; // ISO timestamp
 }
 
+/**
+ * What the replay decided for a step when it landed, recorded so later replays apply it rather than decide again from a
+ * design an earlier amend or retract has changed: the ids a sketch edit minted and what it tied and inferred
+ * (sketchops.ts SketchDecision under `sketch`), the regions an extrude's index picks meant (`profiles`), the edge roles a
+ * fillet's index picks meant (`edges`). Opaque to the log; an op or amend without one is decided on every replay.
+ */
+export type Decided = Readonly<Record<string, unknown>>;
+
 export type Entry =
-  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> } & EntryMeta)
-  | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown> } & EntryMeta)
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
+  /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
+  | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
   | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
-  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice } & EntryMeta)
+  /** `decided`: a rebind by index recorded as the role it meant. */
+  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 export type ResolutionChoice = { readonly rebind: EntityRef } | { readonly retract: true };
@@ -34,6 +44,9 @@ export interface FoldedStep {
   readonly command: string;
   readonly params: Record<string, unknown>;
   readonly intent: string;
+  readonly decided?: Decided;
+  /** The decision an amend without one replaced: an amended sketch edit keeps the ids it gave. */
+  readonly prior?: Decided;
 }
 
 export interface Folded {
@@ -123,16 +136,17 @@ export class DocumentLog {
         case "op":
           byStep.set(e.stepId, steps.length);
           // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>, intent: e.intent });
+          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
           break;
         case "amend": {
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
-            const s = steps[i]!;
+            const { decided, prior, ...s } = steps[i]!;
             // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
-            const params: Record<string, unknown> = { ...s.params, ...(JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>) };
+            const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            steps[i] = { ...s, params };
+            const was = decided ?? prior;
+            steps[i] = { ...s, params, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
           }
           break;
         }
@@ -140,7 +154,7 @@ export class DocumentLog {
           retracted.add(e.stepId);
           break;
         case "resolution":
-          resolutions.set(e.conflictKey, e.choice); // latest on the path wins
+          resolutions.set(e.conflictKey, copy(e.decided ?? e.choice)); // latest on the path wins
           break;
         case "head":
           break;
@@ -148,6 +162,10 @@ export class DocumentLog {
     }
     return { steps, retracted, resolutions };
   }
+}
+
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 /** ULID-shaped step ids: time-ordered, unique, never reused (design.md "Entity IDs"). */

@@ -98,7 +98,11 @@ A reference that does not resolve at call time is refused (`UnresolvedReference`
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
 `resolve(conflictKey, { rebind } | { retract })`, an entry on the path. There is no geometric
-fallback. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
+fallback. An index is read when its step lands and recorded as what it named (an edge's role, a
+profile's bounding curves; a rebind by index likewise), and a sketch edit records the ids it minted
+(`p1`, `l1`, `k1`, never minted again) and the ties and constraints it inferred: a replay after an
+earlier amend or retract applies the record instead of deciding again, so later steps keep what they
+named. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
 
@@ -217,10 +221,11 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   command places exactly on an existing one is tied to it (`connect: true`), so a rectangle drawn from the
   origin now creates five constraints; a sketch edit that does not apply is refused (`BadParams`, nothing
   lands) instead of landing as a failed step, its `context` carrying the evaluator's `reason` and, for a
-  dimension the sketch already determines, `cause: "determined"`; an amend or retract of a sketch edit that
-  would change what a later step means (an entity it names renumbered, a profile or edge it picks by index
-  moved, a later shape tied or constrained differently) is refused the same way; fix and construction steps
-  record the value they took (`fixed`, `value`); geometry steps report the sketch's
+  dimension the sketch already determines, `cause: "determined"`; sketch edits, index picks and rebinds by
+  index record what they decided when they land (§4), so an amend or retract of an earlier step lands and
+  later steps keep what they named (a step on an entity that is gone fails loudly; a tie to it goes with
+  it); fix and construction steps record the value they took (`fixed`, `value`); a value-only amend of a
+  dimension keeps its kind, reading and scale factor; geometry steps report the sketch's
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 

@@ -83,23 +83,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
 
-## P1 — Freeze replay-derived decisions when a step lands
+## DONE (2026-10-21) — Freeze replay-derived decisions when a step lands
 
-- **What:** The replay decides several things again on every pass: sketch ids (numbered in step order), profile indices (numbered by area), extrude edge indices (by position), connections (a point landing on another is tied by where it lands), inferred constraints (`infer`), and which dimensions a typed value makes driven. Record each decision in the log entry when the step lands (minted ids, snapped corners as point refs, inferred and typed constraints as explicit lists), so a replay after an earlier amend or retract reuses them.
-- **Why:** Today `PilotCadOps.retargeted` refuses an amend or retract that would change what a later step means (a renamed id, a moved profile or edge pick, a rectangle tied to another corner after a dimension edit). That keeps the log honest but refuses edits a user expects to work, and each new kind of reference needs another check (review passes 1–3 each found one).
-- **Pros:** Removes the class rather than guarding it; amends of early steps land and later steps keep their meaning; the guard shrinks to the cases where an entity is really gone.
-- **Cons:** A log-format change: entries grow, and a log written before it replays the old way (a migration or a version flag).
-- **Context:** /ship pre-landing review pass 3, 2026-10-20 (state machines and red team); owner decision A: extend the guard now, freeze in its own unit. Fix and construction toggles already record their value when they land.
-- **Effort:** human L / CC M. **Priority:** P1. **Depends on:** nothing.
-
-## P2 — Stable sketch entity ids across retracts
-
-- **What:** Sketch entity ids (`p1`, `l1`) are minted again on every replay, so retracting an earlier rectangle renumbers the later ones and a reference held from a reply can land on another entity. Store the minted ids in the op entry at append and replay them.
-- **Why:** The guide (§6) promises ids that are never reused.
-- **Pros:** References from replies stay valid.
-- **Cons:** The log entry grows the ids it minted.
-- **Context:** /ship review pass 2 (D10) and pass 3 red team (raised again). Since the sketch tools (2026-10-20) an amend or retract of a sketch edit that would hand an id a later step names to another entity is refused (`PilotCadOps.retargeted`); stable ids would let those land instead.
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the sketch-constraint unit.
+- **What:** Op and amend entries carry `decided` (docs/design.md, "Recorded decisions"): a sketch edit's points, curves and constraints under the ids it minted, an extrude's index picks as `{curves}`, a fillet's index picks and rebinds by index as roles. The `retargeted` guard and the dimension value pins (`scale`) are gone; amends and retracts of earlier steps land and later steps keep what they named. It also settles the P2 item "Stable sketch entity ids across retracts".
 
 ## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
 

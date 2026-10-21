@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import { canonical, DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
 import type { EntityRef, Folded, FoldedStep } from "../src/log/document.js";
+import type { SketchDecision } from "../src/ops/sketchops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
 import { addCircle, emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
@@ -451,10 +452,12 @@ describe("memo keys and bound", () => {
     expect(d.evaluation.status).toBe("ok");
   });
 
-  // Value: protects=a solver throw inside sketch.draw.dimensioned (its typed values solve one by one) is never
-  // memoised: once the solver works the next replay draws the step again and it turns ok; fails_when=the throw is
-  // caught as an ordinary failure and cached (the step stays failed after the solver recovers); why_new=pre-landing
-  // review; seam=a SketchSolver that throws on a sketch with a driving dimension; no_claim=a real planegcs abort.
+  // Value: protects=a solver throw around sketch.draw.dimensioned is never memoised: replayed from its record, the plate
+  // keeps its drawn geometry unsolved and solves again once the solver works; decided afresh (an amend), its typed
+  // values solve one by one and the throw refuses the amend; fails_when=the throw is cached (the plate stays unsolved
+  // after the solver recovers) or an amend lands on a throw; why_new=pre-landing review, recorded decisions since (the
+  // record replays without the typed-value solves); seam=a SketchSolver that throws on a sketch with a driving
+  // dimension; no_claim=a real planegcs abort.
   it("never memoises a solver throw inside a dimensioned draw", () => {
     let broken = false;
     const throwing = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => {
@@ -465,12 +468,17 @@ describe("memo keys and bound", () => {
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
     const first = must(ops.sketch.point({ point: [80, 80] }, meta(ops, "a point")));
     const plate = must(ops.sketch.drawDimensioned({ command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [50, 20] }, dimensions: { width: 50 } }, meta(ops, "a 50 wide plate")));
+    const solved = () => ops.getState().steps.find((s) => s.stepId === plate.feature)!.sketch!.report!;
     broken = true;
     must(ops.amend(first.feature, { point: [90, 90] }, meta(ops, "the plate replays and the solver throws")));
-    expect(status(ops, plate.feature)).toBe("failed");
+    expect(status(ops, plate.feature)).toBe("ok");
+    expect(solved().solver).toBe("error");
+    const no = refused(ops.amend(plate.feature, { dimensions: { width: 60 } }, meta(ops, "a typed width solves inside the draw")), "BadParams");
+    expect(no.what).toContain("solver aborted");
     broken = false;
     must(ops.sketch.point({ point: [5, 5] }, meta(ops, "any edit replays")));
-    expect(status(ops, plate.feature)).toBe("ok");
+    expect(solved().status).toBe("ok");
+    must(ops.amend(plate.feature, { dimensions: { width: 60 } }, meta(ops, "and the amend lands")));
   });
 
   // Value: protects=a sketch's profiles are cached by the replay's chain hash, so a replay that rebuilds the same sketch
@@ -535,7 +543,9 @@ describe("memo keys and bound", () => {
     for (let i = 0; i < 230; i++) long.push(step(`e${i}`, "solid.extrude", { sketch: "s", distance: 1, name: `B${i}` }));
     const folded = (steps: FoldedStep[]): Folded => ({ steps, retracted: new Set(), resolutions: new Map() });
     expect(replayer.replay(folded(long)).bodies.size).toBe(230);
-    expect(replayer.memoSize()).toBe(232); // the rectangle, the finish and 230 extrudes: all used by this replay
+    // The rectangle (under its key, and under the key of the decision it took, which its append would record), the
+    // finish and 230 extrudes: all used by this replay.
+    expect(replayer.memoSize()).toBe(233);
     extrudes = 0;
     replayer.replay(folded(long));
     expect(extrudes).toBe(0); // past the bound, a second replay of the same path still hits
@@ -543,6 +553,80 @@ describe("memo keys and bound", () => {
     expect(extrudes).toBe(0); // and a third: a hit marks the entry used, so eviction keeps it
     replayer.replay(folded(long.slice(0, 13))); // ten extrudes: the other 220 entries go stale
     expect(replayer.memoSize()).toBe(200);
+  });
+});
+
+describe("recorded decisions", () => {
+  /** The decision the latest op or amend entry of a step records. */
+  const decidedOf = (ops: PilotCadOps, stepId: string) =>
+    ([...ops.entries()].reverse().map((x) => x.entry).find((x) => (x.kind === "op" || x.kind === "amend") && x.stepId === stepId) as { decided?: Record<string, unknown> }).decided;
+
+  // Value: protects=a sketch edit's entry records what it made (ids, the constraints it added, the origin tie among
+  // them) and its append replays that record without solving again; the folded steps a UI reads do not carry it; a
+  // log without records (written by hand, or before them) decides on every replay as before, ids in step order, and
+  // hands back what it decided; fails_when=the append solves the edit a second time, the record misses a constraint,
+  // or an entry without one stops replaying; why_new=TODOS P1 "Freeze replay-derived decisions"; seam=a counting
+  // SketchSolver and the Replayer; no_claim=what each command records (tests/sketch.test.ts).
+  it("records what a sketch edit made, replays it without a second solve, and replays an entry without one as before", () => {
+    let solves = 0;
+    const counting = { solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (solves++, solver.solve(m, o)) };
+    const ops = new PilotCadOps(kernel, counting);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    solves = 0;
+    const r = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
+    expect(solves).toBe(1); // the dry run; the append replays its record and finds what the dry run built
+    const d = decidedOf(ops, r.feature)!["sketch"] as SketchDecision;
+    expect(d.points.map((q) => q.id)).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(d.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+    expect(d.constraints.map((c) => c.kind.kind)).toEqual(["horizontal", "vertical", "horizontal", "vertical", "coincident"]);
+    expect(ops.foldedSteps().some((x) => "decided" in x)).toBe(false);
+
+    const replayer = new Replayer(kernel, solver);
+    const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });
+    const path = [step("s", "sketch.create", { plane: "XY" }), step("a", "sketch.rectangle.two_point", { sketch: "s", p0: [0, 0], p1: [10, 10] }), step("b", "sketch.rectangle.two_point", { sketch: "s", p0: [20, 0], p1: [30, 10] })];
+    const st = replayer.replay({ steps: path, retracted: new Set(["a"]), resolutions: new Map() });
+    expect(st.sketches.get("s")!.model.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+    expect((st.decided.get("b")!["sketch"] as SketchDecision).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
+
+  // Value: protects=an amend decides its step again and keeps what it can: a dimension moved to another line keeps its
+  // id; an extrude amended in its distance keeps the region its index pick named and one amended in its picks names the
+  // new region; a fillet keeps its index pick's edge role until an amend names other edges; a rebind by index records
+  // the role it meant; fails_when=an amend drops a record it should keep (the pick is decided again from the changed
+  // sketch) or keeps one for params it no longer fits; why_new=TODOS P1 "Freeze replay-derived decisions"; seam=none;
+  // no_claim=adopting the ids of a re-run drawing (tests/sketch.test.ts).
+  it("keeps or decides again what an amend touches", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the plate")));
+    must(ops.sketch.circleCenter({ center: [100, 0], radius: 5 }, meta(ops, "a disc")));
+    const d = must(ops.sketch.dimension({ entities: ["l1"], value: 40 }, meta(ops, "40 wide")));
+    const k = d.created!.dimensions[0]!;
+    must(ops.amend(d.feature, { entities: ["l2"], value: 30 }, meta(ops, "30 tall instead")));
+    expect(ops.sketches().at(-1)!.constraints.find((c) => c.id === k)!.kind).toMatchObject({ kind: "length", curve: "l2", value: 30 });
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const e = must(ops.solid.extrude({ distance: 5, profiles: [1], name: "Disc" }, meta(ops, "the smaller region: the disc")));
+    expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: ["c1"] }] });
+    must(ops.amend(e.feature, { distance: 6 }, meta(ops, "thicker")));
+    expect(decidedOf(ops, e.feature)).toEqual({ profiles: [{ curves: ["c1"] }] });
+    const plate = must(ops.amend(e.feature, { profiles: [0] }, meta(ops, "the plate instead")));
+    expect((decidedOf(ops, e.feature)!["profiles"] as { curves: string[] }[])[0]!.curves.slice().sort()).toEqual(["l1", "l2", "l3", "l4"]);
+    const corner = plate.edges!.find((x) => x.role === "side:l1|side:l2")!.index;
+    const f = must(ops.solid.fillet({ edges: [{ step: e.feature, index: corner }], radius: 1 }, meta(ops, "a corner by index")));
+    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }] });
+    must(ops.amend(f.feature, { radius: 2 }, meta(ops, "rounder")));
+    expect(decidedOf(ops, f.feature)).toEqual({ edges: [{ step: e.feature, role: "side:l1|side:l2" }] });
+    must(ops.amend(f.feature, { edges: [{ step: e.feature, role: "side:l2|side:l3" }] }, meta(ops, "the next corner, by role")));
+    expect(decidedOf(ops, f.feature)).toBeUndefined();
+
+    const rb = new PilotCadOps(kernel, solver);
+    const a = box(rb, { plane: "XY", distance: 20, name: "A" }).extrude;
+    must(rb.solid.fillet({ edges: [{ step: a.feature, role: CORNER }], radius: 2 }, meta(rb, "round A")));
+    must(rb.retract(a.feature, meta(rb, "drop A")));
+    const a2 = must(rb.solid.extrude({ distance: 20, name: "A" }, meta(rb, "A again")));
+    const index = a2.edges!.find((x) => x.role === CORNER)!.index;
+    must(rb.resolve(rb.getState().conflicts[0]!.conflictKey, { rebind: { step: a2.feature, index } }, meta(rb, "the same corner, by index")));
+    expect(rb.entries().map((x) => x.entry).find((x) => x.kind === "resolution")).toMatchObject({ choice: { rebind: { step: a2.feature, index } }, decided: { rebind: { step: a2.feature, role: CORNER } } });
   });
 });
 

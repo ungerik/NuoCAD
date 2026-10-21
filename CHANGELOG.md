@@ -26,8 +26,9 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   the sketch already determines is refused, or placed driven with `if_redundant: "driven"`; one it determines with
   another value is refused either way (as upstream). `sketch.draw.dimensioned` lands a shape and the values typed while
   drawing it as one step (a typed value the sketch cannot take refuses the shape). Values are numbers (mm, degrees); a
-  dimension's value is changed by amending the step that placed it: the amend records the factor a first dimension
-  scaled the sketch by and the angle it reads (NuoCAD's `scale` and `reading` params), so it changes only the value.
+  dimension's value is changed by amending the step that placed it, which keeps the dimension the step placed (its
+  kind, reading and scale factor) and changes only the value. NuoCAD's `reading` (`direct`, `supplement`) picks the
+  angle an angle dimension reads (upstream picks by the text's sector).
 - **Editing:** `sketch.construction`, `sketch.delete`.
 - **Profiles:** closed regions of lines, arcs and circles that meet at their ends, with holes and islands
   (`src/sketch/profiles.ts`). `solid.extrude` takes `profiles: "all" | [index] | [{curves}]`, builds faces from OCCT
@@ -40,12 +41,16 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   drawing; the views of the open sketch carry which points and curves the constraints determine. Driven dimensions stay
   out of the solve (planegcs counts their value as a free parameter) and follow it.
 - **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
-  refused with the evaluator's reason before anything lands; an amend that would do the same is refused too, and so is
-  an amend or retract that would change what a later step means: an entity it names would be another one or named
-  otherwise (sketch ids are numbered in step order; an extrude's `{curves}` pick, a fillet's edge role and a rebind
-  count), a profile or edge it picks by index would move, or a later shape would be tied or constrained differently
-  (a corner snapped onto a point is tied by where it lands). Fix and construction steps record the value they took.
-  A dimension the sketch already determines carries `context.cause: "determined"`.
+  refused with the evaluator's reason before anything lands, and so is an amend that would do the same. A dimension
+  the sketch already determines carries `context.cause: "determined"`.
+- **Recorded decisions** (docs/design.md, "Recorded decisions"): a step's log entry records what the replay decided
+  when it landed, and later replays apply the record: a sketch edit's points, curves and constraints under the ids it
+  minted (so the ties and constraints drawing infers by position, two lines' closest ends, a dimension's type, reading
+  and value and a typed value placed driven are kept), an extrude's index picks as the `{curves}` they named, a
+  fillet's index picks and a rebind by index as the edge roles they named; fix and construction steps record the value
+  they took. An amend or retract of an earlier step therefore lands and later steps keep what they named: a step on an
+  entity that is gone fails loudly, and a tie to it goes with it. An amended sketch edit keeps its ids, and no id is
+  ever minted twice, a retracted step's included. Entries without a record decide on every replay as before.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
 Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,

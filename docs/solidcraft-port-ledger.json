@@ -1058,7 +1058,7 @@
       "status": "ported",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds scale and reading (direct|supplement), which pin the factor scale_sketch applied and the angle read; an amend of value records both from what the step applied unless it names them, so a value edit (an amend that replays the step) changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported"
+      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds reading (direct|supplement), which picks the angle read (upstream picks by the text's sector); the step records the dimension it placed, so an amend of value alone keeps its kind, reading and scale factor and changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported"
     },
     {
       "id": "sketch.edit",
@@ -1488,7 +1488,7 @@
       "status": "reconciled",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported"
+      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported; 2026-10-21: index picks are recorded as the {curves} they named when the step lands, so a replay after an earlier amend builds the same regions"
     },
     {
       "id": "solid.fillet",
@@ -1498,7 +1498,7 @@
       "status": "reconciled",
       "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
       "workflowTag": "unresolved",
-      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected"
+      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected; 2026-10-21: index picks (and rebinds by index) are recorded as the roles they named when the step lands"
     },
     {
       "id": "solid.hole",

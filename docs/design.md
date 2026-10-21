@@ -1153,6 +1153,42 @@ here because "we have branches" invites the assumption that merge follows.
 limit, and it is how this design avoids re-opening topological naming: you can only bind to
 things an op chose to expose.
 
+### Recorded decisions
+
+*(Added 2026-10-21.)* Replay re-derives some choices from the design as it stands: a sketch edit's
+entity ids are minted from counters in step order, a point drawn onto another is tied to it by
+where it lands, `infer` and two-line coincidence pick constraints by geometry, a dimension's
+type and angle reading come from the picked entities' positions, and index references (an
+extrude's profile, a fillet's edge, a rebind) are positions in lists ordered by area or
+topology. An amend or retract of an earlier step changes those inputs, so the same later entry
+would silently mean something else.
+
+So an `op` or `amend` entry carries `decided`: what the step decided when it landed. The append
+runs the step on a copy of the log first (the dry run sketch edits already need, to refuse an edit
+that would fail), and records its decision: for a sketch edit the points, curves and constraints it
+made under their ids (`sketch`), for an extrude the `{curves}` its index picks named (`profiles`),
+for a fillet the roles its index picks named (`edges`); a `resolution` that rebinds by index
+records the role (`decided` on the resolution entry). Replay applies a recorded decision instead of
+deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
+choice, made once from the same replay state the dry run reads, not execution state captured for
+later comparison, and it needs no prefix fold.
+
+The rules that follow:
+
+- An `amend` decides again and records the new decision. A sketch edit amended keeps the ids it
+  gave (curves by position, a curve's own points by role, constraints by what they hold, the
+  dimension of a dimension step as itself); an amend of a dimension's `value` alone keeps its kind,
+  reading and scale factor (upstream's parameter edit); an extrude or fillet keeps its record unless
+  the amend names its picks (or the extrude's sketch).
+- A recorded entity on something that is gone: a curve on a gone point, or the constraint a
+  constraint or dimension step exists for, fails the step loudly; a tie or inferred constraint on
+  a gone entity goes with it, as upstream's delete takes the constraints on what it removes; an
+  index pick whose region or edge is gone fails or conflicts as a role would.
+- Ids are never minted again: a step decided afresh mints above every id recorded on the path, a
+  retracted step's included.
+- An entry without `decided` (a log written by hand, or before decisions were recorded) decides on
+  every replay as before.
+
 ### Bindings — and where the snapshot actually lives
 
 ```
