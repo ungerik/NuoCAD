@@ -8,7 +8,8 @@
 
 import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
-import type { OpCall } from "../../runtime/protocol";
+import { autoOrientation } from "../../ops/sketchops";
+import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, isAngle } from "../../sketch/model";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -52,7 +53,7 @@ export function hint(id: string): string {
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
     case "sketch.point": return "Point: click where it goes";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
-    case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points to align";
+    case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -91,9 +92,11 @@ export interface ToolState {
   /** Where the press that started the shape was (press-drag-release, viewport.rs:2537-2548). */
   readonly pressAt: { readonly x: number; readonly y: number } | null;
   readonly dim: LiveDimension | null;
+  /** Horizontal/Vertical with Shift: the line midpoint under the cursor, offered as a point (tools.rs midpoint_at). */
+  readonly hvMid: { readonly line: string; readonly at: P2 } | null;
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hvMid: null };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -181,7 +184,25 @@ export function endTool(): void {
  *  starts from or a pick names. */
 export function resetToolPending(): void {
   session++;
-  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null });
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hvMid: null });
+}
+
+/** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
+ *  line under (x, y), when its midpoint is within `radius` px of it (the hover takes any distance, a click 12 px). */
+export function midpointAt(sk: SketchView, x: number, y: number, radius: number): { line: string; at: P2 } | null {
+  const hit = pickSketch(sk, projector(sk), x, y, { points: false });
+  const c = hit ? sk.curves.find((k) => k.id === hit.id) : undefined;
+  if (c?.type !== "line") return null;
+  const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
+  if (!a || !b) return null;
+  const at: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const s = projector(sk)(at);
+  return s && Math.hypot(s.x - x, s.y - y) <= radius ? { line: c.id, at } : null;
+}
+
+/** A Horizontal/Vertical pick as the command takes it: a point id, or a midpoint pick ("mid:<line>") as {midpoint}. */
+function alignArg(pick: string): string | { midpoint: string } {
+  return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
 }
 
 /** What the tool picks: Tangent takes two curves, so its hover and its click both skip points. */
@@ -217,10 +238,13 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y } };
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hvMid: kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : null };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
-      if (at) patch.dim = { ...st.dim, at };
+      if (at) {
+        patch.dim = { ...st.dim, at };
+        if (!st.dim.typed && orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) void rederive(at);
+      }
     }
     useTool.setState(patch);
     return;
@@ -244,7 +268,7 @@ export function toolPress(x: number, y: number): void {
 
 /** Two-point tools also take press, drag and release; a release within 24 px of its press is the click itself. Other
  *  tools take a press that became a drag as a click at the release (viewport.rs:408, 2537-2548). */
-export async function toolClick(x: number, y: number, released: boolean): Promise<void> {
+export async function toolClick(x: number, y: number, released: boolean, mods: Partial<Mods> = {}): Promise<void> {
   const st = useTool.getState();
   const press = st.pressAt;
   useTool.setState({ pressAt: null });
@@ -273,13 +297,17 @@ export async function toolClick(x: number, y: number, released: boolean): Promis
     return;
   }
   if (kind.kind === "hv") {
-    if (hit?.kind === "point") {
+    // A point, or with Shift a line's midpoint (tools.rs on_click); picks are kept until the alignment lands.
+    const mid = mods.shift ? midpointAt(sk, x, y, 12) : null;
+    const point = mid ? `mid:${mid.line}` : hit?.kind === "point" ? hit.id : null;
+    if (point) {
       const first = st.picks[0];
-      if (!first) return void useTool.setState({ picks: [hit.id] });
-      if (first === hit.id) return;
-      useTool.setState({ picks: [] });
-      await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: [first, hit.id] } }, `align ${first} and ${hit.id}`);
-    } else if (hit?.kind === "curve" && !st.picks.length && sk.curves.find((c) => c.id === hit.id)?.type === "line") {
+      if (!first) return void useTool.setState({ picks: [point] });
+      if (first === point) return;
+      const mine = session;
+      const r = await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: [alignArg(first), alignArg(point)] } }, `align ${first} and ${point}`);
+      if (r && mine === session) useTool.setState({ picks: [] });
+    } else if (!mods.shift && hit?.kind === "curve" && !st.picks.length && sk.curves.find((c) => c.id === hit.id)?.type === "line") {
       await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { line: hit.id } }, `make ${hit.id} horizontal or vertical`);
     }
     return;
@@ -295,7 +323,10 @@ export async function toolClick(x: number, y: number, released: boolean): Promis
       return;
     }
     // Otherwise the click places the text; the value keeps the keyboard.
-    if (at) useTool.setState({ dim: { ...st.dim, at, pinned: true } });
+    if (at) {
+      useTool.setState({ dim: { ...st.dim, at, pinned: true } });
+      if (!st.dim.typed && orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) await rederive(at);
+    }
     return;
   }
   if (!hit || st.picks.includes(hit.id) || st.picks.length >= 2) return;
@@ -449,13 +480,43 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
     s.say(`Dimension: ${r.error.what}`, true);
     return;
   }
-  const id = r.preview.result.created?.dimensions[0];
-  const sk = r.preview.sketches.find((k) => k.stepId === s.snapshot?.state.activeSketch);
+  const draft = draftOf(r.preview);
+  if (!draft) return;
+  useTool.setState({ dim: { entities, ...draft, typed: false, at, pinned: false }, focus: 0 });
+}
+
+/** The dimension a dry run placed: whether it is an angle, and what it measures as the value box shows it. */
+function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: boolean } | null {
+  const id = p.result.created?.dimensions[0];
+  const sk = p.sketches.find((k) => k.stepId === useStore.getState().snapshot?.state.activeSketch);
   const c = sk?.constraints.find((x) => x.id === id);
-  if (!c || !("value" in c.kind)) return;
+  if (!c || !("value" in c.kind)) return null;
   const angle = isAngle(c.kind);
-  const text = angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value);
-  useTool.setState({ dim: { entities, angle, text, typed: false, at, pinned: false }, focus: 0 });
+  return { angle, text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven };
+}
+
+/** What a text position makes a dimension of two points or one line measure (sketchops.ts autoOrientation): the
+ *  distance between them across from them, the horizontal span above or below, the vertical one beside them; null for
+ *  picks whose kind does not follow the text. */
+function orientation(sk: SketchView, entities: readonly string[], at: P2 | null): string | null {
+  if (!at) return null;
+  const line = entities.length === 1 ? sk.curves.find((c) => c.id === entities[0]) : undefined;
+  const [a, b] = line?.type === "line" ? [pointAt(sk, line.start), pointAt(sk, line.end)] : entities.length === 2 && !entities.some((e) => sk.curves.some((c) => c.id === e)) ? [pointAt(sk, entities[0]!), pointAt(sk, entities[1]!)] : [];
+  return a && b ? autoOrientation("auto", a, b, at) : null;
+}
+
+/** Upstream dim_view move_text (#3168): the text moved to where the dimension measures something else, so a value
+ *  nothing was typed into yet becomes what the new dimension measures (carrying the old one over would apply an aligned
+ *  length as a horizontal span and move the picked points). One the sketch already determines keeps the draft. */
+async function rederive(at: P2): Promise<void> {
+  const d = useTool.getState().dim;
+  if (!d || d.typed) return;
+  const mine = session;
+  const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]] } });
+  const now = useTool.getState().dim;
+  if (!r || mine !== session || !now || now.typed || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
+  const draft = draftOf(r.preview);
+  if (draft && !draft.driven) useTool.setState({ dim: { ...now, angle: draft.angle, text: draft.text } });
 }
 
 export function setDimensionText(text: string): void {

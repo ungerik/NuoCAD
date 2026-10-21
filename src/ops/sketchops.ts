@@ -753,7 +753,7 @@ function angleFromSharedEnd(a: string, b: string, [a0, a1]: [Vec2, Vec2], [b0, b
 /** Upstream auto_orientation: with `auto`, text placed past the two points' perpendiculars measures the horizontal
  *  distance above or below them and the vertical one beside them; otherwise (or when they line up with an axis) the
  *  distance between them. */
-function autoOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 | undefined): string {
+export function autoOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 | undefined): string {
   if (ty !== "auto" || !textAt) return ty === "horizontal" || ty === "vertical" ? ty : "distance";
   const d = sub(b, a), len = Math.hypot(d[0], d[1]);
   const along = ((textAt[0] - a[0]) * d[0] + (textAt[1] - a[1]) * d[1]) / len;

@@ -11,17 +11,17 @@ import { createSketchOn, finishSketch, start } from "../actions";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
-import { profileAt } from "../sketch/geom";
+import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { activeSketch, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
 import { sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { setLineResolution } from "./lines";
 import { NavBar, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, Grid, Origin, Sketch, type BodyTint, type SketchLit } from "./scene";
+import { Body, CameraAnimator, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { onPlane, syncCamera, view } from "./view";
 
 (view.camera as THREE.OrthographicCamera & { manual?: boolean }).manual = true; // R3F must not resize its frustum
@@ -211,14 +211,19 @@ export function Viewport() {
   const activeFrame = useMemo(() => snap?.sketches.find((k) => k.stepId === snap.state.activeSketch)?.frame ?? null, [snap]);
 
   // Look at the open sketch: along its normal, the sketch's x axis to the right in top and bottom views
-  // (dialogs.rs:3682-3695).
+  // (dialogs.rs:3682-3695), centred on its geometry (onto_sketch).
   useEffect(() => {
-    if (!lookReq || !activeFrame) return;
+    const sk = snap?.sketches.find((k) => k.stepId === snap.state.activeSketch);
+    if (!lookReq || !activeFrame || !sk) return;
     const cur = camera.get();
     const n = activeFrame.normal;
     const o = lookFrom(n, cur.yaw);
     if (Math.abs(n[2]) > 0.999) o.yaw = Math.atan2(-activeFrame.xDir[1], activeFrame.xDir[0]);
-    camera.animateTo({ ...cur, ...o, target: activeFrame.origin });
+    const poly = sk.curves.flatMap((c) => curvePolyline(sk, c));
+    const lo = [Math.min(...poly.map((p) => p[0])), Math.min(...poly.map((p) => p[1]))] as const;
+    const hi = [Math.max(...poly.map((p) => p[0])), Math.max(...poly.map((p) => p[1]))] as const;
+    const corners = poly.length ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
+    camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
   }, [lookReq]);
 
   useEffect(() => {
@@ -329,7 +334,7 @@ export function Viewport() {
     const { x, y } = local(e);
     const s = useStore.getState();
     if (d.kind === "click" && d.button === 0) {
-      if (s.tool) return void toolClick(x, y, d.moved);
+      if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
       if (d.moved) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.

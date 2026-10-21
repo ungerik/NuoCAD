@@ -1,6 +1,6 @@
 // The timeline, 40 px at the bottom (ui-egui timeline.rs:251-508): four playback buttons, the features as 28 px icon
 // buttons with their states, and the history marker. Double-click edits a feature in its dialog (an amend), right-click
-// opens its menu; Delete retracts the selected feature.
+// opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
 import { useState } from "react";
 import { Icon } from "../icons/Icon";
@@ -9,6 +9,7 @@ import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
 import { Menu, type MenuItem } from "./Menu";
 import { resetToolPending } from "../sketch/tools";
+import { scrollSideways } from "./scroll";
 
 const ROLL = "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)";
 
@@ -58,7 +59,7 @@ export function Timeline() {
       <Play glyph="back" title="Step back one feature" />
       <Play glyph="forward" title="Step forward one feature" />
       <Play glyph="last" title="Play to the end" />
-      <div className="strip">
+      <div className="strip" onWheel={scrollSideways}>
         {features.map((f) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);

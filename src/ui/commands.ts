@@ -103,8 +103,22 @@ export function matchScore(text: string, query: string): number {
   return Math.max(10, 300 - 20 * gaps);
 }
 
+/** Written help for the ribbon tooltips (command_help.rs and en.json `help.<id>`, upstream #2758): two short sentences
+ *  shown under the tool's name. */
+export const COMMAND_HELP: Readonly<Record<string, string>> = {
+  "solid.chamfer": "Cuts the selected edges with a flat bevel of the distance you set. Use it to break sharp edges or to ease the entry of a pin or screw.",
+  "solid.extrude": "Pushes a sketch profile into 3D along a distance, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
+  "solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",
+  "solid.hole": "Drills a round hole of the diameter you set at a chosen point on a face. Use it for screw clearances, pins and other simple round openings.",
+  "solid.revolve": "Spins a sketch profile around an axis to make a round solid. Use it for shafts, knobs, bowls and any part that is round about a centre line.",
+  "solid.shell": "Hollows out a solid, leaving walls of the thickness you set, and can open the faces you pick. Use it for boxes, covers and other thin-walled parts.",
+};
+
+/** Commands for agents only, never offered in the UI (workspace.rs AGENT_ONLY): sketches solve on every edit. */
+export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve"]);
+
 export function searchCommands(query: string, enabled: (id: string) => boolean, recent: readonly string[]): Command[] {
-  const scored = COMMANDS.map((c) => {
+  const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id)).map((c) => {
     let s = query
       ? Math.max(matchScore(c.label, query), matchScore(c.id, query) * 0.9, matchScore(c.tab, query) / 3, matchScore(c.panel, query) / 3)
       : 0;

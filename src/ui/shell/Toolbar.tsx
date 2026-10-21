@@ -4,14 +4,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
-import { panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
+import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { Menu, type MenuItem } from "./Menu";
+import { scrollSideways } from "./scroll";
 
-function tooltip(c: Command, why: string | null): string {
-  if (why) return `${c.label}\n${why}`;
-  return c.shortcut ? `${c.label}  (${c.shortcut})` : c.label;
+/** A button's tooltip: its name and shortcut, or why it is disabled, with its written help below (command_help.rs). */
+export function tooltip(c: Command, why: string | null): string {
+  const tip = why ? `${c.label}\n${why}` : c.shortcut ? `${c.label}  (${c.shortcut})` : c.label;
+  const help = COMMAND_HELP[c.id];
+  return help ? `${tip}\n\n${help}` : tip;
 }
 
 function activeCommand(): string | null {
@@ -61,7 +64,8 @@ function Panel({ tab, name }: { tab: string; name: string }) {
       : all.length
         ? all.map((c) => {
             const why = disabledReason(c.id);
-            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, run: () => void start(c.id) };
+            // A drop-down row's tooltip (command_help.rs row_tip): why it is disabled, else its help when it has some.
+            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, ...(COMMAND_HELP[c.id] ? { tip: tooltip(c, null) } : {}), run: () => void start(c.id) };
           })
         : [{ label: "Not available yet", disabled: "no command of this panel is in the port scope yet" }]; // toolbar.rs: cmds.is_empty()
   return (
@@ -110,9 +114,7 @@ export function Toolbar() {
         </button>
       </div>
       {/* Narrower than its panels the strip scrolls sideways, by the wheel too (upstream collapses panels: TODOS.md). */}
-      <div className="panels" key={current} onWheel={(e) => {
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
-      }}>
+      <div className="panels" key={current} onWheel={scrollSideways}>
         {panels.map((p) => (
           <Panel key={p} tab={current} name={p} />
         ))}

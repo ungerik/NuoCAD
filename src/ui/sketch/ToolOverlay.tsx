@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
+import { escapeTwice } from "../actions";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
@@ -110,7 +111,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
           e.preventDefault();
           props.onTab(e.shiftKey);
         } else if (e.key === "Enter") props.onEnter();
-        else if (e.key === "Escape") toolEscape();
+        else if (e.key === "Escape") escapeTwice(e.timeStamp), toolEscape(); // counts towards a double Esc (keys.ts)
       }}
     />
   );
@@ -160,8 +161,30 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
+  // Horizontal/Vertical: the Shift-offered midpoint (an 8 px ring and its label) and midpoint picks (6 px rings).
+  const mids = cmd === "sketch.constraint.horizontal_vertical"
+    ? st.picks.flatMap((p) => {
+        const l = p.startsWith("mid:") ? sk.curves.find((c) => c.id === p.slice(4)) : undefined;
+        const a = l?.type === "line" ? sk.points.find((q) => q.id === l.start)?.pos : undefined, b = l?.type === "line" ? sk.points.find((q) => q.id === l.end)?.pos : undefined;
+        return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
+      })
+    : [];
+  const offered = cmd === "sketch.constraint.horizontal_vertical" && st.hvMid ? at(st.hvMid.at) : null;
   return (
     <>
+      {(offered || mids.length > 0) && (
+        <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          {offered && <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />}
+          {mids.map((m, i) => (
+            <circle key={i} cx={m.x} cy={m.y} r={6} fill="none" stroke="var(--accent)" strokeWidth={2} />
+          ))}
+        </svg>
+      )}
+      {offered && (
+        <div className="snaplabel" style={{ left: st.cursorPx.x + 12, top: st.cursorPx.y - 24 }}>
+          Midpoint
+        </div>
+      )}
       {drawing && (
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
           <circle cx={cursor.x} cy={cursor.y} r={ring} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />

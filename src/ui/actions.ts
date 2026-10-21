@@ -1,6 +1,7 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
+import type { SketchView } from "../ops/cadops";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
@@ -11,6 +12,17 @@ import { camera, DEFAULT_CAMERA, type OrbitCamera } from "./viewport/camera";
 let preSketchCamera: OrbitCamera | null = null;
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
+/** The last command started that has a tool or a dialog, for Shift+R (lib.rs last_command, upstream #3045). */
+let lastCommand: string | null = null;
+/** Commands that open a dialog (the others with UI are the sketch tools). */
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure"]);
+
+/** Shift+R: the last tool or dialog started, again (lib.rs repeat_last); false when none was started yet. */
+export function repeatLast(): boolean {
+  if (!lastCommand) return false;
+  void start(lastCommand);
+  return true;
+}
 
 // Create Sketch closed (Cancel, Esc, another command, or after its sketch was made): the tool it was opened for is
 // dropped; createSketchOn takes it before closing the dialog.
@@ -69,6 +81,7 @@ export async function start(id: string): Promise<void> {
   }
   const state = s.snapshot!.state;
   const sketching = state.activeSketch !== null;
+  if ((Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) && id !== "sketch.create") lastCommand = id;
   // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
   if (!Object.hasOwn(TOOLS, id)) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
@@ -161,8 +174,44 @@ export async function finishSketch(): Promise<void> {
   const s = useStore.getState();
   endTool();
   const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
-  if (r.ok) {
-    camera.animateTo(preSketchCamera ?? { ...DEFAULT_CAMERA, distance: camera.get().distance, target: camera.get().target });
-    preSketchCamera = null;
-  }
+  if (r.ok) restoreCamera();
+}
+
+function restoreCamera(): void {
+  camera.animateTo(preSketchCamera ?? { ...DEFAULT_CAMERA, distance: camera.get().distance, target: camera.get().target });
+  preSketchCamera = null;
+}
+
+/** Two Esc presses within this many ms finish the open sketch (toolbar.rs ESCAPE_TWICE_S, 0.4 s). */
+export const ESCAPE_TWICE_MS = 400;
+let lastEscape: number | null = null;
+
+/** An Esc press at `now` (keys.ts, or a field that handled it itself): true when it is the second of a quick pair. */
+export function escapeTwice(now: number): boolean {
+  const again = lastEscape !== null && now >= lastEscape && now - lastEscape <= ESCAPE_TWICE_MS;
+  lastEscape = now;
+  return again;
+}
+
+/** Any other key: the next Esc starts a new pair. */
+export function otherKey(): void {
+  lastEscape = null;
+}
+
+/** Upstream sketch_palette is_blank: nothing the user added (no curve, no constraint, no point but the origin). */
+export function isBlankSketch(sk: SketchView): boolean {
+  return !sk.curves.length && !sk.constraints.length && sk.points.every((p) => p.id === "origin");
+}
+
+/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch left blank away (one
+ *  retract of its sketch.create, so no empty sketch stays behind) and puts the view back. */
+export async function escapeSketch(): Promise<void> {
+  const s = useStore.getState();
+  const id = s.snapshot?.state.activeSketch;
+  const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
+  if (!id || !sk) return;
+  if (!isBlankSketch(sk)) return finishSketch();
+  endTool();
+  const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
+  if (r.ok) restoreCamera();
 }

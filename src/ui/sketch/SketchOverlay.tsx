@@ -2,7 +2,8 @@
 // 5 × 5 squares (locked `sketch_locked`, determined `sketch_point`, free `sketch`; the origin a yellow dot), the
 // constraint glyphs (15 px boxes, `glyph_bg` with a `glyph_edge` rim), the dimensions (12 pt text, 1 px lines, 9 px
 // arrows; driven ones lighter), the "{name} — N degrees of freedom" line, and the inline editor a double-click on a
-// dimension opens (Enter changes its value, Esc cancels).
+// dimension opens (Enter changes its value, Esc cancels). The other sketches show their standalone points (4 × 4 px in
+// `sketch`, upstream #3267).
 
 import { useEffect, useReducer, useRef } from "react";
 import { create } from "zustand";
@@ -15,7 +16,7 @@ import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
 import { layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
-import { pickSketch } from "./geom";
+import { pickSketch, standalonePoints } from "./geom";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
@@ -53,7 +54,7 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   const step = snap.state.steps.find((x) => open.has(x.stepId) && x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
   if (!step || !params) return null;
-  // The amend changes the value only: the core pins the scale and angle reading the step applied (PilotCadOps.amend).
+  // The amend changes the value only: the core keeps the dimension the step placed (its recorded decision).
   if (step.command === "sketch.dimension") return params["driven"] === true ? null : { stepId: step.stepId, params: { value } };
   if (step.command === "sketch.draw.dimensioned") {
     // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
@@ -106,7 +107,14 @@ export function SketchOverlay() {
   }, [edit.id]);
   void theme;
   const sk = activeSketch();
-  if (!snap || !sk) return null;
+  if (!snap) return null;
+  const standalone = snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).flatMap((k) => standalonePoints(k).map((pt) => projector(k)(pt.pos)));
+  const others = (
+    <svg className="sketch-overlay" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+      {standalone.map((s, i) => (s ? <rect key={i} x={s.x - 2} y={s.y - 2} width={4} height={4} fill="var(--sketch)" /> : null))}
+    </svg>
+  );
+  if (!sk) return standalone.length ? others : null;
   const p = projector(sk);
   const { glyphs, dims } = annotations(sk);
   type SkSel = Extract<Sel, { kind: "skpoint" | "skcurve" | "skcons" }>;
@@ -121,6 +129,7 @@ export function SketchOverlay() {
   const editing = dims.find((d) => d.id === edit.id);
   return (
     <>
+      {standalone.length > 0 && others}
       <svg className="sketch-overlay" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };

@@ -19,6 +19,12 @@ export interface FeatureItem {
 const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet" };
 const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet" };
 
+/** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
+ *  upstream #3584); the folder is shown only when there are any. */
+export function featureFolder(snap: Snapshot): FeatureItem[] {
+  return featureList(snap).filter((f) => f.command !== "sketch.create");
+}
+
 export function featureList(snap: Snapshot): FeatureItem[] {
   const status = new Map(snap.state.steps.map((s) => [s.stepId, s]));
   const counts = new Map<string, number>();

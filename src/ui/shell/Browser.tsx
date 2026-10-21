@@ -1,13 +1,14 @@
 // The browser: the design as a tree (ui-egui browser.rs:277-1966, browser_model.rs). Root, Document Settings, Named
-// Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder; 22 px rows indented 14 px,
-// fold arrow, eye column, icon and label; selection and hover fills; double-click a sketch row to edit it.
+// Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder (features other than sketches,
+// shown when there are any); 22 px rows indented 14 px, fold arrow, eye column, icon and label (a long one ends in an
+// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
 
 import { useState, type ReactNode } from "react";
 import { createSketchOn, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { useStore, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
-import { featureList } from "./features";
+import { featureFolder } from "./features";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -80,7 +81,16 @@ function Row(p: RowProps) {
       <span className="bicon">
         <Icon id={p.icon} size={16} />
       </span>
-      <span className="label">{p.label}</span>
+      <span
+        className="label"
+        onPointerEnter={(e) => {
+          // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
+          const el = e.currentTarget;
+          el.title = el.scrollWidth > el.clientWidth ? p.label : "";
+        }}
+      >
+        {p.label}
+      </span>
     </div>
   );
 }
@@ -181,9 +191,9 @@ export function Browser() {
         });
       }
     }
-    const features = snap ? featureList(snap) : [];
-    rows.push(<Row key="features" depth={1} icon="folder" label="Features" open={open["features"]} onFold={() => fold("features")} />);
-    if (open["features"]) {
+    const features = snap ? featureFolder(snap) : [];
+    if (features.length) rows.push(<Row key="features" depth={1} icon="folder" label="Features" open={open["features"]} onFold={() => fold("features")} />);
+    if (features.length && open["features"]) {
       for (const f of features) {
         const sel: Sel = { kind: "feature", step: f.step };
         rows.push(<Row key={`f-${f.step}`} depth={2} icon={f.icon} label={f.name} selected={isSel(sel)} onClick={click(sel)} onDoubleClick={() => void editFeature(f.step)} />);

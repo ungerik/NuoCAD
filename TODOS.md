@@ -13,8 +13,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
-- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), the Dimension tool keeps the type it began with while its text moves (upstream re-infers it live), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
+- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
+
+## P2 — Upstream's shell redesign (#2016), with its icons and palette
+
+- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:
+  - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
+  - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
+  - **Overlays:** the rubber band is drawn in `sketch_accent`, the status chip becomes a toast, and the compass changes.
+  - **Fonts and tokens:** IBM Plex fonts and new tokens.
+  - **Icons:** new masters and colours, including a near-black dark ink (#1f2021) and new sketch, constraint, construction, surface and mesh accents.
+- **Why:** The UI port follows upstream's look; the redesign also moves where each command lives. Until then NuoCAD keeps the shell, icons, palette and vendored command list of `e9b1a077` (so `sketch.trim.path` and `engine.describe` are not in the UI's command list).
+- **Context:** The UI triage of the pin move (CHANGELOG "pin moved to e9490093") lists the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev e94900933daf`, then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 

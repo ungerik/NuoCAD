@@ -15,6 +15,8 @@ export type MenuItem =
       readonly key?: string;
       /** The reason a disabled item cannot run (shown as its tooltip). */
       readonly disabled?: string | null;
+      /** The tooltip of an item that can run. */
+      readonly tip?: string;
       readonly checked?: boolean;
       readonly run?: () => void;
     };
@@ -84,7 +86,7 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
           <div key={i}
             className={`row ${it.disabled ? "disabled" : ""}`}
             style={lit === i ? { background: "var(--hover)" } : undefined}
-            title={it.disabled ?? undefined}
+            title={it.disabled ?? it.tip}
             onPointerEnter={() => setLit(it.disabled ? -1 : i)}
             onClick={() => {
               if (it.disabled) return;

@@ -4,6 +4,33 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: UI changes ported from e9490093 (2026-10-21)
+
+**solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (the pin). Of the 76 upstream commits under the watched
+UI paths since `e9b1a077`, 34 touch UI NuoCAD ported; these are ported (each with its test):
+
+- **Quick double Esc (#3950):** a second Esc within 0.4 s finishes the open sketch, also when the first press put a tool
+  down. A sketch left blank is taken away instead, as one retract.
+- **Look At (#3198):** centres on the sketch's geometry and zooms out to fit it, never in.
+- **Standalone points (#3267):** finished sketches show the points no curve uses (4 px squares).
+- **Dimension tool (#3168):** before anything is typed, moving the text to where it measures something else (from across
+  a slanted line to above its span) re-derives the value. Enter used to apply the aligned length as the horizontal span
+  and move the picked points.
+- **Horizontal/Vertical (#2087):** Shift offers a line's midpoint (an 8 px ring and "Midpoint"), sent as `{midpoint}`.
+- **Repeat (#3045):** Shift+R repeats the last tool or dialog; R alone is still the rectangle.
+- **Ribbon tooltips (#2758):** extrude, fillet, chamfer, hole, revolve and shell carry two sentences of help under the
+  name, on the buttons and in the drop-down rows.
+- **Browser (#3940, #3584):** a label cut short shows in full as its tooltip; the Features folder lists the features
+  other than sketches and shows only when there are any.
+- **Search and scrolling (#3940, #3356):** Solve Sketch is never offered in command search (agents still have it); the
+  timeline scrolls sideways with a plain wheel.
+
+Already as upstream, so nothing changed: Finish Sketch after the last panel and in the sketch palette (#3958, #3937),
+and fillet previews that keep updating (#3150). Waiting for unported features: dimension names in expressions, the
+timeline marker while editing a sketch, and fillet tangent chains. The shell redesign (#2016: tabs, cards, the command
+line, overlays, fonts, icons and palette) waits for an owner decision (`TODOS.md`); the icons, palette and the UI's
+command list stay vendored from `e9b1a077` until then. The other 42 UI commits concern features NuoCAD has not ported.
+
 ## Unreleased: pin moved to e9490093 (2026-10-21)
 
 **solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (2026-10-21, Cargo version 0.18.2), the new ledger

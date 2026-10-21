@@ -92,6 +92,17 @@ export function fit(c: OrbitCamera, min: V3, max: V3, aspect: number, margin = 0
   return { ...c, target: center, distance };
 }
 
+/** `to` (already facing a sketch) moved onto the sketch's geometry, `corners` its bounds' corners in world space
+ *  (dialogs.rs onto_sketch, upstream #3198): centred on it, and zoomed out when it would not fit but never in, so a zoom
+ *  the user chose stays. A sketch without geometry keeps `to` (its plane's origin). */
+export function ontoSketch(to: OrbitCamera, corners: readonly V3[], aspect: number): OrbitCamera {
+  if (!corners.length) return to;
+  const min = [0, 1, 2].map((i) => Math.min(...corners.map((c) => c[i]!))) as unknown as V3;
+  const max = [0, 1, 2].map((i) => Math.max(...corners.map((c) => c[i]!))) as unknown as V3;
+  const f = fit(to, min, max, aspect);
+  return to.distance > f.distance ? { ...f, distance: to.distance } : f;
+}
+
 /** Grid spacing for a view (engine view.rs:191-202): minor = 1, 2 or 5 × 10^k at or below halfHeight/10. */
 export function gridStep(hh: number): { minor: number; major: number } {
   const raw = Math.max(hh / 10, 1e-9);

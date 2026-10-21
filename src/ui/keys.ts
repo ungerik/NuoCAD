@@ -1,8 +1,9 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
-// S opens the S box at the pointer; Esc finishes the tool, else cancels the dialog, else clears the selection (an open
-// sketch stays open); command keys start their command; arrows turn the view 15° (Shift 90°).
+// S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the dialog, else clears the selection (an open
+// sketch stays open), and a second Esc within 0.4 s finishes the sketch; command keys start their command; arrows turn
+// the view 15° (Shift 90°).
 
-import { start } from "./actions";
+import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
@@ -13,6 +14,7 @@ import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
@@ -20,6 +22,8 @@ export function installKeys(): () => void {
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
     const s = useStore.getState();
+    // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
+    if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();
     const mod = e.ctrlKey || e.metaKey;
     // A held key repeats: undo, redo, delete and command keys act once per press.
     if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
@@ -35,6 +39,9 @@ export function installKeys(): () => void {
       case "Escape":
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
+        // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
+        // pending points): this press puts it down, and the next quick one finishes (toolbar.rs shortcuts).
+        if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
@@ -46,6 +53,13 @@ export function installKeys(): () => void {
       case "F6":
         e.preventDefault();
         return fitView();
+      case "R":
+      case "r":
+        // Shift+R repeats the last tool or dialog (keymap.rs REPEAT_KEY, upstream #3045); R alone is the rectangle.
+        if (!e.shiftKey) break;
+        e.preventDefault();
+        if (!e.repeat) repeatLast();
+        return;
       case "Delete":
       case "Backspace": {
         // A dialog's picks are not the selection: Delete there must not retract the feature it edits.

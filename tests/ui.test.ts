@@ -10,14 +10,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { createSketchOn, defaultProfileSketch, pendingToolAfterSketch, start } from "../src/ui/actions.js";
-import { BY_ID, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
+import { BY_ID, COMMAND_HELP, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
-import { featureList } from "../src/ui/shell/features.js";
+import { featureFolder, featureList } from "../src/ui/shell/features.js";
+import { scrollSideways } from "../src/ui/shell/scroll.js";
+import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
-import { arcThrough, pickSketch, profileAt } from "../src/ui/sketch/geom.js";
+import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
@@ -30,7 +32,7 @@ import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
-import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub } from "../src/ui/viewport/camera.js";
+import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig from "../vite.config.js";
 import { kernel, solver } from "./support.js";
 
@@ -201,6 +203,27 @@ describe("sketch tool logic", () => {
     expect(layoutDimensions(dia, id, 0.1)[0]!.arcs).toHaveLength(2);
   });
 
+  // Value: protects=upstream #3267 and #3198 (ported at e94900933daf): a finished sketch shows the points no curve uses
+  // (not the origin, not a curve's ends), and Look At centres on the sketch's geometry, zooming out to fit but never in;
+  // a sketch without geometry keeps its plane's origin; fails_when=a placed point vanishes after Finish, Look At zooms
+  // into a small sketch, or a sketch drawn away from the origin stays out of view; why_new=solidcraft sync to
+  // e94900933daf; seam=none.
+  it("shows finished sketches' standalone points and looks at a sketch's geometry", () => {
+    const placedPoint: SketchView = {
+      ...sketch,
+      points: [{ id: "origin", pos: [0, 0], fixed: true }, { id: "l1.start", pos: [0, 0], fixed: false }, { id: "l1.end", pos: [9, 0], fixed: false }, { id: "p1", pos: [5, 4], fixed: false }],
+      curves: [{ id: "l1", type: "line", start: "l1.start", end: "l1.end", construction: false }],
+      constraints: [],
+    };
+    expect(standalonePoints(placedPoint).map((p) => p.id)).toEqual(["p1"]);
+    const to = { ...DEFAULT_CAMERA, target: [0, 0, 0] as V3, distance: 60 };
+    const small = ontoSketch(to, [[100, 100, 0], [104, 103, 0], [100, 103, 0], [104, 100, 0]], 4 / 3);
+    expect(small.target).toEqual([102, 101.5, 0]);
+    expect(small.distance).toBe(60); // it fits already: the zoom stays
+    expect(ontoSketch(to, [[-500, -500, 0], [500, 500, 0], [-500, 500, 0], [500, -500, 0]], 4 / 3).distance).toBeGreaterThan(60);
+    expect(ontoSketch(to, [], 4 / 3)).toBe(to);
+  });
+
   // Value: protects=tools.rs constraint_preselection: a complete selection applies at once in the command's shape;
   // anything incomplete or mixed starts the tool instead; fails_when=a partial selection runs; seam=none.
   it("applies a complete constraint preselection at once", () => {
@@ -228,6 +251,24 @@ describe("command model", () => {
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish"]);
     expect(COMMANDS.length).toBe(167);
+  });
+
+  // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
+  // offered in command search; a ribbon tooltip carries the written help under the name or the reason it is disabled,
+  // and a strip wider than its place scrolls sideways with a plain vertical wheel; fails_when=sketch.solve shows in the S
+  // box, the help goes missing, or a vertical wheel does nothing; why_new=solidcraft sync to e94900933daf; seam=none;
+  // no_claim=the tooltip's styling (native titles; upstream dims the help).
+  it("hides agent-only commands, adds written help to tooltips and scrolls strips with the wheel", () => {
+    expect(BY_ID.has("sketch.solve")).toBe(true);
+    expect(searchCommands("solve", () => true, []).map((c) => c.id)).not.toContain("sketch.solve");
+    expect(searchCommands("", () => true, ["sketch.solve"]).map((c) => c.id)).not.toContain("sketch.solve");
+    expect(tooltip(BY_ID.get("solid.extrude")!, null)).toBe(`Extrude  (E)\n\n${COMMAND_HELP["solid.extrude"]}`);
+    expect(tooltip(BY_ID.get("solid.shell")!, "not ported yet")).toMatch(/not ported yet\n\nHollows out a solid/);
+    expect(tooltip(BY_ID.get("sketch.line")!, null)).toBe("Line  (L)");
+    const strip = { scrollLeft: 0 };
+    scrollSideways({ deltaX: 0, deltaY: 40, currentTarget: strip });
+    scrollSideways({ deltaX: 30, deltaY: 5, currentTarget: strip }); // a sideways swipe scrolls by itself
+    expect(strip.scrollLeft).toBe(40);
   });
 
   // Value: protects=a command id, an id with JSON, a label with JSON (upstream's own placeholder example, which fails
@@ -347,8 +388,10 @@ describe("timeline features", () => {
     expect(defaultProfileSketch(snap)).toBeNull();
     const f = featureList(snap);
     expect(f.map((x) => [x.name, x.icon])).toEqual([["Sketch1", "sketch"], ["Extrude1", "extrude"]]);
+    expect(featureFolder(snap).map((x) => x.name)).toEqual(["Extrude1"]); // sketches have their own folder (#3584)
     mutate({ op: "retract", stepId: f[1]!.step }, "drop it");
     expect(featureList(rt.snapshot()).map((x) => x.name)).toEqual(["Sketch1"]);
+    expect(featureFolder(rt.snapshot())).toEqual([]); // no Features folder then
     expect(BY_ID.get("solid.extrude")?.shortcut).toBe("E");
   });
 });
@@ -818,6 +861,125 @@ describe("app state and sketch tools", () => {
     const starting = new RuntimeClient(early);
     early.onerror!(new Error("module failed to load"));
     await expect(starting.ready).rejects.toThrow("module failed to load");
+  });
+
+  /** The keydown listener installKeys adds, driven with stand-in events (no DOM in the unit lane). */
+  const standInKeys = async () => {
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
+    const saved = [g.addEventListener, g.removeEventListener];
+    const handlers = new Map<string, (e: unknown) => void>();
+    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.removeEventListener = () => undefined;
+    g.innerWidth ??= 800;
+    g.innerHeight ??= 600;
+    const { installKeys } = await import("../src/ui/keys.js");
+    installKeys();
+    [g.addEventListener, g.removeEventListener] = saved;
+    return (k: string, timeStamp: number, shift = false) =>
+      handlers.get("keydown")!({ key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: shift, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
+  };
+  const settled = async () => {
+    for (let i = 0; i < 40 && (useStore.getState().busy || i < 4); i++) await new Promise((r) => setTimeout(r, 2));
+  };
+  const sketching = () => useStore.getState().snapshot!.state.activeSketch !== null;
+
+  // Value: protects=upstream #3950 (ported at e94900933daf): a second Esc within 0.4 s finishes the open sketch, keeping
+  // it, also when the first press put a tool down; presses further apart, another key between them, or a pair outside a
+  // sketch only clear; a sketch left blank is taken away instead (one retract) so no empty sketch stays behind;
+  // fails_when=single presses finish, a double press keeps a blank sketch, or a tool's Esc is not counted;
+  // why_new=solidcraft sync to e94900933daf; seam=the keydown listener with stand-in events and an in-process runtime;
+  // no_claim=the value box's own Esc (React) and the camera's return.
+  it("finishes a sketch on a quick double Esc and takes a blank one away", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "a line");
+    key("Escape", 1000), key("Escape", 1600); // apart
+    key("Escape", 3000), key("x", 3050), key("Escape", 3100); // another key between
+    await settled();
+    expect(sketching()).toBe(true);
+    startTool("sketch.line");
+    key("Escape", 6000); // puts the tool down
+    key("Escape", 6200); // and finishes
+    await settled();
+    expect(sketching()).toBe(false);
+    expect(useStore.getState().snapshot!.sketches).toHaveLength(1);
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
+    key("Escape", 8000), key("Escape", 8100);
+    await settled();
+    expect(sketching()).toBe(false);
+    expect(useStore.getState().snapshot!.sketches).toHaveLength(1); // the blank one is gone
+    expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.create", retracted: true });
+    const revision = useStore.getState().snapshot!.state.revision;
+    key("Escape", 10000), key("Escape", 10100); // outside a sketch: nothing lands
+    await settled();
+    expect(useStore.getState().snapshot!.state.revision).toBe(revision);
+  });
+
+  // Value: protects=upstream #3045 (ported at e94900933daf): Shift+R starts the last tool or dialog again, while R alone
+  // is still the rectangle; fails_when=Shift+R starts the rectangle or nothing; why_new=solidcraft sync to e94900933daf;
+  // seam=the keydown listener with stand-in events; no_claim=a Repeat menu item (the radial menu is not ported).
+  it("repeats the last tool on Shift+R", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await start("sketch.line");
+    endTool();
+    key("R", 100, true);
+    expect(useStore.getState().tool).toBe("sketch.line");
+    endTool();
+    key("r", 200);
+    expect(useStore.getState().tool).toBe("sketch.rectangle.two_point");
+    endTool();
+  });
+
+  // Value: protects=upstream #3168 (ported at e94900933daf): before anything is typed, moving a dimension's text to where
+  // it measures something else (from across a slanted line to above its span) re-derives the value, so Enter places the
+  // horizontal span as it measures and nothing moves; fails_when=the aligned length is applied as the horizontal span
+  // (the first dimension then scales the sketch and the line's end leaves (20, 10)); why_new=solidcraft sync to
+  // e94900933daf; seam=an in-process runtime; no_claim=the live preview's drawing.
+  it("re-derives a type-first dimension when its text moves to another kind", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]] } }, "a slanted line");
+    startTool("sketch.dimension");
+    const a = screenOf("l1.start"), b = screenOf("l1.end");
+    await toolClick((a.x + b.x) / 2, (a.y + b.y) / 2, false);
+    expect(Number(useTool.getState().dim!.text)).toBeCloseTo(Math.hypot(20, 10), 2);
+    const above = projector(activeSketch()!)([15, 40])!;
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false });
+    await settled();
+    expect(useTool.getState().dim).toMatchObject({ text: "20", typed: false });
+    await commitDimension();
+    const k = activeSketch()!.constraints.find((c) => c.kind.kind === "distance_x");
+    expect(k?.kind).toMatchObject({ value: 20 });
+    expect(activeSketch()!.points.find((p) => p.id === "l1.end")!.pos.map((v) => Number(v.toFixed(9)))).toEqual([20, 10]);
+    endTool();
+  });
+
+  // Value: protects=upstream #2087's tool part (ported at e94900933daf): in Horizontal/Vertical, Shift offers a line's
+  // midpoint (hovered, then picked within 12 px) and the alignment is sent as {midpoint}, placing a midpoint point that
+  // lines up with the other pick; fails_when=Shift picks the line itself or the line's end; why_new=solidcraft sync to
+  // e94900933daf; seam=an in-process runtime; no_claim=the ring and label's drawing.
+  it("aligns a Shift-picked line midpoint", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 4]] } }, "a slant");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [3, 10], radius: 2 } }, "a disc");
+    startTool("sketch.constraint.horizontal_vertical");
+    const mid = projector(activeSketch()!)([10, 2])!;
+    toolMove(mid.x, mid.y, { ctrl: false, alt: false, shift: true });
+    expect(useTool.getState().hvMid).toMatchObject({ line: "l1", at: [10, 2] });
+    await toolClick(mid.x, mid.y, false, { shift: true });
+    expect(useTool.getState().picks).toEqual(["mid:l1"]);
+    const c = screenOf("c1.center");
+    await toolClick(c.x, c.y, false);
+    expect(useTool.getState().picks).toEqual([]);
+    const sk = activeSketch()!;
+    const m = sk.constraints.find((k) => k.kind.kind === "midpoint")!.kind as { point: string };
+    expect(sk.constraints.some((k) => k.kind.kind === "vertical_points")).toBe(true);
+    expect(sk.points.find((p) => p.id === m.point)!.pos[0]).toBeCloseTo(sk.points.find((p) => p.id === "c1.center")!.pos[0], 9);
+    endTool();
   });
 });
 
