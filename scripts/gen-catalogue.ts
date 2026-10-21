@@ -51,7 +51,7 @@ const inScope = registry.commands
   .filter((c) => (ids.includes(c.id) || prefixes.some((p) => c.id.startsWith(p))) && !exclude.includes(c.id))
   .sort((a, b) => (a.id < b.id ? -1 : 1));
 
-const READ_ONLY = new Set(["sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "model.faces", "model.edges"]);
+const READ_ONLY = new Set(["sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "engine.describe", "model.faces", "model.edges"]);
 const FILE_IO = new Set(["file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf", "parameters.import", "parameters.export"]);
 
 // History, evaluation-cutoff, camera and document-lifecycle commands never go in a batch: a batch evaluates in

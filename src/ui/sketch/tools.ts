@@ -372,7 +372,7 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       intent = `a circle of diameter ${formatLength(2 * d(0, 1))}`;
       break;
     case "sketch.arc.three_point":
-      params = { start: arg(p[0]!), end: arg(p[1]!), through: xy(p[2]!) };
+      params = { start: arg(p[0]!), end: arg(p[1]!), through: arg(p[2]!) };
       intent = "a three-point arc";
       break;
     case "sketch.arc.center_point": {

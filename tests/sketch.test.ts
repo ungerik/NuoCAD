@@ -230,6 +230,38 @@ describe("drawing", () => {
     for (const q of ["on:c1:1e308,0", "on:c1:2e6,0"]) expect(refused(ops.sketch.line({ points: ["l1.end", q] }, meta(ops, `to ${q}`)), "BadParams").what).toContain("on:<curve>:x,y");
   });
 
+  // Value: protects=upstream #2166 (ported at e94900933daf): a three-point arc whose through point names a point (an
+  // id, or a snapped midpoint) holds that point on the arc with a point-on-curve constraint the step creates, so the arc
+  // follows when a dimension moves it, drawn either way round; coordinates attach to nothing, and a through point that
+  // names nothing or lies on the chord refuses the step; fails_when=the through point is read as coordinates only (the
+  // arc stays put when the height changes); why_new=solidcraft sync to e94900933daf; seam=none.
+  it("keeps a three-point arc on a through point it names", () => {
+    for (const [through, scale] of [["l2.end", 1], ["mid:l2", 2]] as const) {
+      for (const reverse of [false, true]) {
+        const ops = new PilotCadOps(kernel, solver);
+        sketchOn(ops);
+        must(ops.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(ops, "base")));
+        must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "the base stays")));
+        must(ops.sketch.line({ points: ["origin", [0, 10 * scale]], infer: true }, meta(ops, "height")));
+        const dim = must(ops.sketch.dimension({ entities: ["l2"], value: 10 * scale }, meta(ops, "the height")));
+        const [start, end] = reverse ? ["l1.end", "l1.start"] : ["l1.start", "l1.end"];
+        const arc = must(ops.sketch.arcThreePoint({ start, end, through }, meta(ops, "the arc")));
+        const a = arc.created!.curves[0]!;
+        expect(view(ops).constraints.some((c) => arc.created!.constraints.includes(c.id) && c.kind.kind === "point_on_curve" && c.kind.curve === a)).toBe(true);
+        must(ops.amend(dim.feature, { value: 15 * scale }, meta(ops, "taller")));
+        const curve = view(ops).curves.find((c) => c.id === a)!;
+        const centre = pos(ops, curve.type === "arc" ? curve.center : "");
+        for (const q of [[-20, 0], [20, 0], [0, 15]] as const) expectClose(Math.hypot(q[0] - centre[0], q[1] - centre[1]), 125 / 6, 1e-6);
+      }
+    }
+    const o = new PilotCadOps(kernel, solver);
+    sketchOn(o);
+    must(o.sketch.line({ points: ["origin", [0, 10]] }, meta(o, "height")));
+    expect(must(o.sketch.arcThreePoint({ start: [-20, 0], end: [20, 0], through: [0, 10], connect: false }, meta(o, "free"))).created!.constraints).toEqual([]);
+    refused(o.sketch.arcThreePoint({ start: [0, -10], end: [0, 20], through: "missing.end" }, meta(o, "no such point")), "BadParams");
+    expect(refused(o.sketch.arcThreePoint({ start: [0, -10], end: [0, 20], through: "origin" }, meta(o, "on the chord")), "BadParams").what).toContain("collinear");
+  });
+
   // Value: protects=an extrude without `profiles` builds every profile of the sketch into one body, the second
   // profile's caps numbered top#2/bottom#2 in position order so each role names one face; an index past the list or a
   // {curves} pick that bounds no profile, or a second pick of one profile, fails the step with its reason; an amend of
@@ -532,6 +564,36 @@ describe("constraints and dimensions", () => {
     expect(ops.getState().revision).toBe(rev);
   });
 
+  // Value: protects=upstream #2087 (ported at e94900933daf): horizontal/vertical takes {midpoint: <line>} for either point,
+  // reusing the point a driving midpoint constraint already holds on that line (one a drawing made included) or placing
+  // one with a midpoint constraint in the same step; two picks of one midpoint and a midpoint of a circle are refused;
+  // fails_when=a second midpoint point lands beside an existing one, or the alignment holds the line's end instead;
+  // why_new=solidcraft sync to e94900933daf; seam=none.
+  it("aligns a line's midpoint, reusing a midpoint point that is already there", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [20, 4]] }, meta(ops, "a slant")));
+    must(ops.sketch.circleCenter({ center: [3, 10], radius: 2 }, meta(ops, "a disc")));
+    const v = must(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l1" }, "c1.center"], mode: "vertical" }, meta(ops, "the disc over the slant's middle")));
+    expect(v.created!.points).toHaveLength(1);
+    const mid = v.created!.points[0]!;
+    const made = view(ops).constraints.filter((c) => v.created!.constraints.includes(c.id)).map((c) => c.kind);
+    expect(made).toEqual([{ kind: "midpoint", point: mid, curve: "l1" }, { kind: "vertical_points", a: mid, b: "c1.center" }]);
+    const [s0, s1] = [pos(ops, "l1.start"), pos(ops, "l1.end")];
+    expectClose(pos(ops, mid), [(s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2], 1e-9);
+    expectClose(pos(ops, "c1.center")[0], pos(ops, mid)[0], 1e-9);
+    // The same midpoint again: the point is reused.
+    must(ops.sketch.line({ points: [[30, 0], [30, 8]] }, meta(ops, "a post")));
+    expect(must(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l1" }, "l2.end"], mode: "horizontal" }, meta(ops, "the post's top level with it"))).created!.points).toEqual([]);
+    // A midpoint a drawing made is reused too.
+    const spoke = must(ops.sketch.line({ points: ["mid:l2", [45, 2]] }, meta(ops, "a spoke from the post's middle")));
+    const hv = must(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l2" }, "l3.end"] }, meta(ops, "the spoke level")));
+    expect(hv.created!.points).toEqual([]);
+    expect(view(ops).constraints.find((c) => hv.created!.constraints.includes(c.id))!.kind).toEqual({ kind: "horizontal_points", a: spoke.created!.points[0], b: "l3.end" });
+    expect(refused(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "l1" }, { midpoint: "l1" }] }, meta(ops, "one midpoint twice")), "BadParams").what).toContain("distinct");
+    expect(refused(ops.sketch.constraintHorizontalVertical({ points: [{ midpoint: "c1" }, "l2.end"] }, meta(ops, "a circle's midpoint")), "BadParams").what).toContain("needs a line");
+  });
+
   // Value: protects=upstream auto_orientation and the angle reading: text past a slanted line's perpendiculars and
   // above it measures the horizontal distance, beside it the vertical one, between them the length; two parallel lines
   // take the distance between them; an angle value nearer the supplement of the drawn angle takes the flipped reading,
@@ -569,6 +631,33 @@ describe("constraints and dimensions", () => {
     const [u, w] = [[b[0] - s[0], b[1] - s[1]], [t[0] - s[0], t[1] - s[1]]] as const;
     expectClose((Math.acos((u[0] * w[0] + u[1] * w[1]) / (Math.hypot(...u) * Math.hypot(...w))) * 180) / Math.PI, 60, 1e-6);
     expect(refused(o.sketch.dimension({ entities: ["l1"], type: "angle", value: 400 }, meta(o, "a turn and more")), "BadParams").what).toContain("a line angle must lie between -360 and 360 degrees");
+  });
+
+  // Value: protects=upstream #2724 (ported at e94900933daf): two lines from one shared end measure the angle between
+  // them, from that end towards their other ends (two radii 120° apart read 120°, not 60°), whichever way they were
+  // drawn, and a value turns a corner's sides to it; fails_when=the acute reading of the directions comes back;
+  // why_new=solidcraft sync to e94900933daf; seam=none; no_claim=text_at sectors (not ported: the shared end decides with
+  // or without a text position).
+  it("measures the angle between two lines from their shared end", () => {
+    const angleAt = (o: readonly [number, number], p: readonly [number, number], q: readonly [number, number]) =>
+      (Math.acos(((p[0] - o[0]) * (q[0] - o[0]) + (p[1] - o[1]) * (q[1] - o[1])) / (Math.hypot(p[0] - o[0], p[1] - o[1]) * Math.hypot(q[0] - o[0], q[1] - o[1]))) * 180) / Math.PI;
+    for (const deg of [30, 60, 90, 120, 150]) {
+      const far: [number, number] = [20 * Math.cos((deg * Math.PI) / 180), 20 * Math.sin((deg * Math.PI) / 180)];
+      const shapes: [number, number][][][] = [[[[0, 0], [20, 0]], [[0, 0], far]], [[[0, 0], [20, 0]], [far, [0, 0]]], [[[20, 0], [0, 0], far]]];
+      for (const lines of shapes) {
+        const ops = new PilotCadOps(kernel, solver);
+        sketchOn(ops);
+        for (const points of lines) must(ops.sketch.line({ points, connect: false }, meta(ops, "a side")));
+        const d = must(ops.sketch.dimension({ entities: ["l1", "l2"] }, meta(ops, "the angle")));
+        const k = view(ops).constraints.find((c) => c.id === d.created!.dimensions[0])!.kind as { value: number };
+        expectClose((k.value * 180) / Math.PI, deg, 1e-9);
+      }
+      const ops = new PilotCadOps(kernel, solver);
+      sketchOn(ops);
+      must(ops.sketch.line({ points: [[20, 0], [0, 0], far], connect: false }, meta(ops, "a corner")));
+      must(ops.sketch.dimension({ entities: ["l1", "l2"], value: deg + 10 }, meta(ops, "ten degrees wider")));
+      expectClose(angleAt(pos(ops, "l1.end"), pos(ops, "l1.start"), pos(ops, "l2.end")), deg + 10, 1e-6);
+    }
   });
 });
 

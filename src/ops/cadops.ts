@@ -92,14 +92,17 @@ export interface SketchView {
 /** Params of the sketch editing commands (sketchops.ts has their rules). A point is [x, y], a point id or
  *  `<curve>.start|end|center`, "mid:<line>" or "on:<curve>:x,y". */
 export type PointRef = readonly [number, number] | string;
+/** A point sketch.constraint.horizontal_vertical aligns: a point id, or a line's midpoint (reused when a midpoint
+ *  constraint already holds a point there, else placed with one). */
+export type AlignPoint = string | { readonly midpoint: string };
 export interface SketchEditParams {
   "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; construction?: boolean; connect?: boolean; sketch?: string };
-  "sketch.arc.three_point": { start: PointRef; end: PointRef; through: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.arc.three_point": { start: PointRef; end: PointRef; through: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.point": { point: [number, number]; connect?: boolean; sketch?: string };
-  "sketch.constraint.horizontal_vertical": { line?: string; points?: [string, string]; mode?: "horizontal" | "vertical"; sketch?: string };
+  "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
   "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
   "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
   "sketch.constraint.equal": { a: string; b: string; sketch?: string };
@@ -1019,14 +1022,14 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (!(typeof r === "number" && r >= MIN_LENGTH_MM)) return badParams(id, p["radius"] !== undefined ? "/radius" : "/diameter", `a length of at least ${MIN_LENGTH_MM} mm`, r);
       return point("center") ?? flags("construction", "connect");
     }
-    case "sketch.arc.three_point": return point("start") ?? point("end") ?? (inRangeVec(p["through"], 2) ? null : badParams(id, "/through", "[x, y] in mm", p["through"])) ?? flags("construction", "connect");
+    case "sketch.arc.three_point": return point("start") ?? point("end") ?? point("through") ?? flags("construction", "connect");
     case "sketch.arc.center_point":
       if ((p["end"] === undefined) === (p["sweep"] === undefined)) return badParams(id, "/end", "an end point, or sweep: signed degrees instead", p["end"]);
       return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? flags("construction", "connect");
     case "sketch.point": return (inRangeVec(p["point"], 2) ? null : badParams(id, "/point", "[x, y] in mm", p["point"])) ?? flags("connect");
     case "sketch.constraint.horizontal_vertical":
       if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [a, b] instead", p["line"]);
-      if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length === 2 && p["points"].every((x) => typeof x === "string"))) return badParams(id, "/points", "two point ids [a, b]", p["points"]);
+      if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length === 2 && p["points"].every(isAlignPoint))) return badParams(id, "/points", "two point ids [a, b], either of them {midpoint: <line id>}", p["points"]);
       return (p["line"] !== undefined ? ref("line") : null) ?? oneOf(id, p, "mode", ["horizontal", "vertical"]);
     case "sketch.constraint.coincident":
     case "sketch.constraint.tangent":
@@ -1061,6 +1064,11 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.delete": return ids("entities");
   }
+}
+
+function isAlignPoint(v: unknown): boolean {
+  if (typeof v === "string") return true;
+  return v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { midpoint?: unknown }).midpoint === "string";
 }
 
 function inRangeVec(v: unknown, n: number): boolean {

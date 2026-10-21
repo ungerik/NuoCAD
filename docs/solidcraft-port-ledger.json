@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "pin": "e9b1a077d7e33420791791c651f2e293962a2da1",
-  "pinDate": "2026-10-20",
-  "pinVersion": "0.16.2",
+  "pin": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
+  "pinDate": "2026-10-21",
+  "pinVersion": "0.18.2",
   "upstream": "https://github.com/bherbruck/solidcraft",
   "scope": {
     "note": "Membership for D4 row generation, D10 id checks and D12 token counts. An id is in scope when it is listed in `ids` or starts with one of `prefixes`, and is not in `exclude`. `excludePrefixes` documents what is out of scope by design (plan §4); `featureKinds` names the FeatureKind variants whose semantics the guide covers (§6.9).",
@@ -41,6 +41,7 @@
       "sketch.include_3d",
       "sketch.intersect",
       "sketch.trim",
+      "sketch.trim.path",
       "sketch.extend",
       "sketch.offset",
       "sketch.mirror",
@@ -120,7 +121,8 @@
       "view.list",
       "view.navigate",
       "document.inspect",
-      "engine.commands"
+      "engine.commands",
+      "engine.describe"
     ],
     "prefixes": [
       "sketch.constraint.",
@@ -491,6 +493,16 @@
       "notes": ""
     },
     {
+      "id": "engine.describe",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:47",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
       "id": "expr.evaluate",
       "kind": "command",
       "source": "crates/engine/src/cmd/parameters.rs:49",
@@ -616,7 +628,7 @@
       "source": "crates/engine/src/cmd/inspect.rs",
       "target": "src/ops/cadops.ts#inspect.measure",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces)"
     },
@@ -786,7 +798,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:82",
       "target": "src/ops/sketchops.ts#sketch.arc.center_point",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "center, start, end (counter-clockwise) | sweep (signed degrees, a clockwise arc stored reversed with <id>.start at its start); id param not ported"
     },
@@ -805,10 +817,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:81",
       "target": "src/ops/sketchops.ts#sketch.arc.three_point",
-      "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "status": "reconciled",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
-      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported"
+      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported; e94900933daf (#2166): through takes a point reference too (an id, <curve>.end, mid:/on: snaps), and a referenced through point stays on the arc (a point-on-curve constraint the step creates); decision: adapt, ported"
     },
     {
       "id": "sketch.auto_constrain",
@@ -866,7 +878,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:65",
       "target": "src/ops/sketchops.ts#sketch.circle.center",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "center (point or ref), radius | diameter, construction, connect; id param not ported"
     },
@@ -896,7 +908,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:121",
       "target": "src/ops/sketchops.ts#sketch.constraint.coincident",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two points, a point and a curve (point on curve), or two lines (closest endpoints); sketch axes x/y as curves not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -906,7 +918,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:161",
       "target": "src/ops/sketchops.ts#sketch.constraint.collinear",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two lines (both ends of b on a's line); sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -916,7 +928,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:156",
       "target": "src/ops/sketchops.ts#sketch.constraint.concentric",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two circles/arcs (their centres coincident); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -936,7 +948,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:131",
       "target": "src/ops/sketchops.ts#sketch.constraint.equal",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two lines (equal_length) or two circles/arcs (equal radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -946,7 +958,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:146",
       "target": "src/ops/sketchops.ts#sketch.constraint.fix",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "entity | entities, fixed (default toggles; the step records the value it took, so a replay after an earlier change cannot flip it); a curve is fixed through its points (upstream flags the curve, which also holds a circle's radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -955,10 +967,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:116",
       "target": "src/ops/sketchops.ts#sketch.constraint.horizontal_vertical",
-      "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "status": "reconciled",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
-      "notes": "line | points [a, b], mode; first pick held (apply_in_order) for points; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
+      "notes": "line | points [a, b], mode; first pick held (apply_in_order) for points; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); e94900933daf (#2087): points take {midpoint: <line>}, reusing the point a driving midpoint constraint holds on that line or placing one with a midpoint constraint in the same step; decision: adapt, ported (the UI's Shift-picked midpoints: see CHANGELOG)"
     },
     {
       "id": "sketch.constraint.midpoint",
@@ -966,7 +978,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:151",
       "target": "src/ops/sketchops.ts#sketch.constraint.midpoint",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "point, line; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -976,7 +988,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:136",
       "target": "src/ops/sketchops.ts#sketch.constraint.parallel",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -986,7 +998,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:141",
       "target": "src/ops/sketchops.ts#sketch.constraint.perpendicular",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -1016,7 +1028,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:126",
       "target": "src/ops/sketchops.ts#sketch.constraint.tangent",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "two curves, at least one round; curves meeting at an end use endpoint tangency (planegcs angle_via_point at 0 or 180 degrees), others tangent_lc/la/cc/ca/aa; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
     },
@@ -1026,7 +1038,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:171",
       "target": "src/ops/sketchops.ts#sketch.construction",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "curves, value (default toggles; the step records the value it took); centerline and infinite line types not ported"
     },
@@ -1035,10 +1047,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:32",
       "target": "src/ops/cadops.ts#sketch.create",
-      "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "status": "reconciled",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
-      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20"
+      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20; e94900933daf (#3248): a custom plane's origin is documented optional and three numbers; decision: preserve, NuoCAD already refuses a non-numeric origin (and null, which upstream reads as the world origin)"
     },
     {
       "id": "sketch.delete",
@@ -1046,7 +1058,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:177",
       "target": "src/ops/sketchops.ts#sketch.delete",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "entities: curves (their own points go when unused), points (the curves on them go), constraints; links, wires, offsets not ported"
     },
@@ -1055,10 +1067,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:113",
       "target": "src/ops/sketchops.ts#sketch.dimension",
-      "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "status": "reconciled",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
-      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds reading (direct|supplement), which picks the angle read (upstream picks by the text's sector); the step records the dimension it placed, so an amend of value alone keeps its kind, reading and scale factor and changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported"
+      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds reading (direct|supplement), which picks the angle read (upstream picks by the text's sector); the step records the dimension it placed, so an amend of value alone keeps its kind, reading and scale factor and changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported; e94900933daf (#2724): two lines that share an end measure the angle between them from that end, the supplement the other reading (with or without text_at, since sector placement is not ported); decision: adapt, ported"
     },
     {
       "id": "sketch.edit",
@@ -1116,7 +1128,7 @@
       "source": "crates/engine/src/cmd/sketch.rs",
       "target": "src/ops/cadops.ts#sketch.finish",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "pilot: closes the sketch and solves it through SketchSolver; e9b1a077: unchanged; every sketch edit now solves (the finish solves again and closes)"
     },
@@ -1156,7 +1168,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:35",
       "target": "src/ops/sketchops.ts#sketch.line",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "points [x,y] | point ref | mid:<line> | on:<curve>:x,y, closed, construction, infer (H/V when exactly axis-aligned, tangent/perpendicular to the curve it starts from), connect; ids and expression-placed points ({at, ref}, \"W / 2\") not ported"
     },
@@ -1226,7 +1238,7 @@
       "source": "crates/engine/src/cmd/sketch.rs:112",
       "target": "src/ops/sketchops.ts#sketch.point",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "point [x,y], connect; expression-placed points and id not ported"
     },
@@ -1306,7 +1318,7 @@
       "source": "crates/engine/src/cmd/sketch.rs",
       "target": "src/ops/sketchops.ts#sketch.rectangle.two_point",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "four points, four lines, horizontal/vertical constraints, construction, connect (a corner landing on an existing point, the origin included, is tied to it; an implied axis constraint is dropped, upstream drop_implied_axes); corners kept in the order given (upstream normalises to bottom-left first, so side and corner names are not returned); e9b1a077: unchanged"
     },
@@ -1411,6 +1423,16 @@
       "notes": ""
     },
     {
+      "id": "sketch.trim.path",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:62",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
       "id": "solid.boundary_fill",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:18",
@@ -1486,9 +1508,9 @@
       "source": "crates/engine/src/cmd/features.rs",
       "target": "src/ops/cadops.ts#solid.extrude",
       "status": "reconciled",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
-      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported; 2026-10-21: index picks are recorded as the {curves} they named when the step lands, so a replay after an earlier amend builds the same regions"
+      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported; 2026-10-21: index picks are recorded as the {curves} they named when the step lands, so a replay after an earlier amend builds the same regions; e94900933daf: typed parameter contracts (checked only at a non-default param-check level), holes and nested STEP faces; no change to the ported subset (upstream already stores index picks by their curves, stable_profiles, as NuoCAD now records them)"
     },
     {
       "id": "solid.fillet",
@@ -1496,7 +1518,7 @@
       "source": "crates/engine/src/cmd/features.rs",
       "target": "src/ops/cadops.ts#solid.fillet",
       "status": "reconciled",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected; 2026-10-21: index picks (and rebinds by index) are recorded as the roles they named when the step lands"
     },
@@ -2006,7 +2028,7 @@
       "source": "crates/doc/src/document.rs:523",
       "target": "src/ops/replay.ts#solid.extrude",
       "status": "reconciled",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change; symmetric distance is the total (convention total_distance), 2026-10-20; profiles ProfileSel All|Indices|Curves ported 2026-10-20"
     },
@@ -2016,7 +2038,7 @@
       "source": "crates/doc/src/document.rs:523",
       "target": "src/ops/replay.ts#solid.fillet",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "pilot subset: constant radius; style/fit/corner fields not ported; e9b1a077: unchanged"
     },
@@ -2176,7 +2198,7 @@
       "source": "crates/doc/src/document.rs:523",
       "target": "src/sketch/model.ts",
       "status": "reconciled",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "points (origin fixed, free p ids, curve-owned <curve>.start|end|center), lines, circles, arcs; constraints k ids: horizontal/vertical (line or points), coincident, point_on_curve, midpoint, parallel, perpendicular, collinear, tangent, equal, concentric, fix; dimensions distance, distance_x/y, point_line_distance, length, line_angle, radius, diameter, angle (driven ones stay out of the solve and follow it); profiles of curves meeting at their ends (holes and islands; crossing curves are not split); e9b1a077: point expressions, line_circle_distance, ellipses, splines, conics, links, patterns, offsets, wires not ported"
     },
@@ -2246,7 +2268,7 @@
       "source": "tests/oracle/01-box/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged"
     },
@@ -2256,7 +2278,7 @@
       "source": "tests/oracle/02-cylinder/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; built with sketch.circle.center; passes to 1e-6"
     },
@@ -2266,7 +2288,7 @@
       "source": "tests/oracle/06-symmetric-extrude/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged; called with distance 30 since 2026-10-20 (the recipe's 15 mm on each side, doubled as upstream's recipe translator does)"
     },
@@ -2276,7 +2298,7 @@
       "source": "tests/oracle/07-fillet-all-edges/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged"
     },
@@ -2286,7 +2308,7 @@
       "source": "tests/oracle/19-l-bracket-constrained/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; six chained lines, H/V, coincident and four dimensions; passes to 1e-6"
     },
@@ -2296,7 +2318,7 @@
       "source": "tests/oracle/20-slot-constrained/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; centre-point arcs, endpoint tangency, equal, radius and a horizontal distance; passes to 1e-6"
     },
@@ -2306,7 +2328,7 @@
       "source": "tests/oracle/25-sketch-triangle/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "e9b1a077d7e33420791791c651f2e293962a2da1",
+      "lastReconciled": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; lengths and the angle at the origin (text_at sector placement not ported: the value picks the reading); passes to 1e-6"
     }

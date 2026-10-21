@@ -1,10 +1,11 @@
 // Where a sketch's constraint glyphs and dimensions go on screen, ported from ui-egui viewport.rs (constraint glyphs:
 // 15 px boxes at the curve's midpoint or the point, 0.9 × 15 px to the left of the curve, stepped 17 px along it to
 // avoid overlap, a leader when pushed more than 24 px away) and dim_view.rs (dimension lines, extension lines, 9 px
-// arrows, the text box). One layout feeds both the drawing and the hit test.
+// arrows, the text box) and crates/sketch dims.rs (an arc's radius past its ends). One layout feeds both the drawing and
+// the hit test.
 
 import type { SketchView } from "../../ops/cadops";
-import { constraintName, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { arcAngles, constraintName, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 
 type S = { x: number; y: number };
@@ -30,7 +31,7 @@ export interface DimView {
   readonly half: { readonly w: number; readonly h: number };
   readonly lines: readonly (readonly [S, S])[];
   readonly arrows: readonly (readonly [S, S, S])[];
-  /** An angle's arc. */
+  /** An angle's arc; the arc a radius or diameter continues to its arrow. */
   readonly arcs: readonly (readonly S[])[];
 }
 
@@ -226,6 +227,15 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
           const other: P2 = [ctr[0] - u[0] * r, ctr[1] - u[1] * r];
           seg(other, l > r ? at : rim), arrow(rim, other), arrow(other, rim);
         }
+        // An arrow past an arc's ends points at the arc continued round to it (upstream #3393).
+        if (cu.type === "arc") {
+          const [a0, a1] = arcAngles(m, cu);
+          for (const tip of k.kind === "radius" ? [u] : [u, [-u[0], -u[1]] as P2]) {
+            const ext = arcExtension(ctr, r, a0, a1 - a0, Math.atan2(tip[1], tip[0]), 4 * px);
+            const pts = ext?.map(project).filter((x): x is S => x !== null) ?? [];
+            if (pts.length > 1) arcs.push(pts);
+          }
+        }
         break;
       }
       case "angle":
@@ -274,6 +284,20 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
     out.push({ id: c.id, text, driven: c.driven, at: sat, half, lines, arrows, arcs });
   }
   return out;
+}
+
+/** The arc around `c` from the nearer end of the arc (`start`, counter-clockwise by `sweep`) round to angle `at` and
+ *  `over` past it; null when `at` lies on the arc (upstream dims.rs arc_extension). */
+export function arcExtension(c: P2, r: number, start: number, sweep: number, at: number, over: number): P2[] | null {
+  if (!(r > 0 && Number.isFinite(r) && Number.isFinite(sweep) && Number.isFinite(at))) return null;
+  const tau = 2 * Math.PI;
+  const ta = (((at - start) % tau) + tau) % tau;
+  if (ta <= sweep + 1e-9) return null;
+  const past = over / r;
+  const afterEnd = ta - sweep, beforeStart = tau - ta;
+  const [a0, span] = afterEnd <= beforeStart ? [start + sweep, afterEnd + past] : [at - past, beforeStart + past];
+  const n = Math.min(200, Math.max(2, Math.ceil(Math.abs(span) / 0.08)));
+  return Array.from({ length: n + 1 }, (_, i) => [c[0] + r * Math.cos(a0 + (span * i) / n), c[1] + r * Math.sin(a0 + (span * i) / n)] as P2);
 }
 
 /** The annotation under (x, y): a dimension's text box, else a glyph box. */

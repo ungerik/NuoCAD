@@ -327,17 +327,18 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.arc.three_point": {
       const a = pointArg(m, p["start"], "start"), b = pointArg(m, p["end"], "end");
-      const t = vec2(p["through"], "through");
-      const circle = circumcircle(a.pos, t, b.pos);
+      // A through point that names a point keeps it on the arc (upstream #2166).
+      const t = pointArg(m, p["through"], "through");
+      const circle = circumcircle(a.pos, t.pos, b.pos);
       if (!circle) throw new RangeError("the points are collinear");
       const o = circle.center;
       // Counter-clockwise from start to end must pass the through point; otherwise the arc runs from end to start.
       const ang = (q: Vec2) => Math.atan2(q[1] - o[1], q[0] - o[0]);
       const span = (from: number, to: number) => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-      const ccw = span(ang(a.pos), ang(t)) < span(ang(a.pos), ang(b.pos));
+      const ccw = span(ang(a.pos), ang(t.pos)) < span(ang(a.pos), ang(b.pos));
       const [s, e] = ccw ? [a, b] : [b, a];
       const arc = addArc(m, { pos: o }, s, e, !ccw);
-      return draw([arc.id]);
+      return draw([arc.id], t.ref ? [addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id }).id] : []);
     }
     case "sketch.arc.center_point": {
       const c = pointArg(m, p["center"], "center"), a = pointArg(m, p["start"], "start");
@@ -364,7 +365,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (p["points"] !== undefined) {
         const pts = p["points"];
         if (!Array.isArray(pts) || pts.length !== 2) throw new RangeError("points must be [a, b]");
-        const a = pointRef(m, pts[0], "points[0]"), b = pointRef(m, pts[1], "points[1]");
+        // Both picks are checked before either midpoint is placed.
+        const ta = alignTarget(m, pts[0], "points[0]"), tb = alignTarget(m, pts[1], "points[1]");
+        if (("midpoint" in ta && "midpoint" in tb && ta.midpoint === tb.midpoint) || ("point" in ta && "point" in tb && ta.point === tb.point)) throw new RangeError("alignment needs two distinct point references");
+        const a = materialize(m, ta), b = materialize(m, tb);
+        if (a === b) throw new RangeError("alignment needs two distinct points");
         const d = sub(pointById(m, b).pos, pointById(m, a).pos);
         const horizontal = mode ? mode === "horizontal" : Math.abs(d[0]) >= Math.abs(d[1]);
         return constrain(m, created, horizontal ? { kind: "horizontal_points", a, b } : { kind: "vertical_points", a, b }, [{ point: a }], { point: b });
@@ -675,13 +680,16 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       const lb = Math.hypot(...db);
       k = { kind: "point_line_distance", point: ca.start, curve: cb.id, value: Math.abs((db[0] * (a0[1] - b0[1]) - db[1] * (a0[0] - b0[0])) / lb) };
     } else {
+      // Two lines make two angles, θ and 180° − θ. Two lines from one shared end measure the angle between them, from
+      // that end towards their other ends (upstream #2724); other lines the acute one. The value or `reading` may ask
+      // for the other.
+      const shared = angleFromSharedEnd(ca.id, cb.id, [a0, a1], [b0, b1]);
       let ang = Math.atan2(cross, dot);
       let [ka, kb] = [ca.id, cb.id];
       if (ang < 0) (ang = -ang), ([ka, kb] = [kb, ka]);
-      // Two lines make two angles, θ and 180° − θ: the acute one unless the value asks for the other.
-      const direct: DimensionKind = { kind: "angle", a: ka, b: kb, value: ang };
-      const supplement: DimensionKind = { kind: "angle", a: kb, b: ka, value: Math.PI - ang, flip: true };
-      [k, alt] = reading === "direct" ? [direct, null] : reading === "supplement" ? [supplement, null] : ang <= Math.PI / 2 ? [direct, supplement] : [supplement, direct];
+      const direct: DimensionKind = shared?.between ?? { kind: "angle", a: ka, b: kb, value: ang };
+      const supplement: DimensionKind = shared?.supplement ?? { kind: "angle", a: kb, b: ka, value: Math.PI - ang, flip: true };
+      [k, alt] = reading === "direct" ? [direct, null] : reading === "supplement" ? [supplement, null] : shared || ang <= Math.PI / 2 ? [direct, supplement] : [supplement, direct];
     }
   } else {
     throw new RangeError("cannot dimension that combination of entities");
@@ -717,6 +725,28 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     constraint: c.id,
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
+  };
+}
+
+/** Upstream angle_from_shared_end: the angle between two lines that run from one shared end, from that end towards their
+ *  other ends, and its supplement; null when they share no end or are collinear. */
+function angleFromSharedEnd(a: string, b: string, [a0, a1]: [Vec2, Vec2], [b0, b1]: [Vec2, Vec2]): { between: DimensionKind; supplement: DimensionKind } | null {
+  const tol = 1e-9 * Math.max(dist(a0, a1), dist(b0, b1), 1);
+  // The sign that turns each line's direction into its ray away from the shared end.
+  const signs = ([[a0, b0, 1, 1], [a0, b1, 1, -1], [a1, b0, -1, 1], [a1, b1, -1, -1]] as const).find(([p, q]) => dist(p, q) <= tol);
+  if (!signs) return null;
+  const [, , sa, sb] = signs;
+  const ra = [(a1[0] - a0[0]) * sa, (a1[1] - a0[1]) * sa] as const, rb = [(b1[0] - b0[0]) * sb, (b1[1] - b0[1]) * sb] as const;
+  let ang = Math.atan2(ra[0] * rb[1] - ra[1] * rb[0], ra[0] * rb[0] + ra[1] * rb[1]);
+  let [first, second] = [[a, sa], [b, sb]] as [[string, number], [string, number]];
+  if (ang < 0) (ang = -ang), ([first, second] = [second, first]);
+  if (!(ang > 1e-9 && ang < Math.PI - 1e-9)) return null;
+  // The constraint turns the first line's direction onto the second's, negated when the two rays run against their
+  // lines' directions differently.
+  const flip = first[1] * second[1] < 0;
+  return {
+    between: { kind: "angle", a: first[0], b: second[0], value: ang, ...(flip ? { flip } : {}) },
+    supplement: { kind: "angle", a: second[0], b: first[0], value: Math.PI - ang, ...(!flip ? { flip: true } : {}) },
   };
 }
 
@@ -756,6 +786,32 @@ export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
     const r = constraintRefs(c.kind);
     return !r.points.some((q) => points.has(q)) && !r.curves.some((x) => curves.has(x));
   });
+}
+
+type AlignTarget = { point: string } | { midpoint: string };
+
+/** One of sketch.constraint.horizontal_vertical's points: a point reference, or `{midpoint: <line>}` (upstream #2087). */
+function alignTarget(m: SketchModel, v: unknown, what: string): AlignTarget {
+  if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+    const keys = Object.keys(v);
+    const line = (v as { midpoint?: unknown }).midpoint;
+    if (keys.length !== 1 || typeof line !== "string") throw new RangeError(`${what} must be a point id or {midpoint: <line id>}`);
+    if (curveById(m, line).type !== "line") throw new RangeError("a midpoint reference needs a line");
+    return { midpoint: line };
+  }
+  return { point: pointRef(m, v, what) };
+}
+
+/** The point a target names: a line's midpoint is the point a driving midpoint constraint already holds there (one a
+ *  drawing made included; coincident coordinates are not enough), else a new point with a midpoint constraint. */
+function materialize(m: SketchModel, t: AlignTarget): string {
+  if ("point" in t) return t.point;
+  const held = m.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === t.midpoint && !c.driven);
+  if (held) return (held.kind as { point: string }).point;
+  const [a, b] = lineEnds(m, curveById(m, t.midpoint));
+  const q = addPoint(m, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  addConstraint(m, { kind: "midpoint", point: q.id, curve: t.midpoint });
+  return q.id;
 }
 
 /** A point argument (upstream parg plus snap_points' string forms). */

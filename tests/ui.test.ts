@@ -18,7 +18,7 @@ import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt } from "../src/ui/sketch/geom.js";
-import { dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
+import { arcExtension, dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
@@ -171,6 +171,34 @@ describe("sketch tool logic", () => {
     const glyphs = layoutGlyphs({ ...sketch, constraints: [sketch.constraints[0]!, { id: "k4", kind: { kind: "vertical", curve: "l1" }, driven: false }] }, project);
     expect(glyphs).toHaveLength(2);
     expect(Math.hypot(glyphs[0]!.x - glyphs[1]!.x, glyphs[0]!.y - glyphs[1]!.y)).toBeGreaterThan(15);
+  });
+
+  // Value: protects=upstream #3393 (dims.rs, ported at e94900933daf): a radius or diameter whose arrow lies past an arc's
+  // ends gets the arc continued from the nearer end round to the arrow and 4 px past it; on the arc, or on a circle,
+  // nothing is added; fails_when=the arrow points at empty space, or the extension starts at the farther end;
+  // why_new=solidcraft sync to e94900933daf; seam=none.
+  it("continues an arc to a radius arrow past its ends", () => {
+    const quarter: SketchView = {
+      ...sketch,
+      points: [{ id: "origin", pos: [0, 0], fixed: true }, { id: "a1.start", pos: [10, 0], fixed: false }, { id: "a1.end", pos: [0, 10], fixed: false }],
+      curves: [{ id: "a1", type: "arc", center: "origin", start: "a1.start", end: "a1.end", reversed: false, construction: false }],
+      constraints: [{ id: "k1", kind: { kind: "radius", curve: "a1", value: 10 }, driven: false, textAt: [-20 * Math.SQRT1_2, 20 * Math.SQRT1_2] }],
+      profiles: [],
+    };
+    const id = (p: readonly [number, number]) => ({ x: p[0], y: p[1] });
+    const past = layoutDimensions(quarter, id, 0.1)[0]!.arcs;
+    expect(past).toHaveLength(1);
+    expect(past[0]![0]!.x).toBeCloseTo(0, 9);
+    expect(past[0]![0]!.y).toBeCloseTo(10, 9);
+    const last = past[0]!.at(-1)!;
+    expect(Math.atan2(last.y, last.x)).toBeCloseTo(0.75 * Math.PI + 0.4 / 10, 9);
+    // Before the start, from the arrow to the start; on the arc, nothing; a diameter extends towards both arrows.
+    const toStart = arcExtension([0, 0], 10, 0, Math.PI / 2, -Math.PI / 4, 0.4)!.at(-1)!;
+    expect(toStart[0]).toBeCloseTo(10, 9);
+    expect(toStart[1]).toBeCloseTo(0, 9);
+    expect(arcExtension([0, 0], 10, 0, Math.PI / 2, Math.PI / 4, 0.4)).toBeNull();
+    const dia = { ...quarter, constraints: [{ ...quarter.constraints[0]!, kind: { kind: "diameter" as const, curve: "a1", value: 20 } }] };
+    expect(layoutDimensions(dia, id, 0.1)[0]!.arcs).toHaveLength(2);
   });
 
   // Value: protects=tools.rs constraint_preselection: a complete selection applies at once in the command's shape;

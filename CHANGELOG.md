@@ -4,6 +4,45 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to e9490093 (2026-10-21)
+
+**solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (2026-10-21, Cargo version 0.18.2), the new ledger
+pin, 157 commits past `e9b1a077`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision
+is in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`):
+
+- `sketch.arc.three_point` (#2166): `through` takes a point reference too (an id, `<curve>.end`, the `mid:`/`on:`
+  snaps), and a referenced through point stays on the arc through a point-on-curve constraint the step creates. The
+  3-Point Arc tool sends its snapped third click, as upstream's.
+- `sketch.constraint.horizontal_vertical` (#2087): `points` take `{midpoint: <line>}`, which reuses the point a driving
+  midpoint constraint already holds on that line (one a drawing made included) or places one with a midpoint
+  constraint in the same step.
+- `sketch.dimension` (#2724): two lines that share an end measure the angle between them from that end (two radii
+  120° apart read 120°, not 60°); the supplement stays the other reading. NuoCAD applies it with or without `text_at`,
+  since upstream's text-sector placement is not ported.
+- Dimension display (`crates/sketch/src/dims.rs`, #3393): a radius or diameter whose arrow lies past an arc's ends gets
+  the arc continued from the nearer end round to the arrow and 4 px past it.
+
+Preserved: `sketch.create`'s custom plane `origin` is now documented as optional and three numbers (#3248); NuoCAD
+already refuses a non-numeric one (and `null`, which upstream reads as the world origin). Re-read and unchanged: the
+other sketch commands (upstream's changes there are to symmetry, drags and solver analysis levels, none ported),
+`solid.extrude` and `solid.fillet` (typed parameter contracts, checked only at a non-default level; holes and nested
+STEP faces), `inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (renames no longer rebuild; no
+field changes) and the seven oracle fixtures (unchanged). Upstream already stores an extrude's index picks by their
+curves (`stable_profiles`), as NuoCAD's recorded decisions now do.
+
+Catalogue: 401 → 404 commands. `sketch.trim.path` (Trim Along Path) and `engine.describe` (Describe Command, read-only,
+the sibling of `engine.commands`) join the scope as `not_started` rows (169 in-scope ids); `joint.inspect` is out of
+scope (`joint.`). No feature kind changed fields; no oracle case changed.
+
+UI: the 76 upstream commits under the watched UI paths were triaged; the ports are in the next entry, and the shell
+redesign (#2016) with its icon and palette refresh waits for an owner decision (`TODOS.md`).
+
+Upstream build: `rust-version` stays 1.95; new crates `schemars` 1.2 (with `schemars_derive`), `serde_path_to_error`
+0.1, `dyn-clone`, `ref-cast` and `serde_derive_internals` (all MIT or MIT/Apache-2.0; three are proc-macros that run at
+build time); `crates/ui-egui/build.rs` reads one more palette entry (`constraint` in the red-green variant).
+
 ## Unreleased: the sketch tools (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin). Ported from `crates/engine/src/cmd/sketch.rs`

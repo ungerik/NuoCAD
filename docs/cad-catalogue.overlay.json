@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "e9b1a077d7e33420791791c651f2e293962a2da1",
+  "pin": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -375,6 +375,20 @@
       "canonicalId": "engine.commands",
       "toolName": "engine_commands",
       "method": "ops.engine.commands",
+      "namespace": "engine",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "engine.describe": {
+      "canonicalId": "engine.describe",
+      "toolName": "engine_describe",
+      "method": "ops.engine.describe",
       "namespace": "engine",
       "effects": "read-only",
       "batchable": false,
@@ -2036,6 +2050,20 @@
       "canonicalId": "sketch.trim",
       "toolName": "sketch_trim",
       "method": "ops.sketch.trim",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.trim.path": {
+      "canonicalId": "sketch.trim.path",
+      "toolName": "sketch_trim_path",
+      "method": "ops.sketch.trimPath",
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
