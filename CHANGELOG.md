@@ -4,6 +4,39 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to f79cbc21 (2026-10-22)
+
+**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (2026-10-22, Cargo version 0.19.0), the new ledger
+pin, 51 commits past `e9490093`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision is
+in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`):
+
+- `sketch.circle.center` (#3099): `through` takes a point reference (an id, `<curve>.end`, the `mid:`/`on:` snaps) and
+  keeps that point on the circle through a point-on-curve constraint the step creates, so the radius follows it;
+  coordinates attach nothing.
+- `sketch.constraint.midpoint` (#3836): `a` and `b` in pick order take a point and a line either way round, or two
+  lines whose midpoints meet: one point sits at the middle of both, reusing a midpoint either line already holds, and
+  the same pair again is refused. The first pick stays and the second moves. NuoCAD refuses `point`/`line` given with
+  `a`/`b`, where upstream ignores them.
+
+Preserved: `sketch.dimension`'s value may be `name = expression` upstream (#2916), which defines a user parameter;
+parameters and expressions are not ported, so a string value stays refused. Re-read and unchanged: the other sketch
+commands (#3836 also moves a midpoint helper that horizontal/vertical shares, with the same behaviour), `solid.extrude`
+(a cut from a component with no body of its own takes every body, #3085; cut is not ported), `solid.fillet`,
+`inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (no field changes; `Feature` gains
+`kernel_piece_order` for split-face numbering, #3902, and the ported subset splits no face) and the seven oracle
+fixtures (unchanged).
+
+Catalogue: 404 → 407 commands. `view.normal_to` (Normal to Selection) joins the scope as a `not_started` row (170
+in-scope ids). `view.layout` and `view.history_layout` are display layout, like `view.graphics_preset`, and stay out of
+scope. `view.navigate` (in scope, not started) gains `free_orbit`. `solid.align`, the `Align` feature and `MeshData`
+changed outside the scope. No oracle case changed.
+
+UI: the ports from the 34 upstream commits under the watched UI paths are in the next entry.
+
+Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
+
 ## Unreleased: UI changes ported from e9490093 (2026-10-21)
 
 **solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (the pin). Of the 76 upstream commits under the watched

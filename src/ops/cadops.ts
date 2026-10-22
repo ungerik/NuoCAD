@@ -98,7 +98,7 @@ export type AlignPoint = string | { readonly midpoint: string };
 export interface SketchEditParams {
   "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
-  "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; through?: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.three_point": { start: PointRef; end: PointRef; through: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.point": { point: [number, number]; connect?: boolean; sketch?: string };
@@ -110,7 +110,7 @@ export interface SketchEditParams {
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
   "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
-  "sketch.constraint.midpoint": { point: string; line: string; sketch?: string };
+  "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.rectangle.two_point" | "sketch.circle.center" | "sketch.arc.center_point"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
@@ -1079,7 +1079,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const r = p["radius"] ?? p["diameter"];
       if (p["radius"] !== undefined && p["diameter"] !== undefined) return badParams(id, "/diameter", "absent when radius is given", p["diameter"]);
       if (!(typeof r === "number" && r >= MIN_LENGTH_MM)) return badParams(id, p["radius"] !== undefined ? "/radius" : "/diameter", `a length of at least ${MIN_LENGTH_MM} mm`, r);
-      return point("center") ?? flags("construction", "connect");
+      return point("center") ?? (p["through"] !== undefined ? point("through") : null) ?? flags("construction", "connect");
     }
     case "sketch.arc.three_point": return point("start") ?? point("end") ?? point("through") ?? flags("construction", "connect");
     case "sketch.arc.center_point":
@@ -1097,7 +1097,10 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear": return ref("a") ?? ref("b");
-    case "sketch.constraint.midpoint": return ref("point") ?? ref("line");
+    case "sketch.constraint.midpoint":
+      if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
+      if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);
+      return ref("a") ?? ref("b");
     case "sketch.constraint.fix":
       if (p["entity"] === undefined && p["entities"] === undefined) return badParams(id, "/entity", "a point or curve id (or entities: [ids])", undefined);
       return (p["entity"] !== undefined ? ref("entity") : null) ?? (p["entities"] !== undefined ? ids("entities") : null) ?? flag("fixed");

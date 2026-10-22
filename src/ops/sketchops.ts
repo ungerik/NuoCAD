@@ -69,7 +69,7 @@ export interface SketchEdit {
 export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.two_point": ["p0", "p1", "construction", "connect", "sketch"],
   "sketch.line": ["points", "closed", "construction", "infer", "connect", "sketch"],
-  "sketch.circle.center": ["center", "radius", "diameter", "construction", "connect", "sketch"],
+  "sketch.circle.center": ["center", "radius", "diameter", "through", "construction", "connect", "sketch"],
   "sketch.arc.three_point": ["start", "end", "through", "construction", "connect", "sketch"],
   "sketch.arc.center_point": ["center", "start", "end", "sweep", "construction", "connect", "sketch"],
   "sketch.point": ["point", "connect", "sketch"],
@@ -81,7 +81,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.perpendicular": ["a", "b", "sketch"],
   "sketch.constraint.concentric": ["a", "b", "sketch"],
   "sketch.constraint.collinear": ["a", "b", "sketch"],
-  "sketch.constraint.midpoint": ["point", "line", "sketch"],
+  "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
@@ -381,6 +381,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.circle.center": {
       const r = radiusArg(p);
       const c = addCircle(m, pointArg(m, p["center"], "center"), r);
+      // A through point that names a point stays on the circle (upstream #3099): with a placed centre it sets the radius.
+      if (p["through"] !== undefined) {
+        const t = pointArg(m, p["through"], "through");
+        if (t.ref) addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: c.id });
+      }
       return draw([c.id]);
     }
     case "sketch.arc.three_point": {
@@ -477,8 +482,31 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
     }
     case "sketch.constraint.midpoint": {
-      const point = pointRef(m, p["point"], "point"), line = curveRef(m, p["line"], "line");
-      return constrain(m, created, { kind: "midpoint", point, curve: line }, [{ point }], { curve: line });
+      if (p["a"] === undefined && p["b"] === undefined) {
+        const point = pointRef(m, p["point"], "point"), line = curveRef(m, p["line"], "line");
+        return constrain(m, created, { kind: "midpoint", point, curve: line }, [{ point }], { curve: line });
+      }
+      // `a` and `b` in pick order (upstream #3836): a point and a line either way round, or two lines whose midpoints
+      // meet. The first stays and the second moves.
+      const ent = (k: "a" | "b"): Ent => {
+        const r = str(p[k], k);
+        const q = resolvePoint(m, r);
+        if (q) return { point: q };
+        if (!m.curves.some((c) => c.id === r)) throw new RangeError(`unknown sketch point or curve ${r}`);
+        return { curve: r };
+      };
+      const a = ent("a"), b = ent("b");
+      const line = (e: Ent): string | null => ("curve" in e && curveById(m, e.curve).type === "line" ? e.curve : null);
+      const la = line(a), lb = line(b);
+      if ("point" in a && lb) return constrain(m, created, { kind: "midpoint", point: a.point, curve: lb }, [a], b);
+      if ("point" in b && la) return constrain(m, created, { kind: "midpoint", point: b.point, curve: la }, [a], b);
+      if (!la || !lb) throw new RangeError("MidPoint needs a point and a line, or two lines");
+      if (la === lb) throw new RangeError("pick two different lines");
+      // One point sits at the middle of both, reusing a midpoint either line already holds.
+      const qa = heldMidpoint(m, la), qb = heldMidpoint(m, lb);
+      const [q, l] = qa ? [qa, lb] : qb ? [qb, la] : [materialize(m, { midpoint: la }), lb];
+      if (m.constraints.some((c) => c.kind.kind === "midpoint" && c.kind.point === q && c.kind.curve === l && !c.driven)) throw new RangeError("these lines already share their midpoint");
+      return constrain(m, created, { kind: "midpoint", point: q, curve: l }, [a], b);
     }
     case "sketch.constraint.fix": {
       const pts = fixTargets(m, p);
@@ -867,12 +895,18 @@ function alignTarget(m: SketchModel, v: unknown, what: string): AlignTarget {
  *  drawing made included; coincident coordinates are not enough), else a new point with a midpoint constraint. */
 function materialize(m: SketchModel, t: AlignTarget): string {
   if ("point" in t) return t.point;
-  const held = m.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === t.midpoint && !c.driven);
-  if (held) return (held.kind as { point: string }).point;
+  const held = heldMidpoint(m, t.midpoint);
+  if (held) return held;
   const [a, b] = lineEnds(m, curveById(m, t.midpoint));
   const q = addPoint(m, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
   addConstraint(m, { kind: "midpoint", point: q.id, curve: t.midpoint });
   return q.id;
+}
+
+/** The point a driving midpoint constraint holds at the middle of `line` (one a drawing made included). */
+function heldMidpoint(m: SketchModel, line: string): string | null {
+  const held = m.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === line && !c.driven);
+  return held ? (held.kind as { point: string }).point : null;
 }
 
 /** A point argument (upstream parg plus snap_points' string forms). */

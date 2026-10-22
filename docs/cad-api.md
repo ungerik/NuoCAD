@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 404 commands at the pin)
-filtered by the ledger's `scope` block (169 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 407 commands at the pin)
+filtered by the ledger's `scope` block (170 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -132,13 +132,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-21 with `--dry-run`
-(no API key was available in the implementation session): 175 tools (169 catalogue + 6 non-catalogue),
-7 authored params schemas, 162 of 169 fell back to a draft from the params doc (113 params were opaque
-and carry only a description; every draft validates as JSON Schema), 134,002 bytes of serialised tool definitions. The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-22 with `--dry-run`
+(no API key was available in the implementation session): 176 tools (170 catalogue + 6 non-catalogue),
+7 authored params schemas, 163 of 170 fell back to a draft from the params doc (116 params were opaque
+and carry only a description; every draft validates as JSON Schema), 135,094 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 134 KB of
+paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 135 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -231,7 +231,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (162 of 169; the sketch vocabulary
+Draft until their units are ported: every `paramsSchema: null` entry (163 of 170; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the

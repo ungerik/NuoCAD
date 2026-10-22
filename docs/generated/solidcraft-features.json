@@ -796,7 +796,7 @@
         {
           "name": "placements",
           "type": "Vec<Vec<u64>>",
-          "doc": "Where each of `bodies` is mirrored from: the occurrence path of the placement it was picked at. The body is mirrored where that placement shows it, as the feature's own component sees it. Empty in older designs, which mirror the bodies' own geometry.",
+          "doc": "Where each of `bodies` is mirrored from: the occurrence path of the placement it was picked at. The body is mirrored where that placement shows it, in the plane of the feature's own component, and its copy joins the body's component (or, when that is placed more than once, the innermost component around it placed once). Empty in older designs, which mirror the bodies' own geometry.",
           "attrs": [
             {
               "name": "serde",
@@ -1946,6 +1946,30 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "from_plane",
+          "type": "Option<PlaneRef>",
+          "doc": "A plane the bodies move with (an origin or construction plane): its origin and normal are the `from` point and normal, worked out again whenever the plane moves.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "to_plane",
+          "type": "Option<PlaneRef>",
+          "doc": "A plane the bodies move onto: after turning to meet it (when `from` has a normal) the `from` point is brought onto the plane along its normal, so the plane may move and the bodies follow. Replaces `to`.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -4809,7 +4833,7 @@
     },
     "BlendSide": {
       "kind": "struct",
-      "line": 1751,
+      "line": 1762,
       "doc": "One end of a blend: a body and the points that pick the edges of its boundary chain. With two picks on the same edge the chain is that one edge; more pick a chain that runs on from pick to pick (the order of the picks does not matter).",
       "attrs": [
         {
@@ -4836,7 +4860,7 @@
     },
     "CoilSection": {
       "kind": "enum",
-      "line": 1939,
+      "line": 1952,
       "doc": "Coil cross-sections.",
       "attrs": [
         {
@@ -4915,7 +4939,7 @@
     },
     "EdgeContinuity": {
       "kind": "struct",
-      "line": 1789,
+      "line": 1800,
       "doc": "One edge of a patch's loop (a point on it) and how the patch meets the face beside it.",
       "attrs": [
         {
@@ -4998,7 +5022,7 @@
     },
     "ExtendMode": {
       "kind": "enum",
-      "line": 1624,
+      "line": 1635,
       "doc": "How Extend continues a surface past its edges.",
       "attrs": [
         {
@@ -5041,7 +5065,7 @@
     },
     "ExtendTo": {
       "kind": "enum",
-      "line": 1643,
+      "line": 1654,
       "doc": "What Extend extends up to instead of a distance.",
       "attrs": [
         {
@@ -5280,7 +5304,7 @@
     },
     "FaceAt": {
       "kind": "struct",
-      "line": 1742,
+      "line": 1753,
       "doc": "A face picked by a point on it, on a named body.",
       "attrs": [
         {
@@ -5307,7 +5331,7 @@
     },
     "FilletCorner": {
       "kind": "enum",
-      "line": 1607,
+      "line": 1618,
       "doc": "What fills the corner where three blended edges meet.",
       "attrs": [
         {
@@ -5343,7 +5367,7 @@
     },
     "FilletFit": {
       "kind": "enum",
-      "line": 1692,
+      "line": 1703,
       "doc": "A fillet radius too large for the geometry around its edges: refused (`Exact`, the default), reduced to the largest that works for all of them (`Reduce`), or tapered along each edge it doesn't fit to the room there, down to zero where a face closes to a point (`Taper`); a warning says what was done.",
       "attrs": [
         {
@@ -5386,7 +5410,7 @@
     },
     "FilletStyle": {
       "kind": "enum",
-      "line": 1655,
+      "line": 1666,
       "doc": "How a fillet's size is given.",
       "attrs": [
         {
@@ -5562,7 +5586,7 @@
     },
     "HoleKind": {
       "kind": "enum",
-      "line": 1957,
+      "line": 1970,
       "doc": "Hole shapes.",
       "attrs": [
         {
@@ -5675,7 +5699,7 @@
     },
     "LoftSection": {
       "kind": "struct",
-      "line": 1893,
+      "line": 1906,
       "doc": "One loft section: profiles of a sketch.",
       "attrs": [
         {
@@ -5719,8 +5743,8 @@
     },
     "MeshData": {
       "kind": "struct",
-      "line": 1848,
-      "doc": "Triangles of one imported mesh body (millimetres).",
+      "line": 1861,
+      "doc": "Triangles of one imported mesh body (millimetres). The arrays are shared by clones: every edit keeps the design as it was for undo, and a scanned part's triangles (hundreds of megabytes) are not copied for that.",
       "attrs": [
         {
           "name": "derive",
@@ -5737,14 +5761,14 @@
         },
         {
           "name": "positions",
-          "type": "Vec<f64>",
+          "type": "std::sync::Arc<[f64]>",
           "doc": "x, y, z per vertex.",
           "attrs": [],
           "serdeDefault": null
         },
         {
           "name": "triangles",
-          "type": "Vec<u32>",
+          "type": "std::sync::Arc<[u32]>",
           "doc": "Three vertex indices per triangle.",
           "attrs": [],
           "serdeDefault": null
@@ -5765,7 +5789,7 @@
     },
     "NetworkCurve": {
       "kind": "struct",
-      "line": 1762,
+      "line": 1773,
       "doc": "One curve of a boundary surface's network ([`FeatureKind::SurfaceNetwork`]): a chain of a sketch's `curves` (planar or 3D, meeting end to end), a chain of `body`'s edges picked by points on them (`edges`), or a side collapsed to the point `point` (the apex of a three-sided patch). A chain of a surface's open edges may carry `continuity` with the face beside it (G0, the default, G1 or G2).",
       "attrs": [
         {
@@ -5900,7 +5924,7 @@
     },
     "PatchContinuity": {
       "kind": "struct",
-      "line": 1780,
+      "line": 1791,
       "doc": "How a patch on a loop of edges meets the faces beside the loop: every edge with `all`, but the edges picked in `edges` with their own.",
       "attrs": [
         {
@@ -5937,7 +5961,7 @@
     },
     "PatternKind": {
       "kind": "enum",
-      "line": 1982,
+      "line": 1995,
       "doc": "Pattern layouts.",
       "attrs": [
         {
@@ -6603,7 +6627,7 @@
     },
     "PointExpr": {
       "kind": "type",
-      "line": 2051,
+      "line": 2064,
       "doc": "A point whose coordinates are length expressions (`[\"basin_width / 2\", \"10 mm\", \"0\"]`), so it follows parameter changes. Primitives are placed by one.",
       "attrs": [],
       "target": "[Expr; 3]"
@@ -6867,7 +6891,7 @@
     },
     "SheetSection": {
       "kind": "struct",
-      "line": 1905,
+      "line": 1918,
       "doc": "A section of a surface loft: one chain from a sketch (one profile's boundary, or curves meeting end to end).",
       "attrs": [
         {
@@ -6939,7 +6963,7 @@
     },
     "SketchPoints": {
       "kind": "struct",
-      "line": 1860,
+      "line": 1873,
       "doc": "Points of a sketch, by id.",
       "attrs": [
         {
@@ -7178,7 +7202,7 @@
     },
     "TrimCurves": {
       "kind": "struct",
-      "line": 1732,
+      "line": 1743,
       "doc": "Sketch curves a trim cuts with: chains of the curves `curves` (every curve of the sketch that is not construction geometry when empty) swept along `direction` (the sketch's normal when none) onto the surface.",
       "attrs": [
         {
@@ -7273,5 +7297,5 @@
     "Vec2",
     "Vec3"
   ],
-  "sha": "e94900933dafd63e2b32594afbdc879ecd64d2f7"
+  "sha": "f79cbc216cf93c9af2dcadda1482eb4adceba42a"
 }

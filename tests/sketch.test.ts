@@ -262,6 +262,36 @@ describe("drawing", () => {
     expect(refused(o.sketch.arcThreePoint({ start: [0, -10], end: [0, 20], through: "origin" }, meta(o, "on the chord")), "BadParams").what).toContain("collinear");
   });
 
+  // Value: protects=upstream #3099 (ported at f79cbc216cf9): a centre circle whose `through` names a point (an id, or a
+  // snapped midpoint) holds that point on the circle with a point-on-curve constraint the step creates, so the radius
+  // follows when a dimension moves the point; through coordinates attach to nothing, and a through point that names
+  // nothing refuses the step; fails_when=`through` is ignored (the radius stays 10 when the line grows to 30);
+  // why_new=solidcraft sync to f79cbc216cf9; seam=none.
+  it("keeps a centre circle on a through point it names", () => {
+    for (const through of ["l1.end", "mid:l2"]) {
+      const ops = new PilotCadOps(kernel, solver);
+      sketchOn(ops);
+      must(ops.sketch.line({ points: [[-10, 0], [10, 0]] }, meta(ops, "a diameter")));
+      must(ops.sketch.line({ points: ["l1.end", [10, 20]] }, meta(ops, "a post on its end")));
+      const len = must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta(ops, "20 long")));
+      const c = must(ops.sketch.circleCenter({ center: "mid:l1", radius: 10, through }, meta(ops, "a circle through its end")));
+      const id = c.created!.curves[0]!;
+      const on = view(ops).constraints.filter((k) => c.created!.constraints.includes(k.id) && k.kind.kind === "point_on_curve");
+      expect(on.map((k) => k.kind)).toMatchObject([{ curve: id }]);
+      must(ops.amend(len.feature, { value: 30 }, meta(ops, "30 long")));
+      const r = (view(ops).curves.find((k) => k.id === id) as { r: number }).r;
+      // Through l1.end the circle grows with the line; through the post's middle it reaches that point.
+      const q = pos(ops, through === "l1.end" ? "l1.end" : (on[0]!.kind as { point: string }).point), o = pos(ops, "l1.start");
+      expectClose(r, Math.hypot(q[0] - (o[0] + pos(ops, "l1.end")[0]) / 2, q[1] - (o[1] + pos(ops, "l1.end")[1]) / 2), 1e-6);
+      if (through === "l1.end") expectClose(r, 15, 1e-6);
+    }
+    const o = new PilotCadOps(kernel, solver);
+    sketchOn(o);
+    expect(must(o.sketch.circleCenter({ center: [0, 0], radius: 5, through: [5, 0], connect: false }, meta(o, "through coordinates"))).created!.constraints).toEqual([]);
+    refused(o.sketch.circleCenter({ center: [0, 0], radius: 5, through: "missing.end" }, meta(o, "no such point")), "BadParams");
+    expect(refused(o.sketch.circleCenter({ center: [0, 0], radius: 5, through: 3 as unknown as string }, meta(o, "a number")), "BadParams").context["pointer"]).toBe("/through");
+  });
+
   // Value: protects=an extrude without `profiles` builds every profile of the sketch into one body, the second
   // profile's caps numbered top#2/bottom#2 in position order so each role names one face; an index past the list or a
   // {curves} pick that bounds no profile, or a second pick of one profile, fails the step with its reason; an amend of
@@ -602,6 +632,59 @@ describe("constraints and dimensions", () => {
       const no = refused(ops.sketch.constraintHorizontalVertical({ points: [bad as unknown as { midpoint: string }, "l2.end"] }, meta(ops, "a malformed midpoint pick")), "BadParams");
       expect(no.context["pointer"]).toBe("/points");
     }
+    expect(ops.getState().revision).toBe(rev);
+  });
+
+  // Value: protects=upstream #3836 (ported at f79cbc216cf9): MidPoint takes `a` and `b` in pick order: a point and a line
+  // either way round (the first stays, the second moves), or two lines whose midpoints meet, through one point at the
+  // middle of both that reuses a midpoint either line already holds; the same pair again, one line twice, a circle, an
+  // unknown id and a mix of point/line with a/b are refused with nothing appended; fails_when=the pick order is ignored
+  // (the first line moves), a second midpoint point lands beside a held one, or two lines are refused as before;
+  // why_new=solidcraft sync to f79cbc216cf9; seam=none; no_claim=the second line's length (the solve may change it).
+  it("centres a line on another's midpoint and takes a point and a line in pick order", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]], connect: false }, meta(ops, "a base")));
+    must(ops.sketch.line({ points: [[5, 10], [35, 14]], connect: false }, meta(ops, "a slant above")));
+    const ends = (l: string) => [...pos(ops, `${l}.start`), ...pos(ops, `${l}.end`)];
+    const middle = (l: string) => {
+      const [x0, y0, x1, y1] = ends(l) as [number, number, number, number];
+      return [(x0 + x1) / 2, (y0 + y1) / 2];
+    };
+    const base = ends("l1");
+    const two = must(ops.sketch.constraintMidpoint({ a: "l1", b: "l2" }, meta(ops, "the slant centred on the base")));
+    expect(two.created!.points).toHaveLength(1);
+    const q = two.created!.points[0]!;
+    expect(view(ops).constraints.filter((c) => two.created!.constraints.includes(c.id)).map((c) => c.kind)).toEqual([
+      { kind: "midpoint", point: q, curve: "l1" },
+      { kind: "midpoint", point: q, curve: "l2" },
+    ]);
+    expectClose(ends("l1"), base, 1e-9); // the first pick stays
+    expectClose(middle("l2"), [10, 0], 1e-6);
+    // A third line, picked first, joins through the point the base already holds: nothing new is placed, the third line
+    // stays and the base moves (taking the slant centred on it along).
+    must(ops.sketch.line({ points: [[50, 5], [60, 25]], connect: false }, meta(ops, "a third line")));
+    const third = must(ops.sketch.constraintMidpoint({ a: "l3", b: "l1" }, meta(ops, "the base centred on the third")));
+    expect(third.created!.points).toEqual([]);
+    expect(view(ops).constraints.find((c) => third.created!.constraints.includes(c.id))!.kind).toEqual({ kind: "midpoint", point: q, curve: "l3" });
+    expectClose(ends("l3"), [50, 5, 60, 25], 1e-9);
+    for (const l of ["l1", "l2"]) expectClose(middle(l), [55, 15], 1e-6);
+    // A point and a line, the line first: the point moves to the line's middle.
+    must(ops.sketch.point({ point: [40, 40] }, meta(ops, "a loose point")));
+    must(ops.sketch.line({ points: [[70, 0], [90, 0]], connect: false }, meta(ops, "a rail")));
+    const rail = ends("l4");
+    const pl = must(ops.sketch.constraintMidpoint({ a: "l4", b: "p1" }, meta(ops, "the point to the rail's middle")));
+    expect(view(ops).constraints.find((c) => c.id === pl.created!.constraints[0])!.kind).toEqual({ kind: "midpoint", point: "p1", curve: "l4" });
+    expectClose(ends("l4"), rail, 1e-9);
+    expectClose(pos(ops, "p1"), [80, 0], 1e-6);
+    must(ops.sketch.circleCenter({ center: [0, 50], radius: 3 }, meta(ops, "a disc")));
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.constraintMidpoint({ a: "l2", b: "l1" }, meta(ops, "the pair again")), "BadParams").what).toContain("already share their midpoint");
+    expect(refused(ops.sketch.constraintMidpoint({ a: "l1", b: "l1" }, meta(ops, "one line twice")), "BadParams").what).toContain("two different lines");
+    expect(refused(ops.sketch.constraintMidpoint({ a: "c1", b: "l1" }, meta(ops, "a circle")), "BadParams").what).toContain("a point and a line, or two lines");
+    expect(refused(ops.sketch.constraintMidpoint({ a: "p9", b: "l1" }, meta(ops, "nothing")), "BadParams").what).toContain("unknown sketch point or curve p9");
+    const mixed = refused(ops.sketch.constraintMidpoint({ point: "p1", line: "l1", a: "l1", b: "l2" } as unknown as { a: string; b: string }, meta(ops, "both forms")), "BadParams");
+    expect(mixed.context["pointer"]).toBe("/a");
     expect(ops.getState().revision).toBe(rev);
   });
 

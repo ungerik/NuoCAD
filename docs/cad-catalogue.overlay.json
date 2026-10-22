@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "e94900933dafd63e2b32594afbdc879ecd64d2f7",
+  "pin": "f79cbc216cf93c9af2dcadda1482eb4adceba42a",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -2977,6 +2977,20 @@
       "canonicalId": "view.navigate",
       "toolName": "view_navigate",
       "method": "ops.view.navigate",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.normal_to": {
+      "canonicalId": "view.normal_to",
+      "toolName": "view_normal_to",
+      "method": "ops.view.normalTo",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,
