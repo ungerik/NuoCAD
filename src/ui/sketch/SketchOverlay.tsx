@@ -20,7 +20,6 @@ import { pickSketch, standalonePoints } from "./geom";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
-/** The dimension whose value is being edited inline. */
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
 export const useDimEdit = create<{ id: string | null; text: string; opened?: string }>()(() => ({ id: null, text: "" }));
 
@@ -79,13 +78,18 @@ export function startDimensionEdit(id: string): void {
 
 export async function applyDimensionEdit(): Promise<void> {
   const { id, text, opened } = useDimEdit.getState();
+  // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
+  if (id && text === opened) return useDimEdit.setState({ id: null });
+  // An edit in flight lands first: this amend reads the step's params from the snapshot it leaves. If the editor moved
+  // on meanwhile (closed, another dimension, other text), that press is spent.
+  if (useStore.getState().busy) {
+    await useStore.getState().settled();
+    const now = useDimEdit.getState();
+    if (now.id !== id || now.text !== text) return;
+  }
   const sk = activeSketch();
   const c = sk?.constraints.find((x) => x.id === id);
   if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
-  // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
-  if (text === opened) return useDimEdit.setState({ id: null });
-  // An edit in flight first: this amend reads the step's params from the snapshot it lands.
-  if (useStore.getState().busy) return;
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();

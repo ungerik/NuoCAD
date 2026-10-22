@@ -1183,14 +1183,15 @@ The rules that follow:
   values must solve; its roles keep the order they were typed in), while a reference (a dimension
   placed or gone driven, a typed value the sketch already determined) has no value to change and
   its amend is refused (a dimension step's lands when the same amend sets `driven: false`). Keys
-  an amend sends back unchanged change nothing, and an amend may not remove the value a fix or a
+  an amend sends back unchanged, or with their default value, change nothing, and an amend may not remove the value a fix or a
   construction switch took. An extrude keeps its record unless the amend changes its picks or its
   sketch; a fillet's picks it already had keep the edges they recorded (or the edge a rebind
   answering them names), they are checked as such, and only new index picks are read as the
   document stands. The edit dialogs show what the picks mean (`picks` on the folded steps): the
   fillet dialog sends its picks back as they are, the extrude dialog sends the recorded regions as
   `{curves}` picks; OK commits only once the preview of the current fields on the current design
-  has answered without an error.
+  has answered without an error (pressed earlier, it waits visibly), and a preview whose current
+  fields fail shows nothing.
 - A recorded entity on something that is gone: a curve on a gone point, the constraint a
   constraint or dimension step exists for, or a constraint the step made from what the user
   picked (an alignment's midpoint, an on-curve snap) fails the step loudly; a tie or inferred

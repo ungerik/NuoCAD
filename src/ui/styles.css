@@ -150,6 +150,7 @@ input { font: inherit; }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn.ok { background: var(--accent); color: #fff; border-color: var(--accent); }
 .btn.ok:disabled { background: transparent; color: var(--text_dim); border-color: var(--border); }
+.btn.ok.waiting { cursor: progress; opacity: 0.7; }
 .dialog .measures { grid-column: 1 / span 2; font-size: 12.5px; line-height: 18px; }
 .dialog .measures .k { color: var(--text_dim); display: inline-block; width: 110px; }
 

@@ -702,9 +702,13 @@ describe("typed values while drawing", () => {
   });
 
   // Value: protects=typed values for a circle (a diameter) and a centre arc (a radius; a typed sweep places the end
-  // and adds no dimension), and an amend of the typed values replays the step with the new ones; fails_when=the circle
-  // or arc roles map to the wrong curve or kind, a sweep adds a dimension, or the amend keeps the old value;
-  // why_new=pre-landing coverage audit; seam=none.
+  // and adds no dimension), and an amend of the typed values replays the step with the new ones, a line's typed angle
+  // read in degrees as the typed call reads it; fails_when=the circle or arc roles map to the wrong curve or kind, a
+  // sweep adds a dimension, the amend keeps the old value, or the value edit writes an angle's degrees as radians (the
+  // 60° edit is then refused as a line angle past 360°; one under 6.3° would land turned to that many radians);
+  // why_new=pre-landing coverage audit, the angle edit added by the /ship coverage audit (dropping the conversion passed
+  // the whole suite); seam=none; no_claim=an angle between two lines (sketch.dimension's value edit, "edits a dimension's
+  // value without rescaling the sketch or flipping its angle").
   it("types a circle's diameter and an arc's radius, and amends them", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -718,6 +722,13 @@ describe("typed values while drawing", () => {
     for (const end of ["start", "end"]) expectClose(Math.hypot(pos(ops, `${arc}.${end}`)[0] - ctr[0], pos(ops, `${arc}.${end}`)[1] - ctr[1]), 8, 1e-6);
     must(ops.amend(c.feature, { dimensions: { diameter: 12 } }, meta(ops, "Ø12")));
     expectClose(r(), 6, 1e-9);
+    // A typed angle edited inline (the editor amends the shape's dimensions) is in degrees, as the typed call's.
+    const l = must(ops.sketch.drawDimensioned({ command: "sketch.line", params: { points: [[60, 0], [80, 10]] }, dimensions: { length: 30, angle: 45 } }, meta(ops, "30 mm at 45°")));
+    must(ops.amend(l.feature, { dimensions: { length: 30, angle: 60 } }, meta(ops, "60° instead")));
+    const id = l.created!.curves[0]!;
+    const [s, e] = [pos(ops, `${id}.start`), pos(ops, `${id}.end`)];
+    expectClose((Math.atan2(e[1] - s[1], e[0] - s[0]) * 180) / Math.PI, 60, 1e-6);
+    expectClose(Math.hypot(e[0] - s[0], e[1] - s[1]), 30, 1e-6);
   });
 });
 

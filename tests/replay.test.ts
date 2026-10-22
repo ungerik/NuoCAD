@@ -842,9 +842,13 @@ describe("recorded decisions", () => {
   });
 
   // Value: protects=a constraint a step made from what the user picked (an H/V alignment's midpoint, an on-curve snap) on an
-  // entity that is gone fails the step, while a tie (incidental) still goes with what it held; fails_when=the step lands
-  // "ok" with a stray free point where the midpoint was (the midpoint constraint dropped like a tie); why_new=/ship re-run
-  // Red Team, D1 item 9; seam=none; no_claim=a record written before `incidental` (every constraint but the primary goes).
+  // entity that is gone fails the step, while a tie (incidental) still goes with what it held, and so does what a line
+  // inferred (a perpendicular to the line it was drawn on from); fails_when=the step lands "ok" with a stray free point
+  // where the midpoint was (the midpoint constraint dropped like a tie), or the inferred perpendicular is recorded as
+  // picked and the line drawn on from a retracted line fails with it (sketch.line's draw() leaves `inferred` out of
+  // `incidental`); why_new=/ship re-run Red Team, D1 item 9; the inferred case added by the /ship coverage audit (dropping
+  // it from `incidental` passed the whole suite); seam=none; no_claim=a record written before `incidental` (every
+  // constraint but the primary goes) and an inferred tangent (the same list as the perpendicular).
   it("fails a step whose picked entity is gone, while a tie goes with what it held", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -856,6 +860,20 @@ describe("recorded decisions", () => {
     must(ops.retract(line.feature, meta(ops, "no slant")));
     expect([status(ops, hv.feature), status(ops, snap.feature), status(ops, tied.feature)]).toEqual(["failed", "failed", "ok"]);
     expect(ops.sketches().at(-1)!.points.map((q) => q.id)).toEqual(["origin", "p1", "l3.start", "l3.end"]);
+
+    // A line drawn on square from another line's end infers a perpendicular to it; the shared end is a point of its own
+    // (p1), so the second line outlives the first, and the perpendicular goes with the line it was inferred from.
+    const o = new PilotCadOps(kernel, solver);
+    must(o.sketch.create({ plane: "XY" }, meta(o, "a sketch")));
+    must(o.sketch.point({ point: [10, 0] }, meta(o, "a corner point")));
+    const first = must(o.sketch.line({ points: [[0, -10], "p1"] }, meta(o, "a slant up to the corner")));
+    const square = must(o.sketch.line({ points: ["p1", [0, 10]], infer: true }, meta(o, "on from the corner, square to the slant")));
+    expect(o.sketches().at(-1)!.constraints.filter((c) => square.created!.constraints.includes(c.id)).map((c) => c.kind)).toEqual([{ kind: "perpendicular", a: "l1", b: "l2" }]);
+    must(o.retract(first.feature, meta(o, "no slant")));
+    expect(status(o, square.feature)).toBe("ok");
+    const v = o.sketches().at(-1)!;
+    expect(v.curves.map((c) => c.id)).toEqual(["l2"]);
+    expect(v.constraints.some((c) => c.kind.kind === "perpendicular")).toBe(false);
   });
 
   // Value: protects=a log written by hand with an id counter out of range (2^53, Infinity, not a number, a key that is no
@@ -996,6 +1014,12 @@ describe("amends of a step's own picks and values (D3)", () => {
     const c = ops.sketches().at(-1)!.constraints.find((x) => x.id === k.created!.dimensions[0])!;
     expect(c.driven).toBe(false);
     expectClose((c.kind as { value: number }).value, 30, 1e-9);
+    // Removing the reference flag (null) makes it driving too.
+    const k2 = must(ops.sketch.dimension({ entities: ["l2"], driven: true }, meta(ops, "another reference")));
+    must(ops.amend(k2.feature, { value: 12, driven: null }, meta(ops, "12, the reference flag removed")));
+    const c2 = ops.sketches().at(-1)!.constraints.find((x) => x.id === k2.created!.dimensions[0])!;
+    expect(c2.driven).toBe(false);
+    expectClose((c2.kind as { value: number }).value, 12, 1e-9);
   });
 
   // Value: protects=a log written by hand cannot break replay through a resolution or a recorded constraint: a resolution
@@ -1065,7 +1089,6 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
     const x = must(ops.solid.extrude({ distance: 10, name: "X" }, meta(ops, "both regions")));
     return { ops, puck, x, index: (role: string) => x.edges!.find((e) => e.role === role)!.index };
   };
-  const removed = (ops: PilotCadOps) => 40 * 30 * 10 - ops.getState().bodies[0]!.measures.volume_mm3;
   const round = (r: number, length: number) => (1 - Math.PI / 4) * r * r * length;
 
   // Value: protects=QA ISSUE-001 (repeat 2): a dimensioned shape's typed values stay paired with the dimensions they
@@ -1114,6 +1137,27 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
     expect(ties()).toEqual(before);
   });
 
+  // Value: protects=a key an amend sends with the value it already has, or with its default while absent, changes
+  // nothing: a reference's params sent back with its label moved land and it stays a reference, and a first dimension's
+  // value amend that says driven: false (the default) keeps its scale factor; fails_when=referenceValueError refuses any
+  // value on a reference, even its own ("/value must be absent"), or changed() reads driven: false as a change (the
+  // sketch scales again: p3 at (30, 30)); why_new=/ship review state machines (both reproduced by QA); seam=none;
+  // no_claim=the other defaults (scale_sketch, type, connect, construction, closed, infer, extent, direction: one table).
+  it("reads a key resent unchanged, or sent with its default, as no change", () => {
+    const ops = sketchOps();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "R")));
+    const k = must(ops.sketch.dimension({ entities: ["l1"], driven: true, value: 20 }, meta(ops, "a reference")));
+    const cur = ops.foldedSteps().find((s) => s.stepId === k.feature)!.params;
+    must(ops.amend(k.feature, { ...cur, text_at: [10, -8] }, meta(ops, "its label moved, every key resent")));
+    expect(ops.sketches().at(-1)!.constraints.find((c) => c.id === k.created!.dimensions[0])!.driven).toBe(true);
+
+    const o = sketchOps();
+    must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(o, "R")));
+    const w = must(o.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(o, "20 wide, scales")));
+    must(o.amend(w.feature, { value: 30, driven: false }, meta(o, "30 wide, driving said out loud")));
+    expectClose(o.sketches().at(-1)!.points.find((p) => p.id === "p3")!.pos, [30, 20], 1e-9);
+  });
+
   // Value: protects=QA ISSUE-003 (repeat 2): a fillet's kept picks are checked by what they mean (the edge an index pick
   // recorded, or the edge a rebind names), so the edge a kept index names now can be added, the kept edge again by role is
   // refused as a repeat, a kept index past the edge count still takes a new edge, and a rebound fillet takes an edge of its
@@ -1129,6 +1173,14 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
     must(one.ops.amend(f.feature, { edges: [{ step: one.x.feature, index: bottom }, { step: one.x.feature, role: now }] }, meta(one.ops, "and the edge the index names now")));
     expect([status(one.ops, f.feature), one.ops.foldedSteps().find((s) => s.stepId === f.feature)!.picks]).toEqual(["ok", [{ step: one.x.feature, role: "bottom|side:l1" }, { step: one.x.feature, role: now }]]);
     refused(one.ops.amend(f.feature, { edges: [{ step: one.x.feature, index: bottom }, { step: one.x.feature, role: "bottom|side:l1" }] }, meta(one.ops, "the kept edge again by role")), "BadParams");
+
+    // Kept picks sent in another order keep their recorded edges, in the new order.
+    const three = puckAndPlate();
+    const first = { step: three.x.feature, index: three.index("bottom|side:l1") }, second = { step: three.x.feature, index: three.index("side:l1|top") };
+    const g2 = must(three.ops.solid.fillet({ edges: [first, second], radius: 2 }, meta(three.ops, "two edges by index")));
+    must(three.ops.retract(three.puck.feature, meta(three.ops, "no puck")));
+    must(three.ops.amend(g2.feature, { edges: [second, first] }, meta(three.ops, "the other order")));
+    expect(three.ops.foldedSteps().find((s) => s.stepId === g2.feature)!.picks).toEqual([{ step: three.x.feature, role: "side:l1|top" }, { step: three.x.feature, role: "bottom|side:l1" }]);
 
     const two = puckAndPlate();
     const last = Math.max(...two.x.edges!.map((e) => e.index));
@@ -1177,10 +1229,12 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
   });
 
   // Value: protects=a hand-written resolution with extra keys stays out of the fold, and an amend of a step whose
-  // hand-written record has another shape is decided afresh or refused, never thrown; fails_when={retract: true, rebind:
-  // null} throws out of replay through producersOf, {retract: false, rebind} folds as a rebind and replays as a retract, or
-  // the amend paths dereference a malformed record; why_new=/ship re-run 2 security and maintainability (reproduced);
-  // seam=PilotCadOps' private log, filled as a log loader would; no_claim=a log loader.
+  // hand-written record has another shape (no constraints, a null or kind-less constraint, incidental not a list) is
+  // decided afresh and lands: the re-run ignores the malformed record instead of adopting ids from it; fails_when={retract:
+  // true, rebind: null} throws out of replay through producersOf, {retract: false, rebind} folds as a rebind and replays
+  // as a retract, the amend paths dereference a malformed record, or the re-run reads it as its prior (the amend is
+  // refused with a raw TypeError); why_new=/ship re-run 2 security and maintainability (reproduced), the outcome rows
+  // and shapes from /ship's review; seam=PilotCadOps' private log, filled as a log loader would; no_claim=a log loader.
   it("keeps malformed hand-written resolutions and records from breaking replay and amends", () => {
     for (const choice of [{ retract: true, rebind: null }, { retract: false, rebind: { step: "e2", role: "r" } }, { rebind: { step: "e", role: "r", index: 1 } }]) {
       const log = new DocumentLog();
@@ -1190,17 +1244,29 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
       expect(folded.resolutions.size).toBe(0);
       expect(() => new Replayer(kernel, solver).replay(folded)).not.toThrow();
     }
-    const ops = new PilotCadOps(kernel, solver);
-    const o = ops as unknown as { log: DocumentLog; folded: Folded; state: unknown; replayer: Replayer };
-    const at = { intent: "x", at: "" };
-    o.log.append({ kind: "op", stepId: "s", command: "sketch.create", params: { plane: "XY" }, operationId: "h1", ...at });
-    o.log.append({ kind: "op", stepId: "l", command: "sketch.line", params: { sketch: "s", points: [[0, 0], [10, 0]] }, operationId: "h2", ...at });
-    o.log.append({ kind: "op", stepId: "k", command: "sketch.dimension", params: { sketch: "s", entities: ["l1"] }, decided: { sketch: { points: [] } }, operationId: "h3", ...at });
-    o.log.append({ kind: "op", stepId: "d", command: "sketch.draw.dimensioned", params: { sketch: "s", command: "sketch.line", params: { points: [[0, 5], [10, 5]] }, dimensions: { length: 10 } }, decided: { sketch: { constraints: [null] } }, operationId: "h4", ...at });
-    o.folded = o.log.fold();
-    o.state = o.replayer.replay(o.folded);
-    expect(() => ops.amend("k", { value: 20 }, meta(ops, "20"))).not.toThrow();
-    expect(() => ops.amend("d", { dimensions: { length: 12 } }, meta(ops, "12"))).not.toThrow();
+    const shapes = [
+      { points: [] },
+      { points: [], curves: [], constraints: [null] },
+      { points: [], curves: [], constraints: [{ id: "k1" }], primary: "k1" },
+      { points: [], curves: [], constraints: [{ id: "k1", kind: null }], primary: "k1" },
+      { points: [], curves: [], constraints: [{ id: "k1", kind: { kind: "length", curve: "l1", value: 10 } }], primary: "k1", incidental: 5 },
+    ];
+    for (const sketch of shapes) {
+      const ops = new PilotCadOps(kernel, solver);
+      const o = ops as unknown as { log: DocumentLog; folded: Folded; state: unknown; replayer: Replayer };
+      const at = { intent: "x", at: "" };
+      o.log.append({ kind: "op", stepId: "s", command: "sketch.create", params: { plane: "XY" }, operationId: "h1", ...at });
+      o.log.append({ kind: "op", stepId: "l", command: "sketch.line", params: { sketch: "s", points: [[0, 0], [10, 0]] }, operationId: "h2", ...at });
+      o.log.append({ kind: "op", stepId: "k", command: "sketch.dimension", params: { sketch: "s", entities: ["l1"] }, decided: { sketch }, operationId: "h3", ...at });
+      o.log.append({ kind: "op", stepId: "d", command: "sketch.draw.dimensioned", params: { sketch: "s", command: "sketch.line", params: { points: [[0, 5], [10, 5]] }, dimensions: { length: 10 } }, decided: { sketch }, operationId: "h4", ...at });
+      o.folded = o.log.fold();
+      o.state = o.replayer.replay(o.folded);
+      expect(ops.foldedSteps().map((x) => x.stepId)).toEqual(["s", "l", "k", "d"]);
+      const k = ops.amend("k", { value: 20 }, meta(ops, "20"));
+      expect(k.ok, JSON.stringify(sketch)).toBe(true);
+      const d = ops.amend("d", { dimensions: { length: 12 } }, meta(ops, "12"));
+      expect(d.ok, JSON.stringify(sketch)).toBe(true);
+    }
   });
 
   // Value: protects=a dimensioned shape's amend that is not a pure value edit lands as the typed call would: a vanishing
@@ -1452,6 +1518,21 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       expect(view(ops).constraints.find((c) => c.kind.kind === "midpoint")!.id).toBe(mid);
       expect(status(ops, d.feature)).toBe("ok");
     }],
+    // The /ship coverage audit's row: adoptIds renames the re-run's incidental list with its constraints; without that the
+    // amended record keeps no tie incidental (passed the whole suite) and R2 fails when R1 goes.
+    ["a tied drawing amended keeps its tie incidental: it loses only the tie when what it was tied to goes", () => {
+      const ops = sketchOps();
+      const r1 = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "R1")));
+      const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 20] }, meta(ops, "R2 on R1's corner")));
+      const tie = view(ops).constraints.find((c) => c.kind.kind === "coincident" && r2.created!.constraints.includes(c.id))!;
+      expect(tie.kind).toEqual({ kind: "coincident", a: "p3", b: "p5" });
+      must(ops.amend(r2.feature, { p1: [25, 25] }, meta(ops, "R2 larger, still on the corner")));
+      expect(view(ops).constraints.find((c) => c.kind.kind === "coincident" && c.id === tie.id)?.kind).toEqual(tie.kind); // the re-run's tie took its id back
+      must(ops.retract(r1.feature, meta(ops, "no R1")));
+      expect(status(ops, r2.feature)).toBe("ok");
+      expect(view(ops).curves.map((c) => c.id)).toEqual(["l5", "l6", "l7", "l8"]);
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
+    }],
     ["an extrude by curves records nothing and builds the region its amended curves bound", () => {
       const ops = sketchOps();
       must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "A")));
@@ -1539,12 +1620,13 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
     }],
   ];
   // Value: protects=the state matrix's remaining core cells: a step's own amend (a constraint, a fix and an unfix, a fix
-  // taken back and given again, a snapped drawing, an extrude by curves, an if_redundant dimension), the retract of an
-  // earlier step under an if_redundant reference, a dimension that went driven and a dimensioned shape, a fillet of every
-  // edge after its sketch changes, a rebind by index after its producer changes, a resolution that retracted its fillet,
-  // and previewed retracts and resolutions; each lands as its row promises; fails_when=an amend renumbers what it kept,
-  // a reference drives or is lost, a dropped fillet comes back, or a preview leaves an entry; why_new=/ship re-run review
-  // D3 item 15 (state machines: untested cells); seam=none; no_claim=UI cells (proposed in the PR body).
+  // taken back and given again, a snapped drawing, a tied drawing, an extrude by curves, an if_redundant dimension), the
+  // retract of an earlier step under an if_redundant reference, a dimension that went driven and a dimensioned shape, a
+  // fillet of every edge after its sketch changes, a rebind by index after its producer changes, a resolution that
+  // retracted its fillet, and previewed retracts and resolutions; each lands as its row promises; fails_when=an amend
+  // renumbers what it kept or records its ties as picked, a reference drives or is lost, a dropped fillet comes back, or
+  // a preview leaves an entry; why_new=/ship re-run review D3 item 15 (state machines: untested cells), the tied drawing
+  // row from the /ship coverage audit; seam=none; no_claim=UI cells (proposed in the PR body).
   for (const [name, row] of rows) it(name, row);
 });
 

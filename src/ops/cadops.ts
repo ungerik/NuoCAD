@@ -14,7 +14,7 @@ import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
+import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -355,10 +355,10 @@ export class PilotCadOps implements CadOps {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       const reference = referenceValueError(step, params);
       if (reference) return fail(reference);
-      const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(params), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() });
       const kept = this.amendDecision(step, params);
       // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
-      if (step.command === "sketch.draw.dimensioned" && kept) params = { ...params, dimensions: inOrderOf(params["dimensions"] as Record<string, unknown>, step.params["dimensions"] as Record<string, unknown>) };
+      const sent = step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } } : params;
+      const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
       // records what the re-run decided (keeping the ids it gave).
       if (isSketchEdit(step.command)) {
@@ -627,14 +627,15 @@ export class PilotCadOps implements CadOps {
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const changed = (key: string) => key in params && canonical(params[key] ?? null) !== canonical(step.params[key] ?? null);
+    const meaning = (v: unknown, key: string) => v ?? KEY_DEFAULTS[key] ?? null;
+    const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
       case "solid.extrude":
         return changed("profiles") || changed("sketch") ? this.extrudeDecision(merged) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
-        const d = sketchDecisionOf(step);
+        const d = sketchDecision(step);
         const value = params["value"];
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
@@ -643,7 +644,7 @@ export class PilotCadOps implements CadOps {
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.
-        const d = sketchDecisionOf(step);
+        const d = sketchDecision(step);
         const roles = dimensionedRoles(step);
         const was = step.params["dimensions"] as Record<string, unknown> | undefined;
         const now = params["dimensions"];
@@ -688,13 +689,9 @@ export class PilotCadOps implements CadOps {
   private meantFilletRefs(step: FoldedStep, refs: readonly EntityRef[]): EntityRef[] {
     const old = parseFilletEdges(step.params["edges"]);
     if (!old || old.all) return [...refs];
-    const recorded = recordedPicks(step) as EntityRef[] | undefined;
-    return refs.map((r) => {
-      const i = old.refs.findIndex((o) => canonical(o) === canonical(r));
-      if (i < 0) return r;
-      const res = this.folded.resolutions.get(conflictKey(step.stepId, old.refs[i]!));
-      return res && "rebind" in res ? res.rebind : (recorded?.[i] ?? r);
-    });
+    const meant = recordedPicks(step, this.folded.resolutions) as EntityRef[] | undefined;
+    const byPick = new Map(old.refs.map((o, i) => [canonical(o), meant?.[i] ?? o] as const));
+    return refs.map((r) => byPick.get(canonical(r)) ?? r);
   }
 
   /** The edges a step built, as the document stands. */
@@ -744,6 +741,8 @@ export class PilotCadOps implements CadOps {
     // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
     if (command === "solid.fillet" && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
       const parsed = parseFilletEdges(params["edges"]);
+      // The cap first: the meaning of each pick is looked up for every pick sent.
+      if (parsed && parsed.refs.length > MAX_FILLET_REFS) return badParams("amend", "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       const meant = parsed && !parsed.all ? this.meantFilletRefs(step, parsed.refs) : params["edges"];
       const refused = this.filletRefsError("amend", meant);
@@ -1166,32 +1165,25 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
   return rebound ? meant : recorded;
 }
 
-/** A dimensioned shape's typed values in the key order of `order` (the roles as the shape was typed), the new keys last. */
-function inOrderOf(values: Record<string, unknown>, order: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries([...Object.keys(order).filter((k) => k in values), ...Object.keys(values).filter((k) => !(k in order))].map((k) => [k, values[k]]));
-}
-
-/** A step's recorded sketch decision, when it has the shape the amend paths read (a log written by hand may carry
- *  anything): constraints with string ids and kinds, a string primary and a string list of incidental ids. */
-function sketchDecisionOf(step: FoldedStep): SketchDecision | undefined {
-  const d = step.decided?.["sketch"] as Partial<SketchDecision> | undefined;
-  if (d === null || typeof d !== "object" || !Array.isArray(d.constraints)) return undefined;
-  const fits = d.constraints.every((c) => c !== null && typeof c === "object" && typeof c.id === "string" && c.kind !== null && typeof c.kind === "object")
-    && (d.primary === undefined || typeof d.primary === "string")
-    && (d.incidental === undefined || (Array.isArray(d.incidental) && d.incidental.every((x) => typeof x === "string")));
-  return fits ? (d as SketchDecision) : undefined;
-}
-
 /** An extrude's recorded region: `{curves: [ids]}`. */
 function isCurvesPick(x: unknown): boolean {
   const curves = x !== null && typeof x === "object" ? (x as { curves?: unknown }).curves : undefined;
   return Array.isArray(curves) && curves.every((c) => typeof c === "string");
 }
 
+/** A step's recorded sketch decision, when it has the shape the amend paths read (sketchops.ts isSketchDecision). */
+function sketchDecision(step: FoldedStep): SketchDecision | undefined {
+  const d = step.decided?.["sketch"];
+  return isSketchDecision(d) ? d : undefined;
+}
+
+/** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
+const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, type: "auto", connect: true, construction: false, closed: false, infer: false, extent: "distance", direction: "positive" };
+
 /** A dimensioned shape's typed values as it recorded them: each role but sweep, in the order it was typed, to the dimension
  *  it placed (driven when the sketch already determined it). Null when the record does not line up with the params. */
 function dimensionedRoles(step: FoldedStep): Map<string, SketchConstraint> | null {
-  const d = sketchDecisionOf(step);
+  const d = sketchDecision(step);
   const dims = step.params["dimensions"];
   if (!d || dims === null || typeof dims !== "object" || Array.isArray(dims)) return null;
   const roles = Object.keys(dims).filter((r) => r !== "sweep");
@@ -1203,11 +1195,12 @@ function dimensionedRoles(step: FoldedStep): Map<string, SketchConstraint> | nul
  *  typed call's would be (unless the same amend makes it driving); so is a dimensioned shape's typed value the sketch
  *  already determined when it landed. */
 function referenceValueError(step: FoldedStep, params: Record<string, unknown>): ErrorBase | null {
-  const d = sketchDecisionOf(step);
+  const d = sketchDecision(step);
   if (step.command === "sketch.dimension" && params["value"] !== undefined && params["value"] !== null) {
     const k = d?.constraints.find((c) => c.id === d.primary);
     const driven = k ? k.driven : step.params["driven"] === true;
-    if (driven && params["driven"] !== false && params["driven"] !== null) {
+    // The value it has, sent back with the rest of its params, changes nothing.
+    if (driven && canonical(params["value"]) !== canonical(step.params["value"] ?? null) && params["driven"] !== false && params["driven"] !== null) {
       return badParams("amend", "/value", "absent: this dimension is a reference (driven) and shows what the sketch measures; amend driven: false with the value to make it drive", params["value"]);
     }
   }

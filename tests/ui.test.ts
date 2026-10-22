@@ -534,6 +534,42 @@ describe("app state and sketch tools", () => {
     expect(dimensionAmend(w2.created!.dimensions[0]!, 9)!.stepId).toBe(w2.feature);
   });
 
+  // Value: protects=the inline dimension editor's Enter: changed text amends and closes the editor; unreadable or
+  // non-positive text is refused in the status line and the editor stays; an Enter while another edit is in flight waits
+  // for it and builds its amend from the snapshot that edit leaves (a dimensioned shape's other role keeps its new value),
+  // and an editor opened on another dimension meanwhile stays open; fails_when=Enter sends nothing or leaves the editor
+  // open, garbage is sent, the busy Enter is dropped or built from the stale snapshot (the first role's edit is undone),
+  // or the first amend's landing closes the second editor; why_new=/ship review testing, state machines and Codex;
+  // seam=an in-process transport; no_claim=the editor's rendering and focus.
+  it("applies, refuses and queues the inline dimension editor's Enter", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const b = await mutated({ op: "sketch.edit", command: "sketch.draw.dimensioned", params: { command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 5] }, dimensions: { width: 10, height: 5 } } }, "B 10 x 5");
+    const [kw, kh] = b.created!.dimensions;
+    const dims = () => useStore.getState().snapshot!.steps.find((x) => x.stepId === b.feature)!.params["dimensions"];
+    startDimensionEdit(kw!);
+    for (const text of ["2*3", "0 mm"]) {
+      useDimEdit.setState({ text });
+      await applyDimensionEdit();
+      expect(useStore.getState().status, text).toMatchObject({ error: true });
+      expect(useDimEdit.getState().id, text).toBe(kw);
+    }
+    useDimEdit.setState({ text: "12 mm" });
+    await applyDimensionEdit();
+    expect([useDimEdit.getState().id, dims()]).toEqual([null, { width: 12, height: 5 }]);
+    // Width in flight, then the height's Enter: it waits, and the width edit stays.
+    startDimensionEdit(kw!);
+    useDimEdit.setState({ text: "14 mm" });
+    const first = applyDimensionEdit();
+    startDimensionEdit(kh!);
+    useDimEdit.setState({ text: "6 mm" });
+    const second = applyDimensionEdit();
+    await first;
+    expect(useDimEdit.getState().id).toBe(kh); // the width's landing leaves the height's editor open
+    await second;
+    expect([useDimEdit.getState().id, dims()]).toEqual([null, { width: 14, height: 6 }]);
+  });
+
   // Value: protects=a preview the runtime accepts but whose step would not build (a fillet too large to fit) shows its
   // error like a refusal, so OK stays off and no failed step lands; fails_when=the preview counts as good and each OK
   // appends another failed fillet; why_new=pre-landing review pass 3 (red team); seam=an in-process transport;
@@ -644,12 +680,13 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=a dialog's live preview (preview.rs): while one preview is out only the latest request waits (the
-  // ones in between are never sent), a refused draft keeps the last good preview and shows its error, and an answer
-  // that arrives after the dialog closed is dropped; fails_when=pending requests queue up (every keystroke replays),
-  // a refusal clears the preview, or the generation check goes (a closed dialog shows a ghost body); why_new=no test
-  // drives requestPreview or openDialog's reset; seam=an in-process transport over CadRuntime; no_claim=the dialogs'
-  // React wiring (checked in the browser).
-  it("coalesces previews, keeps the last good one on a refusal and drops one that answers late", async () => {
+  // ones in between are never sent); the last good preview stays up while the next one computes, and once the current
+  // draft is refused nothing is previewed and its error shows (upstream #3254); an answer that arrives after the dialog
+  // closed is dropped; fails_when=pending requests queue up (every keystroke replays), a 9 mm body is still drawn while
+  // the field says 0 mm, or the generation check goes (a closed dialog shows a ghost body); why_new=no test drove
+  // requestPreview or openDialog's reset, the refusal row aligned with upstream by /ship's review; seam=an in-process
+  // transport over CadRuntime; no_claim=the dialogs' React wiring (checked in the browser).
+  it("coalesces previews, hides the last good one on a refusal and drops one that answers late", async () => {
     const rt = await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "an outline");
@@ -679,9 +716,10 @@ describe("app state and sketch tools", () => {
     expect(height()).toBeCloseTo(9, 5);
     expect(useStore.getState().previewError).toBeNull();
     s.requestPreview(extrude(0));
+    expect(height()).toBeCloseTo(9, 5); // still up while the next one computes
     await settle();
     expect(useStore.getState().previewError).toContain("/distance");
-    expect(height()).toBeCloseTo(9, 5);
+    expect(useStore.getState().preview).toBeNull();
     s.requestPreview(extrude(4));
     s.openDialog(null); // Cancel while the preview is out
     await settle();
@@ -725,6 +763,30 @@ describe("app state and sketch tools", () => {
     } finally {
       useStore.setState({ mutate: real });
     }
+  });
+
+  // Value: protects=upstream #2166's tool part (ported at e94900933daf): the three-point arc tool sends each point snapped
+  // onto an existing point by its id, the through point included, so the core holds the arc on that point; fails_when=
+  // runShape sends the through point as coordinates (the arc passes the point once and nothing holds it there; this
+  // passed the whole suite); why_new=the core test sends the id itself and no test drove the arc tool (/ship coverage
+  // audit); seam=an in-process runtime; no_claim=a through point snapped onto a curve or a midpoint, and the preview.
+  it("sends a three-point arc's snapped through point by its id", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-20, 0], [20, 0]] } }, "a chord");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [0, 10] } }, "the arc's top");
+    startTool("sketch.arc.three_point");
+    for (const id of ["l1.start", "l1.end", "p1"]) {
+      const at = screenOf(id);
+      toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false });
+      await toolClick(at.x, at.y, false);
+    }
+    expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.arc.three_point", params: { start: "l1.start", end: "l1.end", through: "p1" } });
+    const sk = activeSketch()!;
+    const arc = sk.curves.find((c) => c.type === "arc")!;
+    expect(sk.constraints.some((k) => k.kind.kind === "point_on_curve" && k.kind.point === "p1" && k.kind.curve === arc.id)).toBe(true);
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual(["sketch.arc.three_point", []]);
+    endTool();
   });
 
   // Value: protects=the Dimension tool (dim_view.rs): a picked line shows what it measures, the typed value commits as
@@ -929,6 +991,25 @@ describe("app state and sketch tools", () => {
   // current area order and OK switches the extrude to B (120000 mm³), or the fillet dialog labels its pick by index
   // instead of the edge it recorded; why_new=/ship re-run QA and Red Team, D1 item 8; seam=an in-process runtime;
   // no_claim=the dialogs' drawing, and a fillet whose producer's edges reorder before the edit.
+  // Value: protects=each dialog opening is its own: opening the same dialog again bumps the generation (its instance and
+  // preview start afresh), and Create Sketch's commit closes only the opening it started from; fails_when=a re-opened
+  // dialog keeps the old instance with no preview (OK waits forever), or a commit landing late closes a newer dialog of
+  // the same kind; why_new=/ship review Red Team; seam=an in-process runtime; no_claim=the React remount itself (DialogDock
+  // keys each instance by the generation; checked in the browser).
+  it("gives each dialog opening its own generation", async () => {
+    await connected();
+    const gen = () => useStore.getState().dialogGen;
+    const g0 = gen();
+    useStore.getState().openDialog({ kind: "createSketch" });
+    useStore.getState().openDialog({ kind: "createSketch" });
+    expect(gen()).toBe(g0 + 2);
+    const landing = createSketchOn("XY"); // its commit is in flight...
+    useStore.getState().openDialog({ kind: "createSketch" }); // ...when the dialog is opened afresh
+    await landing;
+    expect(useStore.getState().dialog).toEqual({ kind: "createSketch" });
+    useStore.getState().openDialog(null);
+  });
+
   it("edits an extrude and a fillet in their dialogs on what they recorded", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -951,6 +1032,15 @@ describe("app state and sketch tools", () => {
     await mutated(filletCall({ ...fd, radius: "2 mm" }) as OpCall, "rounder, from the dialog");
     expect(useStore.getState().snapshot!.steps.find((x) => x.stepId === f.feature)!.picks).toEqual([{ step: e.feature, role: "side:l1|side:l2" }]);
     expect(volume()).toBeCloseTo(40 * 30 * 12 - (1 - Math.PI / 4) * 4 * 12, 6);
+    // A fillet picked by role: labelled and found by its role; OK with an edge added rounds both.
+    await mutated({ op: "retract", stepId: f.feature }, "no corner fillet");
+    const g = await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 1 } }, "a corner by role");
+    await editFeature(g.feature);
+    const gd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(gd.edges.map((x) => [x.label, x.match])).toEqual([["side:l1|side:l2", undefined]]);
+    expect(picksEdge(gd.edges[0]!, { step: e.feature, role: "side:l1|side:l2" })).toBe(true);
+    await mutated(filletCall({ ...gd, edges: [...gd.edges, { body: "X", index: -1, ref: { step: e.feature, role: "side:l3|side:l4" }, label: "side:l3|side:l4" }] }) as OpCall, "and the opposite corner");
+    expect(volume()).toBeCloseTo(40 * 30 * 12 - 2 * (1 - Math.PI / 4) * 1 * 12, 6);
     useStore.getState().openDialog(null);
   });
 
@@ -1009,7 +1099,7 @@ describe("app state and sketch tools", () => {
   // leaves: it is finished with its line, never taken away; fails_when=escapeSketch reads the snapshot before the queued
   // edit lands and retracts the sketch.create after it (the sketch and its line are gone); why_new=/ship re-run review D1
   // item 6 (state machines: edit in flight × quick second Esc); seam=the keydown listener with stand-in events and an
-  // in-process runtime that answers after a tick; no_claim=an edit refused while queued (the sketch is blank again).
+  // in-process runtime that answers after a tick; no_claim=an edit refused while queued (the next test).
   it("finishes, not discards, a sketch whose first entity is still landing on a quick double Esc", async () => {
     await connected();
     const key = await standInKeys();
@@ -1024,12 +1114,6 @@ describe("app state and sketch tools", () => {
     expect(snap.sketches[0]!.curves.map((c) => c.id)).toEqual(["l1"]);
   });
 
-  // Value: protects=a second quick Esc pair while the first waits for a queued edit finds the sketch already being finished:
-  // it lands nothing and shows no error, and a sketch whose entities were drawn and deleted again is finished, not taken
-  // away (its steps would fail without it); fails_when=both pairs send sketch.finish (the second refused in red), or the
-  // draw-then-delete sketch's create is retracted and its line and delete steps fail for good; why_new=/ship re-run state
-  // machines and Red Team (reproduced), D3 items 6 and 7; seam=the keydown listener with stand-in events and an
-  // in-process runtime that answers after a tick; no_claim=the camera's return.
   // Value: protects=a double Esc while a blank sketch's queued first edit is refused waits for it: the sketch is still
   // blank and named by no step, so it is taken away; fails_when=escapeSketch finishes on the stale "busy" state or keeps an
   // empty sketch; why_new=/ship re-run 2 state machines (edit in flight refused × quick second Esc); seam=the keydown
@@ -1045,6 +1129,12 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.retracted).toBe(true);
   });
 
+  // Value: protects=a second quick Esc pair while the first waits for a queued edit finds the sketch already being finished:
+  // it lands nothing and shows no error, and a sketch whose entities were drawn and deleted again is finished, not taken
+  // away (its steps would fail without it); fails_when=both pairs send sketch.finish (the second refused in red), or the
+  // draw-then-delete sketch's create is retracted and its line and delete steps fail for good; why_new=/ship re-run state
+  // machines and Red Team (reproduced), D3 items 6 and 7; seam=the keydown listener with stand-in events and an
+  // in-process runtime that answers after a tick; no_claim=the camera's return.
   it("finishes a sketch once on two quick Esc pairs, and keeps one whose entities were deleted", async () => {
     await connected();
     const key = await standInKeys();
@@ -1094,6 +1184,8 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().previewFor).not.toBe(previewKey(b, rev())); // the earlier design's preview
     expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, "too large")).toEqual({ enabled: false, current: true });
     expect(okState(null, null, false, null).enabled).toBe(false);
+    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, null)).toEqual({ enabled: true, current: true }); // the clean preview of these fields
+    expect(okState(previewKey(b, rev()), previewKey(b, rev()), false, null)).toEqual({ enabled: false, current: true }); // answered without a preview
     useStore.getState().requestPreview(null);
     expect(useStore.getState().previewFor).toBeNull();
   });
@@ -1423,6 +1515,23 @@ describe("sketch tool states", () => {
       expect(pending().dim).toBe(true);
       expect(sent(rt).filter((c) => c === "sketch.dimension")).toHaveLength(0);
     }],
+    // The /ship coverage audit's row: without commitDimension's first guard, unreadable text commits the measured value
+    // silently; without the second, the core's refusal replaces the tool's wording (each passed the whole suite).
+    ["dimension: typed text it cannot read, or a length not above zero, is refused in the status line and nothing is sent", async () => {
+      const rt = await sketchWith("sketch.dimension");
+      await clickMid("l1");
+      for (const [text, says] of [["2*3", "type a length"], ["0", "greater than zero"], ["-4 mm", "greater than zero"]] as const) {
+        setDimensionText(text);
+        await commitDimension();
+        expect(useStore.getState().status, text).toMatchObject({ error: true });
+        expect(useStore.getState().status!.text, text).toContain(says);
+        expect(pending().dim, text).toBe(true); // the value stays for another try
+      }
+      expect(sent(rt).filter((c) => c === "sketch.dimension")).toHaveLength(0);
+      setDimensionText("25");
+      await commitDimension();
+      expect([pending().dim, sent(rt).filter((c) => c === "sketch.dimension").length]).toEqual([false, 1]);
+    }],
     ["deferred tool: an undo that reopens a sketch, then Esc, drops it", async () => {
       await connected();
       await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -1453,9 +1562,10 @@ describe("sketch tool states", () => {
   ];
   // Value: protects=the sketch tools' state matrix: per tool kind (chained line, two-point shape, pick, horizontal/
   // vertical, dimension, a tool waiting for Create Sketch) what commit, Esc, another command, a click while an edit is
-  // in flight, and an answer arriving after a reset do to the pending points, picks and dimension and what is sent;
-  // fails_when=a cell drops or keeps pending state wrongly (a chain from a removed end, a corner back after Esc, a
-  // second constraint while busy, a stale deferred tool); why_new=pre-landing review pass 2 (state machines: untested
-  // cells); seam=an in-process transport; no_claim=hover drawing and value boxes (other tests).
+  // in flight, an answer arriving after a reset, and a dimension's unreadable or non-positive typed value do to the
+  // pending points, picks and dimension and what is sent; fails_when=a cell drops or keeps pending state wrongly (a chain
+  // from a removed end, a corner back after Esc, a second constraint while busy, a stale deferred tool, garbage text
+  // placed as the measured value); why_new=pre-landing review pass 2 (state machines: untested cells), the typed-value
+  // row from the /ship coverage audit; seam=an in-process transport; no_claim=hover drawing and value boxes (other tests).
   for (const [name, row] of rows) it(name, row);
 });

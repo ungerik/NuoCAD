@@ -7,7 +7,7 @@ import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
 import { TOOLS } from "../sketch/tools";
-import { useStore } from "../store";
+import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
 import { scrollSideways } from "./scroll";
 
@@ -18,20 +18,13 @@ export function tooltip(c: Command, why: string | null): string {
   return help ? `${tip}\n\n${help}` : tip;
 }
 
+/** The command each dialog belongs to (every dialog kind has one). */
+const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", measure: "inspect.measure" };
+
 function activeCommand(): string | null {
   const s = useStore.getState();
-  if (s.tool) return s.tool;
-  switch (s.dialog?.kind) {
-    case "createSketch": return "sketch.create";
-    case "extrude": return "solid.extrude";
-    case "fillet": return "solid.fillet";
-    case "measure": return "inspect.measure";
-    default: return null;
-  }
+  return s.tool ?? (s.dialog ? DIALOG_COMMAND[s.dialog.kind] : null);
 }
-
-/** Commands that stay on (a tool, or a dialog that stays open), the only ones a button can show pressed. */
-const MODE_DIALOGS: ReadonlySet<string> = new Set(["sketch.create", "solid.extrude", "solid.fillet", "inspect.measure"]);
 
 function Button({ c, labelled }: { c: Command; labelled: boolean }) {
   useStore((s) => s.snapshot);
@@ -43,7 +36,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       title={tooltip(c, why)}
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
-      aria-pressed={Object.hasOwn(TOOLS, c.id) || MODE_DIALOGS.has(c.id) ? active : undefined}
+      aria-pressed={Object.hasOwn(TOOLS, c.id) || Object.values(DIALOG_COMMAND).includes(c.id) ? active : undefined}
       onClick={() => void start(c.id)}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);

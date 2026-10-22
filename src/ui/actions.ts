@@ -167,9 +167,10 @@ function preselectedEdges(): EdgePick[] {
 export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
   const s = useStore.getState();
   preSketchCamera = camera.get();
+  const gen = s.dialogGen;
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
-  // Refused: the dialog stays for another plane. Closed meanwhile (another command): its tool was dropped with it.
-  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch") return;
+  // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
+  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
   const tool = toolAfterSketch;
   s.openDialog(null);
   s.requestLookAtSketch();

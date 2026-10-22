@@ -36,7 +36,8 @@ export interface EdgePick {
   readonly index: number;
   readonly ref: EntityRef;
   readonly label: string;
-  /** The edge a fillet's index pick recorded (Edit Feature): the viewport finds the pick on the body by it. */
+  /** The edge the pick means now, when that differs from `ref` (Edit Feature): the edge an index pick recorded, or the edge a
+   *  rebind answering the pick names. The viewport finds the pick on the body by it. */
   readonly match?: EntityRef;
 }
 
@@ -45,7 +46,7 @@ export function previewKey(call: OpCall, revision: number | undefined): string {
   return JSON.stringify([call, revision ?? 0]);
 }
 
-/** Whether a dialog's edge pick names the body edge `ref` (by the edge an index pick recorded, when it has one). */
+/** Whether a dialog's edge pick names the body edge `ref` (by the edge it means now, when that differs from its ref). */
 export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   const r = pick.match ?? pick.ref;
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
@@ -89,6 +90,9 @@ export interface AppState {
   /** The sketch tool's command id (sketch/tools.ts holds its state). */
   readonly tool: string | null;
   readonly dialog: Dialog | null;
+  /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
+   *  opening, and opening the same dialog again starts afresh. */
+  readonly dialogGen: number;
   readonly dialogError: string | null;
   readonly status: Status | null;
   readonly messages: readonly Status[];
@@ -179,6 +183,9 @@ export const useStore = create<AppState>()((set, get) => {
       return;
     }
     const answers = previewKey(call, get().snapshot?.state.revision);
+    // Once the current inputs make the feature fail, nothing is previewed: the last good geometry would contradict them
+    // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
+    const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
     previewInFlight = true;
     void client.request({ kind: "preview", call }).then((r: Response) => {
       previewInFlight = false;
@@ -186,16 +193,13 @@ export const useStore = create<AppState>()((set, get) => {
         const ev = r.ok ? r.preview.result.evaluation : null;
         if (ev && (ev.status === "failed" || ev.status === "conflict")) {
           // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
-          set({ previewError: ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`, previewFor: answers });
+          failed(ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
         } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
           set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
-        } else {
-          // The last good preview stays up while the error shows in the dialog (preview.rs:4-6, 175-184).
-          set({ previewError: r.error.what, previewFor: answers });
-        }
-      } else if (r.kind === "failed" && gen === previewGen) set({ previewError: r.error.what, previewFor: answers });
+        } else failed(r.error.what);
+      } else if (r.kind === "failed" && gen === previewGen) failed(r.error.what);
       if (previewPending !== undefined) {
         const next = previewPending;
         previewPending = undefined;
@@ -218,6 +222,7 @@ export const useStore = create<AppState>()((set, get) => {
     hover: null,
     tool: null,
     dialog: null,
+    dialogGen: 0,
     dialogError: null,
     status: null,
     messages: [],
@@ -321,7 +326,7 @@ export const useStore = create<AppState>()((set, get) => {
     openDialog(d) {
       previewPending = undefined;
       runPreview(null);
-      set({ dialog: d, dialogError: null, tool: d ? null : get().tool, hover: null });
+      set({ dialog: d, dialogGen: get().dialogGen + 1, dialogError: null, tool: d ? null : get().tool, hover: null });
     },
 
     patchDialog(patch) {

@@ -175,7 +175,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Accessibility of the app shell
 
-- **What:** Toolbar buttons carry `aria-label` (from the command registry), `aria-disabled` and `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
+- **What:** Toolbar buttons carry `aria-label` (from the command registry) and `aria-disabled`, and the tool and dialog buttons `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
 - **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
 - **Pros:** Mostly mechanical once the registry supplies labels.
 - **Cons:** The viewport itself stays pointer-first.
@@ -184,7 +184,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Simplifications the review advised
 
-- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; share the Extrude and Fillet dialogs' preview plumbing (one hook returning `ok` and `apply`).
+- **What:** Fold the duplicate `circumcircle` and point-in-polygon helpers (sketch model, profiles, UI geometry) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; move the Extrude and Fillet dialogs' remaining shared plumbing (the preview request and dialog-error effect, the apply body) next to `useApply`.
 - **Why:** Each is dead or duplicated code a later port would trip over.
 - **Pros:** Less code; one place per rule.
 - **Cons:** Touches many UI files for no behaviour change.

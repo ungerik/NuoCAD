@@ -120,11 +120,12 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   goes with it. A fix pins its points where they are when it replays; a reference-if-determined dimension follows a
   changed determining value; a dimensioned shape whose typed value an earlier change determines otherwise fails alone.
   An amended sketch edit keeps its ids, and no id is ever minted twice, a retracted step's included. A new typed value
-  of a dimensioned shape keeps its ties (keys sent back unchanged change nothing), a value amend of a reference is
-  refused, and an amend may not remove the value a fix or construction switch took. Edit Feature shows an extrude's or
-  fillet's recorded regions or edges (a rebound fillet's included), keeps the picks OK leaves as they are, and its OK
-  waits for the preview of the current fields. Entries
-  without a record decide on every replay as before.
+  of a dimensioned shape keeps its ties (keys sent back unchanged, or with their default, change nothing), a value
+  amend of a reference is refused, and an amend may not remove the value a fix or construction switch took. Edit
+  Feature shows an extrude's or fillet's recorded regions or edges (a rebound fillet's included) and keeps the picks OK
+  leaves as they are. A dialog's OK waits, visibly, for the preview of the current fields; once those fields fail, the
+  preview shows nothing (upstream #3254). The inline dimension editor applies an Enter after an edit in flight lands.
+  Entries without a record decide on every replay as before.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
 Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,

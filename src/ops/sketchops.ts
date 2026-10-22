@@ -129,7 +129,7 @@ export interface SketchDecision {
   readonly incidental?: readonly string[];
 }
 
-/** The largest typed value sketch.draw.dimensioned takes, and the smallest length (mm). */
+/** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
 export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
@@ -212,6 +212,18 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
   };
+}
+
+/** A recorded decision of the shape replay and the amend paths read (a log written by hand may carry anything): points,
+ *  curves and constraints with string ids (constraints with a kind), a string primary and a string list of incidental ids. */
+export function isSketchDecision(d: unknown): d is SketchDecision {
+  if (d === null || typeof d !== "object") return false;
+  const { points, curves, constraints, primary, incidental } = d as Partial<Record<keyof SketchDecision, unknown>>;
+  const items = (xs: unknown) => Array.isArray(xs) && xs.every((x) => x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string");
+  return items(points) && items(curves) && items(constraints)
+    && (constraints as { kind?: unknown }[]).every((c) => c.kind !== null && typeof c.kind === "object")
+    && (primary === undefined || typeof primary === "string")
+    && (incidental === undefined || (Array.isArray(incidental) && incidental.every((x) => typeof x === "string")));
 }
 
 /** A recorded counter: a lower-case prefix and a safe non-negative integer (a larger one would stop fresh() counting). */

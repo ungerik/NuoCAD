@@ -21,26 +21,26 @@ export function okState(key: string | null, previewFor: string | null, hasPrevie
 
 /** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
  *  lands without an error, so an Enter typed straight after a field is neither lost nor commits what nothing previewed. */
-function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; run: () => void } {
+function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; waiting: boolean; run: () => void } {
   const revision = useStore((x) => x.snapshot?.state.revision);
   const previewFor = useStore((x) => x.previewFor);
   const previewError = useStore((x) => x.previewError);
   const hasPreview = useStore((x) => x.preview !== null);
   const key = typeof call === "string" ? null : previewKey(call, revision);
   const state = okState(key, previewFor, hasPreview, previewError);
-  const waiting = useRef<string | null>(null);
+  const [waiting, setWaiting] = useState<string | null>(null);
   useEffect(() => {
-    if (waiting.current === null) return;
-    if (waiting.current !== key) waiting.current = null; // the fields changed again: press again
+    if (waiting === null) return;
+    if (waiting !== key) setWaiting(null); // the fields changed again: press again
     else if (state.current) {
-      waiting.current = null;
+      setWaiting(null);
       if (!previewError) apply();
     }
-  }, [key, previewFor, previewError]);
-  return { ...state, run: () => (state.current ? apply() : void (waiting.current = key)) };
+  }, [key, previewFor, previewError, waiting]);
+  return { ...state, waiting: waiting !== null && waiting === key, run: () => (state.current ? apply() : setWaiting(key)) };
 }
 
-function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; run: () => void }; cancelLabel?: string }) {
+function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   const left = useStore((s) => s.snapshot?.state.activeSketch != null);
@@ -78,7 +78,7 @@ function Frame(props: { title: string; children: ReactNode; ok?: { enabled: bool
             <span className="info" title={props.title}>i</span>
             <span className="spacer" />
             {props.ok && (
-              <button className="btn ok" disabled={!okEnabled} onClick={props.ok.run}>
+              <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
                 OK
               </button>
             )}
@@ -159,9 +159,10 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   }, [JSON.stringify(call), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
     const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
     // Close this dialog only: another may have opened while the edit was in flight.
-    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "extrude") s.openDialog(null);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = useApply(call, () => void apply());
   return (
@@ -218,8 +219,9 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   }, [JSON.stringify(call), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
     const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
-    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "fillet") s.openDialog(null);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = useApply(call, () => void apply());
   return (
@@ -324,11 +326,13 @@ export function sketchStatus(sk: SketchView | null): { text: string; done: boole
 
 export function DialogDock() {
   const d = useStore((s) => s.dialog);
+  // Each opening is its own instance: the same dialog opened again asks for its preview afresh.
+  const gen = useStore((s) => s.dialogGen);
   if (!d) return null;
   switch (d.kind) {
-    case "createSketch": return <CreateSketchDialog />;
-    case "extrude": return <ExtrudeDialog d={d} />;
-    case "fillet": return <FilletDialog d={d} />;
-    case "measure": return <MeasureDialog d={d} />;
+    case "createSketch": return <CreateSketchDialog key={gen} />;
+    case "extrude": return <ExtrudeDialog key={gen} d={d} />;
+    case "fillet": return <FilletDialog key={gen} d={d} />;
+    case "measure": return <MeasureDialog key={gen} d={d} />;
   }
 }

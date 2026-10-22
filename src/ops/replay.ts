@@ -14,7 +14,7 @@ import { emptySketch, isDimension, type Created, type SketchModel } from "../ske
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -347,7 +347,9 @@ export class Replayer {
     if (!target) return noSketch();
     if (target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is already finished`, memoHit: false } };
     const decided = step.decided?.["sketch"] as SketchDecision | undefined;
-    const prior = decided ? undefined : (step.prior?.["sketch"] as SketchDecision | undefined);
+    // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
+    const was = decided ? undefined : step.prior?.["sketch"];
+    const prior = isSketchDecision(was) ? was : undefined;
     const input = ctx.stepHash.get(target.stepId) ?? "";
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
