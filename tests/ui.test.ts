@@ -985,17 +985,11 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
   });
 
-  // Value: protects=QA ISSUE-002: after an earlier amend reorders the profiles, Edit Feature on an index-picked extrude shows
-  // the region it recorded and OK keeps building it (14400 mm³, A), and the fillet dialog labels an index pick with the
-  // edge it recorded and sends the pick back unchanged, so the record stays; fails_when=the dialog reads the index in the
-  // current area order and OK switches the extrude to B (120000 mm³), or the fillet dialog labels its pick by index
-  // instead of the edge it recorded; why_new=/ship re-run QA and Red Team, D1 item 8; seam=an in-process runtime;
-  // no_claim=the dialogs' drawing, and a fillet whose producer's edges reorder before the edit.
   // Value: protects=each dialog opening is its own: opening the same dialog again bumps the generation (its instance and
-  // preview start afresh), and Create Sketch's commit closes only the opening it started from; fails_when=a re-opened
-  // dialog keeps the old instance with no preview (OK waits forever), or a commit landing late closes a newer dialog of
-  // the same kind; why_new=/ship review Red Team; seam=an in-process runtime; no_claim=the React remount itself (DialogDock
-  // keys each instance by the generation; checked in the browser).
+  // preview start afresh), and Create Sketch's commit closes only the opening it started from; fails_when=opening a
+  // dialog leaves the generation as it was (a re-opened dialog would keep its old instance), or Create Sketch's commit
+  // landing late closes a newer opening; why_new=/ship review Red Team; seam=an in-process runtime; no_claim=the React
+  // remount itself (DialogDock keys each instance by the generation; checked in the browser).
   it("gives each dialog opening its own generation", async () => {
     await connected();
     const gen = () => useStore.getState().dialogGen;
@@ -1010,6 +1004,14 @@ describe("app state and sketch tools", () => {
     useStore.getState().openDialog(null);
   });
 
+  // Value: protects=QA ISSUE-002: after an earlier amend reorders the profiles, Edit Feature on an index-picked extrude shows
+  // the region it recorded and OK keeps building it (14400 mm³, A), and the fillet dialog labels an index pick with the
+  // edge it recorded and sends the pick back unchanged, so the record stays; a fillet picked by role is labelled and found
+  // by its role, and OK with an edge added rounds both; fails_when=the dialog reads the index in the current area order
+  // and OK switches the extrude to B (120000 mm³), the fillet dialog labels its pick by index instead of the edge it
+  // recorded, or a role pick gets a match of its own; why_new=/ship re-run QA and Red Team, D1 item 8, the role rows from
+  // /ship's review; seam=an in-process runtime; no_claim=the dialogs' drawing, and a fillet whose producer's edges
+  // reorder before the edit.
   it("edits an extrude and a fillet in their dialogs on what they recorded", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
