@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from "react";
 import { createSketchOn, start } from "../actions";
 import { Icon } from "../icons/Icon";
-import { useStore, type PlaneName, type Sel } from "../store";
+import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { featureFolder } from "./features";
 
@@ -237,11 +237,14 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.fillet") {
     const p = params.params;
-    // The edges as the step names them (an amend that sends them back keeps what they recorded), labelled with the edge an
-    // index pick recorded.
-    const recorded = params.picks as readonly { role?: string }[] | undefined;
+    // The edges as the step names them (picks it keeps keep the edges they recorded), labelled with and found on the body by
+    // the edge an index pick recorded.
+    const recorded = params.picks as readonly EdgePick["ref"][] | undefined;
     const edges = Array.isArray(p["edges"])
-      ? (p["edges"] as { step: string; role?: string; index?: number }[]).map((ref, i) => ({ body: "", index: -1, ref, label: ref.role ?? recorded?.[i]?.role ?? `#${ref.index}` }))
+      ? (p["edges"] as EdgePick["ref"][]).map((ref, i): EdgePick => {
+          const match = ref.index !== undefined && recorded?.[i]?.role !== undefined ? recorded[i] : undefined;
+          return { body: "", index: -1, ref, label: ref.role ?? match?.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
+        })
       : [];
     s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
     return;

@@ -1178,10 +1178,15 @@ The rules that follow:
 - An `amend` decides again and records the new decision. A sketch edit amended keeps the ids it
   gave (curves by position, a curve's own points by role, constraints by what they hold, the
   dimension of a dimension step as itself); an amend of a driving dimension's `value` alone keeps
-  its kind, reading and scale factor (upstream's parameter edit), while a reference has no value to
-  change and its amend is refused as the typed call is; an extrude or fillet keeps its record unless
-  the amend changes its picks (or the extrude's sketch): an edit dialog sends them back as they
-  are, and shows the regions or edges they recorded (`picks` on the folded steps).
+  its kind, reading and scale factor (upstream's parameter edit), and so does an amend of a
+  dimensioned shape's typed values for the same roles (the shape keeps its ids and ties; its new
+  values must solve), while a reference (a dimension placed or gone driven, a typed value the
+  sketch already determined) has no value to change and its amend is refused, unless the amend
+  makes it driving. An extrude keeps its record unless the amend changes its picks or its sketch;
+  a fillet's picks it already had keep the edges they recorded, and only new index picks are read
+  as the document stands. The edit dialogs show the regions or edges the picks recorded (`picks` on
+  the folded steps): the fillet dialog sends its picks back as they are (a rebound fillet's
+  included), the extrude dialog sends the recorded regions as `{curves}` picks.
 - A recorded entity on something that is gone: a curve on a gone point, the constraint a
   constraint or dimension step exists for, or a constraint the step made from what the user
   picked (an alignment's midpoint, an on-curve snap) fails the step loudly; a tie or inferred
@@ -1194,11 +1199,13 @@ The rules that follow:
   without a value of its own follows a changed determining value as a reference; a typed value
   that an earlier change determines otherwise fails its step, as it was refused when it landed.
 - Ids are never minted again: an amended step decided afresh mints above every id recorded on the
-  path, a later step's and a retracted step's included; the floor is part of its memo key, so the
-  same amend after an undo and a new op takes no id that op holds.
+  path, a later step's and a retracted step's included (also one that recorded nothing before, such
+  as an unfix amended into a fix); the floor is part of its memo key, so the same amend after an
+  undo and a new op takes no id that op holds. An edit that mints nothing has no floor.
 - An entry without `decided` (a log written by hand, or before decisions were recorded) decides on
   every replay as before, minting above the ids recorded before it. A recorded id counter out of
-  range fails its step.
+  range, or a recorded constraint of an unknown kind, fails its step; a resolution of another shape
+  leaves its conflict open.
 
 ### Bindings — and where the snapshot actually lives
 

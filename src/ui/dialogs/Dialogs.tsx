@@ -129,7 +129,9 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     s.requestPreview(typeof call === "string" ? null : call);
     if (typeof call === "string") s.setDialogError(call);
   }, [JSON.stringify(call), revision]);
-  const ok = typeof call !== "string" && preview !== null && !previewError;
+  const previewFor = useStore((x) => x.previewFor);
+  // OK commits only what the shown preview answers: Enter before a changed field's preview lands waits for it.
+  const ok = typeof call !== "string" && preview !== null && !previewError && previewFor === JSON.stringify(call);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
@@ -190,7 +192,8 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.edges.length ? call : null);
   }, [JSON.stringify(call), revision]);
-  const ok = typeof call !== "string" && preview !== null && !previewError;
+  const previewFor = useStore((x) => x.previewFor);
+  const ok = typeof call !== "string" && preview !== null && !previewError && previewFor === JSON.stringify(call);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);

@@ -47,6 +47,8 @@ export interface FoldedStep {
   readonly decided?: Decided;
   /** The decision an amend without one replaced: an amended sketch edit keeps the ids it gave. */
   readonly prior?: Decided;
+  /** An amend changed the step: what it decides afresh may meet ids later steps recorded. */
+  readonly amended?: true;
 }
 
 export interface Folded {
@@ -146,16 +148,19 @@ export class DocumentLog {
             const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
             const was = decided ?? prior;
-            steps[i] = { ...s, params, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
+            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
           }
           break;
         }
         case "retract":
           retracted.add(e.stepId);
           break;
-        case "resolution":
-          resolutions.set(e.conflictKey, copy(isRoleRebind(e.decided) ? e.decided : e.choice)); // latest on the path wins
+        case "resolution": {
+          // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
+          const choice = isRoleRebind(e.decided) ? e.decided : isResolutionChoice(e.choice) ? e.choice : null;
+          if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
           break;
+        }
         case "head":
           break;
       }
@@ -164,10 +169,21 @@ export class DocumentLog {
   }
 }
 
-/** A resolution's recorded decision as resolve() writes it, `{rebind: {step, role}}`; a log written by hand may carry anything. */
+/** A resolution's recorded decision as resolve() writes it, `{rebind: {step, role}}`. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   const r = c !== null && typeof c === "object" ? (c as { rebind?: unknown }).rebind : undefined;
   return r !== null && typeof r === "object" && typeof (r as EntityRef).step === "string" && typeof (r as EntityRef).role === "string";
+}
+
+/** `{retract: true}`, or `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index (neither for
+ *  an {all} fillet's body). */
+function isResolutionChoice(c: unknown): c is ResolutionChoice {
+  if (c === null || typeof c !== "object") return false;
+  if ((c as { retract?: unknown }).retract === true) return true;
+  const r = (c as { rebind?: unknown }).rebind;
+  if (r === null || typeof r !== "object") return false;
+  const { step, role, index } = r as { step?: unknown; role?: unknown; index?: unknown };
+  return typeof step === "string" && (role === undefined || typeof role === "string") && (index === undefined || (Number.isInteger(index) && (index as number) >= 0));
 }
 
 function copy<T>(value: T): T {

@@ -17,7 +17,8 @@ UI paths since `e9b1a077`, 34 touch UI NuoCAD ported; these are ported (each wit
   a slanted line to above its span) re-derives the value. Enter used to apply the aligned length as the horizontal span
   and move the picked points.
 - **Horizontal/Vertical (#2087):** Shift offers a line's midpoint (an 8 px ring and "Midpoint"), sent as `{midpoint}`.
-- **Repeat (#3045):** Shift+R repeats the last tool or dialog; R alone is still the rectangle.
+- **Repeat (#3045):** Shift+R, and the Repeat row at the top of the viewport's context menu, repeat the last tool or
+  dialog; R alone is still the rectangle.
 - **Ribbon tooltips (#2758):** extrude, fillet, chamfer, hole, revolve and shell carry two sentences of help under the
   name, on the buttons and in the drop-down rows.
 - **Browser (#3940, #3584):** a label cut short shows in full as its tooltip; the Features folder lists the features
@@ -118,8 +119,9 @@ Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
   entity that is gone fails loudly (a midpoint or on-curve snap it picked included), and a tie or inferred constraint
   goes with it. A fix pins its points where they are when it replays; a reference-if-determined dimension follows a
   changed determining value; a dimensioned shape whose typed value an earlier change determines otherwise fails alone.
-  An amended sketch edit keeps its ids, and no id is ever minted twice, a retracted step's included. Edit Feature shows
-  an extrude's or fillet's recorded regions or edges and keeps them when OK leaves the picks as they are. Entries
+  An amended sketch edit keeps its ids, and no id is ever minted twice, a retracted step's included. A new typed value
+  of a dimensioned shape keeps its ties, and a value amend of a reference is refused. Edit Feature shows an extrude's or
+  fillet's recorded regions or edges, keeps the picks OK leaves as they are, and edits a rebound fillet. Entries
   without a record decide on every replay as before.
 
 UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and

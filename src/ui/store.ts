@@ -36,6 +36,14 @@ export interface EdgePick {
   readonly index: number;
   readonly ref: EntityRef;
   readonly label: string;
+  /** The edge a fillet's index pick recorded (Edit Feature): the viewport finds the pick on the body by it. */
+  readonly match?: EntityRef;
+}
+
+/** Whether a dialog's edge pick names the body edge `ref` (by the edge an index pick recorded, when it has one). */
+export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
+  const r = pick.match ?? pick.ref;
+  return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
 }
 
 export type Dialog =
@@ -67,6 +75,8 @@ export interface AppState {
   readonly meshes: ReadonlyMap<string, BodyMesh>;
   readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, BodyMesh> } | null;
   readonly previewError: string | null;
+  /** The call (as JSON) the shown preview or preview error answers: a dialog commits only what it has seen previewed. */
+  readonly previewFor: string | null;
   readonly theme: ThemeName;
   readonly tab: "SOLID" | "SKETCH";
   readonly selection: readonly Sel[];
@@ -90,6 +100,8 @@ export interface AppState {
 
   connect(transport: Transport): Promise<void>;
   mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
+  /** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
+  settled(): Promise<void>;
   requestPreview(call: OpCall | null): void;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
@@ -158,9 +170,10 @@ export const useStore = create<AppState>()((set, get) => {
   const runPreview = (call: OpCall | null): void => {
     const gen = ++previewGen;
     if (!call || !client) {
-      set({ preview: null, previewError: null });
+      set({ preview: null, previewError: null, previewFor: null });
       return;
     }
+    const answers = JSON.stringify(call);
     previewInFlight = true;
     void client.request({ kind: "preview", call }).then((r: Response) => {
       previewInFlight = false;
@@ -168,16 +181,16 @@ export const useStore = create<AppState>()((set, get) => {
         const ev = r.ok ? r.preview.result.evaluation : null;
         if (ev && (ev.status === "failed" || ev.status === "conflict")) {
           // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
-          set({ previewError: ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}` });
+          set({ previewError: ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`, previewFor: answers });
         } else if (r.ok) {
           const meshes = new Map(get().meshes);
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
-          set({ preview: { snapshot: r.preview, meshes }, previewError: null });
+          set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
         } else {
           // The last good preview stays up while the error shows in the dialog (preview.rs:4-6, 175-184).
-          set({ previewError: r.error.what });
+          set({ previewError: r.error.what, previewFor: answers });
         }
-      } else if (r.kind === "failed" && gen === previewGen) set({ previewError: r.error.what });
+      } else if (r.kind === "failed" && gen === previewGen) set({ previewError: r.error.what, previewFor: answers });
       if (previewPending !== undefined) {
         const next = previewPending;
         previewPending = undefined;
@@ -193,6 +206,7 @@ export const useStore = create<AppState>()((set, get) => {
     meshes: new Map(),
     preview: null,
     previewError: null,
+    previewFor: null,
     theme: "dark",
     tab: "SOLID",
     selection: [],
@@ -258,6 +272,10 @@ export const useStore = create<AppState>()((set, get) => {
       });
       queue = done.catch(() => undefined);
       return done;
+    },
+
+    settled() {
+      return queue.then(() => undefined);
     },
 
     async dryRun(call) {

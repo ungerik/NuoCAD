@@ -86,6 +86,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship adversarial review 2026-10-19 (Codex finding 3). The memo bound (`MEMO_LIMIT` in `src/ops/replay.ts`) bounds memory, not the walk.
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
+## P2 — Edit Feature keeps whole-body and whole-sketch selections
+
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are omitted or `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection.
+- **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
+- **Pros:** Edit Feature round-trips every selection form the API accepts.
+- **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
+- **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — A log loader that checks what it loads
+
+- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today replay checks a resolution's choice and decision shape, recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` at or past its own index makes the next entry its own parent, and `path()` then loops forever. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
+- **Why:** One malformed entry would hang the worker on every replay.
+- **Pros:** Hand-written and imported logs fail loudly at load.
+- **Cons:** None.
+- **Context:** /ship re-run security specialist 2026-10-22 (D3 item 13, deferred; predates the branch).
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+
 ## P2 — get_state payload and redo from the log
 
 - **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. Redo comes from an in-memory stack (`PilotCadOps.undone`), so it does not survive reloading a saved log; derive it from the head entries instead.
@@ -157,7 +175,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Accessibility of the app shell
 
-- **What:** The toolbar buttons, menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips; menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels from the command registry, and focus handling.
+- **What:** Toolbar buttons carry `aria-label` (from the command registry), `aria-disabled` and `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
 - **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
 - **Pros:** Mostly mechanical once the registry supplies labels.
 - **Cons:** The viewport itself stays pointer-first.

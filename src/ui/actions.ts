@@ -209,29 +209,29 @@ export function isBlankSketch(sk: SketchView): boolean {
   return !sk.curves.length && !sk.constraints.length && sk.points.every((p) => p.id === "origin");
 }
 
-/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch left blank away (one
- *  retract of its sketch.create, so no empty sketch stays behind) and puts the view back. An edit still queued lands
- *  first, so a sketch that just got its first entity is finished, not taken away. */
-export async function escapeSketch(): Promise<void> {
-  await idle();
-  const s = useStore.getState();
-  const id = s.snapshot?.state.activeSketch;
-  const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
-  if (!id || !sk) return;
-  if (!isBlankSketch(sk)) return finishSketch();
-  endTool();
-  const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
-  if (r.ok) restoreCamera();
-}
+/** The double Esc being carried out: another pair meanwhile finds the sketch already being finished. */
+let escaping: Promise<void> | null = null;
 
-/** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
-function idle(): Promise<void> {
-  if (!useStore.getState().busy) return Promise.resolve();
-  return new Promise((resolve) => {
-    const stop = useStore.subscribe((st) => {
-      if (st.busy) return;
-      stop();
-      resolve();
-    });
-  });
+/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch nothing was drawn in away
+ *  (one retract of its sketch.create, so no empty sketch stays behind) and puts the view back. An edit still queued lands
+ *  first, so a sketch that just got its first entity is finished, not taken away; a sketch whose entities were drawn
+ *  and deleted again is finished too, since its steps would fail without it. */
+export function escapeSketch(): Promise<void> {
+  escaping ??= (async () => {
+    try {
+      await useStore.getState().settled();
+      const s = useStore.getState();
+      const id = s.snapshot?.state.activeSketch;
+      const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
+      if (!id || !sk) return;
+      const used = s.snapshot!.steps.some((x) => x.stepId !== id && !x.retracted && x.params["sketch"] === id);
+      if (used || !isBlankSketch(sk)) return await finishSketch();
+      endTool();
+      const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
+      if (r.ok) restoreCamera();
+    } finally {
+      escaping = null;
+    }
+  })();
+  return escaping;
 }

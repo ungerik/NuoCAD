@@ -7,7 +7,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { createSketchOn, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
@@ -15,8 +15,8 @@ import type { SketchView } from "../../ops/cadops";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
-import { activeSketch, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
-import { sameSel, useStore, type EdgePick, type Sel } from "../store";
+import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
+import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { setLineResolution } from "./lines";
@@ -74,7 +74,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
     if (!view?.ref) return s.say("Fillet: this edge has no stable reference yet (a fillet's own edges are not referencable in the pilot)", true);
     const ref = view.ref;
-    const same = (e: EdgePick) => e.ref.step === ref.step && (e.ref.role ?? e.ref.index) === (ref.role ?? ref.index);
+    const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
     s.patchDialog({ edges });
     return;
@@ -225,7 +225,8 @@ export function Viewport() {
     for (const c of sk.curves) for (const p of curvePolyline(sk, c)) {
       lo[0] = Math.min(lo[0], p[0]), lo[1] = Math.min(lo[1], p[1]), hi[0] = Math.max(hi[0], p[0]), hi[1] = Math.max(hi[1], p[1]);
     }
-    const corners = sk.curves.length ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
+    // No point traced (no curves, or none that resolves): the view turns onto the plane without fitting.
+    const corners = lo[0] <= hi[0] ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
     camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
   }, [lookReq]);
 
@@ -259,7 +260,7 @@ export function Viewport() {
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
       b.edges.forEach((e, k) => {
-        if (e.ref && dialog.edges.some((p) => p.ref.step === e.ref!.step && (p.ref.role ?? p.ref.index) === (e.ref!.role ?? e.ref!.index))) out.push({ kind: "edge", body: b.name, index: k });
+        if (e.ref && dialog.edges.some((p) => picksEdge(p, e.ref!))) out.push({ kind: "edge", body: b.name, index: k });
       });
     }
     return out;
@@ -439,7 +440,7 @@ export function Viewport() {
     }
     // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
     const last = lastCommand();
-    if (last) items = [{ label: `Repeat ${label(last)}`, key: "Shift+R", run: () => void repeatLast() }, "sep", ...items];
+    if (last) items = [{ label: `Repeat ${label(last)}`, icon: "redo", key: "Shift+R", disabled: disabledReason(last), run: () => void repeatLast() }, "sep", ...items];
     setMenu({ x: cx, y: cy, items });
   };
 

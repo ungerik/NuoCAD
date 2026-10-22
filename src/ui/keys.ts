@@ -97,15 +97,19 @@ export function installKeys(): () => void {
       if (!e.repeat) void start(pick.id);
     }
   };
+  // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.
   const up = (e: KeyboardEvent) => {
-    if (e.key === "Shift") shiftChanged(false);
+    if (e.key === "Shift") shiftChanged(e.shiftKey);
   };
+  const blur = () => shiftChanged(false);
   addEventListener("pointermove", move, true);
   addEventListener("keydown", key);
   addEventListener("keyup", up);
+  addEventListener("blur", blur);
   return () => {
     removeEventListener("pointermove", move, true);
     removeEventListener("keydown", key);
     removeEventListener("keyup", up);
+    removeEventListener("blur", blur);
   };
 }

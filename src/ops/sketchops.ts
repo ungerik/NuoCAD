@@ -129,7 +129,9 @@ export interface SketchDecision {
   readonly incidental?: readonly string[];
 }
 
-function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+/** Whether the edit records a decision (and may mint ids): construction switches, deletes and unfixing act on what their
+ *  params name. */
+export function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
   return command !== "sketch.construction" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
@@ -311,11 +313,12 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
   const created = (): Created => createdBetween(before, m);
   const connect = p["connect"] !== false;
   /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. The ties
-   *  and `inferred` are incidental (SketchDecision); `required` (a snap's constraint) holds what the user picked. */
-  const draw = (curves: string[], inferred: string[] = [], required: string[] = []): SketchEdit => {
+   *  and `inferred` are incidental (SketchDecision); any other constraint the drawing made (a snap's) holds what the user
+   *  picked. */
+  const draw = (curves: string[], inferred: string[] = []): SketchEdit => {
     if (p["construction"] === true) for (const id of curves) curveById(m, id).construction = true;
     const ties = connect ? connectPoints(m, first) : [];
-    dropImpliedAxes(m, [...inferred, ...required, ...ties]);
+    dropImpliedAxes(m, inferred);
     return { created: created(), strict: false, incidental: [...inferred, ...ties] };
   };
   switch (command) {
@@ -372,7 +375,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ccw = span(ang(a.pos), ang(t.pos)) < span(ang(a.pos), ang(b.pos));
       const [s, e] = ccw ? [a, b] : [b, a];
       const arc = addArc(m, { pos: o }, s, e, !ccw);
-      return draw([arc.id], [], t.ref ? [addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id }).id] : []);
+      if (t.ref) addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id });
+      return draw([arc.id]);
     }
     case "sketch.arc.center_point": {
       const c = pointArg(m, p["center"], "center"), a = pointArg(m, p["start"], "start");

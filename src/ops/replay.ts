@@ -14,7 +14,7 @@ import { emptySketch, isDimension, type Created, type SketchModel } from "../ske
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchEdit, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applySketchEdit, decides, decisionOf, drivenDecision, isCounter, isSketchEdit, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -109,6 +109,8 @@ interface Ctx {
   decided: Map<string, Decided>;
   /** Per sketch, the counters past every id a recorded decision on the path minted (floorOf). */
   floors: Map<string, Record<string, number>>;
+  /** Per step without a record of its own, the counters past every id the steps before it on its sketch recorded. */
+  floorsBefore: Map<string, Record<string, number>>;
 }
 
 export class Replayer {
@@ -129,7 +131,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -332,7 +334,8 @@ export class Replayer {
   /**
    * A sketch edit (sketchops.ts): applied to the open sketch's model, then solved. A step with a recorded decision is
    * applied as recorded; one without is run and decides (an amended one keeping the ids it gave and minting above every id
-   * recorded on the path, any other above the ids recorded before it), and its decision goes to ReplayState.decided.
+   * recorded on the path, any other above the ids recorded before it; an edit that mints nothing has no floor), and its
+   * decision goes to ReplayState.decided.
    * Memoised on the step, its params, its decision (or the floor it mints above) and the sketch's state before it; a hit
    * restores the solved model. An edit that throws, or a strict one (a constraint or dimension) that over-constrains the
    * sketch, fails and leaves the model as it was, so later edits still apply.
@@ -348,8 +351,8 @@ export class Replayer {
     const input = ctx.stepHash.get(target.stepId) ?? "";
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
-    const floor = decided ? undefined : this.floorOf(step, folded, ctx, prior !== undefined);
-    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input, d ? null : floor!]);
+    const floor = decided || !decides(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
+    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
@@ -378,7 +381,7 @@ export class Replayer {
     let made: SketchDecision | undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       if (d) return applyDecision(command, params, target.model, d);
-      for (const [prefix, n] of Object.entries(floor!)) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
+      for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       const e = applySketchEdit(command, params, target.model, (m) => solve(m));
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
@@ -459,23 +462,25 @@ export class Replayer {
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
    *  it on its sketch minted, so a log decided step by step replays as it was decided; with `all`, past every id recorded
    *  on the sketch's path, a later step's and a retracted step's included (an amended step, whose new ids must meet
-   *  none of them). A counter a log written by hand got wrong is left out: the step that recorded it fails on it. */
+   *  none of them). One walk per sketch and replay serves both. A counter a log written by hand got wrong is left out: the
+   *  step that recorded it fails on it. */
   private floorOf(step: FoldedStep, folded: Folded, ctx: Ctx, all: boolean): Record<string, number> {
     const sketch = String(step.params["sketch"]);
-    const cached = all ? ctx.floors.get(sketch) : undefined;
-    if (cached) return cached;
-    const floor: Record<string, number> = {};
-    for (const s of folded.steps) {
-      if (!all && s.stepId === step.stepId) break;
-      if (s.params["sketch"] !== sketch) continue;
-      for (const d of [s.decided?.["sketch"], s.prior?.["sketch"]]) {
-        const counters = (d as { counters?: unknown } | undefined)?.counters;
-        if (counters === null || typeof counters !== "object") continue;
-        for (const [prefix, n] of Object.entries(counters)) if (isCounter(prefix, n)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
+    let floor = ctx.floors.get(sketch);
+    if (!floor) {
+      floor = {};
+      for (const s of folded.steps) {
+        if (s.params["sketch"] !== sketch) continue;
+        if (!s.decided?.["sketch"]) ctx.floorsBefore.set(s.stepId, { ...floor });
+        for (const d of [s.decided?.["sketch"], s.prior?.["sketch"]]) {
+          const counters = (d as { counters?: unknown } | undefined)?.counters;
+          if (counters === null || typeof counters !== "object") continue;
+          for (const [prefix, n] of Object.entries(counters)) if (isCounter(prefix, n)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
+        }
       }
+      ctx.floors.set(sketch, floor);
     }
-    if (all) ctx.floors.set(sketch, floor);
-    return floor;
+    return all ? floor : (ctx.floorsBefore.get(step.stepId) ?? {});
   }
 
   /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one;

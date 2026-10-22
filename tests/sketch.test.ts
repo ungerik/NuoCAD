@@ -912,8 +912,8 @@ describe("editing", () => {
 
   // Value: protects=an extrude's index pick, a fillet's index pick, a rebind by index and the ties a drawing made are
   // recorded when they land, so an amend or retract of an earlier step lands and later steps keep what they meant: the
-  // small disc stays the extruded profile after it grows past the large one, the l1/l2 corner stays rounded after the
-  // puck before it goes, a rebind by index keeps its edge after a construction line before the outline goes, a rectangle
+  // small disc stays the extruded profile after it grows past the large one, the 40 mm bottom edge of l1 stays rounded
+  // after the puck before it goes (its index then names a 30 mm edge), a rebind by index keeps its edge after a construction line before the outline goes, a rectangle
   // drawn onto a corner follows that corner when a dimension moves it and loses only its tie when the corner goes, and
   // a region that is gone fails the extrude loudly; fix and construction steps keep the value they took;
   // fails_when=a later pick or tie is decided again from the changed design (the other disc, another edge, another

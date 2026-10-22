@@ -26,7 +26,7 @@ import { activeSketch, commitDimension, endTool, enterBoxes, place, preselection
 import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, useStore, type Dialog } from "../src/ui/store.js";
+import { mergeMeshes, picksEdge, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -948,6 +948,33 @@ describe("app state and sketch tools", () => {
     useStore.getState().openDialog(null);
   });
 
+  // Value: protects=QA ISSUE-004's dialog part: after the producer's edges reorder, Edit Fillet labels an index pick with
+  // the edge it recorded and finds it on the body by that edge (a click on it removes the pick, never adds a second),
+  // and OK with an edge added keeps rounding the recorded one; fails_when=OK rounds the edge the index names now (a 30
+  // mm edge: 60.09 instead of 68.67 mm³ removed) or the viewport compares the click's role with the index;
+  // why_new=/ship re-run testing, state machines and design, D3 item 4; seam=an in-process runtime; no_claim=the
+  // edges' highlight drawing.
+  it("edits an index-picked fillet in its dialog after its producer's edges reorder", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const puck = await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [200, 0], radius: 5 } }, "a puck");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "R");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const x = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "both regions");
+    const bottom = x.edges!.find((e) => e.role === "bottom|side:l1")!.index; // a 40 mm edge
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: x.feature, index: bottom }], radius: 2 } }, "by index");
+    await mutated({ op: "retract", stepId: puck.feature }, "no puck: the index now names a 30 mm edge");
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(fd.edges.map((e) => e.label)).toEqual(["bottom|side:l1"]);
+    expect(picksEdge(fd.edges[0]!, { step: x.feature, role: "bottom|side:l1" })).toBe(true);
+    const added = { body: "X", index: -1, ref: { step: x.feature, role: "side:l1|top" }, label: "side:l1|top" }; // a viewport pick is by role
+    await mutated(filletCall({ ...fd, edges: [...fd.edges, added] }) as OpCall, "round the top edge too");
+    const v = useStore.getState().snapshot!.state.bodies.find((b) => b.name === "X")!.measures.volume_mm3;
+    expect(40 * 30 * 10 - v).toBeCloseTo(2 * (1 - Math.PI / 4) * 4 * 40, 4);
+    useStore.getState().openDialog(null);
+  });
+
   // Value: protects=a quick double Esc right after a blank sketch's first entity is placed decides on the sketch that edit
   // leaves: it is finished with its line, never taken away; fails_when=escapeSketch reads the snapshot before the queued
   // edit lands and retracts the sketch.create after it (the sketch and its line are gone); why_new=/ship re-run review D1
@@ -967,9 +994,62 @@ describe("app state and sketch tools", () => {
     expect(snap.sketches[0]!.curves.map((c) => c.id)).toEqual(["l1"]);
   });
 
+  // Value: protects=a second quick Esc pair while the first waits for a queued edit finds the sketch already being finished:
+  // it lands nothing and shows no error, and a sketch whose entities were drawn and deleted again is finished, not taken
+  // away (its steps would fail without it); fails_when=both pairs send sketch.finish (the second refused in red), or the
+  // draw-then-delete sketch's create is retracted and its line and delete steps fail for good; why_new=/ship re-run state
+  // machines and Red Team (reproduced), D3 items 6 and 7; seam=the keydown listener with stand-in events and an
+  // in-process runtime that answers after a tick; no_claim=the camera's return.
+  it("finishes a sketch once on two quick Esc pairs, and keeps one whose entities were deleted", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
+    const errors = () => useStore.getState().messages.filter((m) => m.error).length;
+    const before = errors();
+    void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "its first line");
+    key("Escape", 1000), key("Escape", 1100), key("Escape", 1200), key("Escape", 1300);
+    await settled();
+    expect(sketching()).toBe(false);
+    expect(errors()).toBe(before);
+    expect(useStore.getState().snapshot!.steps.filter((x) => x.command === "sketch.finish")).toHaveLength(1);
+
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "another sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.delete", params: { entities: ["l1"] } }, "deleted again");
+    key("Escape", 3000), key("Escape", 3100);
+    await settled();
+    expect(sketching()).toBe(false);
+    const snap = useStore.getState().snapshot!;
+    expect(snap.steps.filter((x) => x.command === "sketch.create").every((x) => !x.retracted)).toBe(true);
+    expect(snap.state.steps.every((x) => x.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=a dialog commits only what its preview answered: while a changed field's preview is out, the shown
+  // preview (and its error) still belongs to the earlier call, so OK and Enter stay off; fails_when=the coalesced earlier
+  // answer is taken as the current call's (Enter commits a fillet that cannot fit); why_new=/ship re-run Red Team, D3
+  // item 8; seam=the store's preview queue with an in-process runtime that answers after a tick; no_claim=the dialog's
+  // rendering of the OK button.
+  it("tells which call the shown preview answers while a newer one is out", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const a: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
+    const b: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [2, 2] } };
+    useStore.getState().requestPreview(a);
+    useStore.getState().requestPreview(b); // waits behind a
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useStore.getState().preview).not.toBeNull();
+    expect(useStore.getState().previewFor).toBe(JSON.stringify(a));
+    for (let i = 0; i < 20 && useStore.getState().previewFor !== JSON.stringify(b); i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().previewFor).toBe(JSON.stringify(b));
+    useStore.getState().requestPreview(null);
+    expect(useStore.getState().previewFor).toBeNull();
+  });
+
   // Value: protects=upstream #3045 (ported at e94900933daf): Shift+R starts the last tool or dialog again, while R alone
-  // is still the rectangle; fails_when=Shift+R starts the rectangle or nothing; why_new=solidcraft sync to e94900933daf;
-  // seam=the keydown listener with stand-in events; no_claim=a Repeat menu item (the radial menu is not ported).
+  // is still the rectangle, and a command that runs at once is not what it repeats; fails_when=Shift+R starts the
+  // rectangle or nothing, or a command that runs at once replaces the repeated one; why_new=solidcraft sync to
+  // e94900933daf; seam=the keydown listener with stand-in events; no_claim=the radial menu (not ported) and the
+  // viewport menu's Repeat row's rendering.
   it("repeats the last tool on Shift+R", async () => {
     await connected();
     const key = await standInKeys();

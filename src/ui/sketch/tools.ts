@@ -514,8 +514,8 @@ function orientation(sk: SketchView, entities: readonly string[], at: P2 | null)
 }
 
 /** Upstream dim_view move_text (#3168): the text moved to where the dimension measures something else, so a value
- *  nothing was typed into yet becomes what the new dimension measures (carrying the old one over would apply an aligned
- *  length as a horizontal span and move the picked points). One the sketch already determines keeps the draft. */
+ *  nothing was typed into yet becomes what the new dimension measures: the box shows what Enter will place (Enter sends
+ *  no value until one is typed). One the sketch already determines keeps the draft. */
 async function rederive(at: P2): Promise<void> {
   const d = useTool.getState().dim;
   if (!d || d.typed) return;

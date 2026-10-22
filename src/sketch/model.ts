@@ -294,6 +294,9 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "concentric":
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "fix": return { ...kind, point: point(kind.point) };
+    default:
+      // A recorded constraint from a log written by hand may name any kind.
+      throw new RangeError(`unknown constraint kind ${JSON.stringify((kind as { kind?: unknown }).kind)}`);
   }
 }
 
@@ -340,7 +343,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "distance_x":
     case "distance_y": if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
     case "point_on_curve": if (curvePoints(curveById(m, k.curve)).includes(k.point)) throw new RangeError(`${k.point} is a point of ${k.curve}`); break;
-    case "fix": break;
+    case "fix": if (!(Array.isArray(k.at) && k.at.length === 2 && k.at.every(Number.isFinite))) throw new RangeError(`a fix needs the position it holds ${k.point} at`); break;
   }
   if (isDimension(k) && !(Number.isFinite(k.value) && (k.kind === "angle" ? k.value > 0 && k.value < Math.PI : k.kind === "line_angle" ? Math.abs(k.value) <= 2 * Math.PI : k.value >= 0))) {
     throw new RangeError(k.kind === "angle" ? "an angle must lie between 0 and 180 degrees" : k.kind === "line_angle" ? "a line angle must lie between -360 and 360 degrees" : "a dimension must be a non-negative length");

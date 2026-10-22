@@ -38,6 +38,8 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
       title={tooltip(c, why)}
       aria-label={c.label}
+      aria-disabled={why ? true : undefined}
+      aria-pressed={active}
       onClick={() => void start(c.id)}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
