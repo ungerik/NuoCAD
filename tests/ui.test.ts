@@ -917,16 +917,12 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
   });
 
-  // Value: protects=a quick double Esc right after a blank sketch's first entity is placed decides on the sketch that edit
-  // leaves: it is finished with its line, never taken away; fails_when=escapeSketch reads the snapshot before the queued
-  // edit lands and retracts the sketch.create after it (the sketch and its line are gone); why_new=/ship re-run review D1
-  // item 6 (state machines: edit in flight × quick second Esc); seam=the keydown listener with stand-in events and an
-  // in-process runtime that answers after a tick; no_claim=an edit refused while queued (the sketch is blank again).
   // Value: protects=QA ISSUE-002: after an earlier amend reorders the profiles, Edit Feature on an index-picked extrude shows
   // the region it recorded and OK keeps building it (14400 mm³, A), and the fillet dialog labels an index pick with the
   // edge it recorded and sends the pick back unchanged, so the record stays; fails_when=the dialog reads the index in the
-  // current area order and OK switches the extrude to B (120000 mm³), or the fillet's amend decides its index again;
-  // why_new=/ship re-run QA and Red Team, D1 item 8; seam=an in-process runtime; no_claim=the dialogs' drawing.
+  // current area order and OK switches the extrude to B (120000 mm³), or the fillet dialog labels its pick by index
+  // instead of the edge it recorded; why_new=/ship re-run QA and Red Team, D1 item 8; seam=an in-process runtime;
+  // no_claim=the dialogs' drawing, and a fillet whose producer's edges reorder before the edit.
   it("edits an extrude and a fillet in their dialogs on what they recorded", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -952,6 +948,11 @@ describe("app state and sketch tools", () => {
     useStore.getState().openDialog(null);
   });
 
+  // Value: protects=a quick double Esc right after a blank sketch's first entity is placed decides on the sketch that edit
+  // leaves: it is finished with its line, never taken away; fails_when=escapeSketch reads the snapshot before the queued
+  // edit lands and retracts the sketch.create after it (the sketch and its line are gone); why_new=/ship re-run review D1
+  // item 6 (state machines: edit in flight × quick second Esc); seam=the keydown listener with stand-in events and an
+  // in-process runtime that answers after a tick; no_claim=an edit refused while queued (the sketch is blank again).
   it("finishes, not discards, a sketch whose first entity is still landing on a quick double Esc", async () => {
     await connected();
     const key = await standInKeys();
