@@ -8,14 +8,44 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
-import { useStore, type Dialog } from "../store";
+import { previewKey, useStore, type Dialog } from "../store";
+import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall } from "./calls";
 
-function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; run: () => void }; cancelLabel?: string }) {
+/** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
+ *  these fields on this design has answered with an error; `current` once that preview has answered. */
+export function okState(key: string | null, previewFor: string | null, hasPreview: boolean, previewError: string | null): { enabled: boolean; current: boolean } {
+  const current = key !== null && previewFor === key;
+  return { enabled: key !== null && (!current || (hasPreview && !previewError)), current };
+}
+
+/** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
+ *  lands without an error, so an Enter typed straight after a field is neither lost nor commits what nothing previewed. */
+function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; run: () => void } {
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  const previewFor = useStore((x) => x.previewFor);
+  const previewError = useStore((x) => x.previewError);
+  const hasPreview = useStore((x) => x.preview !== null);
+  const key = typeof call === "string" ? null : previewKey(call, revision);
+  const state = okState(key, previewFor, hasPreview, previewError);
+  const waiting = useRef<string | null>(null);
+  useEffect(() => {
+    if (waiting.current === null) return;
+    if (waiting.current !== key) waiting.current = null; // the fields changed again: press again
+    else if (state.current) {
+      waiting.current = null;
+      if (!previewError) apply();
+    }
+  }, [key, previewFor, previewError]);
+  return { ...state, run: () => (state.current ? apply() : void (waiting.current = key)) };
+}
+
+function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; run: () => void }; cancelLabel?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   const left = useStore((s) => s.snapshot?.state.activeSketch != null);
-  const error = useStore((s) => s.dialogError ?? s.previewError);
+  // A preview error belongs to the fields it answered: hidden while the current fields' preview is out.
+  const error = useStore((s) => s.dialogError ?? (props.ok?.current === false ? null : s.previewError));
   // While an edit is in flight OK waits: a second click or Enter would queue the same command again.
   const busy = useStore((s) => s.busy);
   const okEnabled = Boolean(props.ok?.enabled) && !busy;
@@ -120,8 +150,6 @@ function PlaneButtons() {
 
 function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   const s = useStore.getState();
-  const preview = useStore((x) => x.preview);
-  const previewError = useStore((x) => x.previewError);
   const call = extrudeCall(d);
   // A preview of the design as it is now: an undo or another edit while the dialog is open asks again.
   const revision = useStore((x) => x.snapshot?.state.revision);
@@ -129,17 +157,15 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     s.requestPreview(typeof call === "string" ? null : call);
     if (typeof call === "string") s.setDialogError(call);
   }, [JSON.stringify(call), revision]);
-  const previewFor = useStore((x) => x.previewFor);
-  // OK commits only what the shown preview answers: Enter before a changed field's preview lands waits for it.
-  const ok = typeof call !== "string" && preview !== null && !previewError && previewFor === JSON.stringify(call);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
     // Close this dialog only: another may have opened while the edit was in flight.
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "extrude") s.openDialog(null);
   };
+  const ok = useApply(call, () => void apply());
   return (
-    <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={{ enabled: ok, run: () => void apply() }}>
+    <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={ok}>
       <span className="lbl">Profiles</span>
       <Chip
         text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
@@ -184,23 +210,20 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
 
 function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   const s = useStore.getState();
-  const preview = useStore((x) => x.preview);
-  const previewError = useStore((x) => x.previewError);
   const call = filletCall(d);
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.edges.length ? call : null);
   }, [JSON.stringify(call), revision]);
-  const previewFor = useStore((x) => x.previewFor);
-  const ok = typeof call !== "string" && preview !== null && !previewError && previewFor === JSON.stringify(call);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialog?.kind === "fillet") s.openDialog(null);
   };
+  const ok = useApply(call, () => void apply());
   return (
-    <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={{ enabled: ok, run: () => void apply() }}>
+    <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={ok}>
       <span className="lbl">Edges</span>
       <Chip
         text={d.edges.length ? `${d.edges.length} selected` : "Select"}

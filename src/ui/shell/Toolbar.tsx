@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
+import { TOOLS } from "../sketch/tools";
 import { useStore } from "../store";
 import { Menu, type MenuItem } from "./Menu";
 import { scrollSideways } from "./scroll";
@@ -29,6 +30,9 @@ function activeCommand(): string | null {
   }
 }
 
+/** Commands that stay on (a tool, or a dialog that stays open), the only ones a button can show pressed. */
+const MODE_DIALOGS: ReadonlySet<string> = new Set(["sketch.create", "solid.extrude", "solid.fillet", "inspect.measure"]);
+
 function Button({ c, labelled }: { c: Command; labelled: boolean }) {
   useStore((s) => s.snapshot);
   const active = useStore(() => activeCommand()) === c.id;
@@ -39,7 +43,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       title={tooltip(c, why)}
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
-      aria-pressed={active}
+      aria-pressed={Object.hasOwn(TOOLS, c.id) || MODE_DIALOGS.has(c.id) ? active : undefined}
       onClick={() => void start(c.id)}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);

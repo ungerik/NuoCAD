@@ -107,8 +107,8 @@ export interface Hold {
  * position, the closest ends it joined, a dimension's kind, reading and value and whether a typed value went driven are
  * kept. A later replay applies it as recorded (applyDecision): an amend or retract of an earlier step then never
  * renumbers, re-ties or re-reads what this step made. A fix records the ids it gave and is replayed on the points its
- * params name, where they are then. Construction switches, deletes and unfixing act on the ids their params name and
- * record nothing.
+ * params name, where they are then. Construction switches, deletes, unfixing and a fix that toggles (a log written by
+ * hand) act on the ids their params name and record nothing.
  */
 export interface SketchDecision {
   readonly points: readonly SketchPoint[];
@@ -129,10 +129,19 @@ export interface SketchDecision {
   readonly incidental?: readonly string[];
 }
 
-/** Whether the edit records a decision (and may mint ids): construction switches, deletes and unfixing act on what their
- *  params name. */
-export function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+/** The largest typed value sketch.draw.dimensioned takes, and the smallest length (mm). */
+export const MAX_TYPED_VALUE = 1e9;
+export const MIN_TYPED_LENGTH = 1e-9;
+
+/** Whether the edit may mint ids: construction switches, deletes and unfixing act on what their params name. */
+export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
   return command !== "sketch.construction" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+}
+
+/** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
+ *  which may unfix and so decides on every replay. */
+function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+  return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
 /** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
@@ -569,8 +578,8 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
   if ("radius" in dims && "diameter" in dims) throw new RangeError("choose radius or diameter, not both");
   const inner: Record<string, unknown> = { ...(params as Record<string, unknown>) };
   for (const [role, v] of entries) {
-    if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e9) throw new RangeError(`the ${role} dimension must be a number`);
-    if (role !== "angle" && role !== "sweep" && !(v > 1e-9)) throw new RangeError(`the ${role} dimension must be positive`);
+    if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > MAX_TYPED_VALUE) throw new RangeError(`the ${role} dimension must be a number`);
+    if (role !== "angle" && role !== "sweep" && !(v > MIN_TYPED_LENGTH)) throw new RangeError(`the ${role} dimension must be positive`);
     if (role === "sweep") {
       if (!(Math.abs(v) > 1e-9 && Math.abs(v) < 360)) throw new RangeError("sweep must be nonzero and less than a full turn");
       inner["sweep"] = v;

@@ -237,13 +237,14 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.fillet") {
     const p = params.params;
-    // The edges as the step names them (picks it keeps keep the edges they recorded), labelled with and found on the body by
-    // the edge an index pick recorded.
-    const recorded = params.picks as readonly EdgePick["ref"][] | undefined;
+    // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
+    // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
+    const meant = params.picks as readonly EdgePick["ref"][] | undefined;
     const edges = Array.isArray(p["edges"])
       ? (p["edges"] as EdgePick["ref"][]).map((ref, i): EdgePick => {
-          const match = ref.index !== undefined && recorded?.[i]?.role !== undefined ? recorded[i] : undefined;
-          return { body: "", index: -1, ref, label: ref.role ?? match?.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
+          const m = meant?.[i];
+          const match = m && JSON.stringify(m) !== JSON.stringify(ref) ? m : undefined;
+          return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
         })
       : [];
     s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });

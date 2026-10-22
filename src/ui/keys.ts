@@ -1,7 +1,7 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
-// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one is
-// retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°).
+// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (one nothing was
+// drawn in is retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°).
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";

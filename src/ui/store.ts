@@ -40,6 +40,11 @@ export interface EdgePick {
   readonly match?: EntityRef;
 }
 
+/** What a preview answers: the call on the design at one revision (an undo while a dialog is open asks again). */
+export function previewKey(call: OpCall, revision: number | undefined): string {
+  return JSON.stringify([call, revision ?? 0]);
+}
+
 /** Whether a dialog's edge pick names the body edge `ref` (by the edge an index pick recorded, when it has one). */
 export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   const r = pick.match ?? pick.ref;
@@ -75,7 +80,7 @@ export interface AppState {
   readonly meshes: ReadonlyMap<string, BodyMesh>;
   readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, BodyMesh> } | null;
   readonly previewError: string | null;
-  /** The call (as JSON) the shown preview or preview error answers: a dialog commits only what it has seen previewed. */
+  /** What the shown preview or preview error answers (previewKey): a dialog commits only what it has seen previewed. */
   readonly previewFor: string | null;
   readonly theme: ThemeName;
   readonly tab: "SOLID" | "SKETCH";
@@ -173,7 +178,7 @@ export const useStore = create<AppState>()((set, get) => {
       set({ preview: null, previewError: null, previewFor: null });
       return;
     }
-    const answers = JSON.stringify(call);
+    const answers = previewKey(call, get().snapshot?.state.revision);
     previewInFlight = true;
     void client.request({ kind: "preview", call }).then((r: Response) => {
       previewInFlight = false;

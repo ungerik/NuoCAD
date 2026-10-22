@@ -23,10 +23,10 @@ import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis,
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
-import { dimensionAmend } from "../src/ui/sketch/SketchOverlay.js";
-import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
+import { applyDimensionEdit, dimensionAmend, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, picksEdge, useStore, type Dialog } from "../src/ui/store.js";
+import { mergeMeshes, picksEdge, previewKey, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -504,9 +504,10 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=the inline dimension editor amends the step that placed the dimension with the new value, and only
-  // that length changes (the core keeps the dimension the step recorded, its scale factor included); a driven dimension has no value to
-  // edit; fails_when=the edit rescales the sketch (QA ISSUE-002) or targets another step; why_new=pre-landing QA;
-  // seam=an in-process transport.
+  // that length changes (the core keeps the dimension the step recorded, its scale factor included); Enter on the value
+  // as it opened changes nothing; a driven dimension has no value to edit; fails_when=the edit rescales the sketch (QA
+  // ISSUE-002), targets another step, or an unchanged Enter sends the rounded value back; why_new=pre-landing QA, /ship
+  // re-run 2 Red Team; seam=an in-process transport.
   it("edits a dimension's value from the inline editor", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -517,6 +518,11 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "amend", ...edit }, "40 wide");
     const p3 = activeSketch()!.points.find((p) => p.id === "p3")!.pos;
     expect([p3[0], p3[1]].map((v) => Number(v.toFixed(9)))).toEqual([40, 20]);
+    // Enter on the value as the editor opened it changes nothing (the shown value is rounded).
+    const revision = useStore.getState().snapshot!.state.revision;
+    startDimensionEdit(w.created!.dimensions[0]!);
+    await applyDimensionEdit();
+    expect([useDimEdit.getState().id, useStore.getState().snapshot!.state.revision]).toEqual([null, revision]);
     const ref = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], driven: true } }, "the height, for reference");
     expect(dimensionAmend(ref.created!.dimensions[0]!, 30)).toBeNull();
     // A second sketch numbers its dimensions afresh: its k-id is the first sketch's too, and the open one is edited.
@@ -948,6 +954,30 @@ describe("app state and sketch tools", () => {
     useStore.getState().openDialog(null);
   });
 
+  // Value: protects=Edit Fillet on a fillet settled by a rebind finds its pick on the body by the rebound edge (not the
+  // retracted producer's), and OK with an edge of that body added lands; fails_when=picks ignore the resolution (the chip
+  // lights nothing and an added edge is refused "edges of one body"); why_new=/ship re-run 2 state machines (fillet
+  // rebound × picks changed); seam=an in-process runtime; no_claim=the highlight drawing.
+  it("edits a rebound fillet in its dialog and adds an edge of the rebound body", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "R");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const a = await mutated({ op: "solid.extrude", params: { distance: 10, name: "A" } }, "A");
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 2 } }, "round A");
+    await mutated({ op: "retract", stepId: a.feature }, "drop A");
+    const a2 = await mutated({ op: "solid.extrude", params: { distance: 10, name: "A" } }, "A again");
+    const key = useStore.getState().snapshot!.state.conflicts[0]!.conflictKey;
+    await mutated({ op: "resolve", conflictKey: key, choice: { rebind: { step: a2.feature, role: "side:l1|side:l2" } } }, "the same corner");
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(picksEdge(fd.edges[0]!, { step: a2.feature, role: "side:l1|side:l2" })).toBe(true);
+    const added = { body: "A", index: -1, ref: { step: a2.feature, role: "side:l1|top" }, label: "side:l1|top" };
+    await mutated(filletCall({ ...fd, edges: [...fd.edges, added] }) as OpCall, "and the top edge");
+    expect(useStore.getState().snapshot!.state.steps.find((x) => x.stepId === f.feature)!.status).toBe("ok");
+    useStore.getState().openDialog(null);
+  });
+
   // Value: protects=QA ISSUE-004's dialog part: after the producer's edges reorder, Edit Fillet labels an index pick with
   // the edge it recorded and finds it on the body by that edge (a click on it removes the pick, never adds a second),
   // and OK with an edge added keeps rounding the recorded one; fails_when=OK rounds the edge the index names now (a 30
@@ -1000,6 +1030,21 @@ describe("app state and sketch tools", () => {
   // draw-then-delete sketch's create is retracted and its line and delete steps fail for good; why_new=/ship re-run state
   // machines and Red Team (reproduced), D3 items 6 and 7; seam=the keydown listener with stand-in events and an
   // in-process runtime that answers after a tick; no_claim=the camera's return.
+  // Value: protects=a double Esc while a blank sketch's queued first edit is refused waits for it: the sketch is still
+  // blank and named by no step, so it is taken away; fails_when=escapeSketch finishes on the stale "busy" state or keeps an
+  // empty sketch; why_new=/ship re-run 2 state machines (edit in flight refused × quick second Esc); seam=the keydown
+  // listener with stand-in events and an in-process runtime; no_claim=the camera's return.
+  it("takes a blank sketch away on a quick double Esc when its queued first edit is refused", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
+    void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 0]] } }, "a zero-length line, refused");
+    key("Escape", 1000), key("Escape", 1100);
+    await settled();
+    expect(sketching()).toBe(false);
+    expect(useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.retracted).toBe(true);
+  });
+
   it("finishes a sketch once on two quick Esc pairs, and keeps one whose entities were deleted", async () => {
     await connected();
     const key = await standInKeys();
@@ -1024,23 +1069,31 @@ describe("app state and sketch tools", () => {
     expect(snap.state.steps.every((x) => x.status === "ok")).toBe(true);
   });
 
-  // Value: protects=a dialog commits only what its preview answered: while a changed field's preview is out, the shown
-  // preview (and its error) still belongs to the earlier call, so OK and Enter stay off; fails_when=the coalesced earlier
-  // answer is taken as the current call's (Enter commits a fillet that cannot fit); why_new=/ship re-run Red Team, D3
-  // item 8; seam=the store's preview queue with an in-process runtime that answers after a tick; no_claim=the dialog's
-  // rendering of the OK button.
-  it("tells which call the shown preview answers while a newer one is out", async () => {
+  // Value: protects=a dialog commits only what its preview answered, on the design it answered for: while a changed
+  // field's preview is out, or after an undo, the shown preview (and its error) belongs to the earlier call or revision, so
+  // OK waits (it stays on, and a press applies once the current preview lands without an error) and the old error is not
+  // shown; fails_when=the coalesced earlier answer, or the previous revision's, is taken as the current call's (Enter
+  // commits a fillet that cannot fit), or OK turns off on every keystroke; why_new=/ship re-run Red Team (D3 item 8) and
+  // re-run 2 Codex and design; seam=the store's preview queue with an in-process runtime that answers after a tick, and
+  // okState; no_claim=the dialog's rendering.
+  it("tells which call and revision the shown preview answers while a newer one is out", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     const a: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
     const b: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [2, 2] } };
+    const rev = () => useStore.getState().snapshot!.state.revision;
     useStore.getState().requestPreview(a);
     useStore.getState().requestPreview(b); // waits behind a
     await new Promise((r) => setTimeout(r, 0));
     expect(useStore.getState().preview).not.toBeNull();
-    expect(useStore.getState().previewFor).toBe(JSON.stringify(a));
-    for (let i = 0; i < 20 && useStore.getState().previewFor !== JSON.stringify(b); i++) await new Promise((r) => setTimeout(r, 2));
-    expect(useStore.getState().previewFor).toBe(JSON.stringify(b));
+    expect(useStore.getState().previewFor).toBe(previewKey(a, rev()));
+    expect(okState(previewKey(b, rev()), useStore.getState().previewFor, true, null)).toEqual({ enabled: true, current: false });
+    for (let i = 0; i < 20 && useStore.getState().previewFor !== previewKey(b, rev()); i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().previewFor).toBe(previewKey(b, rev()));
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "another edit underneath");
+    expect(useStore.getState().previewFor).not.toBe(previewKey(b, rev())); // the earlier design's preview
+    expect(okState(previewKey(b, rev()), previewKey(b, rev()), true, "too large")).toEqual({ enabled: false, current: true });
+    expect(okState(null, null, false, null).enabled).toBe(false);
     useStore.getState().requestPreview(null);
     expect(useStore.getState().previewFor).toBeNull();
   });
@@ -1113,6 +1166,9 @@ describe("app state and sketch tools", () => {
     expect(Number(useTool.getState().dim!.text)).toBeCloseTo(Math.hypot(20, 10), 2);
     await toolClick(above.x, above.y, false); // places the text above the line: the horizontal span
     expect(useTool.getState().dim).toMatchObject({ text: "20", typed: false, pinned: true });
+    await commitDimension(); // Enter with nothing typed places what the pinned text measures, and nothing scales
+    expect(activeSketch()!.constraints.find((c) => c.kind.kind === "distance_x")?.kind).toMatchObject({ value: 20 });
+    expect(activeSketch()!.points.find((p) => p.id === "l1.end")!.pos.map((v) => Number(v.toFixed(9)))).toEqual([20, 10]);
     endTool();
   });
 

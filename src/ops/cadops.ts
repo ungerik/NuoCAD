@@ -14,7 +14,7 @@ import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
+import { DIMENSIONED_ROLES, frozenToggle, isSketchEdit, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -357,6 +357,8 @@ export class PilotCadOps implements CadOps {
       if (reference) return fail(reference);
       const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(params), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() });
       const kept = this.amendDecision(step, params);
+      // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
+      if (step.command === "sketch.draw.dimensioned" && kept) params = { ...params, dimensions: inOrderOf(params["dimensions"] as Record<string, unknown>, step.params["dimensions"] as Record<string, unknown>) };
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
       // records what the re-run decided (keeping the ids it gave).
       if (isSketchEdit(step.command)) {
@@ -455,11 +457,11 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
-   *  the regions or edges an extrude's or fillet's index picks recorded (what the step builds, which the current index
-   *  order may no longer give). */
+   *  what an extrude's or fillet's picks mean: the regions its index picks recorded, the edges a fillet's picks recorded
+   *  or a rebind answering them names (what the step builds, which the current index order may no longer give). */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[] }[] {
     return this.folded.steps.map((s) => {
-      const picks = recordedPicks(s);
+      const picks = recordedPicks(s, this.folded.resolutions);
       return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}) };
     });
   }
@@ -615,11 +617,12 @@ export class PilotCadOps implements CadOps {
 
   /**
    * The decision an amend records without trying the step, or undefined when the amended step decides afresh (a sketch
-   * edit's trial then supplies it). An extrude keeps the regions it recorded unless the amend changes its profiles or its
-   * sketch, a fillet its edges unless the amend changes them (an edit dialog sends them back as they are). A new value for
-   * a driving dimension is a value edit, as upstream's parameter edit: it keeps what the step decided (its kind and
-   * reading, the factor it scaled the sketch by) and changes the value only. A reference has no value to change: its amend
-   * is tried afresh and refused as the typed call would be.
+   * edit's trial then supplies it). Keys sent back unchanged change nothing. An extrude keeps the regions it recorded
+   * unless the amend changes its profiles or its sketch; a fillet's picks it already had keep the edges they recorded,
+   * and only new index picks are read as the document stands. A new value for a driving dimension is a value edit, as
+   * upstream's parameter edit: it keeps what the step decided (its kind and reading, the factor it scaled the sketch by)
+   * and changes the value only; so are new typed values of a dimensioned shape for the same roles. A reference's value
+   * amend never gets here: referenceValueError refuses it first.
    */
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
@@ -631,27 +634,27 @@ export class PilotCadOps implements CadOps {
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
-        const d = step.decided?.["sketch"] as SketchDecision | undefined;
+        const d = sketchDecisionOf(step);
         const value = params["value"];
         const k = d?.constraints.find((c) => c.id === d.primary);
-        if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value")) return undefined;
+        if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.
-        const d = step.decided?.["sketch"] as SketchDecision | undefined;
+        const d = sketchDecisionOf(step);
         const roles = dimensionedRoles(step);
         const was = step.params["dimensions"] as Record<string, unknown> | undefined;
         const now = params["dimensions"];
-        if (!d || !roles || !was || Object.keys(params).some((key) => key !== "dimensions") || now === null || typeof now !== "object" || Array.isArray(now)) return undefined;
+        if (!d || !roles || !was || Object.keys(params).some((key) => key !== "dimensions" && changed(key)) || now === null || typeof now !== "object" || Array.isArray(now)) return undefined;
         const typed = now as Record<string, unknown>;
         if (Object.keys(typed).length !== Object.keys(was).length || Object.keys(typed).some((r) => !(r in was)) || typed["sweep"] !== was["sweep"]) return undefined;
         const values = new Map<string, number>();
         for (const [role, v] of Object.entries(typed)) {
           if (role === "sweep" || v === was[role]) continue;
           const k = roles.get(role);
-          if (!k || k.driven || typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > 1e9 || (!isAngle(k.kind) && !(v > 1e-9))) return undefined;
+          if (!k || k.driven || typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > MAX_TYPED_VALUE || (!isAngle(k.kind) && !(v > MIN_TYPED_LENGTH))) return undefined;
           values.set(k.id, isAngle(k.kind) ? (v * Math.PI) / 180 : v);
         }
         return { sketch: { ...d, constraints: d.constraints.map((c) => (values.has(c.id) ? { ...c, kind: { ...c.kind, value: values.get(c.id)! } as SketchConstraint["kind"] } : c)) } };
@@ -673,21 +676,25 @@ export class PilotCadOps implements CadOps {
   private filletDecision(edges: unknown, was?: FoldedStep): Decided | undefined {
     const parsed = parseFilletEdges(edges);
     if (!parsed || parsed.all || !parsed.refs.some((r) => r.index !== undefined)) return undefined;
-    const kept = new Map<string, EntityRef>();
-    const old = was ? parseFilletEdges(was.params["edges"]) : null;
-    const recorded = was?.decided?.["edges"];
-    if (old && !old.all && Array.isArray(recorded) && recorded.length === old.refs.length && recorded.every(isEdgeRef)) old.refs.forEach((r, i) => kept.set(canonical(r), recorded[i] as EntityRef));
-    const out: EntityRef[] = [];
-    for (const r of parsed.refs) {
-      const k = kept.get(canonical(r));
-      if (k || r.index === undefined) out.push(k ?? r);
-      else {
-        const [named] = edgeDecision([r], (id) => this.edgesOf(id)) ?? [];
-        if (!named) return undefined;
-        out.push(named);
-      }
-    }
-    return { edges: out };
+    const recorded = was ? (recordedPicks(was) as EntityRef[] | undefined) : undefined;
+    const kept = new Map(recorded ? parseFilletEdges(was!.params["edges"])!.refs.map((r, i) => [canonical(r), recorded[i]!] as const) : []);
+    const refs = parsed.refs.map((r) => kept.get(canonical(r)) ?? r);
+    const named = refs.some((r) => r.index !== undefined) ? edgeDecision(refs, (id) => this.edgesOf(id)) : refs;
+    return named ? { edges: named } : undefined;
+  }
+
+  /** The edges a fillet's picks mean: a pick the step already had stands for the edge a rebind answering it names, or the
+   *  edge it recorded; a new pick for itself. */
+  private meantFilletRefs(step: FoldedStep, refs: readonly EntityRef[]): EntityRef[] {
+    const old = parseFilletEdges(step.params["edges"]);
+    if (!old || old.all) return [...refs];
+    const recorded = recordedPicks(step) as EntityRef[] | undefined;
+    return refs.map((r) => {
+      const i = old.refs.findIndex((o) => canonical(o) === canonical(r));
+      if (i < 0) return r;
+      const res = this.folded.resolutions.get(conflictKey(step.stepId, old.refs[i]!));
+      return res && "rebind" in res ? res.rebind : (recorded?.[i] ?? r);
+    });
   }
 
   /** The edges a step built, as the document stands. */
@@ -730,12 +737,19 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
+    // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
+    if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
+    if (command === "sketch.construction" && params["value"] === null) return badParams("amend", "/value", "true or false: a construction switch records the value it set", null);
     // Edges sent back as they are (Edit Fillet always sends them) were checked when they landed; a rebind may answer them.
+    // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
     if (command === "solid.fillet" && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
-      const refused = this.filletRefsError("amend", params["edges"]);
+      const parsed = parseFilletEdges(params["edges"]);
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      const meant = parsed && !parsed.all ? this.meantFilletRefs(step, parsed.refs) : params["edges"];
+      const refused = this.filletRefsError("amend", meant);
       if (refused) return refused;
       // A fillet may not build on itself, or on a step that builds on it.
-      const loop = parseFilletEdges(params["edges"])!.refs.find((r) => r.step === stepId || this.dependsOn(r.step, stepId));
+      const loop = parseFilletEdges(meant)!.refs.find((r) => r.step === stepId || this.dependsOn(r.step, stepId));
       if (loop) return badParams("amend", "/edges", `a step that does not depend on ${stepId} (the fillet would build on itself)`, loop);
     }
     return null;
@@ -1137,12 +1151,35 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
 }
 
 /** The regions an extrude's or the edges a fillet's index picks recorded, when they have the shape replay applies (a log
- *  written by hand may carry anything). */
-export function recordedPicks(s: FoldedStep): unknown[] | undefined {
+ *  written by hand may carry anything); with `resolutions`, a fillet's pick a rebind answers stands for the rebound edge. */
+export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
   const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
-  if (!Array.isArray(picks)) return undefined;
-  const fits = s.command === "solid.extrude" ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === parseFilletEdges(s.params["edges"])?.refs.length;
-  return fits ? picks : undefined;
+  const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
+  const recorded = Array.isArray(picks) && (s.command === "solid.extrude" ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  if (!refs || refs.all || !resolutions) return recorded;
+  let rebound = false;
+  const meant = refs.refs.map((r, i) => {
+    const res = resolutions.get(conflictKey(s.stepId, r));
+    if (res && "rebind" in res) return (rebound = true), res.rebind;
+    return recorded?.[i] ?? r;
+  });
+  return rebound ? meant : recorded;
+}
+
+/** A dimensioned shape's typed values in the key order of `order` (the roles as the shape was typed), the new keys last. */
+function inOrderOf(values: Record<string, unknown>, order: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries([...Object.keys(order).filter((k) => k in values), ...Object.keys(values).filter((k) => !(k in order))].map((k) => [k, values[k]]));
+}
+
+/** A step's recorded sketch decision, when it has the shape the amend paths read (a log written by hand may carry
+ *  anything): constraints with string ids and kinds, a string primary and a string list of incidental ids. */
+function sketchDecisionOf(step: FoldedStep): SketchDecision | undefined {
+  const d = step.decided?.["sketch"] as Partial<SketchDecision> | undefined;
+  if (d === null || typeof d !== "object" || !Array.isArray(d.constraints)) return undefined;
+  const fits = d.constraints.every((c) => c !== null && typeof c === "object" && typeof c.id === "string" && c.kind !== null && typeof c.kind === "object")
+    && (d.primary === undefined || typeof d.primary === "string")
+    && (d.incidental === undefined || (Array.isArray(d.incidental) && d.incidental.every((x) => typeof x === "string")));
+  return fits ? (d as SketchDecision) : undefined;
 }
 
 /** An extrude's recorded region: `{curves: [ids]}`. */
@@ -1154,7 +1191,7 @@ function isCurvesPick(x: unknown): boolean {
 /** A dimensioned shape's typed values as it recorded them: each role but sweep, in the order it was typed, to the dimension
  *  it placed (driven when the sketch already determined it). Null when the record does not line up with the params. */
 function dimensionedRoles(step: FoldedStep): Map<string, SketchConstraint> | null {
-  const d = step.decided?.["sketch"] as SketchDecision | undefined;
+  const d = sketchDecisionOf(step);
   const dims = step.params["dimensions"];
   if (!d || dims === null || typeof dims !== "object" || Array.isArray(dims)) return null;
   const roles = Object.keys(dims).filter((r) => r !== "sweep");
@@ -1166,7 +1203,7 @@ function dimensionedRoles(step: FoldedStep): Map<string, SketchConstraint> | nul
  *  typed call's would be (unless the same amend makes it driving); so is a dimensioned shape's typed value the sketch
  *  already determined when it landed. */
 function referenceValueError(step: FoldedStep, params: Record<string, unknown>): ErrorBase | null {
-  const d = step.decided?.["sketch"] as SketchDecision | undefined;
+  const d = sketchDecisionOf(step);
   if (step.command === "sketch.dimension" && params["value"] !== undefined && params["value"] !== null) {
     const k = d?.constraints.find((c) => c.id === d.primary);
     const driven = k ? k.driven : step.params["driven"] === true;
@@ -1175,12 +1212,13 @@ function referenceValueError(step: FoldedStep, params: Record<string, unknown>):
     }
   }
   const typed = params["dimensions"];
-  const was = step.params["dimensions"] as Record<string, unknown> | undefined;
-  if (step.command === "sketch.draw.dimensioned" && typed !== null && typeof typed === "object" && !Array.isArray(typed) && was) {
+  const was = step.params["dimensions"];
+  if (step.command === "sketch.draw.dimensioned" && typed !== null && typeof typed === "object" && !Array.isArray(typed) && was !== null && typeof was === "object" && !Array.isArray(was)) {
     const roles = dimensionedRoles(step);
     for (const [role, v] of Object.entries(typed)) {
-      if (role in was && v !== was[role] && roles?.get(role)?.driven) {
-        return badParams("amend", `/dimensions/${brief(role)}`, `unchanged (${String(was[role])}): the sketch already determined the ${role} when the shape landed, so it is a reference`, v);
+      const old = (was as Record<string, unknown>)[role];
+      if (role in was && v !== old && roles?.get(role)?.driven) {
+        return badParams("amend", `/dimensions/${brief(role)}`, `unchanged (${String(old)}): the sketch already determined the ${role} when the shape landed, so it is a reference`, v);
       }
     }
   }

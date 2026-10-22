@@ -169,21 +169,20 @@ export class DocumentLog {
   }
 }
 
-/** A resolution's recorded decision as resolve() writes it, `{rebind: {step, role}}`. */
+/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
-  const r = c !== null && typeof c === "object" ? (c as { rebind?: unknown }).rebind : undefined;
-  return r !== null && typeof r === "object" && typeof (r as EntityRef).step === "string" && typeof (r as EntityRef).role === "string";
+  return isResolutionChoice(c) && "rebind" in c && typeof c.rebind.role === "string";
 }
 
-/** `{retract: true}`, or `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index (neither for
- *  an {all} fillet's body). */
+/** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index
+ *  (neither for an {all} fillet's body): replay reads a choice with a `retract` key as a retract and others by `rebind`. */
 function isResolutionChoice(c: unknown): c is ResolutionChoice {
-  if (c === null || typeof c !== "object") return false;
-  if ((c as { retract?: unknown }).retract === true) return true;
+  if (c === null || typeof c !== "object" || Array.isArray(c) || Object.keys(c).length !== 1) return false;
+  if ("retract" in c) return (c as { retract?: unknown }).retract === true;
   const r = (c as { rebind?: unknown }).rebind;
-  if (r === null || typeof r !== "object") return false;
+  if (r === null || typeof r !== "object" || Array.isArray(r) || Object.keys(r).some((k) => k !== "step" && k !== "role" && k !== "index")) return false;
   const { step, role, index } = r as { step?: unknown; role?: unknown; index?: unknown };
-  return typeof step === "string" && (role === undefined || typeof role === "string") && (index === undefined || (Number.isInteger(index) && (index as number) >= 0));
+  return typeof step === "string" && (role === undefined || typeof role === "string") && (index === undefined || (Number.isInteger(index) && (index as number) >= 0)) && (role === undefined || index === undefined);
 }
 
 function copy<T>(value: T): T {

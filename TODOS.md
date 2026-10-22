@@ -97,7 +97,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — A log loader that checks what it loads
 
-- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today replay checks a resolution's choice and decision shape, recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` at or past its own index makes the next entry its own parent, and `path()` then loops forever. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
+- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today `DocumentLog.fold` checks a resolution's choice and decision shape and replay checks recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` past its own index makes a later entry its own parent (`path()` then loops forever) or points `path()` at an entry that does not exist. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
 - **Why:** One malformed entry would hang the worker on every replay.
 - **Pros:** Hand-written and imported logs fail loudly at load.
 - **Cons:** None.

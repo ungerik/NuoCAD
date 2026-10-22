@@ -14,7 +14,7 @@ import { emptySketch, isDimension, type Created, type SketchModel } from "../ske
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decides, decisionOf, drivenDecision, isCounter, isSketchEdit, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -351,7 +351,7 @@ export class Replayer {
     const input = ctx.stepHash.get(target.stepId) ?? "";
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
-    const floor = decided || !decides(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
+    const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,

@@ -21,7 +21,8 @@ import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
 /** The dimension whose value is being edited inline. */
-export const useDimEdit = create<{ id: string | null; text: string }>()(() => ({ id: null, text: "" }));
+/** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
+export const useDimEdit = create<{ id: string | null; text: string; opened?: string }>()(() => ({ id: null, text: "" }));
 
 /** mm per screen pixel at the camera's zoom. */
 function mmPerPx(): number {
@@ -72,14 +73,19 @@ export function startDimensionEdit(id: string): void {
   if (!c || !isDimension(c.kind)) return;
   if (c.driven) return useStore.getState().say("A driven (reference) dimension shows a value; it has none to change", true);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
-  useDimEdit.setState({ id, text: angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm` });
+  const text = angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`;
+  useDimEdit.setState({ id, text, opened: text });
 }
 
-async function applyDimensionEdit(): Promise<void> {
-  const { id, text } = useDimEdit.getState();
+export async function applyDimensionEdit(): Promise<void> {
+  const { id, text, opened } = useDimEdit.getState();
   const sk = activeSketch();
   const c = sk?.constraints.find((x) => x.id === id);
   if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
+  // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
+  if (text === opened) return useDimEdit.setState({ id: null });
+  // An edit in flight first: this amend reads the step's params from the snapshot it lands.
+  if (useStore.getState().busy) return;
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();
@@ -88,7 +94,8 @@ async function applyDimensionEdit(): Promise<void> {
   if (!amend) return s.say("Dimension: this dimension has no value to change", true);
   const call: OpCall = { op: "amend", stepId: amend.stepId, params: amend.params };
   const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
-  if (r.ok) useDimEdit.setState({ id: null });
+  // Close this editor only: another dimension may have been opened while the amend was in flight.
+  if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
 }
 
 export function SketchOverlay() {

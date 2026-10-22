@@ -5,6 +5,7 @@
 // are numbers in mm and degrees (expressions are not ported yet).
 
 import { MODEL_RANGE_MM } from "../../ops/cadops";
+import { MIN_TYPED_LENGTH } from "../../ops/sketchops";
 import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
@@ -165,7 +166,7 @@ export function validateBoxes(boxes: readonly DimBox[]): string | null {
       if (Math.abs(v) > 1e-9 && Math.abs(v) < 360) continue;
       return "Sweep must lie strictly between -360 and 360 degrees, and cannot be zero";
     }
-    if (!(v > 1e-9)) return `${b.label} must be positive`;
+    if (!(v > MIN_TYPED_LENGTH)) return `${b.label} must be positive`;
   }
   return null;
 }
