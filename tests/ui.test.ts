@@ -21,7 +21,7 @@ import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
-import { arcExtension, dimensionText, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
+import { arcExtension, dimensionText, glyphDeletion, glyphGroup, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { applyDimensionEdit, dimensionAmend, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
@@ -789,6 +789,35 @@ describe("app state and sketch tools", () => {
     endTool();
   });
 
+  // Value: protects=upstream #3099's tool part (ported at f79cbc216cf9): the Center Diameter Circle tool sends a second
+  // click snapped onto a point as `through`, so the core holds the circle on that point, and a second click on empty
+  // space sends a radius alone; fails_when=runShape sends only the radius (the circle drawn from a line's midpoint
+  // through its end keeps its size when the line changes); why_new=solidcraft sync to f79cbc216cf9; seam=an in-process
+  // runtime; no_claim=a typed diameter (it drops the snap, so no through point is sent) and the preview.
+  it("sends a centre circle's snapped second click as its through point", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [20, 10]] } }, "a diameter");
+    startTool("sketch.circle.center");
+    const click = async (at: { x: number; y: number }) => {
+      toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false });
+      await toolClick(at.x, at.y, false);
+    };
+    const [a, b] = [screenOf("l1.start"), screenOf("l1.end")];
+    await click({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    await click(b);
+    expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.circle.center", params: { center: "mid:l1", through: "l1.end" } });
+    let sk = activeSketch()!;
+    const c = sk.curves.find((k) => k.type === "circle")!;
+    expect(sk.constraints.some((k) => k.kind.kind === "point_on_curve" && k.kind.point === "l1.end" && k.kind.curve === c.id)).toBe(true);
+    await click(projector(sk)([60, 40])!);
+    await click(projector(sk)([65, 40])!);
+    sk = activeSketch()!;
+    expect(sk.curves.filter((k) => k.type === "circle")).toHaveLength(2);
+    expect(useStore.getState().snapshot!.steps.at(-1)!.params).not.toHaveProperty("through");
+    endTool();
+  });
+
   // Value: protects=the Dimension tool (dim_view.rs): a picked line shows what it measures, the typed value commits as
   // a driving dimension with scale_sketch (the sketch's first one scales it) and clears the picks, and a pick the
   // sketch already determines is placed at once as a driven reference (the core's cause "determined" reaches the tool
@@ -983,6 +1012,65 @@ describe("app state and sketch tools", () => {
     key("Escape", 10000), key("Escape", 10100); // outside a sketch: nothing lands
     await settled();
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
+  });
+
+  // Value: protects=upstream #4090 (ported at f79cbc216cf9): an arrow tap is one animated 15° step, and a tap while a
+  // step is in flight turns from where that step is going (the one animation retargeted: 30° in all); an arrow held past
+  // 150 ms turns the view at 90°/s by frame time (Shift twice as fast) with no animation of its own, the browser's key
+  // repeat changes nothing, and releasing stops the turn; fails_when=key repeats each start a step (the view turns at the
+  // repeat rate), a second tap restarts from the camera as it is (the taps do not add up), or a held arrow stops after
+  // its first step; why_new=solidcraft sync to f79cbc216cf9; seam=the key listeners with stand-in events, stepKeyHold
+  // driven by hand for the animation frames; no_claim=the frame loop itself (requestAnimationFrame; browser).
+  it("steps the view per arrow tap and turns it steadily while an arrow is held", async () => {
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
+    const saved = [g.addEventListener, g.removeEventListener];
+    const handlers = new Map<string, (e: unknown) => void>();
+    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.removeEventListener = () => undefined;
+    g.innerWidth ??= 800;
+    g.innerHeight ??= 600;
+    const { installKeys, stepKeyHold, TAP_MS } = await import("../src/ui/keys.js");
+    installKeys();
+    [g.addEventListener, g.removeEventListener] = saved;
+    const ev = (key: string, timeStamp: number, repeat: boolean, shift: boolean) => ({ key, repeat, ctrlKey: false, metaKey: false, altKey: false, shiftKey: shift, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    const down = (key: string, t: number, repeat = false, shift = false) => handlers.get("keydown")!(ev(key, t, repeat, shift));
+    const up = (key: string, t: number) => handlers.get("keyup")!(ev(key, t, false, false));
+    const deg = (rad: number) => (rad * 180) / Math.PI;
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    down("ArrowLeft", 1000), up("ArrowLeft", 1050);
+    expect(stepKeyHold(1066)).toBe(false);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(15, 9);
+    camera.tick(performance.now() + 200); // part way
+    const mid = deg(camera.get().yaw);
+    expect(mid > 0 && mid < 15).toBe(true);
+    down("ArrowLeft", 1300), up("ArrowLeft", 1350);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(30, 9);
+    camera.tick(performance.now() + 5000);
+    expect(deg(camera.get().yaw)).toBeCloseTo(30, 9);
+    /** Holds an arrow for a second of 16 ms frames; returns the turn per frame (degrees). */
+    const hold = (key: string, shift: boolean, repeats: boolean) => {
+      camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+      down(key, 5000, false, shift);
+      const steps: number[] = [];
+      for (let i = 1, t = 5016; t <= 6000; i++, t += 16) {
+        if (repeats && i % 3 === 0) down(key, t, true, shift); // the browser's key repeat, every third frame
+        const before = camera.get().yaw;
+        expect(stepKeyHold(t)).toBe(true);
+        steps.push(deg(camera.get().yaw - before));
+      }
+      expect(camera.goal()).toBe(camera.get()); // the held turn runs without an animation
+      up(key, 6000);
+      const held = camera.get().yaw;
+      expect(stepKeyHold(6016)).toBe(false);
+      expect(camera.get().yaw).toBe(held);
+      return steps;
+    };
+    const plain = hold("ArrowRight", false, false);
+    const firstTurn = plain.findIndex((d) => d !== 0);
+    expect(5016 + 16 * firstTurn).toBeGreaterThanOrEqual(5000 + TAP_MS);
+    for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(-90 * 0.016, 9);
+    expect(hold("ArrowRight", false, true)).toEqual(plain);
+    for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(180 * 0.016, 9);
   });
 
   // Value: protects=each dialog opening is its own: opening the same dialog again bumps the generation (its instance and
@@ -1315,6 +1403,51 @@ describe("app state and sketch tools", () => {
     await toolClick(held.x, held.y, false);
     expect(useTool.getState().picks).toEqual(["mid:l1"]);
     endTool();
+  });
+
+  // Value: protects=upstream #3836's tool part (ported at f79cbc216cf9): the MidPoint tool sends its picks as a and b in
+  // pick order, so two picked lines centre the second on the first, and a preselected pair of lines does the same; the
+  // lines then share one MidPoint glyph naming both constraints, and deleting it removes both constraints and the point
+  // they shared once nothing else holds it (a line drawn from it keeps it); a point and a line keep a glyph of their own;
+  // fails_when=the tool reorders two lines as point and line (refused), each line draws its own glyph on the shared
+  // point, or Delete leaves the second constraint or a floating point behind; why_new=solidcraft sync to f79cbc216cf9;
+  // seam=an in-process runtime; no_claim=the glyph's drawing (lit, failing and dimmed for the group; React).
+  it("centres a picked line on another's midpoint and shares one glyph for them", async () => {
+    await connected();
+    const { deleteSketchSelection } = await import("../src/ui/viewport/Viewport.js");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], connect: false } }, "a base");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 10], [35, 14]], connect: false } }, "a slant");
+    startTool("sketch.constraint.midpoint");
+    for (const at of [[15, 0], [27.5, 13]] as const) {
+      const q = projector(activeSketch()!)(at)!;
+      await toolClick(q.x, q.y, false);
+    }
+    expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.constraint.midpoint", params: { a: "l1", b: "l2" } });
+    endTool();
+    let sk = activeSketch()!;
+    const mids = sk.constraints.filter((k) => k.kind.kind === "midpoint");
+    expect(mids.map((k) => (k.kind as { curve: string }).curve)).toEqual(["l1", "l2"]);
+    const q = (mids[0]!.kind as { point: string }).point;
+    const glyphs = layoutGlyphs(sk, projector(sk)).filter((g) => g.icon === "c_midpoint");
+    expect(glyphs.map((g) => [g.id, g.name])).toEqual([[mids[0]!.id, `MidPoint (${mids[0]!.id}, ${mids[1]!.id})`]]);
+    expect(glyphGroup(sk, mids[1]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
+    expect(glyphDeletion(sk, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id, q]);
+    // A line drawn from the shared point holds it: Delete takes the constraints only.
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [q, [40, 40]] } }, "a spoke from it");
+    expect(glyphDeletion(activeSketch()!, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
+    await mutated({ op: "retract", stepId: useStore.getState().snapshot!.steps.at(-1)!.stepId }, "no spoke");
+    useStore.getState().select({ kind: "skcons", id: mids[0]!.id });
+    await deleteSketchSelection();
+    sk = activeSketch()!;
+    expect(sk.constraints.some((k) => k.kind.kind === "midpoint")).toBe(false);
+    expect(sk.points.some((p) => p.id === q)).toBe(false);
+    expect(preselectionCall("sketch.constraint.midpoint", [{ kind: "skcurve", id: "l1" }, { kind: "skcurve", id: "l2" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "l1", b: "l2" } });
+    expect(preselectionCall("sketch.constraint.midpoint", [{ kind: "skpoint", id: "l1.end" }, { kind: "skpoint", id: "l2.end" }])).toBeNull();
+    const loose = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [50, 50] } }, "a loose point")).created!.points[0]!;
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "l1", b: loose } }, "the point to the base's middle");
+    const own = activeSketch()!.constraints.find((k) => k.kind.kind === "midpoint")!;
+    expect(glyphDeletion(activeSketch()!, own.id)).toEqual([own.id]);
   });
 });
 

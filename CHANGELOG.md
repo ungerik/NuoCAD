@@ -37,6 +37,40 @@ UI: the ports from the 34 upstream commits under the watched UI paths are in the
 
 Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
 
+## Unreleased: UI changes ported from f79cbc21 (2026-10-22)
+
+**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (the pin). Of the 34 upstream commits under the
+watched UI paths since `e9490093`, three change UI NuoCAD ported. They are ported, each with its test:
+
+- **Center Diameter Circle (#3099):** a second click snapped onto a point is sent as `through`, so the circle stays on
+  that point. A typed diameter drops the snap, so it sends none.
+- **MidPoint (#3836):** the tool sends its picks as `a` and `b` in pick order, so two lines centre the second on the
+  first, and a preselected pair of lines does the same. The hint says so. Lines whose midpoints meet share one MidPoint
+  glyph, which names every constraint it stands for and is lit, failing or dimmed for all of them. Deleting it removes
+  those constraints, plus the point they shared once nothing else holds it.
+- **Arrow keys (#4090):** a tap is one animated 15° step (Shift 90°). A tap while a step is in flight turns from where
+  that step is going, so taps add up in one animation. Held past 0.15 s, an arrow turns the view at 90°/s (Shift
+  180°/s) with no animation, the browser's key repeat does nothing, and releasing stops the turn.
+
+Already as upstream, so nothing changed:
+- Camera animation was removed (#4296) and brought back for view changes, with orbit, pan and zoom instant (#4596).
+  NuoCAD keeps its view-change glide.
+- A face's hover highlight is keyed by the face alone (#4668).
+
+Waiting for unported features:
+- Normal to Selection (#1912), now `view.normal_to` in the scope, and free orbit;
+- MidPoint in the sketch context menu (NuoCAD's has no constraint entries yet);
+- the dimension box's `name = value` (#2916);
+- Rename's Tab (#3313; renaming is not ported);
+- origin planes for other plane-picking dialogs (#2581; only Create Sketch picks a plane);
+- sketch tool variants (#4308);
+- the extrude preview's cut (#3085).
+
+The shell redesign stays with the owner decision in `TODOS.md`. It covers the history sidebar (#2028), compact layout
+(#2029), the home page as the File view (#2027) and 14 more themes. The remaining commits concern features NuoCAD has
+not ported: meshes, picking buffers, the ribbon's panel cache, the 3D mouse, the start page, startup fonts,
+parameters, tapped holes, threads, Align, DXF export and the bug report form.
+
 ## Unreleased: UI changes ported from e9490093 (2026-10-21)
 
 **solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (the pin). Of the 76 upstream commits under the watched

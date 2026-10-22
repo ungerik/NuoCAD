@@ -54,6 +54,7 @@ export function hint(id: string): string {
     case "sketch.point": return "Point: click where it goes";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
+    case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -407,7 +408,8 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
       break;
     case "sketch.circle.center":
-      params = { center: arg(p[0]!), radius: d(0, 1) };
+      // A second click snapped to a point keeps the circle on that point (upstream #3099).
+      params = { center: arg(p[0]!), radius: d(0, 1), ...(p[1]!.ref ? { through: p[1]!.ref } : {}) };
       intent = `a circle of diameter ${formatLength(2 * d(0, 1))}`;
       break;
     case "sketch.arc.three_point":
@@ -430,16 +432,10 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
   return (await draw(cmd, params, boxes, intent)) !== null;
 }
 
+/** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.midpoint" ? midpointParams(k) : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
-}
-
-/** MidPoint takes the point and the line in either pick order. */
-function midpointParams(k: readonly string[]): { point: string; line: string } {
-  const sk = activeSketch();
-  const isCurve = (id: string) => Boolean(sk?.curves.some((c) => c.id === id));
-  return isCurve(k[0]!) ? { point: k[1]!, line: k[0]! } : { point: k[0]!, line: k[1]! };
 }
 
 /** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
@@ -456,7 +452,9 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     case "sketch.constraint.midpoint":
-      if (ids.length !== 2 || curve(0) === curve(1)) return null;
+      if (ids.length !== 2 || (!curve(0) && !curve(1))) return null;
+      // Two lines centre the second on the first (upstream #3836).
+      if (curve(0) && curve(1)) return { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } };
       return { op: "sketch.edit", command: cmd, params: curve(0) ? { point: b!, line: a! } : { point: a!, line: b! } };
     default: return null;
   }

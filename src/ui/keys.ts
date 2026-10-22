@@ -1,7 +1,8 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (one nothing was
-// drawn in is retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°).
+// drawn in is retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°), and held
+// past a tap keep turning it at a steady rate (upstream #4090).
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
@@ -15,6 +16,52 @@ import { view } from "./viewport/view";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+
+/** A press shorter than this is one animated step; held longer, an arrow turns the view continuously (navigation.rs
+ *  TAP_SECONDS). */
+export const TAP_MS = 150;
+/** How fast a held arrow turns the view, in degrees per second (Shift: twice as fast). */
+export const HOLD_DEG_PER_S = 90;
+
+/** An arrow turning the view that is still down (ViewportState::key_hold). */
+let hold: { key: string; shift: boolean; since: number; last: number } | null = null;
+
+/** The orbit, in pixels, that turns the view `deg` degrees for an arrow key. */
+function arrowOrbit(key: string, deg: number): [number, number] {
+  const a = (deg * Math.PI) / 180 / ORBIT_RAD_PER_PX;
+  return [key === "ArrowLeft" ? -a : key === "ArrowRight" ? a : 0, key === "ArrowUp" ? -a : key === "ArrowDown" ? a : 0];
+}
+
+/** One frame of a held arrow (navigation.rs step_key_hold): past a tap it turns the view by the frame's time, with no
+ *  animation of its own; returns whether an arrow is still held. */
+export function stepKeyHold(now: number): boolean {
+  if (!hold) return false;
+  const dt = Math.min(0.1, Math.max(0, (now - hold.last) / 1000));
+  hold.last = now;
+  if (now - hold.since < TAP_MS || dt <= 0) return true;
+  const [dx, dy] = arrowOrbit(hold.key, (hold.shift ? 2 : 1) * HOLD_DEG_PER_S * dt);
+  camera.set(orbit(camera.get(), dx, dy));
+  return true;
+}
+
+/** Whether the keyboard has gone elsewhere: a text field or the S box (view_keys_blocked). */
+function keysElsewhere(): boolean {
+  const t = typeof document === "undefined" ? null : document.activeElement;
+  return Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) || useStore.getState().sbox !== null;
+}
+
+function startHold(key: string, shift: boolean, now: number): void {
+  const h = (hold = { key, shift, since: now, last: now });
+  const raf = globalThis.requestAnimationFrame;
+  if (!raf) return;
+  const frame = (t: number) => {
+    if (hold !== h) return;
+    if (keysElsewhere()) return void (hold = null);
+    stepKeyHold(t);
+    raf(frame);
+  };
+  raf(frame);
+}
 
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
@@ -81,10 +128,12 @@ export function installKeys(): () => void {
       case "ArrowUp":
       case "ArrowDown": {
         e.preventDefault();
-        const a = ((e.shiftKey ? 90 : 15) * Math.PI) / 180 / ORBIT_RAD_PER_PX; // pixels of orbit for 15° or 90°
-        const dx = e.key === "ArrowLeft" ? -a : e.key === "ArrowRight" ? a : 0;
-        const dy = e.key === "ArrowUp" ? -a : e.key === "ArrowDown" ? a : 0;
-        return camera.animateTo(orbit(camera.get(), dx, dy));
+        // The browser's key repeat does nothing: a held arrow turns the view at its own rate (stepKeyHold).
+        if (e.repeat) return;
+        // A tap turns from where a step in flight is going, so taps add up in the one animation.
+        const [dx, dy] = arrowOrbit(e.key, e.shiftKey ? 90 : 15);
+        camera.animateTo(orbit(camera.goal(), dx, dy));
+        return startHold(e.key, e.shiftKey, e.timeStamp ?? performance.now());
       }
     }
     // Command keys (CommandSpec .key): a sketch tool's key outside a sketch starts Create Sketch first (keymap.rs:114-134).
@@ -100,8 +149,12 @@ export function installKeys(): () => void {
   // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.
   const up = (e: KeyboardEvent) => {
     if (e.key === "Shift") shiftChanged(e.shiftKey);
+    if (e.key === hold?.key) hold = null;
   };
-  const blur = () => shiftChanged(false);
+  const blur = () => {
+    shiftChanged(false);
+    hold = null;
+  };
   addEventListener("pointermove", move, true);
   addEventListener("keydown", key);
   addEventListener("keyup", up);

@@ -149,6 +149,11 @@ export class CameraController {
     this.emit();
   }
 
+  /** Where the camera is going: an animation's end, else where it is. */
+  goal(): OrbitCamera {
+    return this.anim?.to ?? this.cam;
+  }
+
   animateTo(to: OrbitCamera, now = performance.now()): void {
     this.anim = { from: this.cam, to, start: now, seconds: animationSeconds(this.cam, to) };
     this.emit();

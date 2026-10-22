@@ -15,6 +15,7 @@ import type { SketchView } from "../../ops/cadops";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
+import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
@@ -129,10 +130,12 @@ function sceneBounds(): { min: V3; max: V3 } | null {
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
 }
 
-/** Delete with sketch entities selected: sketch.delete (selection.delete upstream). */
+/** Delete with sketch entities selected: sketch.delete (selection.delete upstream). A MidPoint glyph shared by lines
+ *  whose midpoints meet removes every constraint it shows, and the point they shared when nothing else holds it. */
 export async function deleteSketchSelection(): Promise<void> {
   const s = useStore.getState();
-  const ids = s.selection.flatMap((q) => ((q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== "origin" ? [q.id] : []));
+  const sk = activeSketch();
+  const ids = [...new Set(s.selection.flatMap((q) => (q.kind === "skcons" && sk ? glyphDeletion(sk, q.id) : (q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== "origin" ? [q.id] : [])))];
   if (!ids.length) return;
   s.select(null);
   await s.mutate({ op: "sketch.edit", command: "sketch.delete", params: { entities: ids } }, `delete ${ids.join(", ")}`);

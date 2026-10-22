@@ -2,10 +2,10 @@
 // 15 px boxes at the curve's midpoint or the point, 0.9 × 15 px to the left of the curve, stepped 17 px along it to
 // avoid overlap, a leader when pushed more than 24 px away) and dim_view.rs (dimension lines, extension lines, 9 px
 // arrows, the text box) and crates/sketch dims.rs (an arc's radius past its ends). One layout feeds both the drawing and
-// the hit test.
+// the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, constraintName, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 
 type S = { x: number; y: number };
@@ -51,6 +51,26 @@ const ICONS: Record<string, string> = {
   fix: "c_fix",
 };
 
+/** The constraints one glyph stands for: a point at the middle of several lines (their midpoints meet) shows one
+ *  MidPoint glyph, the first constraint's, for all of them; any other constraint stands for itself. */
+export function glyphGroup(sk: SketchView, id: string): string[] {
+  const c = sk.constraints.find((x) => x.id === id);
+  if (!c || c.kind.kind !== "midpoint" || c.driven) return [id];
+  const p = c.kind.point;
+  return sk.constraints.filter((x) => !x.driven && x.kind.kind === "midpoint" && x.kind.point === p).map((x) => x.id);
+}
+
+/** What deleting glyph `id` removes (glyph_deletion): the constraints it stands for and, for a MidPoint glyph shared by
+ *  several lines, their common point once nothing else holds it (it only tied the midpoints together). */
+export function glyphDeletion(sk: SketchView, id: string): string[] {
+  const group = glyphGroup(sk, id);
+  if (group.length < 2) return group;
+  const p = (sk.constraints.find((x) => x.id === id)!.kind as { point: string }).point;
+  const held = sk.curves.some((c) => curvePoints(c).includes(p)) || sk.constraints.some((c) => !group.includes(c.id) && constraintRefs(c.kind).points.includes(p));
+  const pt = sk.points.find((q) => q.id === p);
+  return held || !pt || pt.fixed || p === "origin" ? group : [...group, p];
+}
+
 /** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
  *  the dimension texts in `avoid`. */
 export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = []): Glyph[] {
@@ -88,10 +108,15 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
     const p = pointAt(sk, id);
     return p ? project(p) : null;
   };
+  const midpoints = new Set<string>(); // the point of each MidPoint glyph placed so far
   for (const c of sk.constraints) {
     const k = c.kind;
     if (isDimension(k)) continue;
-    const name = `${constraintName(k)} (${c.id})`;
+    if (k.kind === "midpoint" && !c.driven) {
+      if (midpoints.has(k.point)) continue;
+      midpoints.add(k.point);
+    }
+    const name = `${constraintName(k)} (${(k.kind === "midpoint" ? glyphGroup(sk, c.id) : [c.id]).join(", ")})`;
     switch (k.kind) {
       case "horizontal":
       case "vertical": {

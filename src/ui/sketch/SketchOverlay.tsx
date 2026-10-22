@@ -15,7 +15,7 @@ import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
-import { layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
+import { glyphGroup, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { pickSketch, standalonePoints } from "./geom";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
@@ -169,11 +169,13 @@ export function SketchOverlay() {
         })}
         {glyphs.map((g, i) => {
           const sel = { kind: "skcons" as const, id: g.id };
-          const on = lit(sel) || hovered(sel);
+          // A shared MidPoint glyph is lit, failing or dimmed for every constraint it stands for.
+          const group = glyphGroup(sk, g.id);
+          const on = group.some((id) => lit({ kind: "skcons", id })) || hovered(sel);
           return (
-            <g key={`${g.id}-${i}`} opacity={redundant.has(g.id) ? 0.45 : 1}>
+            <g key={`${g.id}-${i}`} opacity={group.every((id) => redundant.has(id)) ? 0.45 : 1}>
               {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--glyph_edge)" strokeWidth={0.8} />}
-              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={on ? "var(--accent_soft)" : "var(--glyph_bg)"} stroke={conflicting.has(g.id) ? "var(--error)" : on ? "var(--accent)" : "var(--glyph_edge)"} strokeWidth={1} />
+              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={on ? "var(--accent_soft)" : "var(--glyph_bg)"} stroke={group.some((id) => conflicting.has(id)) ? "var(--error)" : on ? "var(--accent)" : "var(--glyph_edge)"} strokeWidth={1} />
               {g.letter && (
                 <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext">
                   {g.letter}
