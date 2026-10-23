@@ -101,6 +101,8 @@ export interface AppState {
   readonly showOrigin: boolean;
   readonly hiddenBodies: ReadonlySet<string>;
   readonly sbox: { readonly x: number; readonly y: number } | null;
+  /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
+  readonly menus: number;
   readonly recent: readonly string[];
   readonly snap: boolean;
   /** Bumped when the camera should look at the open sketch (Viewport reacts). */
@@ -230,6 +232,7 @@ export const useStore = create<AppState>()((set, get) => {
     showOrigin: true,
     hiddenBodies: new Set(),
     sbox: null,
+    menus: 0,
     recent: [],
     snap: true,
     lookAtSketch: 0,

@@ -12,6 +12,8 @@ type S = { x: number; y: number };
 
 export interface Glyph {
   readonly id: string;
+  /** The constraints the glyph stands for: its own, or every driving midpoint on a point lines' midpoints share. */
+  readonly group: readonly string[];
   /** The c_* icon, or a letter (H, V). */
   readonly icon: string | null;
   readonly letter: string | null;
@@ -61,14 +63,36 @@ export function glyphGroup(sk: SketchView, id: string): string[] {
 }
 
 /** What deleting glyph `id` removes (glyph_deletion): the constraints it stands for and, for a MidPoint glyph shared by
- *  several lines, their common point once nothing else holds it (it only tied the midpoints together). */
+ *  several lines, their common point once nothing else holds it (it only tied the midpoints together) and it is not
+ *  fixed (the origin is). */
 export function glyphDeletion(sk: SketchView, id: string): string[] {
   const group = glyphGroup(sk, id);
   if (group.length < 2) return group;
   const p = (sk.constraints.find((x) => x.id === id)!.kind as { point: string }).point;
   const held = sk.curves.some((c) => curvePoints(c).includes(p)) || sk.constraints.some((c) => !group.includes(c.id) && constraintRefs(c.kind).points.includes(p));
   const pt = sk.points.find((q) => q.id === p);
-  return held || !pt || pt.fixed || p === "origin" ? group : [...group, p];
+  return held || !pt || pt.fixed ? group : [...group, p];
+}
+
+/** How a glyph draws (sketch_tools.rs glyphs): failing (any constraint it stands for conflicts) in the error colour, lit
+ *  (selected or hovered) in the accent, else redundant (all of them implied by others) with its content dimmed; the box
+ *  itself is never dimmed, so a lit or failing glyph reads at full strength. */
+export function glyphLook(g: Glyph, s: { lit: boolean; conflicting: ReadonlySet<string>; redundant: ReadonlySet<string> }): { fill: string; edge: string; ink: string; dim: boolean } {
+  const failing = g.group.some((id) => s.conflicting.has(id));
+  const ink = failing ? "var(--error)" : s.lit ? "var(--accent)" : "var(--glyph_text)";
+  return { fill: s.lit ? "var(--accent_soft)" : "var(--glyph_bg)", edge: failing || s.lit ? ink : "var(--glyph_edge)", ink, dim: !failing && !s.lit && g.group.every((id) => s.redundant.has(id)) };
+}
+
+/** A hovered glyph's label (sketch_tools.rs): its name with every id it stands for, and why it is dimmed. */
+export function glyphLabel(g: Glyph, redundant: ReadonlySet<string>): string {
+  return redundant.has(g.id) ? `${g.name}, redundant: already implied by other constraints` : g.name;
+}
+
+/** The curves and points a glyph's constraints tie together, lit while it is hovered or selected (for a shared MidPoint
+ *  glyph, every line whose midpoint it holds). */
+export function glyphEntities(sk: SketchView, g: Glyph): { curves: string[]; points: string[] } {
+  const refs = sk.constraints.filter((c) => g.group.includes(c.id)).map((c) => constraintRefs(c.kind));
+  return { curves: [...new Set(refs.flatMap((r) => r.curves))], points: [...new Set(refs.flatMap((r) => r.points))] };
 }
 
 /** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
@@ -91,7 +115,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
     }
     taken.push(at);
     const far = Math.hypot(at.x - anchor.x, at.y - anchor.y) > 24;
-    out.push({ id: c.id, icon, letter, name, x: at.x, y: at.y, leader: far ? anchor : null });
+    out.push({ id: c.id, group: groups.get(c.id) ?? [c.id], icon, letter, name, x: at.x, y: at.y, leader: far ? anchor : null });
   };
   const curveAnchor = (id: string): { at: S | null; d: S } => {
     const c = sk.curves.find((x) => x.id === id);
@@ -108,15 +132,16 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
     const p = pointAt(sk, id);
     return p ? project(p) : null;
   };
-  const midpoints = new Set<string>(); // the point of each MidPoint glyph placed so far
+  // The driving midpoint constraints on each point, gathered once: the first one's glyph stands for all of them.
+  const sharing = new Map<string, string[]>();
+  for (const c of sk.constraints) if (c.kind.kind === "midpoint" && !c.driven) sharing.set(c.kind.point, [...(sharing.get(c.kind.point) ?? []), c.id]);
+  const groups = new Map<string, readonly string[]>();
+  for (const ids of sharing.values()) groups.set(ids[0]!, ids);
   for (const c of sk.constraints) {
     const k = c.kind;
     if (isDimension(k)) continue;
-    if (k.kind === "midpoint" && !c.driven) {
-      if (midpoints.has(k.point)) continue;
-      midpoints.add(k.point);
-    }
-    const name = `${constraintName(k)} (${(k.kind === "midpoint" ? glyphGroup(sk, c.id) : [c.id]).join(", ")})`;
+    if (k.kind === "midpoint" && !c.driven && !groups.has(c.id)) continue; // shown by the first glyph on its point
+    const name = `${constraintName(k)} (${(groups.get(c.id) ?? [c.id]).join(", ")})`;
     switch (k.kind) {
       case "horizontal":
       case "vertical": {

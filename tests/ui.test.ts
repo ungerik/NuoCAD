@@ -21,7 +21,7 @@ import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
-import { arcExtension, dimensionText, glyphDeletion, glyphGroup, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
+import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { applyDimensionEdit, dimensionAmend, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
@@ -148,7 +148,8 @@ describe("sketch tool logic", () => {
 
   // Value: protects=viewport.rs pick for sketch entities (points before curves, 8 + 2 px and 6 + 2 px), the profile
   // under a sketch point (a hole is not its profile), and a three-point arc's sense; fails_when=the order or the
-  // tolerances change; why_new=the sketch tools pick entities; seam=none.
+  // tolerances change, or the arc preview draws an arc the command refuses (its own circumcircle took a 1e9 mm circle);
+  // why_new=the sketch tools pick entities (the refusal rows: /ship review, the shared circumcircle); seam=none.
   it("picks points before curves, profiles without their holes, and arcs through their middle point", () => {
     expect(pickSketch(sketch, project, 101, -5)).toEqual({ kind: "point", id: "p1" });
     expect(pickSketch(sketch, project, 106, -50)).toEqual({ kind: "curve", id: "l1" });
@@ -158,6 +159,9 @@ describe("sketch tool logic", () => {
     expect(profileAt(sketch, [0.5, 0])).toBeNull();
     const arc = arcThrough([10, 0], [-10, 0], [0, -10])!;
     expect(Math.min(...arc.map((p) => p[1]))).toBeCloseTo(-10, 6); // through the lower half
+    // No preview where sketch.arc.three_point refuses: collinear points, or a circle of 1e8 mm or more (nearly so).
+    expect(arcThrough([10, 0], [-10, 0], [0, 0])).toBeNull();
+    expect(arcThrough([10, 0], [-10, 0], [0, -1e-7])).toBeNull();
   });
 
   // Value: protects=dim_view.rs text forms ("12.5", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
@@ -1014,14 +1018,8 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
   });
 
-  // Value: protects=upstream #4090 (ported at f79cbc216cf9): an arrow tap is one animated 15° step, and a tap while a
-  // step is in flight turns from where that step is going (the one animation retargeted: 30° in all); an arrow held past
-  // 150 ms turns the view at 90°/s by frame time (Shift twice as fast) with no animation of its own, the browser's key
-  // repeat changes nothing, and releasing stops the turn; fails_when=key repeats each start a step (the view turns at the
-  // repeat rate), a second tap restarts from the camera as it is (the taps do not add up), or a held arrow stops after
-  // its first step; why_new=solidcraft sync to f79cbc216cf9; seam=the key listeners with stand-in events, stepKeyHold
-  // driven by hand for the animation frames; no_claim=the frame loop itself (requestAnimationFrame; browser).
-  it("steps the view per arrow tap and turns it steadily while an arrow is held", async () => {
+  /** The key listeners installKeys adds, driven with stand-in events (no DOM in the unit lane). */
+  const keyListeners = async () => {
     const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
     const saved = [g.addEventListener, g.removeEventListener];
     const handlers = new Map<string, (e: unknown) => void>();
@@ -1029,13 +1027,34 @@ describe("app state and sketch tools", () => {
     g.removeEventListener = () => undefined;
     g.innerWidth ??= 800;
     g.innerHeight ??= 600;
-    const { installKeys, stepKeyHold, TAP_MS } = await import("../src/ui/keys.js");
-    installKeys();
+    const keys = await import("../src/ui/keys.js");
+    keys.installKeys();
     [g.addEventListener, g.removeEventListener] = saved;
-    const ev = (key: string, timeStamp: number, repeat: boolean, shift: boolean) => ({ key, repeat, ctrlKey: false, metaKey: false, altKey: false, shiftKey: shift, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
-    const down = (key: string, t: number, repeat = false, shift = false) => handlers.get("keydown")!(ev(key, t, repeat, shift));
-    const up = (key: string, t: number) => handlers.get("keyup")!(ev(key, t, false, false));
-    const deg = (rad: number) => (rad * 180) / Math.PI;
+    const ev = (key: string, timeStamp: number, o: { repeat?: boolean; shift?: boolean; ctrl?: boolean; meta?: boolean } = {}) => ({ key, repeat: o.repeat ?? false, ctrlKey: o.ctrl ?? false, metaKey: o.meta ?? false, altKey: false, shiftKey: o.shift ?? false, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    return {
+      ...keys,
+      handlers,
+      ev,
+      down: (key: string, t: number, o: Parameters<typeof ev>[2] = {}) => handlers.get("keydown")!(ev(key, t, o)),
+      up: (key: string, t: number) => handlers.get("keyup")!(ev(key, t)),
+    };
+  };
+  const deg = (rad: number) => (rad * 180) / Math.PI;
+  /** The signed difference between two headings in degrees, past the wrap. */
+  const apart = (a: number, b: number) => ((((a - b) % 360) + 540) % 360) - 180;
+
+  // Value: protects=upstream #4090 (ported at f79cbc216cf9): an arrow tap is one animated 15° step, and a tap while a
+  // step is in flight turns from where that step is going (30° in all); held past 150 ms the turn goes on at 90°/s by
+  // frame time (Shift twice as fast) and moves where the tap's step is going rather than cutting it short, so a press is
+  // one step plus the steady turn; key repeat changes nothing, a stalled frame turns 0.1 s worth at most, and only the
+  // arrow's release or blur stops it; fails_when=key repeats each start a step, the taps do not add up, the hold
+  // cancels the tap's step (a 200 ms Shift press ends near 30°, not past 90°), another key's release stops the turn, a
+  // stall jolts it, or blur leaves it turning; why_new=solidcraft sync to f79cbc216cf9 (release, stall, blur: /ship
+  // coverage audit; the step kept: /ship review Red Team); seam=the key listeners with stand-in events, stepKeyHold and
+  // camera.tick driven by hand for the frames; no_claim=the frame loop itself (requestAnimationFrame; browser).
+  it("steps the view per arrow tap and turns it steadily while an arrow is held", async () => {
+    const { down, up, handlers, stepKeyHold, TAP_MS } = await keyListeners();
+    const settle = () => camera.tick(performance.now() + 60_000);
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     down("ArrowLeft", 1000), up("ArrowLeft", 1050);
     expect(stepKeyHold(1066)).toBe(false);
@@ -1045,24 +1064,26 @@ describe("app state and sketch tools", () => {
     expect(mid > 0 && mid < 15).toBe(true);
     down("ArrowLeft", 1300), up("ArrowLeft", 1350);
     expect(deg(camera.goal().yaw)).toBeCloseTo(30, 9);
-    camera.tick(performance.now() + 5000);
+    settle();
     expect(deg(camera.get().yaw)).toBeCloseTo(30, 9);
-    /** Holds an arrow for a second of 16 ms frames; returns the turn per frame (degrees). */
+    /** Holds an arrow for a second of 16 ms frames; returns the turn each frame adds to where the view is going. */
     const hold = (key: string, shift: boolean, repeats: boolean) => {
       camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
-      down(key, 5000, false, shift);
+      down(key, 5000, { shift });
       const steps: number[] = [];
       for (let i = 1, t = 5016; t <= 6000; i++, t += 16) {
-        if (repeats && i % 3 === 0) down(key, t, true, shift); // the browser's key repeat, every third frame
-        const before = camera.get().yaw;
+        if (repeats && i % 3 === 0) down(key, t, { repeat: true, shift }); // the browser's key repeat, every third frame
+        const before = camera.goal().yaw;
         expect(stepKeyHold(t)).toBe(true);
-        steps.push(deg(camera.get().yaw - before));
+        steps.push(deg(camera.goal().yaw - before));
       }
-      expect(camera.goal()).toBe(camera.get()); // the held turn runs without an animation
       up(key, 6000);
-      const held = camera.get().yaw;
+      const held = camera.goal().yaw;
       expect(stepKeyHold(6016)).toBe(false);
-      expect(camera.get().yaw).toBe(held);
+      expect(camera.goal().yaw).toBe(held);
+      settle();
+      // The tap's step and the steady turn, end to end.
+      expect(apart(deg(camera.get().yaw), (key === "ArrowLeft" ? 1 : -1) * (shift ? 90 : 15) + steps.reduce((a, b) => a + b, 0))).toBeCloseTo(0, 9);
       return steps;
     };
     const plain = hold("ArrowRight", false, false);
@@ -1071,6 +1092,147 @@ describe("app state and sketch tools", () => {
     for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(-90 * 0.016, 9);
     expect(hold("ArrowRight", false, true)).toEqual(plain);
     for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(180 * 0.016, 9);
+    // A press just past a tap, with the step animating: one quarter turn plus the frames past the tap, never less.
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    const t0 = performance.now();
+    down("ArrowLeft", t0, { shift: true });
+    let past = 0;
+    for (let t = t0 + 16; t <= t0 + 200; t += 16) {
+      camera.tick(t);
+      stepKeyHold(t);
+      if (t - t0 >= TAP_MS) past++;
+    }
+    up("ArrowLeft", t0 + 200);
+    settle();
+    expect(apart(deg(camera.get().yaw), 90 + past * 180 * 0.016)).toBeCloseTo(0, 6);
+    // Another key's release leaves the turn going; a frame after a stall turns at most 0.1 s worth; blur ends the hold
+    // (a window that loses focus sends no keyup).
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    down("ArrowRight", 9000);
+    stepKeyHold(9016);
+    up("Shift", 9100);
+    expect(stepKeyHold(9200)).toBe(true);
+    const before = camera.goal().yaw;
+    stepKeyHold(11200); // two seconds later
+    expect(deg(camera.goal().yaw - before)).toBeCloseTo(-9, 9);
+    handlers.get("blur")!({});
+    expect(stepKeyHold(11216)).toBe(false);
+    settle();
+  });
+
+  // Value: protects=the view keys as upstream binds them: Up raises the eye 15° and Down lowers it (view_navigation.rs
+  // turn: "up" is +pitch); a held arrow ends when Cmd or Ctrl goes down or Cmd comes up (macOS sends no keyup for a key
+  // released under Cmd); a second arrow takes the hold over, so only its release ends it; an open menu keeps the arrows
+  // (no step, no hold, no pan); Ctrl+arrows pan at once, so two pans add up; fails_when=the vertical arrows turn the
+  // wrong way (as they did since the UI port), a hold outlives an arrow released under Cmd (the view spins on), the
+  // first arrow's release ends a second arrow's turn, arrows turn the view behind a menu, or a pan animates and a second
+  // pan starts from the first one's middle; why_new=/ship review (state machines, design); seam=the key listeners with
+  // stand-in events; no_claim=the menu's own key handling (React) and the operating system's key events.
+  it("binds the view keys as upstream: pitch, Cmd release, a second arrow, menus and pans", async () => {
+    const { down, up, stepKeyHold } = await keyListeners();
+    const settle = () => camera.tick(performance.now() + 60_000);
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0, pitch: 0 });
+    down("ArrowUp", 1000), up("ArrowUp", 1050);
+    expect(deg(camera.goal().pitch)).toBeCloseTo(15, 9);
+    down("ArrowDown", 1100), up("ArrowDown", 1150);
+    expect(deg(camera.goal().pitch)).toBeCloseTo(0, 9);
+    settle();
+    // Cmd going down, or Cmd coming up, ends a hold whose arrow may have been released under it.
+    for (const end of [() => down("Meta", 2300, { meta: true }), () => up("Meta", 2300), () => down("Control", 2300, { ctrl: true })]) {
+      down("ArrowLeft", 2000);
+      expect(stepKeyHold(2200)).toBe(true);
+      end();
+      expect(stepKeyHold(2316)).toBe(false);
+      settle();
+    }
+    // A second arrow takes the hold over.
+    down("ArrowRight", 3000);
+    down("ArrowUp", 3050);
+    up("ArrowRight", 3100);
+    expect(stepKeyHold(3300)).toBe(true);
+    up("ArrowUp", 3400);
+    expect(stepKeyHold(3416)).toBe(false);
+    settle();
+    // An open menu keeps the arrows.
+    useStore.setState({ menus: 1 });
+    try {
+      const at = camera.get();
+      down("ArrowLeft", 4000);
+      down("ArrowRight", 4050, { ctrl: true });
+      expect(stepKeyHold(4300)).toBe(false);
+      expect(camera.goal()).toEqual(at);
+    } finally {
+      useStore.setState({ menus: 0 });
+    }
+    // Ctrl+arrows pan at once: no animation, and two pans add up.
+    camera.set({ ...DEFAULT_CAMERA, target: [0, 0, 0] });
+    down("ArrowRight", 5000, { ctrl: true });
+    const once = camera.get().target;
+    expect(camera.goal()).toBe(camera.get());
+    expect(Math.hypot(...once)).toBeGreaterThan(0);
+    down("ArrowRight", 5010, { ctrl: true });
+    camera.get().target.forEach((v, i) => expect(v).toBeCloseTo(2 * once[i]!, 9));
+  });
+
+  // Value: protects=the design lives only in the runtime: leaving the page (reload, a closed tab) asks first once it was
+  // edited, and Ctrl+S, N and O say they are not ported instead of letting the browser save or open a page;
+  // fails_when=a reload drops an edited design without asking, a blank one asks, or Ctrl+S opens the browser's Save Page;
+  // why_new=/ship review Red Team; seam=the key listeners with stand-in events and an in-process runtime; no_claim=the
+  // browser's own leave dialog (it decides what to show) and keys the browser keeps (Ctrl+N, Ctrl+W in Chrome).
+  it("asks before leaving an edited design and keeps Ctrl+S from the browser", async () => {
+    await connected();
+    const { handlers, ev } = await keyListeners();
+    const leaving = () => {
+      let asked = false;
+      handlers.get("beforeunload")!({ preventDefault: () => (asked = true) });
+      return asked;
+    };
+    expect(leaving()).toBe(false);
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(leaving()).toBe(true);
+    let prevented = false;
+    handlers.get("keydown")!({ ...ev("s", 1000, { meta: true }), preventDefault: () => (prevented = true) });
+    expect(prevented).toBe(true);
+    expect(useStore.getState().status).toMatchObject({ text: "Save is not ported to NuoCAD yet", error: true });
+  });
+
+  // Value: protects=a held arrow stops turning the view on the next frame once the keyboard goes elsewhere (the S box
+  // opens), as upstream's view_keys_blocked ends the hold; fails_when=the frame loop's keysElsewhere check goes (the view
+  // keeps spinning behind the S box); why_new=/ship review (testing specialist: deleting the guard passed the suite);
+  // seam=the key listeners with stand-in events and a captured requestAnimationFrame; no_claim=a focused text field
+  // (the same check; the stand-in has no DOM).
+  it("ends a held arrow's turn when the S box opens", async () => {
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number; requestAnimationFrame?: (cb: (t: number) => void) => number };
+    const saved = [g.addEventListener, g.removeEventListener, g.requestAnimationFrame] as const;
+    const handlers = new Map<string, (e: unknown) => void>();
+    const frames: ((t: number) => void)[] = [];
+    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.removeEventListener = () => undefined;
+    g.innerWidth ??= 800;
+    g.innerHeight ??= 600;
+    g.requestAnimationFrame = (cb) => frames.push(cb);
+    try {
+      const { installKeys, stepKeyHold } = await import("../src/ui/keys.js");
+      installKeys();
+      camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+      handlers.get("keydown")!({ key: "ArrowRight", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 5000, target: { tagName: "DIV" }, preventDefault: () => undefined });
+      frames.shift()!(5100);
+      const step = camera.goal().yaw;
+      frames.shift()!(5200); // past the tap: the held arrow turns the view on
+      const turned = camera.goal().yaw;
+      expect(turned).not.toBe(step);
+      useStore.setState({ sbox: { x: 0, y: 0 } });
+      frames.shift()!(5216);
+      expect(frames).toHaveLength(0); // the loop stopped
+      expect(stepKeyHold(5232)).toBe(false);
+      expect(camera.goal().yaw).toBe(turned);
+    } finally {
+      [g.addEventListener, g.removeEventListener] = saved;
+      if (saved[2]) g.requestAnimationFrame = saved[2];
+      else delete g.requestAnimationFrame;
+      useStore.setState({ sbox: null });
+      handlers.get("blur")?.({});
+    }
   });
 
   // Value: protects=each dialog opening is its own: opening the same dialog again bumps the generation (its instance and
@@ -1407,11 +1569,13 @@ describe("app state and sketch tools", () => {
 
   // Value: protects=upstream #3836's tool part (ported at f79cbc216cf9): the MidPoint tool sends its picks as a and b in
   // pick order, so two picked lines centre the second on the first, and a preselected pair of lines does the same; the
-  // lines then share one MidPoint glyph naming both constraints, and deleting it removes both constraints and the point
-  // they shared once nothing else holds it (a line drawn from it keeps it); a point and a line keep a glyph of their own;
+  // lines then share one MidPoint glyph naming both constraints, which hovered lights both lines and their point and is
+  // labelled with both ids, and deleting it removes both constraints and the point they shared once nothing else holds
+  // it (a line drawn from it keeps it); a point and a line keep a glyph of their own;
   // fails_when=the tool reorders two lines as point and line (refused), each line draws its own glyph on the shared
-  // point, or Delete leaves the second constraint or a floating point behind; why_new=solidcraft sync to f79cbc216cf9;
-  // seam=an in-process runtime; no_claim=the glyph's drawing (lit, failing and dimmed for the group; React).
+  // point, Delete leaves the second constraint or a floating point behind, hovering lights one line only or labels one
+  // id, or dimming hides a lit or failing glyph (upstream lets those win); why_new=solidcraft sync to f79cbc216cf9 (the
+  // look, label and lit entities: /ship review); seam=an in-process runtime; no_claim=the drawing itself (React).
   it("centres a picked line on another's midpoint and shares one glyph for them", async () => {
     await connected();
     const { deleteSketchSelection } = await import("../src/ui/viewport/Viewport.js");
@@ -1430,9 +1594,21 @@ describe("app state and sketch tools", () => {
     expect(mids.map((k) => (k.kind as { curve: string }).curve)).toEqual(["l1", "l2"]);
     const q = (mids[0]!.kind as { point: string }).point;
     const glyphs = layoutGlyphs(sk, projector(sk)).filter((g) => g.icon === "c_midpoint");
-    expect(glyphs.map((g) => [g.id, g.name])).toEqual([[mids[0]!.id, `MidPoint (${mids[0]!.id}, ${mids[1]!.id})`]]);
+    expect(glyphs.map((g) => [g.id, g.name, g.group])).toEqual([[mids[0]!.id, `MidPoint (${mids[0]!.id}, ${mids[1]!.id})`, [mids[0]!.id, mids[1]!.id]]]);
     expect(glyphGroup(sk, mids[1]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
     expect(glyphDeletion(sk, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id, q]);
+    // Hovered or selected, it lights both lines and the point, and its label names both constraints.
+    const shared = glyphs[0]!;
+    expect(glyphEntities(sk, shared)).toEqual({ curves: ["l1", "l2"], points: [q] });
+    expect(glyphLabel(shared, new Set())).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id})`);
+    expect(glyphLabel(shared, new Set([mids[0]!.id]))).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id}), redundant: already implied by other constraints`);
+    // Failing beats lit beats dimmed; the content dims only when every constraint is redundant; the box never dims.
+    const [k1, k2] = [mids[0]!.id, mids[1]!.id];
+    const look = (lit: boolean, conflicting: string[], redundant: string[]) => glyphLook(shared, { lit, conflicting: new Set(conflicting), redundant: new Set(redundant) });
+    expect(look(false, [], [k1])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--glyph_edge)", ink: "var(--glyph_text)", dim: false });
+    expect(look(false, [], [k1, k2]).dim).toBe(true);
+    expect(look(true, [], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--accent)", ink: "var(--accent)", dim: false });
+    expect(look(true, [k2], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--error)", ink: "var(--error)", dim: false });
     // A line drawn from the shared point holds it: Delete takes the constraints only.
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [q, [40, 40]] } }, "a spoke from it");
     expect(glyphDeletion(activeSketch()!, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
@@ -1448,6 +1624,40 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "l1", b: loose } }, "the point to the base's middle");
     const own = activeSketch()!.constraints.find((k) => k.kind.kind === "midpoint")!;
     expect(glyphDeletion(activeSketch()!, own.id)).toEqual([own.id]);
+  });
+
+  // Value: protects=deleting a shared MidPoint glyph removes only its constraints when another constraint (a dimension)
+  // holds the shared point, and never sends a fixed point (the origin); fails_when=the held-by-a-constraint check or the
+  // fixed check in glyphDeletion goes (the point and its dimension go too, or Delete is refused: the origin cannot be
+  // deleted); why_new=/ship coverage audit (both guard mutants passed the suite); seam=an in-process runtime;
+  // no_claim=the glyph's drawing, and a point a curve holds (covered by the test above).
+  it("keeps a shared midpoint point that something else holds when its glyph is deleted", async () => {
+    await connected();
+    const { deleteSketchSelection } = await import("../src/ui/viewport/Viewport.js");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 0], [30, 0]], connect: false } }, "a base");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [40, 14]], connect: false } }, "a slant");
+    const q = (await mutated({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "l1", b: "l2" } }, "centred")).created!.points[0]!;
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [q, "l1.start"], type: "horizontal", value: 10 } }, "10 from the base's start");
+    const shared = (point: string) => activeSketch()!.constraints.filter((k) => k.kind.kind === "midpoint" && k.kind.point === point).map((k) => k.id);
+    expect(glyphDeletion(activeSketch()!, shared(q)[0]!)).toEqual(shared(q));
+    useStore.getState().select({ kind: "skcons", id: shared(q)[0]! });
+    await deleteSketchSelection();
+    let sk = activeSketch()!;
+    expect([shared(q), sk.points.some((p) => p.id === q), sk.constraints.some((k) => k.kind.kind === "distance_x")]).toEqual([[], true, true]);
+    // The origin as the shared point: the line's middle comes to it, a second line joins, and Delete leaves the origin.
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-10, -20], [10, -24]], connect: false } }, "a low line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "origin", b: "l3" } }, "centred on the origin");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-5, 30], [15, 30]], connect: false } }, "a high line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { a: "l3", b: "l4" } }, "centred on the low line");
+    expect(shared("origin")).toHaveLength(2);
+    expect(glyphDeletion(activeSketch()!, shared("origin")[0]!)).toEqual(shared("origin"));
+    useStore.getState().select({ kind: "skcons", id: shared("origin")[0]! });
+    const revision = useStore.getState().snapshot!.state.revision;
+    await deleteSketchSelection();
+    sk = activeSketch()!;
+    expect(useStore.getState().snapshot!.state.revision).toBeGreaterThan(revision);
+    expect([shared("origin"), sk.points.some((p) => p.id === "origin")]).toEqual([[], true]);
   });
 });
 

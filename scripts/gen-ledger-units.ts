@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // Generates the ledger's `units[]` rows for every in-scope command id and FeatureKind (plan step 5):
-// existing rows are kept as they are; missing ones are added `not_started` with their upstream source
-// at the pin (from docs/generated/solidcraft-commands.json and solidcraft-features.json). Rows whose
-// id left the scope are reported, never deleted (a human decides: drop or keep with a note).
+// existing rows are kept as they are, apart from the line of a `source` whose file is the one the pin
+// names (upstream edits move it); missing ones are added `not_started` with their upstream source at the
+// pin (from docs/generated/solidcraft-commands.json and solidcraft-features.json). Rows whose id left
+// the scope are reported, never deleted (a human decides: drop or keep with a note).
 // Usage: bun scripts/gen-ledger-units.ts [--check]   (--check: exit 1 when rows would change)
 
 import fs from "node:fs";
@@ -32,7 +33,12 @@ const existing = new Map(ledger.units.map((u) => [`${u.kind}:${u.id}`, u]));
 const variantNames = new Set(features.variants.map((v) => v.name));
 
 let added = 0;
-const units: Unit[] = [...ledger.units];
+const units: Unit[] = ledger.units.map((u) => {
+  // The line follows the pin; a source a human pointed at another file is theirs.
+  const at = u.kind === "command" ? commands.find((c) => c.id === u.id)?.source : u.kind === "featureKind" && variantNames.has(u.id) ? `${features.file}:${features.line}` : null;
+  const file = (s: string) => s.replace(/:\d+$/, "");
+  return at && u.source && file(u.source) === file(at) && u.source !== at ? { ...u, source: at } : u;
+});
 for (const c of inScope) {
   if (existing.has(`command:${c.id}`)) continue;
   units.push({ id: c.id, kind: "command", source: c.source, target: null, status: "not_started", lastReconciled: null, workflowTag: "unresolved", notes: c.source ? "" : "registered through code the extractor does not index; source unknown" });

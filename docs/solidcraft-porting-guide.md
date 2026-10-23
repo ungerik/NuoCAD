@@ -461,7 +461,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 ## 11. UX command map
 
-The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. After a pin move, `bun scripts/gen-ui-assets.ts --repo <solidcraft>` re-vendors the icons and regenerates the toolbar's command list. **The registry columns** (`label`,
+The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
 `generated/solidcraft-command-map.md` (407 rows at the pin; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,

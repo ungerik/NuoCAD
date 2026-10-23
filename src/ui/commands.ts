@@ -59,11 +59,9 @@ export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INS
 const PROMOTED_COUNT: Record<string, number> = {
   "SOLID/CREATE": 4,
   "SOLID/MODIFY": 4,
-  "SOLID/CONFIGURE": 2,
   "SKETCH/CONSTRAINTS": 6,
   "SKETCH/PATTERN": 3,
   "SKETCH/FINISH SKETCH": 1,
-  "SKETCH/CREATE": 8,
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],

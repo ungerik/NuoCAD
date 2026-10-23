@@ -2,7 +2,9 @@
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (one nothing was
 // drawn in is retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°), and held
-// past a tap keep turning it at a steady rate (upstream #4090).
+// past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once. Ctrl+S, N and O say they are
+// not ported (the browser would save the page), and leaving the page asks first once the design was edited: it lives
+// only in the runtime.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
@@ -26,28 +28,31 @@ export const HOLD_DEG_PER_S = 90;
 /** An arrow turning the view that is still down (ViewportState::key_hold). */
 let hold: { key: string; shift: boolean; since: number; last: number } | null = null;
 
-/** The orbit, in pixels, that turns the view `deg` degrees for an arrow key. */
+/** The orbit, in pixels, that turns the view `deg` degrees for an arrow key: left and right about the up axis, up raising
+ *  the eye (view_navigation.rs turn: "up" is +pitch). */
 function arrowOrbit(key: string, deg: number): [number, number] {
   const a = (deg * Math.PI) / 180 / ORBIT_RAD_PER_PX;
-  return [key === "ArrowLeft" ? -a : key === "ArrowRight" ? a : 0, key === "ArrowUp" ? -a : key === "ArrowDown" ? a : 0];
+  return [key === "ArrowLeft" ? -a : key === "ArrowRight" ? a : 0, key === "ArrowUp" ? a : key === "ArrowDown" ? -a : 0];
 }
 
-/** One frame of a held arrow (navigation.rs step_key_hold): past a tap it turns the view by the frame's time, with no
- *  animation of its own; returns whether an arrow is still held. */
+/** One frame of a held arrow (navigation.rs step_key_hold): past a tap it turns the view by the frame's time. The turn
+ *  moves where the tap's step is going rather than cancelling it (upstream cancels it, so a press just past a tap
+ *  ended short of its step), so a press is one step plus the steady turn. Returns whether an arrow is still held. */
 export function stepKeyHold(now: number): boolean {
   if (!hold) return false;
   const dt = Math.min(0.1, Math.max(0, (now - hold.last) / 1000));
   hold.last = now;
   if (now - hold.since < TAP_MS || dt <= 0) return true;
   const [dx, dy] = arrowOrbit(hold.key, (hold.shift ? 2 : 1) * HOLD_DEG_PER_S * dt);
-  camera.set(orbit(camera.get(), dx, dy));
+  camera.retarget(orbit(camera.goal(), dx, dy));
   return true;
 }
 
-/** Whether the keyboard has gone elsewhere: a text field or the S box (view_keys_blocked). */
+/** Whether the view keys are not ours: a text field, the S box or a menu has the keyboard (view_keys_blocked). */
 function keysElsewhere(): boolean {
   const t = typeof document === "undefined" ? null : document.activeElement;
-  return Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) || useStore.getState().sbox !== null;
+  const s = useStore.getState();
+  return Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) || s.sbox !== null || s.menus > 0;
 }
 
 function startHold(key: string, shift: boolean, now: number): void {
@@ -73,14 +78,20 @@ export function installKeys(): () => void {
     // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
     if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();
     const mod = e.ctrlKey || e.metaKey;
+    // A key released while Cmd is down sends no keyup (macOS): a held arrow ends when Cmd or Ctrl goes down.
+    if (e.key === "Meta" || e.key === "Control") hold = null;
     // A held key repeats: undo, redo, delete and command keys act once per press.
     if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
     if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
+    const notYet = { s: "Save", n: "New Design", o: "Open" }[mod && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
+    if (notYet) return e.preventDefault(), void (e.repeat || s.say(`${notYet} is not ported to NuoCAD yet`, true));
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
+      if (s.menus > 0) return;
+      // A pan applies at once, as upstream's camera_motion does (orbit, pan and zoom are instant; view changes glide).
       const k = 0.1 * view.height;
       const dx = e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, dy = e.key === "ArrowUp" ? -k : e.key === "ArrowDown" ? k : 0;
-      return camera.animateTo(pan(camera.get(), dx, dy, view.height));
+      return camera.set(pan(camera.get(), dx, dy, view.height));
     }
     if (mod || e.altKey) return;
     switch (e.key) {
@@ -128,8 +139,9 @@ export function installKeys(): () => void {
       case "ArrowUp":
       case "ArrowDown": {
         e.preventDefault();
-        // The browser's key repeat does nothing: a held arrow turns the view at its own rate (stepKeyHold).
-        if (e.repeat) return;
+        // The browser's key repeat does nothing: a held arrow turns the view at its own rate (stepKeyHold). An open
+        // menu has the arrows (it takes Up and Down; Left and Right do nothing behind it).
+        if (e.repeat || s.menus > 0) return;
         // A tap turns from where a step in flight is going, so taps add up in the one animation.
         const [dx, dy] = arrowOrbit(e.key, e.shiftKey ? 90 : 15);
         camera.animateTo(orbit(camera.goal(), dx, dy));
@@ -149,20 +161,26 @@ export function installKeys(): () => void {
   // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.
   const up = (e: KeyboardEvent) => {
     if (e.key === "Shift") shiftChanged(e.shiftKey);
-    if (e.key === hold?.key) hold = null;
+    if (e.key === hold?.key || e.key === "Meta") hold = null;
   };
   const blur = () => {
     shiftChanged(false);
     hold = null;
   };
+  // The design lives only in the runtime (saving is not ported): a reload or a closed tab asks first once it was edited.
+  const leave = (e: BeforeUnloadEvent) => {
+    if ((useStore.getState().snapshot?.state.revision ?? 0) > 0) e.preventDefault();
+  };
   addEventListener("pointermove", move, true);
   addEventListener("keydown", key);
   addEventListener("keyup", up);
   addEventListener("blur", blur);
+  addEventListener("beforeunload", leave);
   return () => {
     removeEventListener("pointermove", move, true);
     removeEventListener("keydown", key);
     removeEventListener("keyup", up);
     removeEventListener("blur", blur);
+    removeEventListener("beforeunload", leave);
   };
 }

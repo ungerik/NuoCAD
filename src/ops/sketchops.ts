@@ -99,6 +99,26 @@ export function isSketchEdit(command: string): command is SketchEditCommand {
 export interface Hold {
   readonly points: readonly string[];
   readonly radii: readonly string[];
+  /** What moves while the hold stays (upstream apply_in_order's mover): its points, its circles' radii and its lines,
+   *  whose lengths and radii are kept in the first tries (keep_size) so it turns and slides rather than resizing.
+   *  Absent in older records, which try the hold alone. */
+  readonly mover?: { readonly points: readonly string[]; readonly radii: readonly string[]; readonly lines: readonly string[] };
+}
+
+/** The holds upstream apply_in_order tries in turn for one pick order: the mover keeping its size (its lines' lengths and
+ *  circles' radii), then free to resize; then both again with the points the two share let go, so the mover can turn
+ *  about its other end (a line tangent to an arc it ends on, whose centre is pinned). */
+export function holdTries(h: Hold): { points: readonly string[]; radii: readonly string[]; keep: readonly string[] }[] {
+  const m = h.mover;
+  if (!m) return [{ points: h.points, radii: h.radii, keep: [] }];
+  const sized = [...h.radii, ...m.radii];
+  const tries = [{ points: h.points, radii: sized, keep: m.lines }, { points: h.points, radii: h.radii, keep: [] as readonly string[] }];
+  const shared = new Set(m.points.filter((p) => h.points.includes(p)));
+  if (shared.size) {
+    const points = h.points.filter((p) => !shared.has(p));
+    tries.push({ points, radii: sized, keep: m.lines }, { points, radii: sized, keep: [] });
+  }
+  return tries;
 }
 
 /**
@@ -314,7 +334,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   recount([...made].map(id));
-  const hold = (h: Hold | undefined) => (h ? { points: h.points.map(id), radii: h.radii.map(id) } : undefined);
+  const hold = (h: Hold | undefined): Hold | undefined =>
+    h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
   return {
     ...edit,
@@ -662,17 +683,24 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m:
 
 type Ent = { point: string } | { curve: string };
 
-function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii: string[] } {
-  const points: string[] = [], radii: string[] = [];
+function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii: string[]; lines: string[] } {
+  const points: string[] = [], radii: string[] = [], lines: string[] = [];
   for (const e of ents) {
     if ("point" in e) points.push(e.point);
     else {
       const c = curveById(m, e.curve);
       points.push(...curvePoints(c));
       if (c.type === "circle") radii.push(c.id);
+      if (c.type === "line") lines.push(c.id);
     }
   }
-  return { points, radii };
+  return { points, radii, lines };
+}
+
+/** Hold `stay` while `mover` moves (one pick order of upstream apply_in_order). */
+function holdWhile(m: SketchModel, stay: readonly Ent[], mover: readonly Ent[]): Hold {
+  const { points, radii } = holdOf(m, stay);
+  return { points, radii, mover: holdOf(m, mover) };
 }
 
 function constrain(m: SketchModel, created: () => Created, kind: ConstraintKind, first: Ent[] | null, second: Ent | null): SketchEdit {
@@ -681,7 +709,7 @@ function constrain(m: SketchModel, created: () => Created, kind: ConstraintKind,
     created: created(),
     strict: true,
     constraint: c.id,
-    ...(first && second ? { holdFirst: holdOf(m, first), holdSecond: holdOf(m, [second]) } : {}),
+    ...(first && second ? { holdFirst: holdWhile(m, first, [second]), holdSecond: holdWhile(m, [second], first) } : {}),
   };
 }
 

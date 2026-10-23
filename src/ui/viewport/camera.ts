@@ -154,6 +154,14 @@ export class CameraController {
     return this.anim?.to ?? this.cam;
   }
 
+  /** Moves where the camera is going: an animation in flight keeps its start and pace and ends there instead;
+   *  otherwise the camera goes there at once. */
+  retarget(to: OrbitCamera): void {
+    if (!this.anim) return this.set(to);
+    this.anim = { ...this.anim, to };
+    this.emit();
+  }
+
   animateTo(to: OrbitCamera, now = performance.now()): void {
     this.anim = { from: this.cam, to, start: now, seconds: animationSeconds(this.cam, to) };
     this.emit();

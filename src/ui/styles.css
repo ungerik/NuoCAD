@@ -125,6 +125,7 @@ input { font: inherit; }
 .sketch-overlay .dimbox { fill: var(--viewport_top); opacity: 0.85; }
 .sketch-overlay .glyphtext { font-size: 10.5px; font-weight: 600; fill: var(--glyph_text); }
 .glyphicon { position: absolute; width: 13px; height: 13px; pointer-events: none; }
+.glyphtip { position: absolute; background: var(--panel); color: var(--text); border-radius: 3px; padding: 3px; font-size: 11px; white-space: nowrap; pointer-events: none; }
 .dimeditor { position: absolute; width: 90px; max-width: 220px; height: 22px; font-size: 12px; border: 1px solid var(--accent); border-radius: 3px; background: var(--field); color: var(--text); padding: 0 4px; z-index: 5; }
 
 /* ---- docked dialog (dialogs.rs:2290-3223, frame.rs:53-150) ---------------------------------------------------- */

@@ -4,39 +4,6 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: pin moved to f79cbc21 (2026-10-22)
-
-**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (2026-10-22, Cargo version 0.19.0), the new ledger
-pin, 51 commits past `e9490093`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision is
-in the row's `notes`.
-
-Ported at this commit (ledger status `reconciled`):
-
-- `sketch.circle.center` (#3099): `through` takes a point reference (an id, `<curve>.end`, the `mid:`/`on:` snaps) and
-  keeps that point on the circle through a point-on-curve constraint the step creates, so the radius follows it;
-  coordinates attach nothing.
-- `sketch.constraint.midpoint` (#3836): `a` and `b` in pick order take a point and a line either way round, or two
-  lines whose midpoints meet: one point sits at the middle of both, reusing a midpoint either line already holds, and
-  the same pair again is refused. The first pick stays and the second moves. NuoCAD refuses `point`/`line` given with
-  `a`/`b`, where upstream ignores them.
-
-Preserved: `sketch.dimension`'s value may be `name = expression` upstream (#2916), which defines a user parameter;
-parameters and expressions are not ported, so a string value stays refused. Re-read and unchanged: the other sketch
-commands (#3836 also moves a midpoint helper that horizontal/vertical shares, with the same behaviour), `solid.extrude`
-(a cut from a component with no body of its own takes every body, #3085; cut is not ported), `solid.fillet`,
-`inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (no field changes; `Feature` gains
-`kernel_piece_order` for split-face numbering, #3902, and the ported subset splits no face) and the seven oracle
-fixtures (unchanged).
-
-Catalogue: 404 → 407 commands. `view.normal_to` (Normal to Selection) joins the scope as a `not_started` row (170
-in-scope ids). `view.layout` and `view.history_layout` are display layout, like `view.graphics_preset`, and stay out of
-scope. `view.navigate` (in scope, not started) gains `free_orbit`. `solid.align`, the `Align` feature and `MeshData`
-changed outside the scope. No oracle case changed.
-
-UI: the ports from the 34 upstream commits under the watched UI paths are in the next entry.
-
-Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
-
 ## Unreleased: UI changes ported from f79cbc21 (2026-10-22)
 
 **solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (the pin). Of the 34 upstream commits under the
@@ -46,11 +13,26 @@ watched UI paths since `e9490093`, three change UI NuoCAD ported. They are porte
   that point. A typed diameter drops the snap, so it sends none.
 - **MidPoint (#3836):** the tool sends its picks as `a` and `b` in pick order, so two lines centre the second on the
   first, and a preselected pair of lines does the same. The hint says so. Lines whose midpoints meet share one MidPoint
-  glyph, which names every constraint it stands for and is lit, failing or dimmed for all of them. Deleting it removes
-  those constraints, plus the point they shared once nothing else holds it.
+  glyph, which names every constraint it stands for and is lit, failing or dimmed for all of them. Hovered or
+  selected, it lights every line whose midpoint it holds. Deleting it removes those constraints, plus the point they
+  shared once nothing else holds it.
 - **Arrow keys (#4090):** a tap is one animated 15° step (Shift 90°). A tap while a step is in flight turns from where
   that step is going, so taps add up in one animation. Held past 0.15 s, an arrow turns the view at 90°/s (Shift
-  180°/s) with no animation, the browser's key repeat does nothing, and releasing stops the turn.
+  180°/s), the browser's key repeat does nothing, and releasing the arrow, blur, Cmd or Ctrl going down, an open menu,
+  the S box or a text field stops the turn. NuoCAD differs from upstream in one place: the steady turn moves where the
+  tap's step is going instead of cancelling the step, so a press just past 0.15 s is one step plus the turn (upstream
+  ends it short of the step, at 7.9° for a 200 ms press).
+
+Matched to upstream in review (they predate this pin; each with its test):
+
+- **Up and Down** raise and lower the eye, as upstream's "up" turn does; they were reversed since the UI port.
+- **Ctrl+arrows** pan at once, as upstream's camera motions do; they animated, so two quick pans did not add up.
+- **Constraint glyphs:** a hovered glyph shows its label (the name, the ids it stands for, and "redundant: already
+  implied by other constraints" when dimmed) and lights the entities its constraints tie. Dimming fades only the
+  glyph's content, and a lit or failing glyph keeps its colours; H and V letters take the state colour.
+- **Leaving the page:** the design lives only in the runtime, so a reload or a closed tab asks first once it was
+  edited, and Ctrl+S, N and O say they are not ported instead of reaching the browser.
+- **3-Point Arc preview:** shows nothing where the command refuses (it shares the model's circumcircle).
 
 Already as upstream, so nothing changed:
 - Camera animation was removed (#4296) and brought back for view changes, with orbit, pan and zoom instant (#4596).
@@ -70,6 +52,46 @@ The shell redesign stays with the owner decision in `TODOS.md`. It covers the hi
 (#2029), the home page as the File view (#2027) and 14 more themes. The remaining commits concern features NuoCAD has
 not ported: meshes, picking buffers, the ribbon's panel cache, the 3D mouse, the start page, startup fonts,
 parameters, tapped holes, threads, Align, DXF export and the bug report form.
+
+## Unreleased: pin moved to f79cbc21 (2026-10-22)
+
+**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (2026-10-22, Cargo version 0.19.0), the new ledger
+pin, 51 commits past `e9490093`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision is
+in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`):
+
+- `sketch.circle.center` (#3099): `through` takes a point reference (an id, `<curve>.end`, the `mid:`/`on:` snaps) and
+  keeps that point on the circle through a point-on-curve constraint the step creates, so the radius follows it;
+  coordinates attach nothing.
+- `sketch.constraint.midpoint` (#3836): `a` and `b` in pick order take a point and a line either way round, or two
+  lines whose midpoints meet: one point sits at the middle of both, reusing a midpoint either line already holds, and
+  the same pair again is refused. The first pick stays and the second moves. NuoCAD refuses `point`/`line` given with
+  `a`/`b`, where upstream ignores them.
+
+Corrected to match upstream (ported at e9b1a077 without it): the constraint commands apply the first pick held as
+upstream's `apply_in_order` does in full. The entity that moves first keeps its size (a line its length, a circle its
+radius, upstream's temporary `keep_size` constraints) and only resizes when it must, and a point the two share may
+slide (a line made tangent to an arc it ends on, whose centre is pinned, turns about its other end). A centred line, a
+parallel or a tangent line used to stretch or shrink. A point a constraint moves gets no size to keep, as upstream's:
+a line whose end is made coincident with a point still stretches.
+
+Preserved: `sketch.dimension`'s value may be `name = expression` upstream (#2916), which defines a user parameter;
+parameters and expressions are not ported, so a string value stays refused. Re-read and unchanged: the other sketch
+commands (#3836 also moves a midpoint helper that horizontal/vertical shares, with the same behaviour), `solid.extrude`
+(a cut from a component with no body of its own takes every body, #3085; cut is not ported), `solid.fillet`,
+`inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (no field changes; `Feature` gains
+`kernel_piece_order` for split-face numbering, #3902, and the ported subset splits no face) and the seven oracle
+fixtures (unchanged).
+
+Catalogue: 404 → 407 commands. `view.normal_to` (Normal to Selection) joins the scope as a `not_started` row (170
+in-scope ids). `view.layout` and `view.history_layout` are display layout, like `view.graphics_preset`, and stay out of
+scope. `view.navigate` (in scope, not started) gains `free_orbit`. `solid.align`, the `Align` feature and `MeshData`
+changed outside the scope. No oracle case changed.
+
+UI: the ports from the 34 upstream commits under the watched UI paths are in "UI changes ported from f79cbc21" above.
+
+Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
 
 ## Unreleased: UI changes ported from e9490093 (2026-10-21)
 
@@ -131,8 +153,8 @@ Catalogue: 401 → 404 commands. `sketch.trim.path` (Trim Along Path) and `engin
 the sibling of `engine.commands`) join the scope as `not_started` rows (169 in-scope ids); `joint.inspect` is out of
 scope (`joint.`). No feature kind changed fields; no oracle case changed.
 
-UI: the 76 upstream commits under the watched UI paths were triaged; the ports are in the next entry, and the shell
-redesign (#2016) with its icon and palette refresh waits for an owner decision (`TODOS.md`).
+UI: the 76 upstream commits under the watched UI paths were triaged; the ports are in "UI changes ported from e9490093"
+above, and the shell redesign (#2016) with its icon and palette refresh waits for an owner decision (`TODOS.md`).
 
 Upstream build: `rust-version` stays 1.95; new crates `schemars` 1.2 (with `schemars_derive`), `serde_path_to_error`
 0.1, `dyn-clone`, `ref-cast` and `serde_derive_internals` (all MIT or MIT/Apache-2.0; three are proc-macros that run at

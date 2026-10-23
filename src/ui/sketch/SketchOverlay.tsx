@@ -1,6 +1,7 @@
 // What the sketch being edited shows over the canvas, ported from ui-egui viewport.rs and dim_view.rs: its points as
 // 5 × 5 squares (locked `sketch_locked`, determined `sketch_point`, free `sketch`; the origin a yellow dot), the
-// constraint glyphs (15 px boxes, `glyph_bg` with a `glyph_edge` rim), the dimensions (12 pt text, 1 px lines, 9 px
+// constraint glyphs (15 px boxes, `glyph_bg` with a `glyph_edge` rim; hovered, a label naming them and the entities they
+// tie lit), the dimensions (12 pt text, 1 px lines, 9 px
 // arrows; driven ones lighter), the "{name} — N degrees of freedom" line, and the inline editor a double-click on a
 // dimension opens (Enter changes its value, Esc cancels). The other sketches show their standalone points (4 × 4 px in
 // `sketch`, upstream #3267).
@@ -15,8 +16,8 @@ import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
-import { glyphGroup, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
-import { pickSketch, standalonePoints } from "./geom";
+import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
+import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
@@ -138,6 +139,12 @@ export function SketchOverlay() {
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
   const dof = sk.report.status !== "ok" ? "constraints conflict" : sk.report.dof === 0 ? "fully constrained" : `${sk.report.dof} degree${sk.report.dof === 1 ? "" : "s"} of freedom`;
   const editing = dims.find((d) => d.id === edit.id);
+  // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
+  // selected one) lights the entities its constraints tie and the hovered one shows its label.
+  const glyphOn = (g: Glyph) => g.group.some((id) => lit({ kind: "skcons", id })) || hovered({ kind: "skcons", id: g.id });
+  const hoverGlyph = glyphs.find((g) => hovered({ kind: "skcons", id: g.id }));
+  const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => lit({ kind: "skcons", id })));
+  const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
   return (
     <>
       {standalone.length > 0 && others}
@@ -167,21 +174,32 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        {tied && (
+          <g stroke="var(--accent)" fill="var(--accent)">
+            {tied.curves.map((id) => {
+              const c = sk.curves.find((x) => x.id === id);
+              const pts = c ? curvePolyline(sk, c).map((q) => p(q)) : [];
+              return pts.every(Boolean) ? <polyline key={id} points={pts.map((q) => `${q!.x},${q!.y}`).join(" ")} fill="none" strokeWidth={3} strokeOpacity={0.7} /> : null;
+            })}
+            {tied.points.map((id) => {
+              const at = pointAt(sk, id);
+              const s = at ? p(at) : null;
+              return s ? <circle key={id} cx={s.x} cy={s.y} r={4.5} stroke="none" /> : null;
+            })}
+          </g>
+        )}
         {glyphs.map((g, i) => {
-          const sel = { kind: "skcons" as const, id: g.id };
           // A shared MidPoint glyph is lit, failing or dimmed for every constraint it stands for.
-          const group = glyphGroup(sk, g.id);
-          const on = group.some((id) => lit({ kind: "skcons", id })) || hovered(sel);
+          const look = glyphLook(g, { lit: glyphOn(g), conflicting, redundant });
           return (
-            <g key={`${g.id}-${i}`} opacity={group.every((id) => redundant.has(id)) ? 0.45 : 1}>
+            <g key={`${g.id}-${i}`}>
               {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--glyph_edge)" strokeWidth={0.8} />}
-              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={on ? "var(--accent_soft)" : "var(--glyph_bg)"} stroke={group.some((id) => conflicting.has(id)) ? "var(--error)" : on ? "var(--accent)" : "var(--glyph_edge)"} strokeWidth={1} />
+              <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={look.fill} stroke={look.edge} strokeWidth={1} />
               {g.letter && (
-                <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext">
+                <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext" style={{ fill: look.ink }} opacity={look.dim ? 0.45 : 1}>
                   {g.letter}
                 </text>
               )}
-              <title>{g.name}</title>
             </g>
           );
         })}
@@ -209,10 +227,15 @@ export function SketchOverlay() {
       {/* Glyph icons go in HTML: the vendored icon renderer emits markup, not SVG nodes. */}
       {glyphs.map((g, i) =>
         g.icon ? (
-          <div key={`i${g.id}-${i}`} className="glyphicon" style={{ left: g.x - 6.5, top: g.y - 6.5, opacity: redundant.has(g.id) ? 0.45 : 1 }}>
+          <div key={`i${g.id}-${i}`} className="glyphicon" style={{ left: g.x - 6.5, top: g.y - 6.5, opacity: glyphLook(g, { lit: glyphOn(g), conflicting, redundant }).dim ? 0.45 : 1 }}>
             <Icon id={g.icon} size={13} />
           </div>
         ) : null,
+      )}
+      {hoverGlyph && (
+        <div className="glyphtip" style={{ left: hoverGlyph.x + 12, top: hoverGlyph.y + 12 }}>
+          {glyphLabel(hoverGlyph, redundant)}
+        </div>
       )}
       <div className={`dof ${sk.report.status !== "ok" ? "error" : sk.report.dof === 0 && sk.curves.length ? "done" : ""}`}>
         {name} — {sk.curves.length ? dof : "no geometry yet"}

@@ -3,7 +3,7 @@
 // open sketch's 2 px more), and the read-only model view the core's measuring functions take.
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, curvePoints, type SketchCurve, type SketchModel } from "../../sketch/model";
+import { arcAngles, circumcircle, curvePoints, type SketchCurve, type SketchModel } from "../../sketch/model";
 
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;
@@ -56,16 +56,8 @@ export function arcPoints(c: P2, r: number, a0: number, a1: number, maxStep = Ma
   return out;
 }
 
-/** The circle through three points (null when they are collinear). */
-export function circumcircle(a: P2, b: P2, c: P2): { center: P2; r: number } | null {
-  const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
-  if (Math.abs(d) < 1e-12) return null;
-  const a2 = a[0] ** 2 + a[1] ** 2, b2 = b[0] ** 2 + b[1] ** 2, c2 = c[0] ** 2 + c[1] ** 2;
-  const center: P2 = [(a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d, (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d];
-  return { center, r: Math.hypot(center[0] - a[0], center[1] - a[1]) };
-}
-
-/** The arc from `a` to `b` through `t` as a polyline (sketch.arc.three_point's preview). */
+/** The arc from `a` to `b` through `t` as a polyline (sketch.arc.three_point's preview): none where the command refuses
+ *  (collinear points, a circle too large), as both use the model's circumcircle. */
 export function arcThrough(a: P2, b: P2, t: P2): P2[] | null {
   const cc = circumcircle(a, t, b);
   if (!cc) return null;

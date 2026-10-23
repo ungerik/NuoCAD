@@ -10,11 +10,11 @@
 // extrude's or fillet's index picks are read from the document by cadops when it appends (profileDecision,
 // edgeDecision).
 
-import { emptySketch, isDimension, type Created, type SketchModel } from "../sketch/model.js";
+import { emptySketch, isDimension, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -485,16 +485,27 @@ export class Replayer {
     return all ? floor : (ctx.floorsBefore.get(step.stepId) ?? {});
   }
 
-  /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one;
-   *  the positions of the first hold that solves are the start of the ordinary solve. */
+  /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one,
+   *  first keeping its size (holdTries); the positions of the first try that solves are the start of the ordinary solve. */
   private solveEdit(model: SketchModel, edit: SketchEdit, solve: (m: SketchModel, opts?: SolveOptions) => SolveReport): SolveReport {
     for (const hold of [edit.holdFirst, edit.holdSecond]) {
       if (!hold) continue;
-      const trial = structuredClone(model);
-      if (solve(trial, { hold: hold.points, holdRadii: hold.radii }).status !== "ok" || collapsed(model, trial)) continue;
-      model.points = trial.points;
-      model.curves = trial.curves;
-      break;
+      for (const t of holdTries(hold)) {
+        const trial = structuredClone(model);
+        // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
+        const at = (p: string) => trial.points.find((q) => q.id === p)?.pos;
+        const keep = t.keep.flatMap((id): SketchConstraint[] => {
+          const c = trial.curves.find((x) => x.id === id);
+          const a = c?.type === "line" ? at(c.start) : undefined, b = c?.type === "line" ? at(c.end) : undefined;
+          return a && b ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.hypot(b[0] - a[0], b[1] - a[1]) }, driven: false }] : [];
+        });
+        trial.constraints = [...trial.constraints, ...keep];
+        const ok = solve(trial, { hold: t.points, holdRadii: t.radii }).status === "ok";
+        if (!ok || collapsed(model, trial)) continue;
+        model.points = trial.points;
+        model.curves = trial.curves;
+        return solve(model);
+      }
     }
     return solve(model);
   }

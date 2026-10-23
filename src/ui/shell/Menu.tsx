@@ -5,6 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
+import { useStore } from "../store";
 
 export type MenuItem =
   | "sep"
@@ -40,6 +41,12 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
+
+  // While open the menu has the keyboard: a held arrow stops turning the view (keys.ts).
+  useEffect(() => {
+    useStore.setState((s) => ({ menus: s.menus + 1 }));
+    return () => useStore.setState((s) => ({ menus: s.menus - 1 }));
+  }, []);
 
   useLayoutEffect(() => {
     const el = ref.current;

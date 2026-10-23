@@ -2,7 +2,8 @@
 //   src/ui/assets/icons/        the icon masters (svg/{model,flat,workspace,small}), palette.toml and aliases.toml
 //   src/ui/generated/command-icons.json   command id → icon id, read from each CommandSpec's .icon("…") (the raw map)
 //   src/ui/generated/commands.json        the in-scope commands in registry (toolbar) order with their icons (the UI reads this)
-// Reads the pinned revision with `git show` (no checkout, no build). Run after moving the pin:
+// Reads the pinned revision with `git show` (no checkout, no build). Not re-run on pin moves while the shell redesign
+// waits for an owner decision (TODOS.md): the UI keeps the assets of e9b1a077 until then. When it is adopted:
 //   bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft [--rev <sha>]
 // The icons are SolidCraft's own artwork (MIT OR Apache-2.0; ATTRIBUTION.md records them).
 
@@ -78,5 +79,5 @@ for (const f of files) {
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.writeFileSync(dst, git("show", `${sha}:${f}`));
 }
-fs.writeFileSync(path.join(iconDst, "SOURCE.md"), `# Vendored icons\n\nSolidCraft's UI icon masters (\`${iconSrc}\`) at \`${sha}\`, MIT OR Apache-2.0, taken under MIT; see \`ATTRIBUTION.md\`. Regenerate with \`bun scripts/gen-ui-assets.ts --repo <solidcraft>\` after moving the pin; do not edit by hand.\n`);
+fs.writeFileSync(path.join(iconDst, "SOURCE.md"), `# Vendored icons\n\nSolidCraft's UI icon masters (\`${iconSrc}\`) at \`${sha}\`, MIT OR Apache-2.0, taken under MIT; see \`ATTRIBUTION.md\`. Regenerate with \`bun scripts/gen-ui-assets.ts --repo <solidcraft>\` (see the script's header for when); do not edit by hand.\n`);
 console.error(`${Object.keys(sorted).length} command icons and ${files.length} icon files at ${sha.slice(0, 12)}`);
