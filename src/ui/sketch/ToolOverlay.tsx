@@ -1,7 +1,7 @@
 // What a sketch tool draws, ported from ui-egui tools.rs preview (812-906) and sketch_dims.rs show (425-493): the shape
 // being drawn as a 1.5 px `rubber_band` curve in the scene, the dashed inference guide, and over the canvas the cursor
 // ring (r 3, r 6 when snapped), the coordinate label at +(10,10), the snap glyph at +(12,-24), the "H"/"V" hint of an
-// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box at its text.
+// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text.
 
 import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
@@ -12,9 +12,9 @@ import { camera, halfHeight } from "../viewport/camera";
 import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
 import { view } from "../viewport/view";
-import { axisAligned, live } from "./dims";
+import { axisAligned, live, valueBoxAt } from "./dims";
 import { arcPoints, arcThrough, type P2 } from "./geom";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
 
 /** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
 function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null): P2[][] {
@@ -79,7 +79,7 @@ export function ToolPreview() {
   );
 }
 
-function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.focused && ref.current && document.activeElement !== ref.current) {
@@ -88,8 +88,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
       ref.current.scrollLeft = 0;
     }
   }, [props.focused]);
-  // Kept in the drawing area (sketch_dims.rs in_view): pushed inside when it would leave it.
-  const left = Math.max(0, Math.min(view.width - 76, props.at.x - 34)), top = Math.max(0, Math.min(view.height - 24, props.at.y - 11));
+  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view);
   return (
     <input
       ref={ref}
@@ -171,7 +170,8 @@ export function ToolOverlay() {
         return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
       })
     : [];
-  const offered = midTools && st.hvMid ? at(st.hvMid.at) : null;
+  const om = midTools ? offeredMidpoint(st) : null;
+  const offered = om ? at(om.at) : null;
   return (
     <>
       {(offered || mids.length > 0) && (
@@ -184,7 +184,7 @@ export function ToolOverlay() {
       )}
       {offered && (
         <div className="snaplabel" style={{ left: offered.x + 12, top: offered.y - 24 }}>
-          Midpoint
+          {cmd === "sketch.dimension" ? "Mid" : "Midpoint"}
         </div>
       )}
       {drawing && (
@@ -211,6 +211,7 @@ export function ToolOverlay() {
           focused={st.focus === 0}
           title="Dimension"
           at={dim.at ? at(dim.at) : st.cursorPx}
+          beside
           onText={setDimensionText}
           onFocus={() => useTool.setState({ focus: 0 })}
           onTab={() => {}}

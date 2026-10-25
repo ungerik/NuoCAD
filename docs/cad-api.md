@@ -203,7 +203,9 @@ the overlay's `paramsSchema` arrives with the runtime), `amend` checked against 
 key set to `null` is removed, so an extrude's `direction` can give way to a symmetric extent; a body
 name cannot be removed, and a fillet cannot be amended to build on itself), idempotent retries answered
 before any guard (an `operationId` reused for another request is refused), the open sketch read from
-the path (undo and retract reopen it), roles for an extrude's faces and edges, conflicts as entries
+the path (undo and retract reopen it), `sketch.cancel` taking the open sketch away as one retract of its
+`sketch.create` that undo brings back, the sketch's own steps reported `retracted` with it (2026-10-25,
+`tests/sketch.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
@@ -216,8 +218,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 - 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
   another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log
   written earlier recorded none, so its steps keep taking every profile. A repeated profile index, more picks than
-  the sketch has profiles, or an index it does not have is refused (`BadParams`, nothing lands; #5023) where the
-  step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
+  the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
+  refused (`BadParams`, nothing lands; #5023) where the step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
   middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.
 
 - 2026-10-20, `solid.extrude`: with `extent: "symmetric"`, `distance` is the total thickness. The pilot read
@@ -236,8 +238,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   what it recorded (keys sent back unchanged, or with their default, change nothing), and one of a reference is refused (a dimension step's
   lands when it sets `driven: false`); an amend may not remove `fixed` or `value`; geometry steps report the sketch's
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
-  picked) where the pilot refused it. `sketch.cancel` (2026-10-25) takes the open sketch away as one retract of
-  its `sketch.create`, which undo brings back.
+  picked) where the pilot refused it.
 
 Draft until their units are ported: every `paramsSchema: null` entry (171 of 178; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role

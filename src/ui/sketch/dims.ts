@@ -138,6 +138,14 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
   return [];
 }
 
+/** A value box's top-left corner (screen pixels) for the place `at` it stands for: centred on it, or `beside` it at
+ *  +(18, 10), clear of the pointer, so a click still reaches the sketch (the Dimension tool's type-first box, whose text
+ *  follows the pointer: dim_view.rs edit_box); kept inside the drawing area (sketch_dims.rs in_view). */
+export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: { width: number; height: number }): { left: number; top: number } {
+  const [x, y] = beside ? [at.x + 18, at.y + 10] : [at.x - 34, at.y - 11];
+  return { left: Math.max(0, Math.min(area.width - 76, x)), top: Math.max(0, Math.min(area.height - 24, y)) };
+}
+
 /** A box's live text for a value (mm, or radians for an angle). */
 export function formatBox(b: DimBox, v: number): string {
   return b.kind === "angle" ? formatAngle((v * 180) / Math.PI) : formatBare(v);

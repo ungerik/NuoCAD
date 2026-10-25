@@ -54,7 +54,8 @@ export interface SketchEdit {
   readonly strict: boolean;
   /** The just-added constraint, when the command adds one, for the redundancy check. */
   readonly constraint?: string;
-  /** Upstream apply_in_order: the first-picked entity's points stay put while the second moves. */
+  /** Upstream apply_in_order: the points held while the other entity moves, the first pick's as a rule (a MidPoint's
+   *  line when its point was picked first, #5011); `holdSecond` is the way round tried next. */
   readonly holdFirst?: Hold;
   readonly holdSecond?: Hold;
   /** A dimension the sketch already determines becomes driven instead of refused (`if_redundant: "driven"`). */
@@ -529,7 +530,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         return constrain(m, created, { kind: "midpoint", point, curve: line }, [{ point }], { curve: line });
       }
       // `a` and `b` in pick order (upstream #3836): a point and a line either way round, or two lines whose midpoints
-      // meet. The first stays and the second moves.
+      // meet (the first line stays and the second moves).
       const ent = (k: "a" | "b"): Ent => {
         const r = str(p[k], k);
         const q = resolvePoint(m, r);

@@ -96,13 +96,13 @@ export interface ToolState {
   readonly dim: LiveDimension | null;
   /** The line midpoint under the cursor, offered as a point: Horizontal/Vertical with Shift (tools.rs midpoint_at), and
    *  the Dimension tool's midpoint snap (upstream #4872). */
-  readonly hvMid: { readonly line: string; readonly at: P2 } | null;
+  readonly hoverMid: { readonly line: string; readonly at: P2 } | null;
   /** The Dimension tool's first pick was a line's midpoint snap ("mid:<line>"): one pick measures the line, and a second
    *  measures from its midpoint (tools.rs point_picks). */
   readonly midSnap: string | null;
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hvMid: null, midSnap: null };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -190,7 +190,7 @@ export function endTool(): void {
  *  starts from or a pick names. */
 export function resetToolPending(): void {
   session++;
-  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hvMid: null, midSnap: null });
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null });
 }
 
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
@@ -273,6 +273,12 @@ export function shownPoint(cmd: string, st: ToolState): P2 | null {
   return cmd === "sketch.line" ? placed(cmd, pts, all, st.hover).pos : effective(cmd, pts, all, st.hover.pos);
 }
 
+/** The midpoint the overlay offers (an 8 px ring and its label): the one under the cursor, unless it is picked already
+ *  (then it shows as picked only, its 6 px ring). */
+export function offeredMidpoint(st: Pick<ToolState, "hoverMid" | "picks" | "midSnap">): ToolState["hoverMid"] {
+  return st.hoverMid && ![...st.picks, st.midSnap].includes(`mid:${st.hoverMid.line}`) ? st.hoverMid : null;
+}
+
 export function toolMove(x: number, y: number, mods: Mods): void {
   const sk = activeSketch();
   const cmd = useStore.getState().tool;
@@ -284,7 +290,7 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
     const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
-    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hvMid: offered };
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
       if (at) {

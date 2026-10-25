@@ -218,8 +218,9 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: the regions its index picks recorded, its {curves} picks, or (none named) every profile of its
-    // sketch. An index is read in the current order only for a step that recorded none.
+    // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, or (a log written
+    // before defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for
+    // a step that recorded none.
     const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
     const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
       typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],

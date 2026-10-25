@@ -38,8 +38,8 @@ Ported at this commit (ledger status `reconciled`), each with its test:
 - `solid.extrude` (#5172): without `profiles`, a loop inside another is its hole and a loop inside that hole is
   material again, so circles drawn in a plate are its holes; the step records the regions it took. `"all"` still takes
   every profile, and a log written earlier keeps taking them all. (#5023): a repeated profile index, more picks than
-  the sketch has profiles, or an index it does not have is refused before anything lands, where the step landed
-  failed.
+  the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
+  refused before anything lands, where the step landed failed.
 - `sketch.constraint.midpoint` (#5011): a point picked before its line goes to the line's middle and the line stays;
   the line turned about its far end before.
 - `sketch.constraint.coincident` (#5038): two circles or arcs lay the second on the first (Concentric and Equal in one
@@ -51,9 +51,13 @@ Ported at this commit (ledger status `reconciled`), each with its test:
 - `sketch.dimension` (#4872): an entity may be `"mid:<line>"`, reusing the point a midpoint constraint holds there, and
   two midpoints measure horizontally once the text is above or below their box, vertically beside it. (#3786): the
   first dimension scales the sketch only when its curves are one drawing; a separate shape keeps its size and place.
+  Matched in review (upstream `in_range`, `radius_in_range`, which NuoCAD lacked since e9b1a077): a first dimension
+  whose scale would carry a point past ±1,000,000 mm or a radius to 1e8 mm applies unscaled.
 - `sketch.cancel` (#3838), new in the scope and ported (ledger status `ported`): takes the open sketch away as one
   retract of its `sketch.create`, which Undo brings back. Refused when the sketch was finished before, or when
-  something outside it changed since it was created.
+  something outside it changed since it was created. A retracted `sketch.create` (Cancel Sketch, or Delete in the
+  timeline) now takes the sketch's own steps with it, reported `retracted` rather than failed with a warning on every
+  later answer; an extrude of it still fails.
 
 Preserved: `sketch.create`'s `frame` (#6000; components are not ported, so explicit planes stay in world
 coordinates), a dimension's `#name = value` (#2371; parameters are not ported), multi-body fillet picks (#6378;
@@ -93,9 +97,6 @@ Matched to upstream in review (they predate this pin; each with its test):
   "redundant: already implied by other constraints" when its own constraint is) and lights the entities its constraints
   tie. Dimming fades only the glyph's content, and a lit or failing glyph keeps its colours; H and V letters take the
   state colour; leaders are faint; points draw under the glyphs; the dark theme gets upstream's glyph rim colour.
-- **A recorded constraint** whose held points an earlier amend re-pointed (a line now starting on another point) holds
-  the points its curves have now instead of failing as a solver abort; a constraint the sketch cannot meet at all is
-  refused after one plain solve shows the conflict, not after every hold try.
 - **Leaving the page:** the design lives only in the runtime, so a reload or a closed tab asks first once it was
   edited, and Ctrl+S, N and O say they are not ported instead of reaching the browser.
 - **3-Point Arc preview:** shows nothing where the command refuses (it shares the model's circumcircle).
@@ -141,6 +142,10 @@ radius, upstream's temporary `keep_size` constraints) and only resizes when it m
 slide (a line made tangent to an arc it ends on, whose centre is pinned, turns about its other end). A centred line, a
 parallel or a tangent line used to stretch or shrink. A point a constraint moves gets no size to keep, as upstream's:
 a line whose end is made coincident with a point still stretches.
+
+Fixed in review: a recorded constraint whose held points an earlier amend re-pointed (a line now starting on another
+point) holds the points its curves have now instead of failing as a solver abort, and a constraint the sketch cannot
+meet at all is refused once the hold-alone try and one plain solve show the conflict, not after every hold try.
 
 Preserved: `sketch.dimension`'s value may be `name = expression` upstream (#2916), which defines a user parameter;
 parameters and expressions are not ported, so a string value stays refused. Re-read and unchanged: the other sketch

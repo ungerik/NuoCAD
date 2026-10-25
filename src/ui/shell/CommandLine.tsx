@@ -44,7 +44,9 @@ export function CommandLine() {
           if (e.key === "Escape") (e.target as HTMLInputElement).blur();
         }}
       />
-      <span className="log" style={status?.error ? { color: "var(--error)" } : undefined}>
+      {/* The one live region for status messages (always mounted, so a screen reader hears each new one; the viewport's
+      chip comes and goes). */}
+      <span className="log" role="status" style={status?.error ? { color: "var(--error)" } : undefined}>
         {status?.text ?? ""}
       </span>
     </div>

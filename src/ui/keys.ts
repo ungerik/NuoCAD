@@ -1,10 +1,10 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (one nothing was
-// drawn in is retracted instead); command keys start their command; arrows turn the view 15° (Shift 90°), and held
-// past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once. Ctrl+S, N and O say they are
-// not ported (the browser would save the page), and leaving the page asks first once the design was edited: it lives
-// only in the runtime.
+// drawn in is taken away instead); command keys start their command; arrows turn the view 15° (Shift 90°), and held
+// past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
+// Ctrl+S, N and O say they are not ported (the browser would save the page), from a text field too, and leaving the
+// page asks first once the design was edited: it lives only in the runtime.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
@@ -70,11 +70,14 @@ function startHold(key: string, shift: boolean, now: number): void {
 
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
+  // Ctrl+S, N and O are not ported: say so rather than let the browser save or open a page, also from a text field or
+  // a box that keeps its keys to itself (a value box, the S box): this listener runs in the capture phase, first.
+  const fileKey = (e: KeyboardEvent) => {
+    const notYet = { s: "Save", n: "New Design", o: "Open" }[(e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
+    if (notYet) e.preventDefault(), void (e.repeat || useStore.getState().say(`${notYet} is not ported to NuoCAD yet`, true));
+  };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
-    // Ctrl+S, N and O are not ported: say so, also from a text field, rather than let the browser save or open a page.
-    const notYet = { s: "Save", n: "New Design", o: "Open" }[(e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
-    if (notYet) return e.preventDefault(), void (e.repeat || s.say(`${notYet} is not ported to NuoCAD yet`, true));
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
     if (e.key === "Shift" && !e.repeat) shiftChanged(true);
@@ -173,12 +176,14 @@ export function installKeys(): () => void {
     if ((useStore.getState().snapshot?.state.revision ?? 0) > 0) e.preventDefault();
   };
   addEventListener("pointermove", move, true);
+  addEventListener("keydown", fileKey, true);
   addEventListener("keydown", key);
   addEventListener("keyup", up);
   addEventListener("blur", blur);
   addEventListener("beforeunload", leave);
   return () => {
     removeEventListener("pointermove", move, true);
+    removeEventListener("keydown", fileKey, true);
     removeEventListener("keydown", key);
     removeEventListener("keyup", up);
     removeEventListener("blur", blur);

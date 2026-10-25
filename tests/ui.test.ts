@@ -19,10 +19,10 @@ import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
-import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, type DimBox } from "../src/ui/sketch/dims.js";
+import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { applyDimensionEdit, dimensionAmend, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
@@ -35,7 +35,7 @@ import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig from "../vite.config.js";
-import { kernel, solver } from "./support.js";
+import { expectClose, kernel, solver } from "./support.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
 
@@ -104,9 +104,11 @@ describe("sketch tool logic", () => {
   });
 
   // Value: protects=sketch_dims.rs: the boxes per tool and stage, typed values deciding the next point, the 2.5° axis
-  // snap of a line's free end, where the live boxes sit, and what typed values become (roles, mm and degrees);
-  // fails_when=a box, a rule or a role name drifts from upstream; why_new=value boxes generalised from the rectangle;
-  // seam=none; no_claim=expressions (not ported).
+  // snap of a line's free end, where the live boxes sit (the Dimension tool's beside its text at +(18, 10), clear of the
+  // pointer: dim_view.rs edit_box), and what typed values become (roles, mm and degrees); fails_when=a box, a rule or a
+  // role name drifts from upstream, or the Dimension box sits under the pointer again (it takes the click meant for the
+  // second pick or the text's place); why_new=value boxes generalised from the rectangle (the Dimension box: 2026-10-25
+  // design review); seam=none; no_claim=expressions (not ported), the input's own rendering.
   it("follows sketch_dims.rs for value boxes", () => {
     expect(boxesFor("sketch.line", 1).map((b) => b.label)).toEqual(["Length", "Angle"]);
     expect(boxesFor("sketch.arc.center_point", 2).map((b) => b.label)).toEqual(["Sweep"]);
@@ -127,6 +129,14 @@ describe("sketch tool logic", () => {
     expect(dimensionsOf([locked("Diameter", "length", "12 mm"), { label: "Angle", kind: "angle", text: "5 deg", locked: false }])).toEqual({ diameter: 12 });
     expect(validateBoxes([locked("Width", "length", "-2")])).toContain("positive");
     expect(validateBoxes([locked("Sweep", "angle", "360")])).toContain("Sweep");
+    // A box is centred on what it measures; the Dimension tool's sits beside the pointer, so the pointer stays on the
+    // canvas (the box is 76 × 24 px); both stay inside the drawing area.
+    const area = { width: 800, height: 600 }, pointer = { x: 400, y: 300 };
+    expect(valueBoxAt(pointer, false, area)).toEqual({ left: 366, top: 289 });
+    const { left, top } = valueBoxAt(pointer, true, area);
+    expect([left, top]).toEqual([418, 310]);
+    expect(pointer.x >= left && pointer.x <= left + 76 && pointer.y >= top && pointer.y <= top + 24).toBe(false);
+    expect(valueBoxAt({ x: 790, y: 595 }, true, area)).toEqual({ left: 724, top: 576 });
   });
 
   const sketch: SketchView = {
@@ -643,7 +653,7 @@ describe("app state and sketch tools", () => {
     const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
     const saved = [g.addEventListener, g.removeEventListener];
     const handlers = new Map<string, (e: unknown) => void>();
-    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
     g.removeEventListener = () => undefined;
     g.innerWidth ??= 800;
     g.innerHeight ??= 600;
@@ -860,11 +870,17 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=upstream #4872's tool part (ported at 2741cd9a8b0b): a click on a line's midpoint picks the line (one
-  // pick measures its length), a second midpoint makes the dimension measure between the two midpoints, and the text
-  // position picks horizontal or vertical as soon as it leaves their box; a midpoint after a circle stays the line;
-  // fails_when=the midpoint snap is dropped (two lines measure an angle), the first pick stops measuring its line, or the
-  // text above the box reads the distance between them; why_new=solidcraft sync to 2741cd9a8b0b; seam=an in-process
-  // runtime; no_claim=the rings the overlay draws.
+  // pick measures its length), also where an earlier dimension left a point held at that midpoint, a second midpoint makes
+  // the dimension measure between the two midpoints, and the text position picks horizontal or vertical as soon as it
+  // leaves their box; a circle and a line's midpoint, either order, pair the circle with the line (no midpoint is offered
+  // after the circle), and the midpoint just picked is not offered again; fails_when=the midpoint snap is dropped (two
+  // lines measure an angle), the first pick stops measuring its line, a held midpoint is picked as a bare point, the text
+  // above the box reads the distance between them, a circle pairs with the midpoint (the refusal then speaks of a point's
+  // distance to a circle), or the picked midpoint keeps its offered ring around the picked one; why_new=solidcraft sync
+  // to 2741cd9a8b0b, the held-midpoint and circle rows (/ship coverage audit: dropping either guard in dimensionMidpoint
+  // or dimensionPicks passed the suite), the offered ring (2026-10-25 design review); seam=an in-process runtime;
+  // no_claim=the rings the overlay draws (offeredMidpoint decides which), and the line-to-circle gap itself (not ported,
+  // so both orders end in its refusal).
   it("dimensions between line midpoints", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -876,34 +892,95 @@ describe("app state and sketch tools", () => {
     startTool("sketch.dimension");
     const m1 = at([10, 0]);
     move(m1);
-    expect(useTool.getState().hvMid).toMatchObject({ line: "l1", at: [10, 0] });
+    expect(useTool.getState().hoverMid).toMatchObject({ line: "l1", at: [10, 0] });
     await toolClick(m1.x, m1.y, false);
     expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1", dim: { entities: ["l1"], text: "20" } });
+    // Still over it, the midpoint just picked shows as picked only, not offered again.
+    move(m1);
+    expect([useTool.getState().hoverMid?.line, offeredMidpoint(useTool.getState())]).toEqual(["l1", null]);
     const m2 = at([25, 20]);
     move(m2);
     await toolClick(m2.x, m2.y, false);
     expect(useTool.getState().picks).toEqual(["mid:l1", "mid:l2"]);
     const above = at([17, 22]);
     move(above);
-    await useStore.getState().settled();
-    await new Promise((r) => setTimeout(r, 20));
+    // The new reading comes from a dry run toolMove starts and does not await: wait for it, bounded.
+    for (let i = 0; i < 100 && useTool.getState().dim?.text !== "15"; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useTool.getState().dim).toMatchObject({ entities: ["mid:l1", "mid:l2"], text: "15" });
     await commitDimension();
     const placedDim = sk().constraints.filter((c) => c.kind.kind === "distance_x");
     expect(placedDim.map((c) => (c.kind as { value: number }).value)).toEqual([15]);
-    // A circle first: the line's midpoint is not offered, the line itself is the second pick.
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 60], radius: 3, connect: false } }, "a disc");
-    const rim = at([63, 60]);
+    // The point that dimension left at the base's middle still picks the base (tools.rs: an earlier dimension may already
+    // have materialized this midpoint), so one click measures it, as on a fresh midpoint.
+    move(m1);
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1", dim: { entities: ["l1"], text: "20" } });
+    toolEscape();
+    // A circle and a line's midpoint in either order, as upstream's
+    // midpoint_selection_keeps_line_circle_gap_dimensions_in_both_orders: the line, not its midpoint, goes with the
+    // circle, so the refusal is the line-to-circle gap NuoCAD has not ported, not a point's distance to a circle; after
+    // the circle no midpoint is offered.
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -20], [50, -20]], connect: false } }, "a rail");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, -10], radius: 3, connect: false } }, "a disc");
+    const rim = at([43, -10]), m3 = at([40, -20]);
+    useStore.getState().say("");
     await toolClick(rim.x, rim.y, false);
     expect(useTool.getState().picks).toEqual(["c1"]);
+    move(m3);
+    expect(useTool.getState().hoverMid).toBeNull();
+    await toolClick(m3.x, m3.y, false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
+    useStore.getState().say("");
+    move(m3);
+    await toolClick(m3.x, m3.y, false);
+    expect(useTool.getState()).toMatchObject({ picks: ["l3"], midSnap: "mid:l3" });
+    await toolClick(rim.x, rim.y, false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
+    expect(sk().constraints.filter((c) => c.kind.kind === "midpoint").map((c) => (c.kind as { curve: string }).curve)).toEqual(["l1", "l2"]);
+    toolEscape();
+    endTool();
+  });
+
+  // Value: protects=upstream #4872's tool part (ported at 2741cd9a8b0b): after a line's midpoint, a click on another
+  // line's body or on a point makes the dimension measure from that midpoint to it (tools.rs dimension_picks), and it
+  // lands as such; fails_when=the first pick stays the line (the distance from the line, or its length, is measured), the
+  // second pick is read as its own midpoint snap, or the point is dropped; why_new=2026-10-25 testing review (only
+  // midpoint pairs and the circle rows were covered); seam=an in-process runtime; no_claim=the rings the overlay draws.
+  it("dimensions from a line's midpoint to a line or a point", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], connect: false } }, "a base");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -50], [30, 50]], connect: false } }, "an upright");
+    const sk = () => activeSketch()!;
+    const at = (p: [number, number]) => projector(sk())(p)!;
+    const click = async (q: { x: number; y: number }) => {
+      toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+      await toolClick(q.x, q.y, false);
+    };
+    startTool("sketch.dimension");
+    await click(at([10, 0]));
+    expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1" });
+    await click(at([30, 35])); // the upright's body, well away from its midpoint and ends
+    expect(useTool.getState()).toMatchObject({ picks: ["mid:l1", "l2"], dim: { entities: ["mid:l1", "l2"], text: "20" } });
+    toolEscape();
+    await click(at([10, 0]));
+    await click(at([30, 50])); // the upright's top end
+    expect(useTool.getState().dim?.entities).toEqual(["mid:l1", "l2.end"]);
+    expect(Number(useTool.getState().dim?.text)).toBeCloseTo(Math.hypot(20, 50), 2);
+    await commitDimension();
+    expect(useStore.getState().status?.error).toBe(false);
+    const values = sk().constraints.flatMap((c) => ("value" in c.kind ? [(c.kind as { value: number }).value] : []));
+    expect(values.some((v) => Math.abs(v - Math.hypot(20, 50)) < 1e-2)).toBe(true);
     toolEscape();
     endTool();
   });
 
   // Value: protects=upstream #4691's tool part (ported at 2741cd9a8b0b): the Point tool sends a click snapped to a line's
-  // midpoint as "mid:<line>", so the core holds the point there, and a click on empty space as coordinates;
-  // fails_when=runShape sends coordinates for the snap (the point stays behind when the line changes); why_new=solidcraft
-  // sync to 2741cd9a8b0b; seam=an in-process runtime; no_claim=the on-curve snap (sent the same way).
+  // midpoint as "mid:<line>" and one snapped onto a curve as "on:<curve>:x,y", so the core holds the point there, and a
+  // click on empty space as coordinates; fails_when=runShape sends coordinates for either snap (the point stays behind
+  // when the line changes); why_new=solidcraft sync to 2741cd9a8b0b, the on-curve row (/ship coverage audit: dropping the
+  // on: clause in runShape passed the suite); seam=an in-process runtime; no_claim=a snap to an existing point (sent as
+  // its place).
   it("sends a point clicked on a midpoint as the snap", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -916,6 +993,14 @@ describe("app state and sketch tools", () => {
     await click(projector(activeSketch()!)([10, 10])!);
     expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.point", params: { point: "mid:l1" } });
     expect(activeSketch()!.constraints.some((k) => k.kind.kind === "midpoint" && k.kind.curve === "l1")).toBe(true);
+    // On the rail away from its ends and middle: the on-curve snap, held on the rail by its constraint.
+    await click(projector(activeSketch()!)([4, 10])!);
+    const on = useStore.getState().snapshot!.steps.at(-1)!;
+    expect([on.command, String(on.params["point"]).startsWith("on:l1:")]).toEqual(["sketch.point", true]);
+    const held = activeSketch()!.constraints.filter((k) => k.kind.kind === "point_on_curve" && k.kind.curve === "l1");
+    expect(held).toHaveLength(1);
+    const q = activeSketch()!.points.find((x) => x.id === (held[0]!.kind as { point: string }).point)!;
+    expectClose(q.pos, [4, 10], 1e-6);
     await click(projector(activeSketch()!)([30, 40])!);
     expect(Array.isArray(useStore.getState().snapshot!.steps.at(-1)!.params["point"])).toBe(true);
     endTool();
@@ -923,8 +1008,9 @@ describe("app state and sketch tools", () => {
 
   // Value: protects=upstream #4909 and #3838's tool part (ported at 2741cd9a8b0b): Finish Sketch and the double Esc that
   // takes a blank sketch away leave the camera where it is, and Cancel Sketch takes the sketch away, or, refused, leaves
-  // it open and says why; fails_when=leaving a sketch glides the view back to where it was before, or a refused cancel
-  // closes the sketch or stays silent; why_new=solidcraft sync to 2741cd9a8b0b; seam=an in-process runtime;
+  // it open and says why under its own name; fails_when=leaving a sketch glides the view back to where it was before, or
+  // a refused cancel closes the sketch, stays silent, or names itself "sketch.cancel" (the vendored registry predates
+  // it); why_new=solidcraft sync to 2741cd9a8b0b (the label: 2026-10-25 Red Team); seam=an in-process runtime;
   // no_claim=the camera turning to face a new sketch (the viewport does that, from the store's request).
   it("leaves the camera where it is on leaving a sketch, and cancels one", async () => {
     await connected();
@@ -950,7 +1036,7 @@ describe("app state and sketch tools", () => {
     const open = useStore.getState().snapshot!.state.activeSketch;
     await cancelSketch();
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(open);
-    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("finished before") });
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/^Cancel Sketch: .*finished before/) });
   });
 
   // Value: protects=viewport picking (viewport.rs pick): an edge within 6 px is picked before the face around it, an
@@ -1069,7 +1155,7 @@ describe("app state and sketch tools", () => {
     const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
     const saved = [g.addEventListener, g.removeEventListener];
     const handlers = new Map<string, (e: unknown) => void>();
-    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
     g.removeEventListener = () => undefined;
     g.innerWidth ??= 800;
     g.innerHeight ??= 600;
@@ -1122,7 +1208,7 @@ describe("app state and sketch tools", () => {
     const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
     const saved = [g.addEventListener, g.removeEventListener];
     const handlers = new Map<string, (e: unknown) => void>();
-    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
     g.removeEventListener = () => undefined;
     g.innerWidth ??= 800;
     g.innerHeight ??= 600;
@@ -1313,11 +1399,13 @@ describe("app state and sketch tools", () => {
     expect([camera.goal(), stepKeyHold(8300)]).toEqual([at, false]);
   });
 
-  // Value: protects=the camera across a glide: a glide whose end a held arrow moves past half a turn from its start keeps
-  // turning the way it set out (its sweep moves with its end), set during a glide cancels it, and an idle tick changes
-  // nothing and reports no animation (the viewport then stops re-rendering); fails_when=retarget lets the short way round
-  // flip the view about 100° backwards in one frame, set leaves the glide running, or an idle tick keeps the render loop
-  // busy; why_new=/ship review (state machines); seam=none; no_claim=the render loop (scene.tsx useFrame).
+  // Value: protects=the camera across a glide: a glide sets out the short way round, one whose end a held arrow moves
+  // past half a turn from its start keeps turning the way it set out (its sweep moves with its end), set during a glide
+  // cancels it, and an idle tick changes nothing and reports no animation (the viewport then stops re-rendering);
+  // fails_when=animateTo turns the long way past ±180°, retarget lets the short way round flip the view about 100°
+  // backwards in one frame, set leaves the glide running, or an idle tick keeps the render loop busy; why_new=/ship
+  // review (state machines; the short way: 2026-10-25 testing review); seam=none; no_claim=the render loop (scene.tsx
+  // useFrame).
   it("keeps a retargeted glide turning the way it set out, and lets set cancel it", () => {
     const rad = (d: number) => (d * Math.PI) / 180;
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
@@ -1330,6 +1418,11 @@ describe("app state and sketch tools", () => {
     expect(step > 0 && step < 20).toBe(true); // on the way it set out, not flipped back the short way
     camera.tick(60_000);
     expect(apart(deg(camera.get().yaw), 191)).toBeCloseTo(0, 9);
+    // From 172° to -172° a glide turns 16° through 180°, not 344° back through 0°.
+    camera.set({ ...DEFAULT_CAMERA, yaw: rad(172) });
+    camera.animateTo({ ...DEFAULT_CAMERA, yaw: rad(-172) }, 0);
+    camera.tick(250); // halfway through its 0.5 s
+    expect(apart(deg(camera.get().yaw), 180)).toBeCloseTo(0, 6);
     camera.animateTo({ ...DEFAULT_CAMERA, yaw: 1 }, 0);
     camera.tick(100);
     const c = { ...camera.get(), target: [5, 0, 0] as V3 };
@@ -1359,9 +1452,11 @@ describe("app state and sketch tools", () => {
   // Value: protects=the design lives only in the runtime: leaving the page (reload, a closed tab) asks first once it was
   // edited, and Ctrl+S, N and O say they are not ported instead of letting the browser save or open a page;
   // fails_when=a reload drops an edited design without asking, a blank one (or one not connected yet) asks, Ctrl+S, N or
-  // O reach the browser (also from a text field), or Ctrl+Shift+S is taken;
-  // why_new=/ship review Red Team; seam=the key listeners with stand-in events and an in-process runtime; no_claim=the
-  // browser's own leave dialog (it decides what to show) and keys the browser keeps (Ctrl+N, Ctrl+W in Chrome).
+  // O reach the browser (also from a text field, or from a box that stops the key's propagation: the listener is not
+  // in the capture phase), or Ctrl+Shift+S is taken;
+  // why_new=/ship review Red Team (the capture phase: 2026-10-25 design review); seam=the key listeners with stand-in
+  // events and an in-process runtime; no_claim=the browser's own leave dialog (it decides what to show), keys the
+  // browser keeps (Ctrl+N, Ctrl+W in Chrome), and real DOM propagation (the stand-in records the capture flag).
   it("asks before leaving an edited design and keeps Ctrl+S from the browser", async () => {
     const { handlers, ev } = await keyListeners();
     const leaving = () => {
@@ -1375,13 +1470,15 @@ describe("app state and sketch tools", () => {
     expect(leaving()).toBe(false);
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     expect(leaving()).toBe(true);
+    // The capture-phase listener has them before a value box or the S box can keep the key to itself.
+    const fileKey = handlers.get("keydown:capture")!;
     let prevented = false;
-    handlers.get("keydown")!({ ...ev("s", 1000, { meta: true }), preventDefault: () => (prevented = true) });
+    fileKey({ ...ev("s", 1000, { meta: true }), preventDefault: () => (prevented = true) });
     expect(prevented).toBe(true);
     expect(useStore.getState().status).toMatchObject({ text: "Save is not ported to NuoCAD yet", error: true });
     const pressed = (key: string, o: { ctrl?: boolean; shift?: boolean } = {}, tagName = "DIV") => {
       let p = false;
-      handlers.get("keydown")!({ ...ev(key, 2000, { ctrl: true, ...o }), target: { tagName }, preventDefault: () => (p = true) });
+      fileKey({ ...ev(key, 2000, { ctrl: true, ...o }), target: { tagName }, preventDefault: () => (p = true) });
       return p;
     };
     for (const [key, name] of [["n", "New Design"], ["o", "Open"]] as const) {
@@ -1404,7 +1501,7 @@ describe("app state and sketch tools", () => {
     const saved = [g.addEventListener, g.removeEventListener, g.requestAnimationFrame] as const;
     const handlers = new Map<string, (e: unknown) => void>();
     const frames: ((t: number) => void)[] = [];
-    g.addEventListener = (type: string, fn: (e: unknown) => void) => handlers.set(type, fn);
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
     g.removeEventListener = () => undefined;
     g.innerWidth ??= 800;
     g.innerHeight ??= 600;
@@ -1771,7 +1868,7 @@ describe("app state and sketch tools", () => {
     startTool("sketch.constraint.horizontal_vertical");
     const mid = projector(activeSketch()!)([10, 2])!;
     toolMove(mid.x, mid.y, { ctrl: false, alt: false, shift: true });
-    expect(useTool.getState().hvMid).toMatchObject({ line: "l1", at: [10, 2] });
+    expect(useTool.getState().hoverMid).toMatchObject({ line: "l1", at: [10, 2] });
     await toolClick(mid.x, mid.y, false, { shift: true });
     expect(useTool.getState().picks).toEqual(["mid:l1"]);
     const c = screenOf("c1.center");

@@ -7,6 +7,9 @@
 
 import type { Vec2 } from "../kernel/types.js";
 
+/** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
+export const MODEL_RANGE_MM = 1e6;
+
 export interface SketchPoint {
   readonly id: string;
   pos: Vec2;
@@ -541,7 +544,8 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
 
 /** Upstream scaled_for_first_dimension: the whole sketch scaled about its origin, when nothing in it fixes a size
  *  yet (no driving length dimension, nothing fixed but the origin) and its curves are one drawing (#3786): shapes
- *  nothing joins keep their size, and the dimension sizes only its own. Null when it may not scale. */
+ *  nothing joins keep their size, and the dimension sizes only its own. Null when it may not scale, also when the
+ *  scaled geometry would leave the modelling range (upstream in_range and radius_in_range). */
 export function scaledForFirstDimension(m: SketchModel, factor: number): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
   const sizes = m.constraints.some((c) => c.kind.kind === "fix" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
@@ -549,7 +553,8 @@ export function scaledForFirstDimension(m: SketchModel, factor: number): SketchM
   const out = structuredClone(m);
   for (const p of out.points) if (!p.fixed) p.pos = [p.pos[0] * factor, p.pos[1] * factor];
   for (const c of out.curves) if (c.type === "circle") c.r *= factor;
-  return out;
+  const inRange = out.points.every((p) => p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM));
+  return inRange && out.curves.every((c) => c.type !== "circle" || (c.r > 1e-9 && c.r < 1e8)) ? out : null;
 }
 
 /** Whether the sketch's curves form one connected chain: curves and driving constraints join the points they are built

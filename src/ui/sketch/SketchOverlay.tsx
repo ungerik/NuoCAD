@@ -39,7 +39,8 @@ export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] 
   return { glyphs: layoutGlyphs(sk, p, dims), dims };
 }
 
-/** The entity of the open sketch under (x, y): a dimension or glyph, else a point, else a curve. */
+/** The entity of the open sketch under (x, y): a dimension or glyph, else a point, else a curve. Also tells the hovered
+ *  glyph's label where the pointer is (useAnnotationPointer), or that it is off the annotations. */
 export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
@@ -108,6 +109,17 @@ export async function applyDimensionEdit(): Promise<void> {
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
 }
 
+/** The hovered glyph's label at the pointer, else at the glyph: its own component, so moving over an annotation
+ *  re-renders the label and not the overlay. */
+function GlyphTip({ glyph, label }: { glyph: { x: number; y: number }; label: string }) {
+  const at = useAnnotationPointer((s) => s.at) ?? glyph;
+  return (
+    <div className="glyphtip" style={{ left: at.x + 12, top: at.y + 12 }}>
+      {label}
+    </div>
+  );
+}
+
 export function SketchOverlay() {
   const snap = useStore((s) => s.snapshot);
   const theme = useStore((s) => s.theme);
@@ -116,7 +128,6 @@ export function SketchOverlay() {
   const picks = useTool((s) => s.picks);
   const hoverHit = useTool((s) => s.hoverHit);
   const edit = useDimEdit();
-  const pointerAt = useAnnotationPointer((s) => s.at);
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
   const editor = useRef<HTMLInputElement>(null);
@@ -243,11 +254,7 @@ export function SketchOverlay() {
           </div>
         ) : null,
       )}
-      {hoverGlyph && (
-        <div className="glyphtip" style={{ left: (pointerAt ?? hoverGlyph).x + 12, top: (pointerAt ?? hoverGlyph).y + 12 }}>
-          {glyphLabel(hoverGlyph, redundant)}
-        </div>
-      )}
+      {hoverGlyph && <GlyphTip glyph={hoverGlyph} label={glyphLabel(hoverGlyph, redundant)} />}
       <div className={`dof ${sk.report.status !== "ok" ? "error" : sk.report.dof === 0 && sk.curves.length ? "done" : ""}`}>
         {name} — {sk.curves.length ? dof : "no geometry yet"}
       </div>

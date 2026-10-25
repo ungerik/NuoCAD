@@ -696,10 +696,12 @@ describe("pass-3 review fixes", () => {
 
   // Value: protects=the Conflict changelog follows spec HistoryEntry for amend, retract, resolution and head entries;
   // a mutation's warnings name open conflicts other steps own; an explicit name held by an extrude on the path that
-  // did not build is refused; a sketch op whose sketch left the path is failed (one whose sketch did not build is
-  // skipped); fails_when=historyEntry drops a field, the conflict warnings are dropped, namesHeld reads built bodies
-  // only, or noSketch's two branches are merged; why_new=pass-3 testing audit (W1, G3, W2, R2: mutants survived);
-  // seam=none; no_claim=none beyond protects.
+  // did not build is refused; a retracted sketch.create takes its own steps with it (retracted, no warning: upstream's
+  // sketch is one feature) while an extrude of it fails, and a sketch op whose sketch did not build is skipped;
+  // fails_when=historyEntry drops a field, the conflict warnings are dropped, namesHeld reads built bodies only,
+  // noSketch's branches are merged, the extrude goes quietly with the sketch, or the sketch's own steps stay failed and
+  // warn on every later mutation; why_new=pass-3 testing audit (W1, G3, W2, R2: mutants survived; the own-steps row:
+  // 2026-10-25 state-machine review and QA, after Cancel Sketch); seam=none; no_claim=none beyond protects.
   it("changelog shapes, conflict warnings, held names and stranded sketch ops", () => {
     const ops = new PilotCadOps(kernel, solver);
     const { rect, extrude } = box(ops, { name: "Box" });
@@ -730,9 +732,10 @@ describe("pass-3 review fixes", () => {
 
     const stranded = new PilotCadOps(kernel, solver);
     const s = box(stranded, { name: "Box" });
-    must(stranded.retract(s.sketch.feature, meta(stranded, "drop the sketch itself")));
+    const dropped = must(stranded.retract(s.sketch.feature, meta(stranded, "drop the sketch itself")));
     const finish = stranded.getState().steps.find((x) => x.command === "sketch.finish")!;
-    expect([status(stranded, s.rect.feature), finish.status, status(stranded, s.extrude.feature)]).toEqual(["failed", "failed", "failed"]);
+    expect([status(stranded, s.rect.feature), finish.status, status(stranded, s.extrude.feature)]).toEqual(["retracted", "retracted", "failed"]);
+    expect(dropped.warnings).toEqual([expect.stringContaining(`step ${s.extrude.feature} (solid.extrude) is unbuildable`)]);
   });
 });
 

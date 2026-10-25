@@ -9,8 +9,8 @@
 
 import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
-import { isAngle, isDimension, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
-import { findProfiles, loopPolyline } from "../sketch/profiles.js";
+import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
+import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -204,8 +204,7 @@ const COMMANDS: readonly { id: string; method: string; toolName: string }[] = (O
   return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
 });
 
-/** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
-export const MODEL_RANGE_MM = 1e6;
+export { MODEL_RANGE_MM };
 /** A stale write's Conflict lists at most this many of the latest entries (and counts the rest). */
 const CHANGELOG_LIMIT = 20;
 /** Text an agent sends is bounded: it is stored in the log and repeated in later results (a conflict's phrase). */
@@ -480,8 +479,9 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
-   *  what an extrude's or fillet's picks mean: the regions its index picks recorded, the edges a fillet's picks recorded
-   *  or a rebind answering them names (what the step builds, which the current index order may no longer give). */
+   *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
+   *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
+   *  give). */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[] }[] {
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
@@ -639,9 +639,9 @@ export class PilotCadOps implements CadOps {
    *  profiles, or an index it does not have. A repeated index is refused with the params (paramsError); a region picked
    *  twice through an index and a {curves} pick still fails the step. */
   private profilePicksError(id: string, sketch: string, profiles: unknown): ErrorBase | null {
-    const model = this.state.sketches.get(sketch)?.model;
-    if (!model || !Array.isArray(profiles)) return null;
-    const have = findProfiles(model).profiles.length;
+    const sk = this.state.sketches.get(sketch);
+    if (!sk || !Array.isArray(profiles)) return null;
+    const have = this.replayer.profiles(sk).profiles.length; // cached by the sketch's hash, as the UI snapshot reads them
     if (profiles.length > have) return badParams(id, "/profiles", `at most ${have} picks: sketch ${sketch} has ${have} profile${have === 1 ? "" : "s"}`, `${profiles.length} picks`);
     const i = profiles.findIndex((x) => Number.isInteger(x) && (x as number) >= have);
     return i < 0 ? null : badParams(id, `/profiles/${i}`, `a profile index below ${have}: sketch ${sketch} has ${have} profile${have === 1 ? "" : "s"}`, profiles[i]);
@@ -777,7 +777,13 @@ export class PilotCadOps implements CadOps {
         const unusable = this.sketchError(String(params["sketch"]));
         if (unusable) return unusable;
       }
-      if ("sketch" in params || "profiles" in params) {
+      // Picks sent back as they are, or as the regions they recorded (Edit Extrude always sends those), were checked when
+      // they landed and keep what they recorded, even after the sketch lost a profile; changed picks, or picks moved to
+      // another sketch, are read against the sketch.
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      const same = (v: unknown) => v !== undefined && canonical(params["profiles"] ?? null) === canonical(v);
+      const kept = !("profiles" in params) || same(current["profiles"]) || same(recordedPicks(step));
+      if (("sketch" in params && params["sketch"] !== current["sketch"]) || !kept) {
         const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
         if (picks) return picks;
       }
@@ -1059,8 +1065,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return (
         optionalString(id, p, "sketch") ??
         optionalString(id, p, "name") ??
-        boundedValues(id, p) ??
+        boundedValues(id, p, false) ??
         (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", p["profiles"])) ??
+        pickShapeError(id, p["profiles"]) ??
         repeatedIndex(id, p["profiles"]) ??
         positiveLength(id, p, "distance") ??
         oneOf(id, p, "extent", ["distance", "symmetric"]) ??
@@ -1077,6 +1084,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   }
 }
 
+/** A profile pick that is neither an index (0, 1, …) nor {curves: [ids]} (upstream #5023 reads picks with the params). */
+function pickShapeError(id: string, profiles: unknown): ErrorBase | null {
+  if (!Array.isArray(profiles)) return null;
+  const i = profiles.findIndex((x) => !((Number.isInteger(x) && (x as number) >= 0) || (isCurvesPick(x) && (x as { curves: unknown[] }).curves.length > 0)));
+  return i < 0 ? null : badParams(id, `/profiles/${i}`, "a profile index (0, 1, …) or {curves: [curve ids]}", profiles[i]);
+}
+
 /** A profile index listed twice (upstream #5023: refused while the params are read, not built once per copy). */
 function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
   if (!Array.isArray(profiles)) return null;
@@ -1085,14 +1099,15 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
 }
 
 /** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
- *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. */
-function boundedValues(id: string, params: Record<string, unknown>): ErrorBase | null {
+ *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. `snaps`: the params may hold
+ *  points, so an "on:" string is a point snapped onto a curve whose coordinates are bounded too (a body name is not). */
+function boundedValues(id: string, params: Record<string, unknown>, snaps = true): ErrorBase | null {
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);
     if (typeof v === "string") {
       if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
       // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
-      const xy = v.startsWith("on:") ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
+      const xy = snaps && v.startsWith("on:") ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
       return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
     }
     if (typeof v === "boolean" || v === null || v === undefined) return null;
@@ -1223,8 +1238,9 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
   return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
 }
 
-/** The regions an extrude's or the edges a fillet's index picks recorded, when they have the shape replay applies (a log
- *  written by hand may carry anything); with `resolutions`, a fillet's pick a rebind answers stands for the rebound edge. */
+/** The regions an extrude recorded (for its index picks or its default) or the edges a fillet's index picks recorded,
+ *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
+ *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
   const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
   const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;

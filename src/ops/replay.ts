@@ -7,8 +7,8 @@
 // a resolution entry. A step whose entry records what it decided when it landed (a sketch edit's ids, ties and
 // inferred constraints, an extrude's regions, a fillet's edges) is replayed from that record. A sketch edit without
 // one is decided here, and what it decided is handed back (ReplayState.decided) for its append to record; an
-// extrude's or fillet's index picks are read from the document by cadops when it appends (profileDecision,
-// edgeDecision).
+// extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
+// appends (profileDecision, defaultProfileDecision, edgeDecision).
 
 import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
@@ -200,9 +200,15 @@ export class Replayer {
   private runStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
-    /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. */
+    /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
+     *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
+     *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. */
     const noSketch = (): { result: StepResult } => {
       const id = String(p["sketch"]);
+      if (step.command !== "solid.extrude" && folded.retracted.has(id)) {
+        ctx.onPath.delete(step.stepId);
+        return { result: { ...base, status: "retracted", memoHit: false } };
+      }
       return ctx.onPath.has(id)
         ? { result: { ...base, status: "skipped", error: `sketch ${id} did not build`, memoHit: false } }
         : { result: { ...base, status: "failed", error: `sketch ${id} is not on the path`, memoHit: false } };
@@ -485,8 +491,8 @@ export class Replayer {
     return all ? floor : (ctx.floorsBefore.get(step.stepId) ?? {});
   }
 
-  /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one,
-   *  first keeping its size (holdTries); the positions of the first try that solves are the start of the ordinary solve.
+  /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
+   *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
    *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
    *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
    *  as they are now and anything gone is let go. */
@@ -506,11 +512,13 @@ export class Replayer {
         trial.constraints = [...trial.constraints, ...keep];
         const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
         if (!ok || collapsed(model, trial)) {
-          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: after the first
-          // failure one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to
-          // cost up to nine solves).
-          plain ??= solve(structuredClone(model));
-          if (plain.status !== "ok" && plain.conflicting.length) return plain;
+          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
+          // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
+          // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
+          // up to nine solves).
+          const sized = t.keep.length > 0 || t.radii.length > hold.radii.length;
+          if (!sized) plain ??= solve(structuredClone(model));
+          if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
           continue;
         }
         model.points = trial.points;
