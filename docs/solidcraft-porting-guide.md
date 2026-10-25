@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: three upstream oracle cases plus edge-case, replay, kernel and solver tests, ≈1.6 s
+bun run test       # vitest: seven upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -56,7 +56,7 @@ moves. No Rust is translated line by line; where maths or naming composition is 
 how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 178 of upstream's 460
-command ids at the pin (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 19,
+command ids at `2741cd9a` (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 19,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 72 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
@@ -210,7 +210,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 104 of 460 false at the pin)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 104 of 460 false at `2741cd9a`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -378,7 +378,7 @@ destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 71 variants, 36 same-file types);
+the generated table** `generated/solidcraft-features.md` (D8; 72 variants and 38 same-file types at `2741cd9a`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -463,7 +463,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (460 rows at the pin; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (460 rows at `2741cd9a`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;

@@ -15,8 +15,8 @@ the product design is `docs/design.md`.
 bun install --frozen-lockfile   # pinned tsc, ajv, tsx, vite, React and the Anthropic SDK
 bun run dev                     # the CAD app at http://localhost:5173 (UI ported from solidcraft's ui-egui)
 bun run check                   # tsc over src/, spec/, tests/ and scripts/
-bun run test                    # vitest: the pilot slice against upstream's oracle cases, plus edge-case, replay, kernel and solver tests
-scripts/test.sh                 # every lane: tsc, vitest, doc checks, negative fixtures (no cargo, no network)
+bun run test                    # vitest: the pilot slice and the sketch tools against upstream's oracle cases, plus edge-case, replay, kernel, solver, runtime and UI tests
+scripts/test.sh                 # every lane: tsc, vitest, the app build, doc checks, negative fixtures (no cargo, no network)
 ```
 
 Supported tool versions: bash ≥ 3.2 (macOS's works; no `mapfile`, no associative arrays),
