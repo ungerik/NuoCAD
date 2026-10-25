@@ -830,7 +830,7 @@
       "status": "reconciled",
       "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
       "workflowTag": "unresolved",
-      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported; e94900933daf (#2166): through takes a point reference too (an id, <curve>.end, mid:/on: snaps), and a referenced through point stays on the arc (a point-on-curve constraint the step creates); decision: adapt, ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change"
+      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported; e94900933daf (#2166): through takes a point reference too (an id, <curve>.end, mid:/on: snaps), and a referenced through point stays on the arc (a point-on-curve constraint the step creates); decision: adapt, ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change. Matched in review: an arc whose radius leaves the modelling range (1 km, upstream radius_in_range at NuoCAD's bound) is refused; the model took up to 1e8 mm"
     },
     {
       "id": "sketch.auto_constrain",

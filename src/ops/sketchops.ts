@@ -29,6 +29,7 @@ import {
   fresh,
   lineEnds,
   mapConstraintRefs,
+  ORIGIN,
   placeConstraint,
   placeCurve,
   pointById,
@@ -632,7 +633,7 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
     if (pid) pts.add(pid);
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
-  pts.delete("origin");
+  pts.delete(ORIGIN);
   return pts;
 }
 
@@ -960,7 +961,7 @@ export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
   const curves = new Set<string>(), points = new Set<string>(), cons = new Set<string>();
   for (const id of ids) {
     if (m.curves.some((c) => c.id === id)) curves.add(id);
-    else if (id === "origin") throw new RangeError("the sketch origin cannot be deleted");
+    else if (id === ORIGIN) throw new RangeError("the sketch origin cannot be deleted");
     else if (m.points.some((q) => q.id === id)) points.add(id);
     else if (m.constraints.some((c) => c.id === id)) cons.add(id);
     else throw new RangeError(`unknown sketch entity ${id}`);
@@ -969,7 +970,7 @@ export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
   const owned = m.curves.filter((c) => curves.has(c.id)).flatMap(curvePoints);
   m.curves = m.curves.filter((c) => !curves.has(c.id));
   const used = new Set(m.curves.flatMap(curvePoints));
-  for (const q of owned) if (q !== "origin" && !used.has(q)) points.add(q);
+  for (const q of owned) if (q !== ORIGIN && !used.has(q)) points.add(q);
   m.points = m.points.filter((q) => !points.has(q.id));
   m.constraints = m.constraints.filter((c) => {
     if (cons.has(c.id)) return false;

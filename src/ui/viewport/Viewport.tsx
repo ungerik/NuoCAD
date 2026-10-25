@@ -12,6 +12,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
+import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
@@ -135,7 +136,7 @@ function sceneBounds(): { min: V3; max: V3 } | null {
 export async function deleteSketchSelection(): Promise<void> {
   const s = useStore.getState();
   const sk = activeSketch();
-  const ids = [...new Set(s.selection.flatMap((q) => (q.kind === "skcons" && sk ? glyphDeletion(sk, q.id) : (q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== "origin" ? [q.id] : [])))];
+  const ids = [...new Set(s.selection.flatMap((q) => (q.kind === "skcons" && sk ? glyphDeletion(sk, q.id) : (q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== ORIGIN ? [q.id] : [])))];
   if (!ids.length) return;
   s.select(null);
   await s.mutate({ op: "sketch.edit", command: "sketch.delete", params: { entities: ids } }, `delete ${ids.join(", ")}`);
@@ -383,7 +384,7 @@ export function Viewport() {
       const hit = sk ? sketchSelAt(sk, x, y) : null;
       if (hit && !s.selection.some((q) => sameSel(q, hit))) s.select(hit);
       const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
-      const ids = chosen.flatMap((q) => ("id" in q && q.id !== "origin" ? [q.id] : []));
+      const ids = chosen.flatMap((q) => ("id" in q && q.id !== ORIGIN ? [q.id] : []));
       const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
       const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
       items = [

@@ -754,7 +754,7 @@ export class PilotCadOps implements CadOps {
     if (step.status === "retracted") {
       // A sketch's own step leaves with its retracted sketch.create (Delete, Cancel Sketch) without a retract of its own.
       const sketch = this.folded.retracted.has(stepId) ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params["sketch"];
-      const expected = sketch === undefined ? "a step that is not retracted" : `a step whose sketch is on the path (it went with sketch ${String(sketch)}, retracted; edit.undo brings both back)`;
+      const expected = sketch === undefined ? "a step that is not retracted" : `a step whose sketch is on the path (it went with sketch ${String(sketch)}, retracted; undoing back past that retract brings both back)`;
       return fail(badParams(id, "/stepId", expected, stepId));
     }
     return ok(step);

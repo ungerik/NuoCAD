@@ -167,13 +167,18 @@ export const useStore = create<AppState>()((set, get) => {
     const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
     const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
     const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
+    // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
+    // anew, so the old index would light, and preselect for Fillet, another one.
+    const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
+    const before = new Map((get().snapshot?.bodies ?? []).map((b) => [b.name, b.meshId]));
     set((s) => ({
       snapshot: snap,
       meshes: mergeMeshes(s.meshes, snap),
       tab: sketching ? "SKETCH" : "SOLID",
       tool: sketching ? s.tool : null,
       selection: s.selection.filter((x) =>
-        x.kind === "body" || x.kind === "face" || x.kind === "edge" ? bodies.has(x.body)
+        x.kind === "body" ? bodies.has(x.body)
+        : x.kind === "face" || x.kind === "edge" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
         : true,

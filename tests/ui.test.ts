@@ -104,12 +104,13 @@ describe("sketch tool logic", () => {
   });
 
   // Value: protects=sketch_dims.rs: the boxes per tool and stage, typed values deciding the next point, the 2.5° axis
-  // snap of a line's free end, where the live boxes sit (the Dimension tool's beside its text at +(18, 10), clear of the
-  // pointer, flipped near the edges: dim_view.rs edit_box), and what typed values become (roles, mm and degrees);
-  // fails_when=a box, a rule or a role name drifts from upstream, or the Dimension box sits under the pointer again,
-  // also in the drawing area's corner (it takes the click meant for the second pick or the text's place); why_new=value
-  // boxes generalised from the rectangle (the Dimension box: 2026-10-25 design reviews and Codex); seam=none;
-  // no_claim=expressions (not ported), the input's own rendering (its size comes from styles.css).
+  // snap of a line's free end, where the live boxes sit (sketch_dims.rs in_view: off what they measure, mirrored through
+  // the pointer at an edge; the Dimension tool's beside its text at +(18, 10), clear of the pointer, flipped near each
+  // edge: dim_view.rs edit_box), and what typed values become (roles, mm and degrees); fails_when=a box, a rule or a role
+  // name drifts from upstream, the box size in styles.css drifts from the one placement uses, or the Dimension box sits
+  // under the pointer again (it takes the click meant for the second pick or the text's place); why_new=value boxes
+  // generalised from the rectangle (the boxes' placement: 2026-10-25 design reviews and Codex); seam=styles.css read as
+  // text; no_claim=expressions (not ported), the input's own rendering.
   it("follows sketch_dims.rs for value boxes", () => {
     expect(boxesFor("sketch.line", 1).map((b) => b.label)).toEqual(["Length", "Angle"]);
     expect(boxesFor("sketch.arc.center_point", 2).map((b) => b.label)).toEqual(["Sweep"]);
@@ -130,13 +131,24 @@ describe("sketch tool logic", () => {
     expect(dimensionsOf([locked("Diameter", "length", "12 mm"), { label: "Angle", kind: "angle", text: "5 deg", locked: false }])).toEqual({ diameter: 12 });
     expect(validateBoxes([locked("Width", "length", "-2")])).toContain("positive");
     expect(validateBoxes([locked("Sweep", "angle", "360")])).toContain("Sweep");
-    // A box (upstream's 76 × 24 px) is centred on what it measures; the Dimension tool's sits beside the pointer, on its
-    // other side near the drawing area's edges, so the pointer stays on the canvas; both stay inside the area.
+    // A drawing tool's box (upstream's 76 × 24 px, the size styles.css gives .valuebox) sits at +(-34, -11) from what it
+    // measures, mirrored through the pointer where it would leave the drawing area (in_view, #2201), else pushed inside.
     const area = { width: 800, height: 600 };
+    const css = /\.valuebox \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
+    expect({ width: px("width"), height: px("height") }).toEqual(VALUE_BOX);
+    expect(valueBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 366, top: 289 });
+    expect(valueBoxAt({ x: 790, y: 300 }, false, area, { x: 760, y: 300 })).toEqual({ left: 688, top: 287 }); // mirrored
+    expect(valueBoxAt({ x: 790, y: 300 }, false, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
+    // The Dimension tool's sits beside the pointer, on its other side near each edge, so it never covers the pointer.
     const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + VALUE_BOX.width && p.y >= b.top && p.y <= b.top + VALUE_BOX.height;
-    expect(VALUE_BOX).toEqual({ width: 76, height: 24 });
-    expect(valueBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 362, top: 288 });
-    for (const [p, box] of [[{ x: 400, y: 300 }, { left: 418, top: 310 }], [{ x: 790, y: 595 }, { left: 696, top: 561 }], [{ x: 5, y: 3 }, { left: 23, top: 13 }]] as const) {
+    for (const [p, box] of [
+      [{ x: 400, y: 300 }, { left: 418, top: 310 }],
+      [{ x: 790, y: 595 }, { left: 696, top: 561 }],
+      [{ x: 790, y: 300 }, { left: 696, top: 310 }],
+      [{ x: 400, y: 595 }, { left: 418, top: 561 }],
+      [{ x: 5, y: 3 }, { left: 23, top: 13 }],
+    ] as const) {
       expect(valueBoxAt(p, true, area)).toEqual(box);
       expect(covers(p, valueBoxAt(p, true, area))).toBe(false);
     }
@@ -185,7 +197,7 @@ describe("sketch tool logic", () => {
     expect(profileAt(sketch, [0.5, 0])).toBeNull();
     const arc = arcThrough([10, 0], [-10, 0], [0, -10])!;
     expect(Math.min(...arc.map((p) => p[1]))).toBeCloseTo(-10, 6); // through the lower half
-    // No preview where sketch.arc.three_point refuses: collinear points, or a circle of 1e8 mm or more (nearly so).
+    // No preview where sketch.arc.three_point refuses: collinear points, or a circle wider than the modelling range.
     expect(arcThrough([10, 0], [-10, 0], [0, 0])).toBeNull();
     expect(arcThrough([10, 0], [-10, 0], [0, -1e-7])).toBeNull();
   });
@@ -449,7 +461,8 @@ function inProcess(rt: CadRuntime): Transport {
 async function connected(): Promise<CadRuntime> {
   const rt = new CadRuntime(kernel, solver);
   endTool();
-  useStore.setState({ dialog: null, selection: [], busy: false });
+  // Messages too: a test counting errors must not see an earlier test's, nor lose its own past the log's cap.
+  useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null });
   await useStore.getState().connect(inProcess(rt));
   view.width = 800;
   view.height = 600;
@@ -1071,9 +1084,13 @@ describe("app state and sketch tools", () => {
     useStore.setState({ startError: null });
   });
 
-  // Value: protects=a feature that is deleted leaves the selection, so Enter cannot open Edit Extrude on it and a second
-  // Delete is not refused in red; fails_when=adopt() keeps a selection of a retracted step; why_new=2026-10-25 testing
-  // review (the pruning had no test); seam=an in-process runtime; no_claim=selections of bodies (pruned by name).
+  // Value: protects=a feature that is deleted leaves the selection (Undo brings it back unselected), so Enter cannot open
+  // Edit Extrude on it and a second Delete is not refused in red, while an extrude that only fails stays; a face or edge
+  // selection leaves when its body is rebuilt (its index means another edge then) and stays while the body is unchanged;
+  // fails_when=adopt() keeps a selection of a retracted step, drops a failed one, or keeps an edge index across a
+  // rebuild (Fillet then preselects an edge nobody picked); why_new=2026-10-25 testing review (the pruning had no test;
+  // the failed, undo and edge rows: the third pass's state-machine and Red Team reviews); seam=an in-process runtime;
+  // no_claim=selections of bodies (pruned by name).
   it("drops a deleted feature from the selection", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -1084,14 +1101,33 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().selection).toHaveLength(1);
     await mutated({ op: "retract", stepId: e.feature }, "delete it");
     expect(useStore.getState().selection).toEqual([]);
+    await mutated({ op: "undo" }, "back again"); // Undo brings it back unselected
+    expect(useStore.getState().selection).toEqual([]);
+    // An extrude whose sketch was deleted fails but is not retracted: it stays selected (Edit Extrude may move it).
+    const sketchStep = useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    await mutated({ op: "retract", stepId: sketchStep }, "delete the sketch");
+    expect(useStore.getState().selection).toEqual([{ kind: "feature", step: e.feature }]);
+    await mutated({ op: "undo" }, "the sketch back");
+    // An edge is an index into its body's mesh: when the body is rebuilt (here by Undo of a fillet) it leaves the
+    // selection, so Fillet does not preselect whatever edge has that index now.
+    await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 1 } }, "a corner");
+    useStore.getState().select({ kind: "edge", body: "X", index: 1 });
+    await mutated({ op: "undo" }, "no corner");
+    expect(useStore.getState().selection).toEqual([]);
+    useStore.getState().select({ kind: "edge", body: "X", index: 1 });
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "the body unchanged");
+    expect(useStore.getState().selection).toEqual([{ kind: "edge", body: "X", index: 1 }]);
   });
 
   // Value: protects=lib.rs edit_feature: editing a feature while a sketch is open finishes the sketch first
   // (finish_sketch_for_edit), so the amend is not made inside it and Cancel Sketch keeps its way back, and the open
   // sketch's own item does nothing (edit_sketch); Edit Extrude of a default extrude of two outlines lands a new distance
   // from its dialog; fails_when=the dialog opens with the sketch still open, or the open sketch's item reports "editing a
-  // finished sketch is not ported" in red, or the dialog's amend is refused; why_new=2026-10-25 Red Team and
-  // state-machine review; seam=an in-process runtime and the dialog's call builder; no_claim=the dialog's rendering.
+  // finished sketch is not ported" in red, another sketch's item finishes the open sketch for nothing, Edit Fillet skips
+  // the finish, or the dialog's amend is refused; why_new=2026-10-25 Red Team and state-machine reviews (the other-sketch
+  // and fillet rows: the third pass); seam=an in-process runtime and the dialog's call builder; no_claim=the dialog's
+  // rendering.
   it("finishes the open sketch before Edit Feature and leaves its own item alone", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -1105,12 +1141,25 @@ describe("app state and sketch tools", () => {
     const before = errors();
     await editFeature(open.feature);
     expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().dialog, errors()]).toEqual([open.feature, null, before]);
+    // Another sketch's item: Edit Sketch is not ported, said before anything lands, so the open sketch stays open.
+    const first = useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
+    const rev = useStore.getState().snapshot!.state.revision;
+    await editFeature(first);
+    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.state.revision, useStore.getState().status?.error]).toEqual([open.feature, rev, true]);
     await editFeature(e.feature);
     expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
     expect([d.kind, d.editing]).toEqual(["extrude", e.feature]);
     await mutated(extrudeCall({ ...d, distance: "8 mm" }) as OpCall, "thicker, from the dialog");
     expect(useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3).toBeCloseTo(2 * 200 * 8, 6);
+    useStore.getState().openDialog(null);
+    // Edit Fillet takes the same way: the open sketch is finished first.
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 1 } }, "a corner");
+    await mutated({ op: "sketch.create", params: { plane: "YZ" } }, "a third sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [5, 0]] } }, "a line");
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect([useStore.getState().snapshot!.state.activeSketch, fd.kind, fd.editing]).toEqual([null, "fillet", f.feature]);
     useStore.getState().openDialog(null);
   });
 
@@ -1207,10 +1256,11 @@ describe("app state and sketch tools", () => {
     expect(useTool.getState()).toMatchObject({ dim: null, picks: [] });
   });
 
-  // Value: protects=a worker that dies answers every waiting and later request as `failed`, and one that dies before it
-  // is ready rejects `ready` (the startup banner shows why); fails_when=a dead worker leaves the mutation queue waiting
-  // forever with busy set; why_new=pre-landing review pass 2 (red team); seam=a stand-in transport; no_claim=the
-  // browser's Worker error event shape beyond .message.
+  // Value: protects=a worker that dies answers every waiting and later request as `failed`, one that dies before it is
+  // ready rejects `ready` (the startup banner shows why), and a request sent before the worker's hello waits for it
+  // (answered failed when the hello fails); fails_when=a dead worker leaves the mutation queue waiting forever with busy
+  // set, or a request posted during startup is lost; why_new=pre-landing review pass 2 (red team; the startup rows: the
+  // 2026-10-25 third pass); seam=a stand-in transport; no_claim=the browser's Worker error event shape beyond .message.
   it("answers failed when the worker dies", async () => {
     const t: Transport = { onmessage: null, postMessage: () => undefined };
     const client = new RuntimeClient(t);
@@ -1224,6 +1274,25 @@ describe("app state and sketch tools", () => {
     const starting = new RuntimeClient(early);
     early.onerror!(new Error("module failed to load"));
     await expect(starting.ready).rejects.toThrow("module failed to load");
+    // A request sent while the worker still loads waits for its hello (posted before, it would find no handler and get
+    // no answer); after a failed hello it answers failed.
+    const sent: unknown[] = [];
+    const loading: Transport = { onmessage: null, postMessage: (m) => void sent.push(m) };
+    const first = new RuntimeClient(loading);
+    const asked = first.request({ kind: "snapshot" });
+    await Promise.resolve();
+    expect(sent).toEqual([]);
+    loading.onmessage!({ data: { kind: "ready" } });
+    await first.ready;
+    await Promise.resolve();
+    expect(sent).toEqual([{ id: 1, body: { kind: "snapshot" } }]);
+    void asked;
+    const broken: Transport = { onmessage: null, postMessage: (m) => void sent.push(m) };
+    const never = new RuntimeClient(broken);
+    const early2 = never.request({ kind: "snapshot" });
+    broken.onmessage!({ data: { kind: "failed", error: "wasm 404" } });
+    expect(await early2).toMatchObject({ kind: "failed", error: { what: expect.stringContaining("did not start: wasm 404") } });
+    expect(sent).toHaveLength(1);
   });
 
   /** The keydown listener installKeys adds, driven with stand-in events (no DOM in the unit lane). */
@@ -1238,8 +1307,8 @@ describe("app state and sketch tools", () => {
     const { installKeys } = await import("../src/ui/keys.js");
     installKeys();
     [g.addEventListener, g.removeEventListener] = saved;
-    return (k: string, timeStamp: number, shift = false) =>
-      handlers.get("keydown")!({ key: k, repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: shift, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    return (k: string, timeStamp: number, shift = false, repeat = false) =>
+      handlers.get("keydown")!({ key: k, repeat, ctrlKey: false, metaKey: false, altKey: false, shiftKey: shift, timeStamp, target: { tagName: "DIV" }, preventDefault: () => undefined });
   };
   const settled = async () => {
     for (let i = 0; i < 40 && (useStore.getState().busy || i < 4); i++) await new Promise((r) => setTimeout(r, 2));
@@ -1808,6 +1877,52 @@ describe("app state and sketch tools", () => {
     expect(snap.steps.find((x) => x.stepId === second)!.retracted).toBe(true);
     expect(snap.state.steps.filter((x) => x.command === "sketch.line" || x.command === "sketch.delete").slice(-2).map((x) => x.status)).toEqual(["retracted", "retracted"]);
     expect([snap.sketches.length, errors()]).toEqual([1, before]);
+  });
+
+  // Value: protects=a blank sketch is taken away on a double Esc whatever builds on it, as upstream's is_blank (an
+  // extrude of a sketch reopened by retracting its finish then fails, as it would with the empty sketch kept); Enter edits
+  // the selected feature outside a sketch only, once per press, and in a sketch leaves the sketch, its tool and the
+  // dialog alone (upstream binds no Edit Feature to Enter; Edit Feature would finish the sketch); fails_when=a blank
+  // sketch is finished because an extrude names it, Enter in a sketch lands sketch.finish and ends the tool, or a held
+  // Enter starts the edit again; why_new=2026-10-25 state-machine review and Codex (third pass); seam=the keydown
+  // listener with stand-in events and an in-process runtime; no_claim=the dialog's rendering.
+  it("takes a blank sketch away whatever builds on it, and keeps Enter out of an open sketch", async () => {
+    await connected();
+    const key = await standInKeys();
+    const sk = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const disc = await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a disc");
+    const fin = await mutated({ op: "sketch.finish", params: {} }, "done");
+    const puck = await mutated({ op: "solid.extrude", params: { distance: 5, name: "Puck" } }, "a puck");
+    await mutated({ op: "retract", stepId: fin.feature }, "reopen it");
+    await mutated({ op: "retract", stepId: disc.feature }, "the disc goes");
+    key("Escape", 1000), key("Escape", 1100);
+    await settled();
+    const snap = useStore.getState().snapshot!;
+    expect([snap.state.activeSketch, snap.steps.find((x) => x.stepId === sk.feature)!.retracted]).toEqual([null, true]);
+    expect(snap.state.steps.find((x) => x.stepId === puck.feature)!.status).toBe("failed");
+
+    await connected();
+    const enter = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 5, name: "X" } }, "a plate");
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    const second = await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "a second sketch");
+    startTool("sketch.line");
+    enter("Enter", 2000);
+    await settled();
+    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().tool, useStore.getState().dialog]).toEqual([second.feature, "sketch.line", null]);
+    endTool();
+    await finishSketch();
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    enter("Enter", 3000, false, true); // a held key's repeat
+    await settled();
+    expect(useStore.getState().dialog).toBeNull();
+    enter("Enter", 3100);
+    await settled();
+    expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).editing).toBe(e.feature);
+    useStore.getState().openDialog(null);
   });
 
   // Value: protects=a dialog commits only what its preview answered, on the design it answered for: while a changed

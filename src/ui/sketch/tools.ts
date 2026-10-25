@@ -273,8 +273,8 @@ export function shownPoint(cmd: string, st: ToolState): P2 | null {
   return cmd === "sketch.line" ? placed(cmd, pts, all, st.hover).pos : effective(cmd, pts, all, st.hover.pos);
 }
 
-/** The midpoint the overlay offers (an 8 px ring and its label): the one under the cursor, unless it is picked already
- *  (then it shows as picked only, its 6 px ring). */
+/** The midpoint the overlay offers (a ring and its label, ToolOverlay): the one under the cursor, unless it is picked
+ *  already (then it shows as picked only, its 6 px ring). */
 export function offeredMidpoint(st: Pick<ToolState, "hoverMid" | "picks" | "midSnap">): ToolState["hoverMid"] {
   return st.hoverMid && ![...st.picks, st.midSnap].includes(`mid:${st.hoverMid.line}`) ? st.hoverMid : null;
 }

@@ -185,9 +185,10 @@ describe("CadRuntime", () => {
 
   // Value: protects=an unchanged body keeps its pick references across snapshots instead of matching its mesh edges to
   // the extrude's again (tens of ms per snapshot on a filleted body with many edges), and a renamed body gets them anew;
-  // fails_when=views() rebuilds them for every snapshot and preview, or a rename keeps the old body name in the labels;
-  // why_new=2026-10-25 performance review (29 ms of a 47 ms click on a filleted 100-hole plate); seam=the protocol;
-  // no_claim=the matching itself (the pick tests).
+  // fails_when=views() rebuilds them for every snapshot and preview, a rename keeps the old body name in the labels, or a
+  // preview stores references its commit then reuses (Edit Extrude through the dialog gave the top edges the vertical
+  // edges' roles); why_new=2026-10-25 performance reviews (29 ms of a 47 ms click on a filleted 100-hole plate; the
+  // preview row: the third pass); seam=the protocol; no_claim=the matching itself (the pick tests).
   it("reuses an unchanged body's pick references across snapshots", () => {
     const rt = new CadRuntime(kernel, solver);
     const s = plate(rt);
@@ -197,6 +198,17 @@ describe("CadRuntime", () => {
     expect([b.edges === a.edges, b.faces === a.faces]).toEqual([true, true]);
     const renamed = mutate(rt, { op: "amend", stepId: s.bodies[0]!.step, params: { name: "Plate" } }, "a name");
     expect(renamed.snapshot.bodies[0]!.faces[0]!.label).toMatch(/^Plate · /);
+    // Edit Extrude previews the amend first and its commit reuses the preview's Body: the commit's references are the
+    // ones a direct commit gives, not the preview's (matched against the extrude as it was).
+    const roles = (snap: Snapshot) => snap.bodies[0]!.edges.map((e) => e.ref?.role ?? null);
+    const amend = { distance: 10, extent: "symmetric" };
+    const direct = new CadRuntime(kernel, solver);
+    const d = mutate(direct, { op: "amend", stepId: plate(direct).bodies[0]!.step, params: amend }, "symmetric").snapshot;
+    const ui = new CadRuntime(kernel, solver);
+    const step = plate(ui).bodies[0]!.step;
+    expect(ui.handle({ kind: "preview", call: { op: "amend", stepId: step, params: amend } })).toMatchObject({ kind: "preview", ok: true });
+    const u = mutate(ui, { op: "amend", stepId: step, params: amend }, "symmetric").snapshot;
+    expect([roles(u), roles(ui.snapshot())]).toEqual([roles(d), roles(d)]);
   });
 
   // Value: protects=what the open sketch determines (one solve per point) is computed for committed snapshots only,

@@ -10,7 +10,7 @@ import { useEffect, useReducer, useRef } from "react";
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
-import { isDimension } from "../../sketch/model";
+import { isDimension, ORIGIN } from "../../sketch/model";
 import { Icon } from "../icons/Icon";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
@@ -112,7 +112,7 @@ export async function applyDimensionEdit(): Promise<void> {
 /** The open sketch's status line (viewport.rs Sketch status): its freedom once it has geometry, standalone points
  *  included (NuoCAD says "no geometry yet" before that, where upstream counts the empty sketch's 0). */
 export function dofLine(name: string, sk: Pick<SketchView, "curves" | "points" | "report">): string {
-  if (!sk.curves.length && sk.points.every((p) => p.id === "origin")) return `${name} — no geometry yet`;
+  if (!sk.curves.length && sk.points.every((p) => p.id === ORIGIN)) return `${name} — no geometry yet`;
   const r = sk.report;
   return `${name} — ${r.status !== "ok" ? "constraints conflict" : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
 }
@@ -182,7 +182,7 @@ export function SketchOverlay() {
           if (!s) return null;
           const sel = { kind: "skpoint" as const, id: pt.id };
           const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
-          if (pt.id === "origin")
+          if (pt.id === ORIGIN)
             return (
               <g key={pt.id}>
                 <circle cx={s.x} cy={s.y} r={3.5} fill={FIXED.sketch_origin} stroke="var(--body_edge)" strokeWidth={1} />
@@ -262,7 +262,7 @@ export function SketchOverlay() {
         ) : null,
       )}
       {hoverGlyph && <GlyphTip glyph={hoverGlyph} label={glyphLabel(hoverGlyph, redundant)} />}
-      <div className={`dof ${sk.report.status !== "ok" ? "error" : sk.report.dof === 0 && sk.curves.length ? "done" : ""}`}>
+      <div className={`dof ${sk.report.status !== "ok" ? "error" : ""}`}>
         {dofLine(name, sk)}
       </div>
       {editing && (

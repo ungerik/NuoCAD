@@ -1,7 +1,7 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
-// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (one nothing was
-// drawn in is taken away instead); command keys start their command; arrows turn the view 15° (Shift 90°), and held
+// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
+// nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
 // Ctrl+S, N and O say they are not ported (the browser would save the page), from a text field too, and leaving the
 // page asks first once the design was edited: it lives only in the runtime.
@@ -135,8 +135,10 @@ export function installKeys(): () => void {
         return;
       }
       case "Enter": {
+        // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
+        // and Edit Feature would finish the sketch. Held, it opens the dialog once.
         const f = s.selection.find((x) => x.kind === "feature");
-        if (f && f.kind === "feature" && !s.dialog) void editFeature(f.step);
+        if (f && f.kind === "feature" && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;
       }
       case "ArrowLeft":

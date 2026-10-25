@@ -80,7 +80,7 @@ export function ToolPreview() {
   );
 }
 
-function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.focused && ref.current && document.activeElement !== ref.current) {
@@ -89,7 +89,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
       ref.current.scrollLeft = 0;
     }
   }, [props.focused]);
-  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view);
+  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view, props.pointer);
   return (
     <input
       ref={ref}
@@ -152,6 +152,7 @@ export function ToolOverlay() {
           focused={st.focus === i}
           title={b.label}
           at={at(p)}
+          pointer={st.cursorPx}
           onText={(t) => setBox(i, t)}
           onFocus={() => useTool.setState({ focus: i })}
           onTab={cycleBox}
@@ -161,8 +162,9 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
-  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (an 8 px ring and its label: with Shift, or
-  // the Dimension tool's midpoint snap) and midpoint picks (6 px rings), the Dimension tool's first snap included.
+  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (Horizontal/Vertical's Shift midpoint as an
+  // 8 px accent ring labelled "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and
+  // midpoint picks (6 px accent rings), the Dimension tool's first snap included.
   const midTools = cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.dimension";
   const mids = midTools
     ? [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {

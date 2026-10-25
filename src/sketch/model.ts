@@ -10,6 +10,11 @@ import type { Vec2 } from "../kernel/types.js";
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
 
+/** A radius a sketch accepts (upstream radius_in_range, at the modelling range): finite, positive, at most 1 km. */
+export function radiusInRange(r: number): boolean {
+  return Number.isFinite(r) && r > 1e-9 && r <= MODEL_RANGE_MM;
+}
+
 export interface SketchPoint {
   readonly id: string;
   pos: Vec2;
@@ -230,7 +235,7 @@ export function addLineAt(m: SketchModel, a: PointArg, b: PointArg, id?: string)
 
 export function addCircle(m: SketchModel, center: PointArg, r: number, id?: string): SketchCircle {
   checkSize(m);
-  if (!(r > 1e-9 && r < 1e8)) throw new RangeError(`radius ${r} out of range`);
+  if (!radiusInRange(r)) throw new RangeError(`radius ${r} out of range`);
   const cid = curveId(m, "c", id);
   const c: SketchCircle = { id: cid, type: "circle", center: center.ref ?? ownPoint(m, cid, "center", center.pos).id, r, construction: false };
   m.curves.push(c);
@@ -241,7 +246,7 @@ export function addCircle(m: SketchModel, center: PointArg, r: number, id?: stri
 export function addArc(m: SketchModel, center: PointArg, start: PointArg, end: PointArg, reversed = false, id?: string): SketchArc {
   checkSize(m);
   const r = dist(center.pos, start.pos);
-  if (!(r > 1e-9 && r < 1e8)) throw new RangeError("degenerate arc");
+  if (!radiusInRange(r)) throw new RangeError("degenerate arc");
   const d = sub(end.pos, center.pos), len = Math.hypot(d[0], d[1]);
   if (!(len > 1e-12)) throw new RangeError("degenerate arc");
   const endPos: Vec2 = end.ref !== undefined ? end.pos : [center.pos[0] + (d[0] / len) * r, center.pos[1] + (d[1] / len) * r];
@@ -259,7 +264,7 @@ export function placeCurve(m: SketchModel, c: SketchCurve): void {
   checkSize(m);
   curveId(m, c.id[0]!, c.id);
   for (const p of curvePoints(c)) pointById(m, p);
-  if (c.type === "circle" && !(c.r > 1e-9 && c.r < 1e8)) throw new RangeError(`radius ${c.r} out of range`);
+  if (c.type === "circle" && !radiusInRange(c.r)) throw new RangeError(`radius ${c.r} out of range`);
   m.curves.push(structuredClone(c));
 }
 
@@ -530,7 +535,7 @@ export function createdBetween(before: { points: readonly { id: string }[]; curv
 }
 
 /** Circle through three points (upstream circumcircle); null when they are collinear, or its centre or radius is not
- *  finite or the radius is 1e8 mm or more. */
+ *  finite or the radius is out of range (radiusInRange). */
 export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: number } | null {
   const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
   if (Math.abs(d) < 1e-12) return null;
@@ -539,7 +544,7 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
   const uy = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
   const center: Vec2 = [ux, uy];
   const r = dist(center, a);
-  return Number.isFinite(ux) && Number.isFinite(uy) && Number.isFinite(r) && r < 1e8 ? { center, r } : null;
+  return Number.isFinite(ux) && Number.isFinite(uy) && radiusInRange(r) ? { center, r } : null;
 }
 
 /** Upstream scaled_for_first_dimension: the whole sketch scaled about its origin, when nothing in it fixes a size
@@ -554,7 +559,7 @@ export function scaledForFirstDimension(m: SketchModel, factor: number): SketchM
   for (const p of out.points) if (!p.fixed) p.pos = [p.pos[0] * factor, p.pos[1] * factor];
   for (const c of out.curves) if (c.type === "circle") c.r *= factor;
   const inRange = out.points.every((p) => p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM));
-  return inRange && out.curves.every((c) => c.type !== "circle" || (c.r > 1e-9 && c.r <= MODEL_RANGE_MM)) ? out : null;
+  return inRange && out.curves.every((c) => c.type !== "circle" || radiusInRange(c.r)) ? out : null;
 }
 
 /** Whether the sketch's curves form one connected chain: curves and driving constraints join the points they are built

@@ -15,6 +15,8 @@ export class RuntimeClient {
   private next = 0;
   private readonly waiting = new Map<number, (r: Response) => void>();
   private dead: string | null = null;
+  /** The hello came: requests post at once from then on. */
+  private started = false;
   readonly ready: Promise<void>;
 
   constructor(private readonly transport: Transport) {
@@ -28,20 +30,27 @@ export class RuntimeClient {
       };
       transport.onmessage = (e) => {
         const hello = e.data as Hello;
-        if (hello.kind === "failed") return reject(new Error(`the CAD runtime did not start: ${hello.error}`));
+        if (hello.kind === "failed") {
+          this.dead = `the CAD runtime did not start: ${hello.error}`;
+          return reject(new Error(this.dead));
+        }
         transport.onmessage = (m) => {
           const { id, body } = m.data as Envelope<Response>;
           const done = this.waiting.get(id);
           this.waiting.delete(id);
           done?.(body);
         };
+        this.started = true;
         resolve();
       };
     });
   }
 
-  request(body: Request): Promise<Response> {
-    if (this.dead) return Promise.resolve(this.failed());
+  /** Waits for the worker's hello first: a message posted while it still loads its WebAssembly finds no handler and is
+   *  lost, and a request sent then (the command line before "Starting the CAD runtime…" ends) would never be answered. */
+  async request(body: Request): Promise<Response> {
+    if (!this.started) await this.ready.catch(() => undefined);
+    if (this.dead) return this.failed();
     const id = ++this.next;
     return new Promise((resolve) => {
       this.waiting.set(id, resolve);

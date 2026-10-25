@@ -2,6 +2,7 @@
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
 import type { SketchView } from "../ops/cadops";
+import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
@@ -208,7 +209,7 @@ export function otherKey(): void {
 
 /** Upstream sketch_palette is_blank: nothing the user added (no curve, no constraint, no point but the origin). */
 export function isBlankSketch(sk: SketchView): boolean {
-  return !sk.curves.length && !sk.constraints.length && sk.points.every((p) => p.id === "origin");
+  return !sk.curves.length && !sk.constraints.length && sk.points.every((p) => p.id === ORIGIN);
 }
 
 /** The double Esc being carried out: another pair meanwhile finds the sketch already being finished. */
@@ -217,8 +218,8 @@ let escaping: Promise<void> | null = null;
 /** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a blank one away (upstream is_blank:
  *  nothing in it, also when its entities were drawn and deleted again), as one retract of its sketch.create that takes
  *  its own steps along, the view staying where it is (upstream #4909). An edit still queued lands first, so a sketch that
- *  just got its first entity is finished, not taken away; one an extrude builds on (a finish retracted later) is
- *  finished, since the extrude would fail without it. */
+ *  just got its first entity is finished, not taken away. As upstream, a blank sketch goes whatever builds on it (an
+ *  extrude of a sketch reopened by retracting its finish has no profile left either way). */
 export function escapeSketch(): Promise<void> {
   escaping ??= (async () => {
     try {
@@ -227,8 +228,7 @@ export function escapeSketch(): Promise<void> {
       const id = s.snapshot?.state.activeSketch;
       const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
       if (!id || !sk) return;
-      const used = s.snapshot!.steps.some((x) => x.command === "solid.extrude" && !x.retracted && x.params["sketch"] === id);
-      if (used || !isBlankSketch(sk)) return await finishSketch();
+      if (!isBlankSketch(sk)) return await finishSketch();
       endTool();
       await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
     } finally {

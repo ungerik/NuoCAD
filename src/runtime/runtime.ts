@@ -124,7 +124,7 @@ export class CadRuntime {
       if (!this.held.has(id)) meshes[id] = mesh;
       // The extrude that made this body: its roles are what a fillet references, on whichever body is current.
       const extrude = steps.find((s) => s.command === "solid.extrude" && s.bodyName === b.name && s.topology);
-      const { faces, edges } = this.refsOf(b, mesh, extrude?.stepId, extrude?.topology);
+      const { faces, edges } = this.refsOf(b, mesh, extrude?.stepId, extrude?.topology, commit);
       return { name: b.name, step: b.step, meshId: id, faces, edges };
     });
     if (commit) this.held = ids;
@@ -133,13 +133,15 @@ export class CadRuntime {
 
   /** A body's pick references, kept with its Body: a Body is rebuilt whenever its step or anything it builds on changes,
    *  so the same Body under the same name, step and extrude has the same references (matching a filleted body's edges
-   *  to its extrude's costs tens of ms on every snapshot and preview otherwise). */
-  private refsOf(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined): { faces: PickRef[]; edges: PickRef[] } {
+   *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
+   *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
+   *  reuses the preview's Body. */
+  private refsOf(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined, commit: boolean): { faces: PickRef[]; edges: PickRef[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
     const refs = { key, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrudeStep, topology) };
-    this.refs.set(b.body, refs);
+    if (commit) this.refs.set(b.body, refs);
     return refs;
   }
 

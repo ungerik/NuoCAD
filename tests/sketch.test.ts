@@ -704,6 +704,9 @@ describe("constraints and dimensions", () => {
     expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: [], lines: [] } })).toEqual([{ points: ["a"], radii: [], keep: [], sized: false }]);
     expect(holdTries({ points: ["a", "c"], radii: [], mover: { points: ["c", "d"], radii: [], lines: [] } }).map((t) => t.points)).toEqual([["a", "c"], ["a"]]);
     expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: ["k"], lines: [] } }).map((t) => [t.radii, t.sized])).toEqual([[["k"], true], [[], false]]);
+    // A circle sharing its centre with the hold: the shared-point tries keep its radius, the fourth equals the third.
+    expect(holdTries({ points: ["a", "c"], radii: [], mover: { points: ["c"], radii: ["k"], lines: [] } }).map((t) => [t.points, t.radii, t.sized])).toEqual([[["a", "c"], ["k"], true], [["a", "c"], [], false], [["a"], ["k"], true]]);
+    expect(holdTries({ points: ["a"], radii: ["r"] })).toEqual([{ points: ["a"], radii: ["r"], keep: [], sized: false }]); // an older record: the hold alone
   });
 
   // Value: protects=Horizontal/Vertical on two points aligns them along the axis they are nearer (the second moves),
@@ -749,10 +752,11 @@ describe("constraints and dimensions", () => {
   });
 
   // Value: protects=upstream scaled_for_first_dimension's range guards (in_range, radius_in_range): a first dimension
-  // whose scale would carry a point or a circle's radius past the modelling range (1e6 mm) applies unscaled and
-  // distorts what it measures, as a later dimension does; fails_when=the sketch scales out of range and the step lands
-  // ok, failing only an extrude after it ("must lie within ±10000000 mm"); why_new=2026-10-25 Red Team (reproduced by
-  // the ship QA; the radius bound: second review pass, a 2e7 mm radius passed a 1e8 bound); seam=none.
+  // whose scale would carry a point or a circle's radius past the modelling range (1e6 mm) applies unscaled and distorts
+  // what it measures, as a later dimension does, and the sketch builders hold a radius to the same bound (a nearly
+  // straight three-point arc is refused); fails_when=the sketch scales out of range and the step lands ok, failing only
+  // an extrude after it ("must lie within ±10000000 mm"), or an arc 62 km across lands; why_new=2026-10-25 Red Team
+  // (reproduced by the ship QA; the radius bound: the second and third review passes); seam=none.
   it("does not scale a first dimension out of the modelling range", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -770,6 +774,10 @@ describe("constraints and dimensions", () => {
     must(disc.sketch.dimension({ entities: ["l1"], value: 1e6, scale_sketch: true }, meta(disc, "a kilometre long")));
     expectClose((view(disc).curves.find((c) => c.id === "c1") as { r: number }).r, 20, 1e-9);
     expectClose(pos(disc, "l1.end"), [1e6, 0], 1e-6);
+    // The builders hold radii to the same bound (upstream radius_in_range): a three-point arc 62 km across is refused.
+    const wide = new PilotCadOps(kernel, solver);
+    sketchOn(wide);
+    refused(wide.sketch.arcThreePoint({ start: [0, 0], through: [5e5, 2000], end: [1e6, 0] }, meta(wide, "a nearly straight arc")), "BadParams");
   });
 
   // Value: protects=the first length dimension of an unsized sketch scales the whole sketch (#1365), later ones
@@ -1814,7 +1822,9 @@ describe("editing", () => {
     const outlineStatus = () => ops.getState().steps.find((x) => x.stepId === outline.feature)!.status;
     expect([outlineStatus(), c.warnings]).toEqual(["retracted", []]);
     const gone = refused(ops.amend(outline.feature, { p1: [30, 10] }, meta(ops, "a bigger outline")), "BadParams");
-    expect([gone.what.includes(`went with sketch ${sk.feature}`), gone.what.includes("edit.undo")]).toEqual([true, true]);
+    expect([gone.what.includes(`went with sketch ${sk.feature}`), gone.what.includes("undoing back past that retract")]).toEqual([true, true]);
+    expect(refused(ops.retract(outline.feature, meta(ops, "drop the outline")), "BadParams").what).toContain(`went with sketch ${sk.feature}`);
+    expect(ops.getState().revision).toBe(rev + 1);
     must(ops.undo(meta(ops, "back to it")));
     expect(outlineStatus()).toBe("ok");
     expect(ops.getState().activeSketch).toBe(sk.feature);

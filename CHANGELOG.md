@@ -21,14 +21,18 @@ watched UI paths since `f79cbc21`, these change UI NuoCAD has, and are ported, e
   pointer and the value re-derives as the text crosses an axis), where upstream switches such pairs to place-first.
 
 Fixed in review:
-- **Dimension tool:** the value box sits beside its text while the text follows the pointer (on the pointer's other
-  side near the edges) and over it once a click pins it, as upstream's edit_box, at upstream's 76 × 24 px. It sat under
-  the pointer and took the clicks meant for the second pick or the text's place. A midpoint already picked is not
-  offered again, and the midpoint snap is drawn as an ordinary snapped hover labelled "Mid".
-- **Sketch exits:** a quick double Esc takes away a sketch whose entities were all deleted again, as upstream's
-  is_blank; it used to finish it. Cancel Sketch names itself on the status line.
+- **Value boxes:** the Dimension tool's sits beside its text while the text follows the pointer, on the pointer's other
+  side near an edge (upstream's edit_box only clamps it), and over the text once a click pins it. It sat under the
+  pointer and took the clicks meant for the second pick or the text's place. The drawing tools' boxes are mirrored
+  through the pointer at the drawing area's edge (upstream in_view, #2201), at upstream's 76 × 24 px. A midpoint
+  already picked is not offered again, and the Dimension tool's midpoint snap is drawn as an ordinary snapped hover
+  labelled "Mid".
+- **Sketch exits:** a quick double Esc takes away a blank sketch (also one whose entities were all deleted again),
+  whatever builds on it, as upstream's is_blank; it used to finish it. Cancel Sketch names itself on the status line.
 - **Editing and selection:** Edit Feature finishes the open sketch first and does nothing for the open sketch's own
-  item, as upstream's edit_feature. A deleted feature leaves the selection.
+  item, as upstream's edit_feature; Enter edits the selected feature outside a sketch only, once per press. A deleted
+  feature leaves the selection, and so does a face or edge whose body was rebuilt (Undo, Redo, an amend).
+- **Startup:** a request made while the CAD runtime still loads waits for it, and fails when it does not start.
 - **Keys and status:** Ctrl+S, N and O are caught before any input sees them. The status line counts standalone
   points' freedom, and the command line's status is a live region that announces every message.
 
@@ -74,7 +78,8 @@ Ported at this commit (ledger status `reconciled`), each with its test:
 Fixed in review: a profile pick is exactly `{curves: [ids]}` (another key is refused), object keys in agent params
 are bounded like ids and lists, a step's error text is cut to 400 characters (a long pick no longer comes back in
 every later answer), steps that went with their retracted sketch are refused by an amend or retract naming that sketch,
-and a constraint whose moving entity has no size (a point, an arc) tries each hold once.
+a constraint whose moving entity has no size (a point, an arc) tries each hold once, and the sketch's radii are held
+to the modelling range (1 km) as its points are (upstream's radius_in_range; the builders took up to 1e8 mm).
 
 Preserved: `sketch.create`'s `frame` (#6000; components are not ported, so explicit planes stay in world
 coordinates), a dimension's `#name = value` (#2371; parameters are not ported), multi-body fillet picks (#6378;

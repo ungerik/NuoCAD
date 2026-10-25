@@ -700,7 +700,9 @@ describe("pass-3 review fixes", () => {
   // sketch is one feature) while an extrude of it fails, and a sketch op whose sketch did not build is skipped;
   // fails_when=historyEntry drops a field, the conflict warnings are dropped, namesHeld reads built bodies only,
   // noSketch's branches are merged, the extrude goes quietly with the sketch, or the sketch's own steps stay failed and
-  // warn on every later mutation, or Undo and Redo of the sketch's retraction do not bring them back and take them again;
+  // warn on every later mutation, Undo and Redo of the sketch's retraction do not bring them back and take them again, or
+  // an amend or retract of such a step blames the wrong thing (a step retracted by its own entry named as gone with its
+  // sketch, or the other way round);
   // why_new=pass-3 testing audit (W1, G3, W2, R2: mutants survived; the own-steps row: 2026-10-25 state-machine review
   // and QA, after Cancel Sketch; Undo/Redo: its second pass); seam=none; no_claim=none beyond protects.
   it("changelog shapes, conflict warnings, held names and stranded sketch ops", () => {
@@ -737,6 +739,19 @@ describe("pass-3 review fixes", () => {
     const finish = stranded.getState().steps.find((x) => x.command === "sketch.finish")!;
     expect([status(stranded, s.rect.feature), finish.status, status(stranded, s.extrude.feature)]).toEqual(["retracted", "retracted", "failed"]);
     expect(dropped.warnings).toEqual([expect.stringContaining(`step ${s.extrude.feature} (solid.extrude) is unbuildable`)]);
+    // A step gone with its sketch, the finish included, is refused by naming that sketch; a step retracted by its own
+    // entry (the extrude here) is refused plainly.
+    for (const [step, name] of [[finish.stepId, "the finish"], [s.rect.feature, "the outline"]] as const) {
+      expect(refused(stranded.amend(step, {}, meta(stranded, `amend ${name}`)), "BadParams").what).toContain(`went with sketch ${s.sketch.feature}`);
+      expect(refused(stranded.retract(step, meta(stranded, `retract ${name}`)), "BadParams").what).toContain(`went with sketch ${s.sketch.feature}`);
+    }
+    const own = new PilotCadOps(kernel, solver);
+    const o = box(own, { name: "Own" });
+    must(own.retract(o.extrude.feature, meta(own, "delete the extrude")));
+    for (const r of [own.amend(o.extrude.feature, { distance: 8 }, meta(own, "thicker")), own.retract(o.extrude.feature, meta(own, "again"))]) {
+      const e = refused(r, "BadParams");
+      expect([e.what.includes("a step that is not retracted"), e.what.includes("went with sketch")]).toEqual([true, false]);
+    }
     // Undo brings the sketch back with all it held, Redo takes it again.
     const statuses = () => [status(stranded, s.rect.feature), stranded.getState().steps.find((x) => x.command === "sketch.finish")!.status, status(stranded, s.extrude.feature)];
     const back = must(stranded.undo(meta(stranded, "back to it")));

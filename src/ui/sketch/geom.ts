@@ -3,7 +3,7 @@
 // open sketch's 2 px more), and the read-only model view the core's measuring functions take.
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, circumcircle, curvePoints, type SketchCurve, type SketchModel } from "../../sketch/model";
+import { arcAngles, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
 
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;
@@ -17,7 +17,7 @@ export function asModel(sk: SketchView): SketchModel {
  *  curve's ends or centre, and not the origin; they can still be picked, so they stay drawn. */
 export function standalonePoints(sk: SketchView): SketchView["points"] {
   const used = new Set(sk.curves.flatMap(curvePoints));
-  return sk.points.filter((p) => p.id !== "origin" && !used.has(p.id));
+  return sk.points.filter((p) => p.id !== ORIGIN && !used.has(p.id));
 }
 
 export function pointAt(sk: SketchView, id: string): P2 | undefined {
