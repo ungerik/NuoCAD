@@ -115,7 +115,7 @@ input { font: inherit; }
 .compass { position: absolute; right: 0; top: 0; width: 116px; height: 116px; }
 .coords { position: absolute; font-size: 11px; color: var(--text_dim); pointer-events: none; white-space: nowrap; }
 .snaplabel { position: absolute; min-width: 24px; padding: 0 3px; box-sizing: border-box; height: 14px; white-space: nowrap; font-size: 10px; background: var(--accent_soft); color: var(--text); display: flex; align-items: center; justify-content: center; border-radius: 2px; pointer-events: none; }
-.valuebox { position: absolute; width: 66px; height: 22px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
+.valuebox { position: absolute; width: 76px; height: 24px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
 .valuebox.locked { background: var(--accent_soft); }
 .valuebox:focus { outline: 1px solid var(--accent); }
 .dof.error { color: var(--error); }

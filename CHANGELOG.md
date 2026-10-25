@@ -20,6 +20,18 @@ watched UI paths since `f79cbc21`, these change UI NuoCAD has, and are ported, e
   from upstream in one place: a dimension between two midpoints keeps the type-first value box (the text follows the
   pointer and the value re-derives as the text crosses an axis), where upstream switches such pairs to place-first.
 
+Fixed in review:
+- **Dimension tool:** the value box sits beside its text while the text follows the pointer (on the pointer's other
+  side near the edges) and over it once a click pins it, as upstream's edit_box, at upstream's 76 × 24 px. It sat under
+  the pointer and took the clicks meant for the second pick or the text's place. A midpoint already picked is not
+  offered again, and the midpoint snap is drawn as an ordinary snapped hover labelled "Mid".
+- **Sketch exits:** a quick double Esc takes away a sketch whose entities were all deleted again, as upstream's
+  is_blank; it used to finish it. Cancel Sketch names itself on the status line.
+- **Editing and selection:** Edit Feature finishes the open sketch first and does nothing for the open sketch's own
+  item, as upstream's edit_feature. A deleted feature leaves the selection.
+- **Keys and status:** Ctrl+S, N and O are caught before any input sees them. The status line counts standalone
+  points' freedom, and the command line's status is a live region that announces every message.
+
 Waiting for the re-vendored icons (the shell redesign in `TODOS.md`): Cancel Sketch's ribbon button beside Finish
 Sketch, with upstream's `sketch_cancel` icon. `TODOS.md` ("Upstream changes found at 2741cd9a") lists the other UI
 commits worth porting, and the ones that wait for unported features. The rest concern features NuoCAD has not ported:
@@ -52,12 +64,17 @@ Ported at this commit (ledger status `reconciled`), each with its test:
   two midpoints measure horizontally once the text is above or below their box, vertically beside it. (#3786): the
   first dimension scales the sketch only when its curves are one drawing; a separate shape keeps its size and place.
   Matched in review (upstream `in_range`, `radius_in_range`, which NuoCAD lacked since e9b1a077): a first dimension
-  whose scale would carry a point past ±1,000,000 mm or a radius to 1e8 mm applies unscaled.
+  whose scale would carry a point or a radius past 1,000,000 mm applies unscaled.
 - `sketch.cancel` (#3838), new in the scope and ported (ledger status `ported`): takes the open sketch away as one
   retract of its `sketch.create`, which Undo brings back. Refused when the sketch was finished before, or when
   something outside it changed since it was created. A retracted `sketch.create` (Cancel Sketch, or Delete in the
   timeline) now takes the sketch's own steps with it, reported `retracted` rather than failed with a warning on every
   later answer; an extrude of it still fails.
+
+Fixed in review: a profile pick is exactly `{curves: [ids]}` (another key is refused), object keys in agent params
+are bounded like ids and lists, a step's error text is cut to 400 characters (a long pick no longer comes back in
+every later answer), steps that went with their retracted sketch are refused by an amend or retract naming that sketch,
+and a constraint whose moving entity has no size (a point, an arc) tries each hold once.
 
 Preserved: `sketch.create`'s `frame` (#6000; components are not ported, so explicit planes stay in world
 coordinates), a dimension's `#name = value` (#2371; parameters are not ported), multi-body fillet picks (#6378;

@@ -45,9 +45,10 @@ export function CommandLine() {
         }}
       />
       {/* The one live region for status messages (always mounted, so a screen reader hears each new one; the viewport's
-      chip comes and goes). */}
+      chip comes and goes). Each message is a new node, keyed by when it was said, so the same text said again (a second
+      Ctrl+S, "Line done" after every line) is announced again. */}
       <span className="log" role="status" style={status?.error ? { color: "var(--error)" } : undefined}>
-        {status?.text ?? ""}
+        <span key={status?.at ?? 0}>{status?.text ?? ""}</span>
       </span>
     </div>
   );

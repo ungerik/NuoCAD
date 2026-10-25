@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { MAX_LIST, MODEL_RANGE_MM, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { autoOrientation, midpointOrientation, SKETCH_EDIT_KEYS, type SketchEditCommand } from "../src/ops/sketchops.js";
+import { autoOrientation, holdTries, midpointOrientation, SKETCH_EDIT_KEYS, type SketchEditCommand } from "../src/ops/sketchops.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { addCircle, addLine, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -306,14 +306,16 @@ describe("drawing", () => {
 
   // Value: protects=an extrude without `profiles` builds every profile of the sketch into one body, the second
   // profile's caps numbered top#2/bottom#2 in position order so each role names one face; an index past the list, a
-  // repeated index, more picks than profiles, or a pick that is neither an index nor {curves: [ids]} (negative,
-  // fractional, a string, null, an empty or malformed {curves}) are refused with nothing appended (upstream #5023,
-  // ported at 2741cd9a8b0b), and a {curves} pick that bounds no profile, or a second pick of one profile through a
-  // {curves} pick, fails the step with its reason; an amend of `profiles` rebuilds (the memo key includes them);
+  // repeated index, more picks than profiles, or a pick that is neither an index nor exactly {curves: [ids]} (negative,
+  // fractional, a string, null, an empty or malformed {curves}, another key) are refused with nothing appended (upstream
+  // #5023, ported at 2741cd9a8b0b), and a {curves} pick that bounds no profile, or a second pick of one profile through
+  // a {curves} pick, fails the step with its reason, cut short when the pick is long; an amend of `profiles` rebuilds
+  // (the memo key includes them);
   // fails_when=the default takes only the first profile, the pieces are not fused, cap roles collide, a bad or repeated
-  // pick builds something or lands as a failed step, the memo hands back the old body after the amend, or an amend
-  // moving the step to another sketch keeps picks that sketch does not have; why_new=a single closed loop was the only
-  // extrudable sketch before (the pick shapes and the moved sketch: 2026-10-25 testing and security review); seam=none.
+  // pick builds something or lands as a failed step, a long pick comes back in full in the step's error, the memo hands
+  // back the old body after the amend, or an amend moving the step to another sketch keeps picks that sketch does not
+  // have; why_new=a single closed loop was the only extrudable sketch before (the pick shapes and the moved sketch:
+  // 2026-10-25 testing and security review; the extra key and the long pick: its second pass); seam=none.
   it("extrudes every profile by default as one body and fails a pick that bounds none", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -329,7 +331,7 @@ describe("drawing", () => {
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [2], name: "Past" }, meta(ops, "a third profile")), "BadParams").what).toContain("below 2");
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [1, 1], name: "Again" }, meta(ops, "the tab twice")), "BadParams").what).toContain("profile 1 is listed twice");
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [0, 1, { curves: ["l1", "l2", "l3", "l4"] }], name: "Many" }, meta(ops, "three picks of two")), "BadParams").what).toContain("at most 2 picks");
-    for (const bad of [-1, 0.5, "0", null, {}, { curves: "l1" }, { curves: [] }, { curves: [1] }]) {
+    for (const bad of [-1, 0.5, "0", null, {}, { curves: "l1" }, { curves: [] }, { curves: [1] }, { curves: ["l1", "l2", "l3", "l4"], extra: true }]) {
       const r = refused(ops.solid.extrude({ distance: 5, profiles: [0, bad] as never, name: "Odd" }, meta(ops, "an odd pick")), "BadParams");
       expect([r.context["pointer"], r.what.includes("a profile index (0, 1, …) or {curves: [curve ids]}")]).toEqual(["/profiles/1", true]);
     }
@@ -337,6 +339,11 @@ describe("drawing", () => {
     const none = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2"] }], name: "None" }, meta(ops, "an open pick")));
     expect(none.evaluation.status).toBe("failed");
     expect(none.evaluation.error!.what).toContain("no profile is bounded by exactly l1,l2");
+    // A long pick that bounds nothing is not repeated back in full, here or in every later answer's warnings.
+    const long = Array.from({ length: 100 }, (_, i) => `c${i}`.padEnd(200, "x"));
+    const huge = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: long }], name: "Huge" }, meta(ops, "a long pick")));
+    expect([huge.evaluation.status, huge.evaluation.error!.what.length < 600]).toEqual(["failed", true]);
+    expect(huge.evaluation.error!.what).toContain("characters)");
     const twice = must(ops.solid.extrude({ distance: 5, profiles: [1, { curves: ["l5", "l6", "l7", "l8"] }], name: "Twice" }, meta(ops, "the tab, picked twice")));
     expect(twice.evaluation.status).toBe("failed");
     expect(twice.evaluation.error!.what).toContain("profiles[1] picks profile 1 again");
@@ -376,6 +383,58 @@ describe("drawing", () => {
     const rev = ops.getState().revision;
     expect(refused(ops.amend(ex.feature, { profiles: [1] }, meta(ops, "the right one alone")), "BadParams").context["pointer"]).toBe("/profiles/0");
     expect(ops.getState().revision).toBe(rev);
+  });
+
+  // Value: protects=the amend rows the pick guard of 41fe1a4 changed, per kind of extrude: {curves} picks sent back
+  // unchanged land after the sketch lost a profile (the step fails as before for the region that is gone) while a
+  // changed, longer list is refused; a default extrude of a plate with holes, sent back as the regions it recorded (as
+  // Edit Extrude does) after a hole was retracted, keeps the hole that is left; a default extrude moved to another sketch
+  // is decided again there, and {curves} picks moved to a sketch with fewer profiles are refused; fails_when=any of these
+  // amends is refused, lands with nothing checked where the picks changed, or builds the old regions; why_new=2026-10-25
+  // state-machine review (second pass: untested cells around 41fe1a4); seam=none; no_claim=the UI dialog's own fields.
+  it("amends each kind of extrude as Edit Extrude sends it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "left")));
+    const right = must(ops.sketch.rectangleTwoPoint({ p0: [30, 0], p1: [50, 10] }, meta(ops, "right")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const picks = [{ curves: ["l1", "l2", "l3", "l4"] }, { curves: ["l5", "l6", "l7", "l8"] }];
+    const ex = must(ops.solid.extrude({ distance: 5, profiles: picks }, meta(ops, "both, as {curves}")));
+    must(ops.retract(right.feature, meta(ops, "drop the right one")));
+    const a = must(ops.amend(ex.feature, { distance: 8, profiles: picks }, meta(ops, "thicker, picks as they were")));
+    expect([a.evaluation.status, ops.foldedSteps().find((x) => x.stepId === ex.feature)!.params["distance"]]).toEqual(["failed", 8]);
+    const rev = ops.getState().revision;
+    refused(ops.amend(ex.feature, { profiles: [...picks, { curves: ["l1", "l2"] }] }, meta(ops, "a changed list, too long")), "BadParams");
+    expect(ops.getState().revision).toBe(rev);
+
+    const holes = new PilotCadOps(kernel, solver);
+    sketchOn(holes);
+    must(holes.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [60, 40] }, meta(holes, "a plate")));
+    const hole = must(holes.sketch.circleCenter({ center: [15, 20], radius: 5 }, meta(holes, "a hole")));
+    must(holes.sketch.circleCenter({ center: [40, 20], radius: 5 }, meta(holes, "another hole")));
+    must(holes.sketch.finish({}, meta(holes, "done")));
+    const plate = must(holes.solid.extrude({ distance: 5, name: "P" }, meta(holes, "the plate")));
+    const regions = holes.foldedSteps().find((x) => x.stepId === plate.feature)!.picks!;
+    must(holes.retract(hole.feature, meta(holes, "one hole fewer")));
+    must(holes.amend(plate.feature, { distance: 6, extent: null, direction: null, profiles: regions }, meta(holes, "thicker, from Edit Extrude")));
+    expectClose(body(holes, "P").volume_mm3, (60 * 40 - 25 * Math.PI) * 6, 1e-6);
+
+    // Moved to another sketch: a default is decided again there; {curves} picks are read against it.
+    const moved = new PilotCadOps(kernel, solver);
+    sketchOn(moved);
+    must(moved.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(moved, "left")));
+    must(moved.sketch.rectangleTwoPoint({ p0: [30, 0], p1: [50, 10] }, meta(moved, "right")));
+    must(moved.sketch.finish({}, meta(moved, "done")));
+    const both = must(moved.solid.extrude({ distance: 5, name: "Both" }, meta(moved, "every profile")));
+    const curved = must(moved.solid.extrude({ distance: 5, profiles: picks, name: "Curved" }, meta(moved, "both, as {curves}")));
+    const square = sketchOn(moved);
+    must(moved.sketch.rectangleTwoPoint({ p0: [0, 50], p1: [10, 60] }, meta(moved, "a square")));
+    must(moved.sketch.finish({}, meta(moved, "done")));
+    must(moved.amend(both.feature, { sketch: square.feature }, meta(moved, "onto the square")));
+    expectClose(body(moved, "Both").volume_mm3, 10 * 10 * 5, 1e-6);
+    const at = moved.getState().revision;
+    expect(refused(moved.amend(curved.feature, { sketch: square.feature }, meta(moved, "two picks onto one profile")), "BadParams").what).toContain("at most 1 picks");
+    expect(moved.getState().revision).toBe(at);
   });
 
   // Value: protects=upstream #5172 (ported at 2741cd9a8b0b): an extrude without `profiles` treats a loop inside an outline
@@ -603,10 +662,11 @@ describe("constraints and dimensions", () => {
   // line's end, so its own `<curve>.start` is never minted) holds the points its curves have now and lands, and a
   // refused constraint the sketch cannot meet stops once the hold-alone try fails and one plain solve shows the
   // conflict, while a resizing constraint (Equal, circle Coincident: their kept-size try fails by design) costs no
-  // plain solve; fails_when=the stale id reaches the solver (the step fails as "the solver aborted: no sketch point
-  // l2.start" and is never memoised), the refusal runs every hold try (five here), or every resizing constraint pays a
-  // fourth solve; why_new=/ship review (Red Team, performance; the resizing counts from the 2026-10-25 performance
-  // review);
+  // plain solve, and a mover with no size tries each distinct hold once; fails_when=the stale id reaches the solver (the
+  // step fails as "the solver aborted: no sketch point l2.start" and is never memoised), the refusal runs every hold try
+  // (five here), every resizing constraint pays a fourth solve, or a point mover solves the same hold twice;
+  // why_new=/ship review (Red Team, performance; the resizing counts and the repeated tries from the 2026-10-25
+  // performance reviews);
   // seam=a counting wrapper around the solver; no_claim=a refusal the solver meets by collapsing a line (every try
   // still runs, as upstream's: holds are what avoid collapse).
   it("holds the points a re-pointed curve has now, and refuses a conflict after one plain solve", () => {
@@ -640,6 +700,10 @@ describe("constraints and dimensions", () => {
     solves = 0;
     must(o.sketch.constraintCoincident({ a: "c1", b: "c2" }, meta(o, "the second on the first")));
     expect(solves).toBe(3);
+    // A mover with no size (a point, an arc) makes each kept-size try the plain one: each distinct try runs once.
+    expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: [], lines: [] } })).toEqual([{ points: ["a"], radii: [], keep: [], sized: false }]);
+    expect(holdTries({ points: ["a", "c"], radii: [], mover: { points: ["c", "d"], radii: [], lines: [] } }).map((t) => t.points)).toEqual([["a", "c"], ["a"]]);
+    expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: ["k"], lines: [] } }).map((t) => [t.radii, t.sized])).toEqual([[["k"], true], [[], false]]);
   });
 
   // Value: protects=Horizontal/Vertical on two points aligns them along the axis they are nearer (the second moves),
@@ -685,10 +749,10 @@ describe("constraints and dimensions", () => {
   });
 
   // Value: protects=upstream scaled_for_first_dimension's range guards (in_range, radius_in_range): a first dimension
-  // whose scale would carry a point past the modelling range, or a circle's radius to 1e8 mm or more, applies unscaled
-  // and distorts what it measures, as a later dimension does; fails_when=the sketch scales out of range and the step
-  // lands ok, failing only an extrude after it ("must lie within ±10000000 mm"), or the model holds a radius its own
-  // builders refuse; why_new=2026-10-25 Red Team (reproduced by the ship QA); seam=none.
+  // whose scale would carry a point or a circle's radius past the modelling range (1e6 mm) applies unscaled and
+  // distorts what it measures, as a later dimension does; fails_when=the sketch scales out of range and the step lands
+  // ok, failing only an extrude after it ("must lie within ±10000000 mm"); why_new=2026-10-25 Red Team (reproduced by
+  // the ship QA; the radius bound: second review pass, a 2e7 mm radius passed a 1e8 bound); seam=none.
   it("does not scale a first dimension out of the modelling range", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
@@ -698,13 +762,13 @@ describe("constraints and dimensions", () => {
     expect(far).toBeLessThanOrEqual(MODEL_RANGE_MM * (1 + 1e-9)); // scaled ×1e6, the top would sit at 4e8 mm
     const [a, b] = [pos(ops, "l1.start"), pos(ops, "l1.end")];
     expectClose(Math.hypot(b[0] - a[0], b[1] - a[1]), 1e6, 1e-6);
-    // Only the radius would leave its range (2e8 mm): the points stay within 1e6 mm either way.
+    // Only the radius would leave its range (2e7 mm): the points stay within 1e6 mm either way.
     const disc = new PilotCadOps(kernel, solver);
     sketchOn(disc);
     must(disc.sketch.line({ points: [[0, 0], [1, 0]] }, meta(disc, "a stub")));
-    must(disc.sketch.circleCenter({ center: [1, 0], radius: 200 }, meta(disc, "a disc on its end")));
+    must(disc.sketch.circleCenter({ center: [1, 0], radius: 20 }, meta(disc, "a disc on its end")));
     must(disc.sketch.dimension({ entities: ["l1"], value: 1e6, scale_sketch: true }, meta(disc, "a kilometre long")));
-    expectClose((view(disc).curves.find((c) => c.id === "c1") as { r: number }).r, 200, 1e-9);
+    expectClose((view(disc).curves.find((c) => c.id === "c1") as { r: number }).r, 20, 1e-9);
     expectClose(pos(disc, "l1.end"), [1e6, 0], 1e-6);
   });
 
@@ -1728,7 +1792,7 @@ describe("editing", () => {
 
   // Value: protects=upstream #3838 (ported at 2741cd9a8b0b): sketch.cancel takes the open sketch away as one entry that
   // Undo brings back open with what was drawn, also after amends and retracts of the sketch's own steps, what was drawn
-  // going with it (no failed step, no warning), and is refused (Disabled, naming edit.undo, nothing appended) with no
+  // going with it (no failed step, no warning; an amend of it refused naming that sketch and Undo), and is refused (Disabled, naming edit.undo, nothing appended) with no
   // sketch open, once the sketch was finished before, or when something outside it changed since it was created;
   // fails_when=cancel leaves the sketch or its geometry behind, leaves its steps failed to warn on every later answer,
   // takes more than one Undo to bring back, reverts a sketch that was reopened by undoing its finish, drops an amend made
@@ -1745,9 +1809,12 @@ describe("editing", () => {
     const c = must(ops.sketch.cancel({}, meta(ops, "never mind")));
     expect([c.feature, ops.getState().revision, ops.getState().activeSketch]).toEqual([sk.feature, rev + 1, null]);
     expect(ops.sketches()).toEqual([]);
-    // What was drawn goes with the sketch: no failed step left behind to warn on this and every later answer.
+    // What was drawn goes with the sketch: no failed step left behind to warn on this and every later answer. An amend of
+    // it is refused by naming the sketch it went with, and Undo.
     const outlineStatus = () => ops.getState().steps.find((x) => x.stepId === outline.feature)!.status;
     expect([outlineStatus(), c.warnings]).toEqual(["retracted", []]);
+    const gone = refused(ops.amend(outline.feature, { p1: [30, 10] }, meta(ops, "a bigger outline")), "BadParams");
+    expect([gone.what.includes(`went with sketch ${sk.feature}`), gone.what.includes("edit.undo")]).toEqual([true, true]);
     must(ops.undo(meta(ops, "back to it")));
     expect(outlineStatus()).toBe("ok");
     expect(ops.getState().activeSketch).toBe(sk.feature);

@@ -163,7 +163,8 @@ export const useStore = create<AppState>()((set, get) => {
   const adopt = (snap: Snapshot): void => {
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
-    const steps = new Set(snap.state.steps.map((s) => s.stepId));
+    // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
+    const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
     const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
     const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
     set((s) => ({

@@ -14,6 +14,8 @@ const MESH_TOLERANCE = 0.01;
 export class CadRuntime {
   readonly ops: PilotCadOps;
   private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
+  /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
+  private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[] }>();
   /** Mesh ids the client holds: those of the last committed snapshot (the client drops the rest). */
   private held = new Set<string>();
   private nextMesh = 0;
@@ -122,10 +124,23 @@ export class CadRuntime {
       if (!this.held.has(id)) meshes[id] = mesh;
       // The extrude that made this body: its roles are what a fillet references, on whichever body is current.
       const extrude = steps.find((s) => s.command === "solid.extrude" && s.bodyName === b.name && s.topology);
-      return { name: b.name, step: b.step, meshId: id, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrude?.stepId, extrude?.topology) };
+      const { faces, edges } = this.refsOf(b, mesh, extrude?.stepId, extrude?.topology);
+      return { name: b.name, step: b.step, meshId: id, faces, edges };
     });
     if (commit) this.held = ids;
     return { bodies, meshes };
+  }
+
+  /** A body's pick references, kept with its Body: a Body is rebuilt whenever its step or anything it builds on changes,
+   *  so the same Body under the same name, step and extrude has the same references (matching a filleted body's edges
+   *  to its extrude's costs tens of ms on every snapshot and preview otherwise). */
+  private refsOf(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined): { faces: PickRef[]; edges: PickRef[] } {
+    const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
+    const hit = this.refs.get(b.body);
+    if (hit?.key === key) return hit;
+    const refs = { key, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrudeStep, topology) };
+    this.refs.set(b.body, refs);
+    return refs;
   }
 
   private meshOf(body: Body): { id: string; mesh: BodyMesh } {

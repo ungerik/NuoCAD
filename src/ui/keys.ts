@@ -70,8 +70,9 @@ function startHold(key: string, shift: boolean, now: number): void {
 
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
-  // Ctrl+S, N and O are not ported: say so rather than let the browser save or open a page, also from a text field or
-  // a box that keeps its keys to itself (a value box, the S box): this listener runs in the capture phase, first.
+  // Ctrl+S, N and O are not ported: say so, also from a text field or a box that keeps its keys to itself (a value box,
+  // the S box): this listener runs in the capture phase, first. preventDefault keeps the browser from saving the page
+  // (S) or opening a file (O); a new window (N) is the browser's to open, the notice still says why nothing else happens.
   const fileKey = (e: KeyboardEvent) => {
     const notYet = { s: "Save", n: "New Design", o: "Open" }[(e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
     if (notYet) e.preventDefault(), void (e.repeat || useStore.getState().say(`${notYet} is not ported to NuoCAD yet`, true));

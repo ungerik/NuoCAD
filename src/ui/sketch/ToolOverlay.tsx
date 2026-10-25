@@ -1,7 +1,8 @@
 // What a sketch tool draws, ported from ui-egui tools.rs preview (812-906) and sketch_dims.rs show (425-493): the shape
 // being drawn as a 1.5 px `rubber_band` curve in the scene, the dashed inference guide, and over the canvas the cursor
 // ring (r 3, r 6 when snapped), the coordinate label at +(10,10), the snap glyph at +(12,-24), the "H"/"V" hint of an
-// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text.
+// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
+// the text follows the pointer, over it once a click pins it (dim_view.rs edit_box).
 
 import { useEffect, useMemo, useRef } from "react";
 import { useThree } from "@react-three/fiber";
@@ -176,7 +177,14 @@ export function ToolOverlay() {
     <>
       {(offered || mids.length > 0) && (
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-          {offered && <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />}
+          {/* tools.rs preview: Horizontal/Vertical's Shift midpoint gets the 8 px accent ring; the Dimension tool's "Mid"
+          snap is an ordinary snapped hover (the r 6 rubber-band ring). */}
+          {offered &&
+            (cmd === "sketch.dimension" ? (
+              <circle cx={offered.x} cy={offered.y} r={6} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
+            ) : (
+              <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />
+            ))}
           {mids.map((m, i) => (
             <circle key={i} cx={m.x} cy={m.y} r={6} fill="none" stroke="var(--accent)" strokeWidth={2} />
           ))}
@@ -211,7 +219,7 @@ export function ToolOverlay() {
           focused={st.focus === 0}
           title="Dimension"
           at={dim.at ? at(dim.at) : st.cursorPx}
-          beside
+          beside={!dim.pinned}
           onText={setDimensionText}
           onFocus={() => useTool.setState({ focus: 0 })}
           onTab={() => {}}

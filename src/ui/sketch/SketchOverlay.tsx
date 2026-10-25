@@ -109,6 +109,14 @@ export async function applyDimensionEdit(): Promise<void> {
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
 }
 
+/** The open sketch's status line (viewport.rs Sketch status): its freedom once it has geometry, standalone points
+ *  included (NuoCAD says "no geometry yet" before that, where upstream counts the empty sketch's 0). */
+export function dofLine(name: string, sk: Pick<SketchView, "curves" | "points" | "report">): string {
+  if (!sk.curves.length && sk.points.every((p) => p.id === "origin")) return `${name} — no geometry yet`;
+  const r = sk.report;
+  return `${name} — ${r.status !== "ok" ? "constraints conflict" : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
+}
+
 /** The hovered glyph's label at the pointer, else at the glyph: its own component, so moving over an annotation
  *  re-renders the label and not the overlay. */
 function GlyphTip({ glyph, label }: { glyph: { x: number; y: number }; label: string }) {
@@ -154,7 +162,6 @@ export function SketchOverlay() {
   const conflicting = new Set(sk.report.conflicting);
   const redundant = new Set(sk.report.redundant);
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
-  const dof = sk.report.status !== "ok" ? "constraints conflict" : sk.report.dof === 0 ? "fully constrained" : `${sk.report.dof} degree${sk.report.dof === 1 ? "" : "s"} of freedom`;
   const editing = dims.find((d) => d.id === edit.id);
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
   // selected one) lights the entities its constraints tie and the hovered one shows its label.
@@ -256,7 +263,7 @@ export function SketchOverlay() {
       )}
       {hoverGlyph && <GlyphTip glyph={hoverGlyph} label={glyphLabel(hoverGlyph, redundant)} />}
       <div className={`dof ${sk.report.status !== "ok" ? "error" : sk.report.dof === 0 && sk.curves.length ? "done" : ""}`}>
-        {name} — {sk.curves.length ? dof : "no geometry yet"}
+        {dofLine(name, sk)}
       </div>
       {editing && (
         <input

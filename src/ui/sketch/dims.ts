@@ -138,12 +138,19 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
   return [];
 }
 
+/** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
+export const VALUE_BOX = { width: 76, height: 24 } as const;
+
 /** A value box's top-left corner (screen pixels) for the place `at` it stands for: centred on it, or `beside` it at
- *  +(18, 10), clear of the pointer, so a click still reaches the sketch (the Dimension tool's type-first box, whose text
- *  follows the pointer: dim_view.rs edit_box); kept inside the drawing area (sketch_dims.rs in_view). */
+ *  +(18, 10), clear of the pointer so a click still reaches the sketch (the Dimension tool's type-first box while its
+ *  text follows the pointer: dim_view.rs edit_box), on the pointer's other side where it would leave the drawing area;
+ *  kept inside the drawing area (sketch_dims.rs in_view). */
 export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: { width: number; height: number }): { left: number; top: number } {
-  const [x, y] = beside ? [at.x + 18, at.y + 10] : [at.x - 34, at.y - 11];
-  return { left: Math.max(0, Math.min(area.width - 76, x)), top: Math.max(0, Math.min(area.height - 24, y)) };
+  const { width: w, height: h } = VALUE_BOX;
+  let [x, y] = beside ? [at.x + 18, at.y + 10] : [at.x - w / 2, at.y - h / 2];
+  if (beside && x + w > area.width) x = at.x - 18 - w;
+  if (beside && y + h > area.height) y = at.y - 10 - h;
+  return { left: Math.max(0, Math.min(area.width - w, x)), top: Math.max(0, Math.min(area.height - h, y)) };
 }
 
 /** A box's live text for a value (mm, or radians for an angle). */

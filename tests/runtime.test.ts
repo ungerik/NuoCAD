@@ -136,6 +136,69 @@ describe("CadRuntime", () => {
     expect(Object.keys(next.snapshot.meshes)).toContain(next.snapshot.bodies[0]!.meshId);
   });
 
+  // Value: protects=each guard of the held set on its own: a snapshot that throws before its views leaves the held set as
+  // it was, and an answer that fails after the views committed it forgets it, so in both cases the next snapshot sends
+  // the body's mesh; a snapshot request (a fresh client) sends every mesh; fails_when=views() commits before the rest of
+  // the snapshot is built, handle()'s catch keeps the held set, or a snapshot request keeps it (each alone; the case
+  // above only caught both together); why_new=2026-10-25 testing review (second pass); seam=instance methods replaced;
+  // no_claim=the worker's postMessage.
+  it("guards the held set at each step on its own", () => {
+    const outline = (rt: CadRuntime) => {
+      mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
+      mutate(rt, { op: "sketch.finish", params: {} }, "done");
+    };
+    const before = new CadRuntime(kernel, solver);
+    outline(before);
+    const sketches = before.ops.sketches.bind(before.ops);
+    let boom = true;
+    before.ops.sketches = () => {
+      if (boom) {
+        boom = false;
+        throw new Error("tracer defect");
+      }
+      return sketches();
+    };
+    expect(before.ops.solid.extrude({ distance: 10 }, { intent: "thickness", expected_revision: before.ops.getState().revision, operationId: "x1" }).ok).toBe(true);
+    expect(() => before.snapshot()).toThrow("tracer defect");
+    const next = before.snapshot();
+    expect(Object.keys(next.meshes)).toContain(next.bodies[0]!.meshId);
+    const after = new CadRuntime(kernel, solver);
+    outline(after);
+    const snapshot = after.snapshot.bind(after);
+    let late = true;
+    after.snapshot = () => {
+      const s = snapshot();
+      if (late) {
+        late = false;
+        throw new Error("after the views");
+      }
+      return s;
+    };
+    expect(after.handle({ kind: "mutate", mutation: { call: { op: "solid.extrude", params: { distance: 10 } }, intent: "thickness", expectedRevision: after.ops.getState().revision } }).kind).toBe("failed");
+    const again = mutate(after, { op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
+    expect(Object.keys(again.snapshot.meshes)).toContain(again.snapshot.bodies[0]!.meshId);
+    const fresh = after.handle({ kind: "snapshot" });
+    if (fresh.kind !== "snapshot") throw new Error(fresh.kind);
+    expect(Object.keys(fresh.snapshot.meshes)).toEqual(fresh.snapshot.bodies.map((b) => b.meshId));
+  });
+
+  // Value: protects=an unchanged body keeps its pick references across snapshots instead of matching its mesh edges to
+  // the extrude's again (tens of ms per snapshot on a filleted body with many edges), and a renamed body gets them anew;
+  // fails_when=views() rebuilds them for every snapshot and preview, or a rename keeps the old body name in the labels;
+  // why_new=2026-10-25 performance review (29 ms of a 47 ms click on a filleted 100-hole plate); seam=the protocol;
+  // no_claim=the matching itself (the pick tests).
+  it("reuses an unchanged body's pick references across snapshots", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const s = plate(rt);
+    const fillet = mutate(rt, { op: "solid.fillet", params: { edges: [{ step: s.bodies[0]!.step, role: CORNER }], radius: 2 } }, "round a corner");
+    if (!fillet.ok) throw new Error(fillet.error.what);
+    const a = rt.snapshot().bodies[0]!, b = rt.snapshot().bodies[0]!;
+    expect([b.edges === a.edges, b.faces === a.faces]).toEqual([true, true]);
+    const renamed = mutate(rt, { op: "amend", stepId: s.bodies[0]!.step, params: { name: "Plate" } }, "a name");
+    expect(renamed.snapshot.bodies[0]!.faces[0]!.label).toMatch(/^Plate · /);
+  });
+
   // Value: protects=what the open sketch determines (one solve per point) is computed for committed snapshots only,
   // and not past DETERMINED_PROBES probes, so a big sketch or a tool's dry run never stalls the worker; fails_when=a
   // 600-point sketch probes every point on each snapshot (the worker ran out of memory) or every preview pays for it;

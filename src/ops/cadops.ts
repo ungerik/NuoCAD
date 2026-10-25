@@ -751,7 +751,12 @@ export class PilotCadOps implements CadOps {
   private liveStep(id: string, stepId: string): Result<StepResult> {
     const step = this.state.steps.find((s) => s.stepId === stepId);
     if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));
-    if (step.status === "retracted") return fail(badParams(id, "/stepId", "a step that is not retracted", stepId));
+    if (step.status === "retracted") {
+      // A sketch's own step leaves with its retracted sketch.create (Delete, Cancel Sketch) without a retract of its own.
+      const sketch = this.folded.retracted.has(stepId) ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params["sketch"];
+      const expected = sketch === undefined ? "a step that is not retracted" : `a step whose sketch is on the path (it went with sketch ${String(sketch)}, retracted; edit.undo brings both back)`;
+      return fail(badParams(id, "/stepId", expected, stepId));
+    }
     return ok(step);
   }
 
@@ -1084,10 +1089,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   }
 }
 
-/** A profile pick that is neither an index (0, 1, …) nor {curves: [ids]} (upstream #5023 reads picks with the params). */
+/** A profile pick that is neither an index (0, 1, …) nor exactly {curves: [ids]} (upstream #5023 reads picks with the
+ *  params; another key would be stored in the log as sent). */
 function pickShapeError(id: string, profiles: unknown): ErrorBase | null {
   if (!Array.isArray(profiles)) return null;
-  const i = profiles.findIndex((x) => !((Number.isInteger(x) && (x as number) >= 0) || (isCurvesPick(x) && (x as { curves: unknown[] }).curves.length > 0)));
+  const curvesOnly = (x: unknown) => isCurvesPick(x) && Object.keys(x as object).length === 1 && (x as { curves: unknown[] }).curves.length > 0;
+  const i = profiles.findIndex((x) => !((Number.isInteger(x) && (x as number) >= 0) || curvesOnly(x)));
   return i < 0 ? null : badParams(id, `/profiles/${i}`, "a profile index (0, 1, …) or {curves: [curve ids]}", profiles[i]);
 }
 
@@ -1121,6 +1128,11 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
       return null;
     }
     if (typeof v === "object") {
+      // Keys are bounded like ids and lists: an object is stored in the log and hashed on every replay as sent.
+      const keys = Object.keys(v);
+      if (keys.length > MAX_LIST) return badParams(id, path, `at most ${MAX_LIST} keys`, `${keys.length} keys`);
+      const long = keys.find((k) => k.length > MAX_ID_CHARS);
+      if (long !== undefined) return badParams(id, `${path}/${brief(long)}`, `a key of at most ${MAX_ID_CHARS} characters`, `${long.length} characters`);
       for (const [k, x] of Object.entries(v)) {
         const bad = walk(x, `${path}/${brief(k)}`, depth + 1);
         if (bad) return bad;

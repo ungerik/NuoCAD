@@ -31,6 +31,8 @@ const MEMO_LIMIT = 200;
 export const DETERMINED_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
+/** A step's error text is cut to this many characters (describe). */
+const ERROR_CHARS = 400;
 
 export interface Conflict {
   readonly conflictKey: string;
@@ -102,7 +104,8 @@ interface Ctx {
   sketches: Map<string, SketchState>;
   bodyOfStep: Map<string, { body: Body; name: string; topology: Topology; hash: string }>;
   stepHash: Map<string, string>;
-  /** Steps on the effective path and not retracted (by an entry, or by a resolution as replay goes). */
+  /** Steps on the effective path and not retracted (by an entry, by a resolution as replay goes, or with their sketch: a
+   *  sketch's own steps leave with its retracted sketch.create, noSketch). */
   onPath: Set<string>;
   openSketch: SketchState | null;
   bodies: Map<string, { body: Body; step: string }>;
@@ -516,8 +519,7 @@ export class Replayer {
           // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
           // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
           // up to nine solves).
-          const sized = t.keep.length > 0 || t.radii.length > hold.radii.length;
-          if (!sized) plain ??= solve(structuredClone(model));
+          if (!t.sized) plain ??= solve(structuredClone(model));
           if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
           continue;
         }
@@ -791,9 +793,11 @@ function serialiseSketch(m: SketchModel): unknown {
   return { points: m.points, curves: m.curves, constraints: m.constraints };
 }
 
+/** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
+ *  so a large input it names (a long {curves} pick) is never sent back in full. */
 function describe(e: unknown): string {
-  if (e instanceof KernelFailure) return `${e.operation}: ${e.detail} (${e.inputSummary})`;
-  return e instanceof Error ? e.message : String(e);
+  const text = e instanceof KernelFailure ? `${e.operation}: ${e.detail} (${e.inputSummary})` : e instanceof Error ? e.message : String(e);
+  return text.length > ERROR_CHARS ? `${text.slice(0, ERROR_CHARS)}… (${text.length} characters)` : text;
 }
 
 /** Canonical JSON: object keys sorted at every level; numbers rounded to 1e-9 when `round` (memo keys), exact otherwise. */

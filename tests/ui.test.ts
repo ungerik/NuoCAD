@@ -19,11 +19,11 @@ import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
-import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
+import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
-import { applyDimensionEdit, dimensionAmend, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { mergeMeshes, picksEdge, previewKey, useStore, type Dialog } from "../src/ui/store.js";
@@ -105,10 +105,11 @@ describe("sketch tool logic", () => {
 
   // Value: protects=sketch_dims.rs: the boxes per tool and stage, typed values deciding the next point, the 2.5° axis
   // snap of a line's free end, where the live boxes sit (the Dimension tool's beside its text at +(18, 10), clear of the
-  // pointer: dim_view.rs edit_box), and what typed values become (roles, mm and degrees); fails_when=a box, a rule or a
-  // role name drifts from upstream, or the Dimension box sits under the pointer again (it takes the click meant for the
-  // second pick or the text's place); why_new=value boxes generalised from the rectangle (the Dimension box: 2026-10-25
-  // design review); seam=none; no_claim=expressions (not ported), the input's own rendering.
+  // pointer, flipped near the edges: dim_view.rs edit_box), and what typed values become (roles, mm and degrees);
+  // fails_when=a box, a rule or a role name drifts from upstream, or the Dimension box sits under the pointer again,
+  // also in the drawing area's corner (it takes the click meant for the second pick or the text's place); why_new=value
+  // boxes generalised from the rectangle (the Dimension box: 2026-10-25 design reviews and Codex); seam=none;
+  // no_claim=expressions (not ported), the input's own rendering (its size comes from styles.css).
   it("follows sketch_dims.rs for value boxes", () => {
     expect(boxesFor("sketch.line", 1).map((b) => b.label)).toEqual(["Length", "Angle"]);
     expect(boxesFor("sketch.arc.center_point", 2).map((b) => b.label)).toEqual(["Sweep"]);
@@ -129,14 +130,16 @@ describe("sketch tool logic", () => {
     expect(dimensionsOf([locked("Diameter", "length", "12 mm"), { label: "Angle", kind: "angle", text: "5 deg", locked: false }])).toEqual({ diameter: 12 });
     expect(validateBoxes([locked("Width", "length", "-2")])).toContain("positive");
     expect(validateBoxes([locked("Sweep", "angle", "360")])).toContain("Sweep");
-    // A box is centred on what it measures; the Dimension tool's sits beside the pointer, so the pointer stays on the
-    // canvas (the box is 76 × 24 px); both stay inside the drawing area.
-    const area = { width: 800, height: 600 }, pointer = { x: 400, y: 300 };
-    expect(valueBoxAt(pointer, false, area)).toEqual({ left: 366, top: 289 });
-    const { left, top } = valueBoxAt(pointer, true, area);
-    expect([left, top]).toEqual([418, 310]);
-    expect(pointer.x >= left && pointer.x <= left + 76 && pointer.y >= top && pointer.y <= top + 24).toBe(false);
-    expect(valueBoxAt({ x: 790, y: 595 }, true, area)).toEqual({ left: 724, top: 576 });
+    // A box (upstream's 76 × 24 px) is centred on what it measures; the Dimension tool's sits beside the pointer, on its
+    // other side near the drawing area's edges, so the pointer stays on the canvas; both stay inside the area.
+    const area = { width: 800, height: 600 };
+    const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + VALUE_BOX.width && p.y >= b.top && p.y <= b.top + VALUE_BOX.height;
+    expect(VALUE_BOX).toEqual({ width: 76, height: 24 });
+    expect(valueBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 362, top: 288 });
+    for (const [p, box] of [[{ x: 400, y: 300 }, { left: 418, top: 310 }], [{ x: 790, y: 595 }, { left: 696, top: 561 }], [{ x: 5, y: 3 }, { left: 23, top: 13 }]] as const) {
+      expect(valueBoxAt(p, true, area)).toEqual(box);
+      expect(covers(p, valueBoxAt(p, true, area))).toBe(false);
+    }
   });
 
   const sketch: SketchView = {
@@ -155,6 +158,19 @@ describe("sketch tool logic", () => {
     profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], area: 96 }],
   };
   const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
+
+  // Value: protects=viewport.rs Sketch status: the open sketch's line counts its freedom as soon as it has geometry,
+  // standalone points included, and says "no geometry yet" only while nothing but the origin is in it; fails_when=a
+  // sketch of placed points reads "no geometry yet" while it has degrees of freedom; why_new=2026-10-25 design review;
+  // seam=none; no_claim=the line's colour.
+  it("counts standalone points in the sketch status line", () => {
+    const report = { status: "ok" as const, dof: 0, redundant: [], conflicting: [], solver: "planegcs" };
+    const origin = { id: "origin", pos: [0, 0] as const, fixed: true };
+    expect(dofLine("Sketch1", { curves: [], points: [origin], report })).toBe("Sketch1 — no geometry yet");
+    expect(dofLine("Sketch1", { curves: [], points: [origin, { id: "p1", pos: [5, 5], fixed: false }], report: { ...report, dof: 2 } })).toBe("Sketch1 — 2 degrees of freedom");
+    expect(dofLine("Sketch2", sketch)).toBe("Sketch2 — 2 degrees of freedom");
+    expect(dofLine("Sketch2", { ...sketch, report: { ...sketch.report, status: "failed" } })).toBe("Sketch2 — constraints conflict");
+  });
 
   // Value: protects=viewport.rs pick for sketch entities (points before curves, 8 + 2 px and 6 + 2 px), the profile
   // under a sketch point (a hole is not its profile), and a three-point arc's sense; fails_when=the order or the
@@ -1039,13 +1055,72 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/^Cancel Sketch: .*finished before/) });
   });
 
+  // Value: protects=a worker that fails to start (OCCT or planegcs WASM did not load) says why: startError names the
+  // reason, the app is not ready, and nothing is requested; fails_when=the client ignores a failed hello (the app waits
+  // forever on "Starting the CAD runtime…"); why_new=2026-10-25 testing review; seam=a stand-in transport;
+  // no_claim=the worker's own load error event.
+  it("shows why the CAD runtime did not start", async () => {
+    const sent: unknown[] = [];
+    const t: Transport = { postMessage: (m) => void sent.push(m), onmessage: null };
+    useStore.setState({ ready: false, startError: null });
+    const connecting = useStore.getState().connect(t);
+    t.onmessage!({ data: { kind: "failed", error: "OpenCascade wasm did not load" } });
+    await connecting;
+    expect(useStore.getState()).toMatchObject({ ready: false, startError: expect.stringContaining("did not start: OpenCascade wasm did not load") });
+    expect(sent).toEqual([]);
+    useStore.setState({ startError: null });
+  });
+
+  // Value: protects=a feature that is deleted leaves the selection, so Enter cannot open Edit Extrude on it and a second
+  // Delete is not refused in red; fails_when=adopt() keeps a selection of a retracted step; why_new=2026-10-25 testing
+  // review (the pruning had no test); seam=an in-process runtime; no_claim=selections of bodies (pruned by name).
+  it("drops a deleted feature from the selection", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 5, name: "X" } }, "a plate");
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    expect(useStore.getState().selection).toHaveLength(1);
+    await mutated({ op: "retract", stepId: e.feature }, "delete it");
+    expect(useStore.getState().selection).toEqual([]);
+  });
+
+  // Value: protects=lib.rs edit_feature: editing a feature while a sketch is open finishes the sketch first
+  // (finish_sketch_for_edit), so the amend is not made inside it and Cancel Sketch keeps its way back, and the open
+  // sketch's own item does nothing (edit_sketch); Edit Extrude of a default extrude of two outlines lands a new distance
+  // from its dialog; fails_when=the dialog opens with the sketch still open, or the open sketch's item reports "editing a
+  // finished sketch is not ported" in red, or the dialog's amend is refused; why_new=2026-10-25 Red Team and
+  // state-machine review; seam=an in-process runtime and the dialog's call builder; no_claim=the dialog's rendering.
+  it("finishes the open sketch before Edit Feature and leaves its own item alone", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "one");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [30, 0], p1: [50, 10] } }, "another");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 5 } }, "every profile");
+    const open = await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "a second sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    const errors = () => useStore.getState().messages.filter((m) => m.error).length;
+    const before = errors();
+    await editFeature(open.feature);
+    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().dialog, errors()]).toEqual([open.feature, null, before]);
+    await editFeature(e.feature);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect([d.kind, d.editing]).toEqual(["extrude", e.feature]);
+    await mutated(extrudeCall({ ...d, distance: "8 mm" }) as OpCall, "thicker, from the dialog");
+    expect(useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3).toBeCloseTo(2 * 200 * 8, 6);
+    useStore.getState().openDialog(null);
+  });
+
   // Value: protects=viewport picking (viewport.rs pick): an edge within 6 px is picked before the face around it, an
   // edge behind the nearest face is never picked through it, a face in front of an origin plane wins unless Create
   // Sketch shows the planes through bodies, and hidden bodies and a dialog's accepted kinds filter the pick;
   // fails_when=the depth check goes (a click on the top face selects the hidden back edge for a fillet), planes win
-  // through bodies outside Create Sketch, or hidden bodies or the accepted kinds are ignored; why_new=pick.ts has no
-  // test; seam=an in-process transport for the body's mesh; no_claim=pick tolerances at other zooms and how planes
-  // are drawn.
+  // through bodies outside Create Sketch, or hidden bodies (their faces or their edges) or the accepted kinds are
+  // ignored; why_new=pick.ts has no test (the hidden edge row: 2026-10-25 testing review); seam=an in-process transport
+  // for the body's mesh; no_claim=pick tolerances at other zooms and how planes are drawn.
   it("picks visible edges first, never through a face, and planes through bodies only in Create Sketch", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -1066,6 +1141,7 @@ describe("app state and sketch tools", () => {
     expect(pickAt(under.x, under.y, input)?.sel).toMatchObject({ kind: "face", body: body.name });
     expect(pickAt(under.x, under.y, { ...input, planesXray: true })?.sel).toEqual({ kind: "plane", name: "XY" });
     expect(pickAt(under.x, under.y, { ...input, hidden: new Set([body.name]) })?.sel).toEqual({ kind: "plane", name: "XY" });
+    expect(pickAt(front.x, front.y, { ...input, planeSize: 0, hidden: new Set([body.name]) })).toBeNull(); // nor a hidden body's edge
     // Upstream's 6 px: 5 px off the edge still picks it, 8 px off picks the face beside it.
     expect(pickAt(front.x - 5, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("edge");
     expect(pickAt(front.x - 8, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("face");
@@ -1701,12 +1777,14 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=a second quick Esc pair while the first waits for a queued edit finds the sketch already being finished:
-  // it lands nothing and shows no error, and a sketch whose entities were drawn and deleted again is finished, not taken
-  // away (its steps would fail without it); fails_when=both pairs send sketch.finish (the second refused in red), or the
-  // draw-then-delete sketch's create is retracted and its line and delete steps fail for good; why_new=/ship re-run state
-  // machines and Red Team (reproduced), D3 items 6 and 7; seam=the keydown listener with stand-in events and an
-  // in-process runtime that answers after a tick; no_claim=the camera's return.
-  it("finishes a sketch once on two quick Esc pairs, and keeps one whose entities were deleted", async () => {
+  // it lands nothing and shows no error, and a sketch whose entities were drawn and deleted again is blank, so it is
+  // taken away as upstream's is_blank does, its line and delete steps going with it (retracted, no error);
+  // fails_when=both pairs send sketch.finish (the second refused in red), or the draw-then-delete sketch is finished
+  // and an empty sketch stays in the timeline; why_new=/ship re-run state machines and Red Team (reproduced), D3 items 6
+  // and 7 (the blank row followed upstream once a retracted sketch took its steps along: 2026-10-25 second review pass);
+  // seam=the keydown listener with stand-in events and an in-process runtime that answers after a tick; no_claim=the
+  // camera's return.
+  it("finishes a sketch once on two quick Esc pairs, and takes away one whose entities were deleted", async () => {
     await connected();
     const key = await standInKeys();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
@@ -1726,8 +1804,10 @@ describe("app state and sketch tools", () => {
     await settled();
     expect(sketching()).toBe(false);
     const snap = useStore.getState().snapshot!;
-    expect(snap.steps.filter((x) => x.command === "sketch.create").every((x) => !x.retracted)).toBe(true);
-    expect(snap.state.steps.every((x) => x.status === "ok")).toBe(true);
+    const second = snap.steps.filter((x) => x.command === "sketch.create").at(-1)!.stepId;
+    expect(snap.steps.find((x) => x.stepId === second)!.retracted).toBe(true);
+    expect(snap.state.steps.filter((x) => x.command === "sketch.line" || x.command === "sketch.delete").slice(-2).map((x) => x.status)).toEqual(["retracted", "retracted"]);
+    expect([snap.sketches.length, errors()]).toEqual([1, before]);
   });
 
   // Value: protects=a dialog commits only what its preview answered, on the design it answered for: while a changed
@@ -1858,8 +1938,9 @@ describe("app state and sketch tools", () => {
 
   // Value: protects=upstream #2087's tool part (ported at e94900933daf): in Horizontal/Vertical, Shift offers a line's
   // midpoint (hovered, then picked within 12 px) and the alignment is sent as {midpoint}, placing a midpoint point that
-  // lines up with the other pick; fails_when=Shift picks the line itself or the line's end; why_new=solidcraft sync to
-  // e94900933daf; seam=an in-process runtime; no_claim=the ring and label's drawing.
+  // lines up with the other pick, and the picked midpoint is not offered again; fails_when=Shift picks the line itself or
+  // the line's end, or the picked midpoint keeps its offered ring; why_new=solidcraft sync to e94900933daf (the offer
+  // row: 2026-10-25 testing review); seam=an in-process runtime; no_claim=the ring and label's drawing.
   it("aligns a Shift-picked line midpoint", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -1871,6 +1952,9 @@ describe("app state and sketch tools", () => {
     expect(useTool.getState().hoverMid).toMatchObject({ line: "l1", at: [10, 2] });
     await toolClick(mid.x, mid.y, false, { shift: true });
     expect(useTool.getState().picks).toEqual(["mid:l1"]);
+    // Still over it with Shift, the picked midpoint is not offered again (only its picked ring shows).
+    toolMove(mid.x, mid.y, { ctrl: false, alt: false, shift: true });
+    expect([useTool.getState().hoverMid?.line, offeredMidpoint(useTool.getState())]).toEqual(["l1", null]);
     const c = screenOf("c1.center");
     await toolClick(c.x, c.y, false);
     expect(useTool.getState().picks).toEqual([]);

@@ -214,10 +214,11 @@ export function isBlankSketch(sk: SketchView): boolean {
 /** The double Esc being carried out: another pair meanwhile finds the sketch already being finished. */
 let escaping: Promise<void> | null = null;
 
-/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch nothing was drawn in away
- *  (one retract of its sketch.create, so no empty sketch stays behind), the view staying where it is (upstream #4909). An edit still queued lands
- *  first, so a sketch that just got its first entity is finished, not taken away; a sketch whose entities were drawn
- *  and deleted again is finished too, since its steps would fail without it. */
+/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a blank one away (upstream is_blank:
+ *  nothing in it, also when its entities were drawn and deleted again), as one retract of its sketch.create that takes
+ *  its own steps along, the view staying where it is (upstream #4909). An edit still queued lands first, so a sketch that
+ *  just got its first entity is finished, not taken away; one an extrude builds on (a finish retracted later) is
+ *  finished, since the extrude would fail without it. */
 export function escapeSketch(): Promise<void> {
   escaping ??= (async () => {
     try {
@@ -226,7 +227,7 @@ export function escapeSketch(): Promise<void> {
       const id = s.snapshot?.state.activeSketch;
       const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
       if (!id || !sk) return;
-      const used = s.snapshot!.steps.some((x) => x.stepId !== id && !x.retracted && x.params["sketch"] === id);
+      const used = s.snapshot!.steps.some((x) => x.command === "solid.extrude" && !x.retracted && x.params["sketch"] === id);
       if (used || !isBlankSketch(sk)) return await finishSketch();
       endTool();
       await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");

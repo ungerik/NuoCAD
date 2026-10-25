@@ -4,7 +4,7 @@
 // ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
 
 import { useState, type ReactNode } from "react";
-import { createSketchOn, start } from "../actions";
+import { createSketchOn, finishSketch, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
@@ -210,11 +210,23 @@ export function Browser() {
   );
 }
 
+/** Edit Feature (lib.rs edit_feature): the open sketch's own item does nothing, as it is being edited already
+ *  (edit_sketch); any other feature finishes the open sketch first (finish_sketch_for_edit), as starting Extrude does,
+ *  so the edit is not made inside it and Cancel Sketch keeps its way back. */
 export async function editFeature(step: string): Promise<void> {
-  const s = useStore.getState();
+  let s = useStore.getState();
+  const open = s.snapshot?.state.activeSketch ?? null;
+  if (step === open) return;
+  const found = s.snapshot?.steps.find((x) => x.stepId === step);
+  if (!found) return;
+  if (found.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
+  if (open !== null) {
+    await finishSketch();
+    s = useStore.getState();
+    if (s.snapshot?.state.activeSketch != null) return; // the finish was refused: the status line says why
+  }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;
-  if (params.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));

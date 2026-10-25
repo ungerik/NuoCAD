@@ -109,18 +109,23 @@ export interface Hold {
 /** The holds upstream apply_in_order tries in turn for one pick order: (1) the hold with the mover keeping its size (its
  *  circles' radii and its lines' lengths held), (2) the hold alone; then, with the points the two share let go so the
  *  mover can turn about its other end (a line tangent to an arc it ends on, whose centre is pinned), (3) as (1) and (4)
- *  with the mover's radii still held but its lines free, as upstream's second push keeps the extended radii. */
-export function holdTries(h: Hold): { points: readonly string[]; radii: readonly string[]; keep: readonly string[] }[] {
+ *  with the mover's radii still held but its lines free, as upstream's second push keeps the extended radii. `sized`:
+ *  the try keeps some size of the mover (replay runs its plain conflict check only after a try that keeps none). A
+ *  mover with no size (a point, an arc) makes each kept-size try the same as the next, so each distinct try is made
+ *  once. */
+export function holdTries(h: Hold): { points: readonly string[]; radii: readonly string[]; keep: readonly string[]; sized: boolean }[] {
   const m = h.mover;
-  if (!m) return [{ points: h.points, radii: h.radii, keep: [] }];
-  const sized = [...h.radii, ...m.radii];
-  const tries = [{ points: h.points, radii: sized, keep: m.lines }, { points: h.points, radii: h.radii, keep: [] as readonly string[] }];
+  if (!m) return [{ points: h.points, radii: h.radii, keep: [], sized: false }];
+  const radii = [...h.radii, ...m.radii];
+  const sized = m.lines.length > 0 || m.radii.length > 0;
+  const tries = [{ points: h.points, radii, keep: m.lines, sized }, { points: h.points, radii: h.radii, keep: [] as readonly string[], sized: false }];
   const shared = new Set(m.points.filter((p) => h.points.includes(p)));
   if (shared.size) {
     const points = h.points.filter((p) => !shared.has(p));
-    tries.push({ points, radii: sized, keep: m.lines }, { points, radii: sized, keep: [] });
+    tries.push({ points, radii, keep: m.lines, sized }, { points, radii, keep: [], sized: m.radii.length > 0 });
   }
-  return tries;
+  const key = (t: (typeof tries)[number]) => JSON.stringify([t.points, t.radii, t.keep]);
+  return tries.filter((t, i) => tries.findIndex((u) => key(u) === key(t)) === i);
 }
 
 /**
