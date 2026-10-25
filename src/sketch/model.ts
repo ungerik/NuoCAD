@@ -540,15 +540,39 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
 }
 
 /** Upstream scaled_for_first_dimension: the whole sketch scaled about its origin, when nothing in it fixes a size
- *  yet (no driving length dimension, nothing fixed but the origin). Null when it may not scale. */
+ *  yet (no driving length dimension, nothing fixed but the origin) and its curves are one drawing (#3786): shapes
+ *  nothing joins keep their size, and the dimension sizes only its own. Null when it may not scale. */
 export function scaledForFirstDimension(m: SketchModel, factor: number): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
   const sizes = m.constraints.some((c) => c.kind.kind === "fix" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
-  if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN)) return null;
+  if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN) || !oneDrawing(m)) return null;
   const out = structuredClone(m);
   for (const p of out.points) if (!p.fixed) p.pos = [p.pos[0] * factor, p.pos[1] * factor];
   for (const c of out.curves) if (c.type === "circle") c.r *= factor;
   return out;
+}
+
+/** Whether the sketch's curves form one connected chain: curves and driving constraints join the points they are built
+ *  on or refer to (a constraint on a curve, its points), and the origin is a point like any other. */
+function oneDrawing(m: SketchModel): boolean {
+  const parent = new Map<string, string>();
+  const find = (p: string): string => {
+    let r = p;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(p, r);
+    return r;
+  };
+  const join = (ids: readonly string[]) => {
+    for (let i = 1; i < ids.length; i++) parent.set(find(ids[i]!), find(ids[0]!));
+  };
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  for (const c of m.curves) join(curvePoints(c));
+  for (const c of m.constraints) {
+    if (c.driven) continue;
+    const r = constraintRefs(c.kind);
+    join([...r.points, ...r.curves.flatMap((id) => (byId.has(id) ? curvePoints(byId.get(id)!) : []))]);
+  }
+  return new Set(m.curves.map((c) => find(curvePoints(c)[0]!))).size <= 1;
 }
 
 /** What a dimension measures on the sketch as it is (mm, radians for angles; upstream measure_dimension). */

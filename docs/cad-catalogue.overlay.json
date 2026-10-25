@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "f79cbc216cf93c9af2dcadda1482eb4adceba42a",
+  "pin": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -622,7 +622,7 @@
         "body (one body by name; default all)"
       ],
       "rejectedModes": [
-        "items (one or two selections: length, diameter, min/max distance, angle; a later unit)"
+        "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1028,6 +1028,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.cancel": {
+      "canonicalId": "sketch.cancel",
+      "toolName": "sketch_cancel",
+      "method": "ops.sketch.cancel",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.chamfer.distance_angle": {
       "canonicalId": "sketch.chamfer.distance_angle",
       "toolName": "sketch_chamfer_distance_angle",
@@ -1325,7 +1339,8 @@
         "offset",
         "flip",
         "project_edges",
-        "construction plane by name or id (needs construct.* first)"
+        "construction plane by name or id (needs construct.* first)",
+        "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2184,12 +2199,13 @@
         "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
-        "profiles: \"all\" (the default), or a list of profile indices or {curves: [ids]} picks (the profile whose outer loop is exactly these curves)",
+        "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023) or {curves: [ids]} picks (the profile whose outer loop is exactly these curves)",
         "name"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
         "through_all",
+        "profiles: [{point: [x, y]}] (point picks)",
         "taper",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
@@ -2232,7 +2248,7 @@
             "default": "positive"
           },
           "profiles": {
-            "description": "the profiles to extrude, fused into one body: all of them, or picks by index into the sketch's profile list or by the curves of a profile's outer loop; a pick that bounds no profile, or a second pick of one, fails the step",
+            "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise) or by the curves of a profile's outer loop; a pick that bounds no profile, or a second pick of one through its curves, fails the step",
             "oneOf": [
               {
                 "const": "all"
@@ -2959,6 +2975,76 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.back": {
+      "canonicalId": "view.back",
+      "toolName": "view_back",
+      "method": "ops.view.back",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.bottom": {
+      "canonicalId": "view.bottom",
+      "toolName": "view_bottom",
+      "method": "ops.view.bottom",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.front": {
+      "canonicalId": "view.front",
+      "toolName": "view_front",
+      "method": "ops.view.front",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.isometric": {
+      "canonicalId": "view.isometric",
+      "toolName": "view_isometric",
+      "method": "ops.view.isometric",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.left": {
+      "canonicalId": "view.left",
+      "toolName": "view_left",
+      "method": "ops.view.left",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.list": {
       "canonicalId": "view.list",
       "toolName": "view_list",
@@ -3001,10 +3087,38 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.right": {
+      "canonicalId": "view.right",
+      "toolName": "view_right",
+      "method": "ops.view.right",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.save": {
       "canonicalId": "view.save",
       "toolName": "view_save",
       "method": "ops.view.save",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.top": {
+      "canonicalId": "view.top",
+      "toolName": "view_top",
+      "method": "ops.view.top",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

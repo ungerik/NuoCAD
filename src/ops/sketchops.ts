@@ -76,7 +76,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
   "sketch.constraint.coincident": ["a", "b", "sketch"],
   "sketch.constraint.tangent": ["a", "b", "sketch"],
-  "sketch.constraint.equal": ["a", "b", "sketch"],
+  "sketch.constraint.equal": ["a", "b", "curves", "sketch"],
   "sketch.constraint.parallel": ["a", "b", "sketch"],
   "sketch.constraint.perpendicular": ["a", "b", "sketch"],
   "sketch.constraint.concentric": ["a", "b", "sketch"],
@@ -441,8 +441,15 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return draw([arc.id]);
     }
     case "sketch.point": {
-      const at = vec2(p["point"], "point");
-      addPoint(m, at);
+      // A point snapped while drawing (upstream #4691): the snap makes it, held by its constraint, as it does a line's
+      // end, and ties it to nothing else. Upstream's snaps to the model (vertex, on_edge) wait for sketch.project.
+      const v = p["point"];
+      if (typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:"))) {
+        pointArg(m, v);
+        return { created: created(), strict: false };
+      }
+      if (!Array.isArray(v)) throw new RangeError(`point must be [x, y], "mid:<line>" or "on:<curve>:x,y"`);
+      addPoint(m, vec2(v, "point"));
       return draw([]);
     }
     case "sketch.constraint.horizontal_vertical": {
@@ -470,6 +477,18 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const aRef = str(p["a"], "a"), bRef = str(p["b"], "b");
       const pa = resolvePoint(m, aRef), pb = resolvePoint(m, bRef);
       const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
+      // Two circles or arcs (upstream #5038): the second lies on the first, Concentric and Equal in one step, the first
+      // staying put. A half already there is not added again.
+      if (!pa && !pb && ca && cb && ca.type !== "line" && cb.type !== "line" && ca.id !== cb.id) {
+        const pair = (x: string, y: string) => (x === ca.id && y === cb.id) || (x === cb.id && y === ca.id);
+        const has = (kind: "concentric" | "equal") => m.constraints.some((c) => !c.driven && c.kind.kind === kind && pair(c.kind.a, c.kind.b));
+        const ids: string[] = [];
+        if (!has("concentric")) ids.push(addConstraint(m, { kind: "concentric", a: ca.id, b: cb.id }).id);
+        if (!has("equal")) ids.push(addConstraint(m, { kind: "equal", a: ca.id, b: cb.id }).id);
+        if (!ids.length) throw new RangeError("these circles already lie on each other");
+        const first: Ent[] = [{ curve: ca.id }], second: Ent = { curve: cb.id };
+        return { created: created(), strict: true, constraint: ids[0]!, holdFirst: holdWhile(m, first, [second]), holdSecond: holdWhile(m, [second], first) };
+      }
       // Two lines: their closest endpoints.
       if (!pa && !pb && ca?.type === "line" && cb?.type === "line") {
         if (ca.id === cb.id) throw new RangeError("choose two distinct lines");
@@ -499,6 +518,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear": {
+      if (command === "sketch.constraint.equal" && p["curves"] !== undefined) return equalCurves(m, p, created);
       const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
       const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
@@ -520,7 +540,9 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const a = ent("a"), b = ent("b");
       const line = (e: Ent): string | null => ("curve" in e && curveById(m, e.curve).type === "line" ? e.curve : null);
       const la = line(a), lb = line(b);
-      if ("point" in a && lb) return constrain(m, created, { kind: "midpoint", point: a.point, curve: lb }, [a], b);
+      // A point picked before its line (upstream #5011): the line stays and the point goes to its middle, rather than the
+      // line turning about its far end; the line still moves when the point cannot.
+      if ("point" in a && lb) return constrain(m, created, { kind: "midpoint", point: a.point, curve: lb }, [b], a);
       if ("point" in b && la) return constrain(m, created, { kind: "midpoint", point: b.point, curve: la }, [a], b);
       if (!la || !lb) throw new RangeError("MidPoint needs a point and a line, or two lines");
       if (la === lb) throw new RangeError("pick two different lines");
@@ -561,6 +583,31 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false };
     }
   }
+}
+
+/** The most curves one Equal over a list takes (upstream equal_curves). */
+export const MAX_EQUAL_CURVES = 200;
+
+/** Upstream equal_curves (#4985): `curves` lists 2 to 200 lines or circles/arcs, each made equal to the first in one step.
+ *  A pair already equal is not constrained twice; the solve moves as little as it can, so a dimensioned curve keeps its
+ *  size and the others take it. NuoCAD refuses `a`/`b` given with `curves`, where upstream ignores them. */
+function equalCurves(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
+  if (p["a"] !== undefined || p["b"] !== undefined) throw new RangeError("give curves, or a and b, not both");
+  const list = p["curves"];
+  if (!Array.isArray(list) || list.length < 2 || list.length > MAX_EQUAL_CURVES) throw new RangeError(`curves must list 2 to ${MAX_EQUAL_CURVES} lines or circles/arcs`);
+  const ids: string[] = [];
+  list.forEach((v, i) => {
+    const id = curveRef(m, v, `curves[${i}]`);
+    if (ids.includes(id)) throw new RangeError(`${id} is listed twice`);
+    ids.push(id);
+  });
+  const [first, ...rest] = ids as [string, ...string[]];
+  const added: string[] = [];
+  for (const c of rest) {
+    const already = m.constraints.some((k) => k.kind.kind === "equal" && ((k.kind.a === first && k.kind.b === c) || (k.kind.a === c && k.kind.b === first)));
+    if (!already) added.push(addConstraint(m, { kind: "equal", a: first, b: c }).id);
+  }
+  return { created: created(), strict: true, ...(added.length ? { constraint: added[0]! } : {}) };
 }
 
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
@@ -751,9 +798,15 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     if (m.curves.some((c) => c.id === r)) return { curve: r };
     const q = resolvePoint(m, r);
     if (q) return { point: q };
+    // A line's midpoint (upstream #4872): the point a midpoint constraint already holds there, else one placed with it.
+    if (r.startsWith("mid:")) {
+      if (curveById(m, r.slice(4)).type !== "line") throw new RangeError("a midpoint reference needs a line");
+      return { point: materialize(m, { midpoint: r.slice(4) }) };
+    }
     throw new RangeError(`unknown sketch entity ${r}`);
   };
   const e0 = ent(ents[0], 0), e1 = ents.length > 1 ? ent(ents[1], 1) : null;
+  const midpoints = ents.every((r) => typeof r === "string" && r.startsWith("mid:"));
   let k: DimensionKind;
   let alt: DimensionKind | null = null; // the other reading of an angle between two lines
   const reading = p["reading"];
@@ -776,7 +829,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     }
   } else if (e1 && "point" in e0 && "point" in e1) {
     const a = pointById(m, e0.point).pos, b = pointById(m, e1.point).pos;
-    const o = autoOrientation(ty, a, b, textAt);
+    const o = midpoints ? midpointOrientation(ty, a, b, textAt) : autoOrientation(ty, a, b, textAt);
     k = o === "horizontal" ? { kind: "distance_x", a: e0.point, b: e1.point, value: Math.abs(b[0] - a[0]) }
       : o === "vertical" ? { kind: "distance_y", a: e0.point, b: e1.point, value: Math.abs(b[1] - a[1]) }
       : { kind: "distance", a: e0.point, b: e1.point, value: dist(a, b) };
@@ -880,6 +933,19 @@ export function autoOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 | und
   if (between(textAt[0], a[0], b[0])) return "horizontal";
   if (between(textAt[1], a[1], b[1])) return "vertical";
   return "distance";
+}
+
+/** Upstream midpoint_orientation (#4872): two line midpoints with `auto` pick an axis as soon as the text leaves their
+ *  bounding box, horizontal above or below it and vertical beside it, so a shallow diagonal needs no long pointer move;
+ *  otherwise as autoOrientation. */
+export function midpointOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 | undefined): string {
+  const d = sub(b, a), len = Math.hypot(d[0], d[1]);
+  if (ty === "auto" && textAt && Math.abs(d[0]) > 1e-9 * len && Math.abs(d[1]) > 1e-9 * len) {
+    const between = (v: number, p: number, q: number) => Math.min(p, q) <= v && v <= Math.max(p, q);
+    if (between(textAt[0], a[0], b[0]) && !between(textAt[1], a[1], b[1])) return "horizontal";
+    if (between(textAt[1], a[1], b[1]) && !between(textAt[0], a[0], b[0])) return "vertical";
+  }
+  return autoOrientation(ty, a, b, textAt);
 }
 
 /** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them

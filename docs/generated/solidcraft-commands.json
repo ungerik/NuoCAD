@@ -1,6 +1,6 @@
 {
-  "sha": "f79cbc216cf93c9af2dcadda1482eb4adceba42a",
-  "rev": "f79cbc216cf93c9af2dcadda1482eb4adceba42a",
+  "sha": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+  "rev": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
   "commands": [
     {
       "disabled_reason": null,
@@ -9,7 +9,7 @@
       "id": "sketch.create",
       "label": "Create Sketch",
       "panel": "CREATE",
-      "params": "plane: XY|XZ|YZ | construction plane name or id | {origin?: [x,y,z] numbers in mm, default [0,0,0] (not an expression), x_dir, y_dir} | {face: [world x,y,z], body?: exact world body, index?: face index, path?: complete occurrence ids, fixed?: bool}; new face attachments require a unique certified source (a flat face of a sheet metal body attaches to its panel instead, in the flat pattern's coordinates), fixed:true explicitly freezes the selected plane; offset?: expr, flip?: bool | \"x\" | \"y\" (not on a face: sketch the plane from its other side, so the normal and the default extrude direction are reversed; a half turn about the plane's own x or y axis, true picks the one keeping the sketch's y axis upward; offset still moves along the unflipped normal), project_edges?: bool, name?",
+      "params": "plane: XY|XZ|YZ | construction plane name or id | {origin?: [x,y,z] numbers in mm, default [0,0,0] (not an expression), x_dir, y_dir} (in world coordinates unless frame says otherwise; a named plane is the active component's own) | {face: [world x,y,z], body?: exact world body, index?: face index, path?: complete occurrence ids, fixed?: bool}; new face attachments require a unique certified source (a flat face of a sheet metal body attaches to its panel instead, in the flat pattern's coordinates), fixed:true explicitly freezes the selected plane; offset?: expr, flip?: bool | \"x\" | \"y\" (not on a face: sketch the plane from its other side, so the normal and the default extrude direction are reversed; a half turn about the plane's own x or y axis, true picks the one keeping the sketch's y axis upward; offset still moves along the unflipped normal), frame?: world (default) | component (which coordinates an explicit plane is in; the reply's `frame` says which, with a `note` when the active component is moved or turned), project_edges?: bool, name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -47,6 +47,20 @@
     {
       "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
       "enabled": false,
+      "icon": "sketch_cancel",
+      "id": "sketch.cancel",
+      "label": "Cancel Sketch",
+      "panel": "FINISH SKETCH",
+      "params": "Leaves the sketch without keeping what changed since it was created or opened for editing: the design goes back to how it was then (a new sketch is removed), as one step that Undo brings back. Refused when the undo history no longer leads back to that point (use Undo instead)",
+      "shortcut": null,
+      "tab": "SKETCH",
+      "planned": null,
+      "source": "crates/engine/src/cmd/sketch.rs:35",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
+      "enabled": false,
       "icon": "line",
       "id": "sketch.line",
       "label": "Line",
@@ -55,7 +69,7 @@
       "shortcut": "L",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:35",
+      "source": "crates/engine/src/cmd/sketch.rs:40",
       "sourceNote": null
     },
     {
@@ -69,7 +83,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:41",
+      "source": "crates/engine/src/cmd/sketch.rs:46",
       "sourceNote": null
     },
     {
@@ -83,7 +97,7 @@
       "shortcut": "R",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:44",
+      "source": "crates/engine/src/cmd/sketch.rs:49",
       "sourceNote": null
     },
     {
@@ -93,11 +107,11 @@
       "id": "sketch.rectangle.three_point",
       "label": "3-Point Rectangle",
       "panel": "CREATE",
-      "params": "p0, p1: first edge; p2: point on the opposite edge; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "p0, p1: first edge; p2: point on the opposite edge; construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:50",
+      "source": "crates/engine/src/cmd/sketch.rs:55",
       "sourceNote": null
     },
     {
@@ -111,7 +125,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:55",
+      "source": "crates/engine/src/cmd/sketch.rs:60",
       "sourceNote": null
     },
     {
@@ -121,11 +135,11 @@
       "id": "sketch.rectangle.center",
       "label": "Center Rectangle",
       "panel": "CREATE",
-      "params": "center, corner. Returns sides {bottom, right, top, left} (line ids) and corners {bottom_left, bottom_right, top_right, top_left} (point ids); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center, corner; construction?: bool. Returns sides {bottom, right, top, left} (line ids) and corners {bottom_left, bottom_right, top_right, top_left} (point ids); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:60",
+      "source": "crates/engine/src/cmd/sketch.rs:65",
       "sourceNote": null
     },
     {
@@ -135,11 +149,11 @@
       "id": "sketch.circle.center",
       "label": "Center Diameter Circle",
       "panel": "CREATE",
-      "params": "center: [x,y] or point ref, radius | diameter: number; through?: point ref (a point the circle passes through, kept on it: where the tool's second click snapped); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center: [x,y] or point ref, radius | diameter: number; through?: point ref (a point the circle passes through, kept on it: where the tool's second click snapped); construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": "C",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:65",
+      "source": "crates/engine/src/cmd/sketch.rs:70",
       "sourceNote": null
     },
     {
@@ -149,21 +163,7 @@
       "id": "sketch.circle.two_point",
       "label": "2-Point Circle",
       "panel": "CREATE",
-      "params": "p0, p1: diameter ends; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
-      "shortcut": null,
-      "tab": "SKETCH",
-      "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:75",
-      "sourceNote": null
-    },
-    {
-      "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
-      "enabled": false,
-      "icon": "circle3",
-      "id": "sketch.circle.three_point",
-      "label": "3-Point Circle",
-      "panel": "CREATE",
-      "params": "p0, p1, p2; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "p0, p1: diameter ends; construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
@@ -173,11 +173,11 @@
     {
       "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
       "enabled": false,
-      "icon": "arc3",
-      "id": "sketch.arc.three_point",
-      "label": "3-Point Arc",
+      "icon": "circle3",
+      "id": "sketch.circle.three_point",
+      "label": "3-Point Circle",
       "panel": "CREATE",
-      "params": "start, end, through: [x,y] or point ref (a referenced through point stays on the arc); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "p0, p1, p2; construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
@@ -187,15 +187,29 @@
     {
       "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
       "enabled": false,
+      "icon": "arc3",
+      "id": "sketch.arc.three_point",
+      "label": "3-Point Arc",
+      "panel": "CREATE",
+      "params": "start, end, through: [x,y] or point ref (a referenced through point stays on the arc); construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "shortcut": null,
+      "tab": "SKETCH",
+      "planned": null,
+      "source": "crates/engine/src/cmd/sketch.rs:90",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
+      "enabled": false,
       "icon": "arc_center",
       "id": "sketch.arc.center_point",
       "label": "Center Point Arc",
       "panel": "CREATE",
-      "params": "center, start, end (counter-clockwise from start) | center, start, sweep: signed degrees; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center, start, end (counter-clockwise from start) | center, start, sweep: signed degrees; construction?: bool; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:86",
+      "source": "crates/engine/src/cmd/sketch.rs:91",
       "sourceNote": null
     },
     {
@@ -209,7 +223,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:91",
+      "source": "crates/engine/src/cmd/sketch.rs:96",
       "sourceNote": null
     },
     {
@@ -223,7 +237,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:96",
+      "source": "crates/engine/src/cmd/sketch.rs:101",
       "sourceNote": null
     },
     {
@@ -237,7 +251,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:101",
+      "source": "crates/engine/src/cmd/sketch.rs:106",
       "sourceNote": null
     },
     {
@@ -251,7 +265,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:106",
+      "source": "crates/engine/src/cmd/sketch.rs:111",
       "sourceNote": null
     },
     {
@@ -265,7 +279,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:111",
+      "source": "crates/engine/src/cmd/sketch.rs:116",
       "sourceNote": null
     },
     {
@@ -275,11 +289,11 @@
       "id": "sketch.point",
       "label": "Point",
       "panel": "CREATE",
-      "params": "point: [x,y] (each a number or an expression over the design's parameters: the point is then fixed where it comes to and follows them), id?; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "point: [x,y] (each a number or an expression over the design's parameters: the point is then fixed where it comes to and follows them) or a snap: \"mid:<line>\" (held at the line's midpoint), \"on:<curve>:x,y\" (on the curve near x,y), {vertex: [x,y,z]} or {on_edge: [x,y,z]} of the model; id?; connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:116",
+      "source": "crates/engine/src/cmd/sketch.rs:121",
       "sourceNote": null
     },
     {
@@ -289,11 +303,11 @@
       "id": "sketch.dimension",
       "label": "Sketch Dimension",
       "panel": "CREATE",
-      "params": "entities: [refs], type?: auto|distance|horizontal|vertical|length|radius|diameter|angle, value?: number or expression (default: current; a bare number is in the design's units, e.g. 2 means 2 in in an inch design; give a unit such as \"50 mm\" to override), or `name = expression` (e.g. \"width = 40\"), which adds the user parameter `name` with that expression and dimensions with `name` (refused when the name is taken or reserved; the reply's `defined` names it); text_at?: [x, y]. Two points or a line off the axes: with auto, text_at across from them is the distance between them, above or below them horizontal, beside them vertical. Two lines: the angle between them (acute, or 180° − it when the value is nearer that) unless text_at picks a sector. A line and a circle or arc: the distance from the line to its edge (the gap, or how far the edge reaches past a line that cuts it; 0 is tangent); dimension the centre point for the distance to the centre. A dimension the sketch already determines is refused (naming what determines it); if_redundant?: \"driven\" places it as a driven (reference) dimension instead. scale_sketch?: bool (the dimension tool sends true): when this is the sketch's first length dimension and nothing in the sketch fixes a size (no other driving length dimension, nothing fixed or projected), the whole sketch scales about its origin to the value instead of distorting. Returns measured in unit (mm or deg), and scaled: the factor when the sketch was scaled",
+      "params": "entities: [refs] (a line midpoint is \"mid:line_id\"), type?: auto|distance|horizontal|vertical|length|radius|diameter|angle, value?: number or expression (default: current; a bare number is in the design's units, e.g. 2 means 2 in in an inch design; give a unit such as \"50 mm\" to override), or `name = expression` (e.g. \"width = 40\"; also `#name = expression`), which adds the user parameter `name` with that expression and dimensions with `name` (refused when the name is taken or reserved; the reply's `defined` names it); text_at?: [x, y]. Two points or a line off the axes: with auto, text_at across from them is the distance between them, above or below them horizontal, beside them vertical. Two midpoints: placing text above or below their bounding box measures horizontally, beside it vertically. Two lines: the angle between them (acute, or 180° − it when the value is nearer that) unless text_at picks a sector. A line and a circle or arc: the distance from the line to its edge (the gap, or how far the edge reaches past a line that cuts it; 0 is tangent); dimension the centre point for the distance to the centre. A dimension the sketch already determines is refused (naming what determines it); if_redundant?: \"driven\" places it as a driven (reference) dimension instead. scale_sketch?: bool (the dimension tool sends true): when this is the sketch's first length dimension and nothing in the sketch fixes a size (no other driving length dimension, nothing fixed or projected), the whole sketch scales about its origin to the value instead of distorting. Returns measured in unit (mm or deg), and scaled: the factor when the sketch was scaled",
       "shortcut": "D",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:117",
+      "source": "crates/engine/src/cmd/sketch.rs:122",
       "sourceNote": null
     },
     {
@@ -307,7 +321,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:120",
+      "source": "crates/engine/src/cmd/sketch.rs:125",
       "sourceNote": null
     },
     {
@@ -317,11 +331,11 @@
       "id": "sketch.constraint.coincident",
       "label": "Coincident",
       "panel": "CONSTRAINTS",
-      "params": "a, b: points, a point and a curve or sketch axis (x / y: the sketch's own axes, unless a curve has that id; an axis becomes a linked construction line on it, reported in created), or two distinct lines (joins their closest endpoints)",
+      "params": "a, b: points, a point and a curve or sketch axis (x / y: the sketch's own axes, unless a curve has that id; an axis becomes a linked construction line on it, reported in created), or two distinct lines (joins their closest endpoints), or two circles/arcs (the second lies on the first: concentric and equal, `constraints` lists both)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:125",
+      "source": "crates/engine/src/cmd/sketch.rs:130",
       "sourceNote": null
     },
     {
@@ -335,7 +349,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:130",
+      "source": "crates/engine/src/cmd/sketch.rs:135",
       "sourceNote": null
     },
     {
@@ -345,11 +359,11 @@
       "id": "sketch.constraint.equal",
       "label": "Equal",
       "panel": "CONSTRAINTS",
-      "params": "a, b: lines or circles/arcs",
+      "params": "a, b: lines or circles/arcs; or curves: [2 to 200 lines or circles/arcs], each made equal to the first, in one step",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:135",
+      "source": "crates/engine/src/cmd/sketch.rs:140",
       "sourceNote": null
     },
     {
@@ -363,7 +377,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:140",
+      "source": "crates/engine/src/cmd/sketch.rs:145",
       "sourceNote": null
     },
     {
@@ -377,7 +391,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:145",
+      "source": "crates/engine/src/cmd/sketch.rs:150",
       "sourceNote": null
     },
     {
@@ -391,7 +405,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:150",
+      "source": "crates/engine/src/cmd/sketch.rs:155",
       "sourceNote": null
     },
     {
@@ -405,7 +419,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:155",
+      "source": "crates/engine/src/cmd/sketch.rs:160",
       "sourceNote": null
     },
     {
@@ -419,7 +433,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:160",
+      "source": "crates/engine/src/cmd/sketch.rs:165",
       "sourceNote": null
     },
     {
@@ -433,7 +447,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:165",
+      "source": "crates/engine/src/cmd/sketch.rs:170",
       "sourceNote": null
     },
     {
@@ -447,7 +461,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:170",
+      "source": "crates/engine/src/cmd/sketch.rs:175",
       "sourceNote": null
     },
     {
@@ -461,7 +475,7 @@
       "shortcut": "X",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:175",
+      "source": "crates/engine/src/cmd/sketch.rs:180",
       "sourceNote": null
     },
     {
@@ -475,7 +489,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:181",
+      "source": "crates/engine/src/cmd/sketch.rs:186",
       "sourceNote": null
     },
     {
@@ -489,7 +503,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:184",
+      "source": "crates/engine/src/cmd/sketch.rs:189",
       "sourceNote": null
     },
     {
@@ -503,7 +517,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:185",
+      "source": "crates/engine/src/cmd/sketch.rs:190",
       "sourceNote": null
     },
     {
@@ -517,7 +531,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:188",
+      "source": "crates/engine/src/cmd/sketch.rs:193",
       "sourceNote": null
     },
     {
@@ -531,7 +545,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:191",
+      "source": "crates/engine/src/cmd/sketch.rs:196",
       "sourceNote": null
     },
     {
@@ -545,7 +559,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:194",
+      "source": "crates/engine/src/cmd/sketch.rs:199",
       "sourceNote": null
     },
     {
@@ -559,7 +573,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:197",
+      "source": "crates/engine/src/cmd/sketch.rs:202",
       "sourceNote": null
     },
     {
@@ -573,7 +587,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:201",
+      "source": "crates/engine/src/cmd/sketch.rs:206",
       "sourceNote": null
     },
     {
@@ -667,7 +681,7 @@
       "id": "sketch.slot.arc_center",
       "label": "Center Point Arc Slot",
       "panel": "CREATE",
-      "params": "center, start: centre arc start, end: direction of the centre arc end (counter-clockwise), width. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center, start: centre arc start, end: direction of the centre arc end (counter-clockwise) or sweep: degrees (0 < sweep < 360), width; returns centre_arc. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
@@ -1381,7 +1395,7 @@
       "id": "surface.revolve",
       "label": "Surface Revolve",
       "panel": "CREATE",
-      "params": "sketch?: id|name; curves?: [curve ids] and/or profiles? (as surface.extrude); axis: sketch line id|x|y|X|Y|Z|{origin, dir}; angle?: expr (default 360 deg); angle2?: expr (the other side); symmetric?: bool; name?, body_name? (a surface body, no caps; a solid where a full turn closes it)",
+      "params": "sketch?: id|name; curves?: [curve ids] and/or profiles? (as surface.extrude); axis: sketch line id|x|y|X|Y|Z|construction axis name|{origin, dir}; angle?: expr (default 360 deg); angle2?: expr (the other side); symmetric?: bool; name?, body_name? (a surface body, no caps; a solid where a full turn closes it)",
       "shortcut": null,
       "tab": "SURFACE",
       "planned": null,
@@ -1731,7 +1745,7 @@
       "id": "sketch.pattern.circular",
       "label": "Circular Pattern",
       "panel": "PATTERN",
-      "params": "entities: [ids], center: [x,y] or point ref, count: 2…500, angle?: total deg (default 360); alignment?: left|center|right (default right); reversed?: bool (default false). Quantity includes the original. Center balances copies around it; reversed flips the direction and extra side for even totals. Partial arcs span angle with angle/(count-1) spacing; full turns use angle/count. Adds associative pattern constraints; a coordinate center creates a constrainable point. Returns pattern and center ids. pattern?: existing pattern id to edit (omitted values retained; surviving instance ids retained). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "entities: [ids], center: [x,y] or point ref, count: 2…500 (number or unitless expression, retained through edits), angle?: total deg (default 360); alignment?: left|center|right (default right); reversed?: bool (default false). Quantity includes the original. Center balances copies around it; reversed flips the direction and extra side for even totals. Partial arcs span angle with angle/(count-1) spacing; full turns use angle/count. Adds associative pattern constraints; a coordinate center creates a constrainable point. Returns pattern and center ids. pattern?: existing pattern id to edit (omitted values retained; surviving instance ids retained). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
@@ -1899,7 +1913,7 @@
       "id": "solid.extrude",
       "label": "Extrude",
       "panel": "CREATE",
-      "params": "distance: expr (or through_all: true); taper?: angle expr; sketch?: id|name (default: active or last sketch); profiles?: all | [index] | [{curves: [ids]}] (the profile whose outer loop is made of exactly these curves, or pieces of them; found again on every recompute, so it follows parameter changes; islands inside are its holes; an error when no profile or several match) | [{point:[x,y]}] (index and point picks are stored by their curves when that finds the same profile); face?: [x,y,z] (extrude a planar body face instead of a sketch profile); faces?: [[x,y,z],…] (coplanar faces of one body); face_body?: name (whose face, where faces of several bodies meet at the point); direction?: positive|negative|symmetric (distance is total thickness, split evenly around the start plane); convention?: total_distance|legacy_per_side (default total_distance; legacy preserves older symmetric extents); distance2?: expr (Two Sides: a second distance the other way from the first side, which may be through_all or to; with direction: negative the first side goes against the normal and distance2 along it); start_offset?: expr (along the sketch normal, also with direction: negative); to?: [x,y,z] (To Object: a face, vertex or point; to_offset?: expr past it); from?: [x,y,z] (From Object: start at that face or point); operation?: new|join|cut|intersect|auto (cut into a body, otherwise join existing solids; new in an empty component); targets?: [body] (Join from a face, or from a sketch on a body's face, defaults to that face's body; explicit targets or participants override); name?; body_name?; thin?: true (Thin: a wall along sketch curves instead of the profiles) with curves?: [curve ids] (open chains and closed loops, joined where they meet end to end; default: every drawn curve of the sketch), thickness: expr, side?: center|inside|outside|two_sides (a closed loop's inside is the area it encloses, an open chain's the side it bends toward, a straight line's the left of its first curve as drawn; default center), thickness2?: expr (two_sides: the thickness outside); corners are mitred, crossing walls are one",
+      "params": "distance: expr (or through_all: true); taper?: angle expr (positive: outward, so the far end is larger along the extrusion direction; negative: inward, so the far end is smaller); sketch?: id|name (default: active or last sketch); profiles?: all | [index] | [{curves: [ids]}] (the profile whose outer loop is made of exactly these curves, or pieces of them; found again on every recompute, so it follows parameter changes; islands inside are its holes; an error when no profile or several match) | [{point:[x,y]}] (index and point picks are stored by their curves when that finds the same profile); default: every drawn profile, except that a loop inside another is its hole and a loop inside that hole is material again; face?: [x,y,z] (extrude a planar body face instead of a sketch profile); faces?: [[x,y,z],…] (coplanar faces of one body); face_body?: name (whose face, where faces of several bodies meet at the point); direction?: positive|negative|symmetric (distance is total thickness, split evenly around the start plane); convention?: total_distance|legacy_per_side (default total_distance; legacy preserves older symmetric extents); distance2?: expr (Two Sides: a second distance the other way from the first side, which may be through_all or to; with direction: negative the first side goes against the normal and distance2 along it); start_offset?: expr (along the sketch normal, also with direction: negative); to?: [x,y,z] (To Object: a face, vertex or point; to_offset?: expr past it); from?: [x,y,z] (From Object: start at that face or point); operation?: new|join|cut|intersect|auto (cut into a body, otherwise join existing solids; new in an empty component); targets?: [body] (Join from a face, or from a sketch on a body's face, defaults to that face's body; explicit targets or participants override); name?; body_name?; thin?: true (Thin: a wall along sketch curves instead of the profiles) with curves?: [curve ids] (open chains and closed loops, joined where they meet end to end; default: every drawn curve of the sketch), thickness: expr, side?: center|inside|outside|two_sides (a closed loop's inside is the area it encloses, an open chain's the side it bends toward, a straight line's the left of its first curve as drawn; default center), thickness2?: expr (two_sides: the thickness outside); corners are mitred, crossing walls are one",
       "shortcut": "E",
       "tab": "SOLID",
       "planned": null,
@@ -1913,7 +1927,7 @@
       "id": "solid.revolve",
       "label": "Revolve",
       "panel": "CREATE",
-      "params": "axis: sketch line id | x | y (sketch axes) | X|Y|Z (world); angle?: expr (default 360 deg); angle2?: expr (Two Sides: the other side's angle); direction?: symmetric (angle split either side, independent of axis direction); convention?: sketch_normal|legacy_axis_start (default sketch_normal; legacy retains older angular starts); to?: [x,y,z] (To Object: turn until that face, vertex or point); sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet), operation?, targets?, name?, body_name?",
+      "params": "axis: sketch line id | x | y (sketch axes) | X|Y|Z (world) | construction axis name (followed when edited) | {origin, dir}; angle?: expr (default 360 deg); angle2?: expr (Two Sides: the other side's angle); direction?: symmetric (angle split either side, independent of axis direction); convention?: sketch_normal|legacy_axis_start (default sketch_normal; legacy retains older angular starts); to?: [x,y,z] (To Object: turn until that face, vertex or point); sketch?, profiles? | face: [x,y,z] (a planar body face as the profile) and face_body?: name (whose face, where faces of several bodies meet), operation?, targets?, name?, body_name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2067,7 +2081,7 @@
       "id": "solid.pattern.circular",
       "label": "Circular Pattern",
       "panel": "CREATE",
-      "params": "features: [names] | bodies: [names] | components: [names]; axis: X|Y|Z | {origin, dir}; count; angle? (default 360 deg; partial arcs include both ends); alignment?: left|center|right (default right; original stays fixed); reversed?: bool (Flip; selects the extra side for even centered counts)",
+      "params": "features: [names] | bodies: [names] | components: [names]; axis: X|Y|Z | construction axis name (followed when edited) | {origin, dir}; count; angle? (default 360 deg; partial arcs include both ends); alignment?: left|center|right (default right; original stays fixed); reversed?: bool (Flip; selects the extra side for even centered counts)",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2109,7 +2123,7 @@
       "id": "solid.hole",
       "label": "Hole",
       "panel": "CREATE",
-      "params": "position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole: the tap drill, major − pitch) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth?; cs_diameter?, cs_angle?; thread?: \"M6\" (cosmetic); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body)",
+      "params": "position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole: metric major minus pitch or tabulated UNC/UNF, G or Rp cut-tap drill) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth?; cs_diameter?, cs_angle?; thread?: \"M6\" or \"1/4-20 UNC\" (cosmetic); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body)",
       "shortcut": "H",
       "tab": "SOLID",
       "planned": null,
@@ -2179,7 +2193,7 @@
       "id": "solid.offset_face",
       "label": "Offset Face",
       "panel": "MODIFY",
-      "params": "faces: [[x,y,z] points on planar faces, or face names from model.faces]; distance: expr (positive: outward); body?",
+      "params": "faces: [[x,y,z] points on faces (planar or curved), or face names from model.faces]; distance: expr (positive: outward); body?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2249,7 +2263,7 @@
       "id": "construct.plane.at_angle",
       "label": "Plane at Angle",
       "panel": "CONSTRUCT",
-      "params": "base: XY|XZ|YZ|plane name; axis: X|Y|Z|{origin, dir}; angle: expr; name?",
+      "params": "base: XY|XZ|YZ|plane name, or a planar face {face: [x,y,z], body?, index?, path?}; axis: X|Y|Z|construction axis name (where it is now)|{origin, dir}; angle: expr; name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2333,7 +2347,7 @@
       "id": "solid.coil",
       "label": "Coil",
       "panel": "CREATE",
-      "params": "diameter; two of revolutions (or turns), height, pitch; section_size; section?: circular|square; section_position?: inside|center|outside; base?: [x,y,z] (numbers in mm or length expressions; default: the origin); axis?: X|Y|Z|[x,y,z] (default Z); start_angle?; clockwise?: bool; operation?, targets?, name?, body_name?",
+      "params": "diameter; two of revolutions (or turns), height, pitch; section_size; section?: circular|square; section_position?: inside|center|outside; base?: [x,y,z] (numbers in mm or length expressions; default: the origin); axis?: X|Y|Z|[x,y,z] (default Z); start_angle?; clockwise?: bool; sketch? (a sketch; its plane is the section plane, so its placement sets the radius and start phase), profiles? (default: all; one closed profile without holes); operation?, targets?, name?, body_name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2351,7 +2365,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:25",
+      "source": "crates/engine/src/cmd/features_more.rs:27",
       "sourceNote": null
     },
     {
@@ -2365,7 +2379,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:29",
+      "source": "crates/engine/src/cmd/features_more.rs:31",
       "sourceNote": null
     },
     {
@@ -2379,7 +2393,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:33",
+      "source": "crates/engine/src/cmd/features_more.rs:35",
       "sourceNote": null
     },
     {
@@ -2393,7 +2407,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:37",
+      "source": "crates/engine/src/cmd/features_more.rs:39",
       "sourceNote": null
     },
     {
@@ -2407,7 +2421,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:41",
+      "source": "crates/engine/src/cmd/features_more.rs:43",
       "sourceNote": null
     },
     {
@@ -2421,7 +2435,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/features_more.rs:45",
+      "source": "crates/engine/src/cmd/features_more.rs:47",
       "sourceNote": null
     },
     {
@@ -2431,7 +2445,7 @@
       "id": "mesh.convert",
       "label": "Convert Mesh",
       "panel": "",
-      "params": "body?: mesh body name (default: the selected mesh body); tolerance?: length expression (default 0.05 mm): reconstruct a closed constant-section mechanical mesh as editable planar and cylindrical faces, with a parametric timeline feature; name?",
+      "params": "body?: mesh body name (default: the selected mesh body); tolerance?: length expression (default 0.05 mm): reconstruct a closed constant-section mechanical mesh as editable planar and cylindrical faces, with a parametric timeline feature in the mesh body's owning component (the active component must be that component or an ancestor; otherwise activate the named component first); the active component is unchanged; name?",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -2823,7 +2837,7 @@
       "id": "sheet.export_dxf",
       "label": "Export Flat Pattern as DXF",
       "panel": "",
-      "params": "body?, path?, curves?: exact|arcs (default exact: an ellipse as ELLIPSE, splines, text outlines and other Béziers as SPLINE; arcs: tangent arcs and lines within 0.001 mm, for machines that read only those), text?: cut|etch (default cut: letters that text cut through the sheet are cut contours on layer TEXT; etch: single contours on layer ETCH and the sheet keeps its material there; text machined to a depth is always on ETCH), bend_notes?: bool (default false: a note beside each bend line on layer BEND_NOTES, `B1 UP 90%%d R1`), note_height?: mm (default 3), per_body?: bool (a file for every sheet body, `<path>-<body>.dxf`, or their DXF texts without a path → files: [{body, path | dxf, bends}]; not with `body`) → DXF (AutoCAD 2000, mm): layers OUTLINE (the outer contour), CUT (what is cut out inside it), TEXT or ETCH (letters), BEND_UP and BEND_DOWN (dashed centre lines), BEND_NOTES, POCKET_<BOTTOM|TOP|INTERNAL>_Z<from>_TO_<to>_MM (one per side and depth) and PERFORATION; inner contours come before the outline",
+      "params": "body?, path?, curves?: exact|arcs (default exact: an ellipse as ELLIPSE, splines, text outlines and other Béziers as SPLINE; arcs: tangent arcs and lines within 0.001 mm, for machines that read only those), text?: cut|etch (default cut: letters that text cut through the sheet are cut contours on layer TEXT; etch: single contours on layer ETCH and the sheet keeps its material there; text machined to a depth is always on ETCH), bend_notes?: bool (default false: a note beside each bend line on layer BEND_NOTES, `B1 UP 90%%d R1`), note_height?: mm (default 3), bend_lines?: bool (default true; false leaves BEND_UP and BEND_DOWN out, for a cutter that would cut them), layers?: roles|single (default roles, the layers below; single: every entity on layer 0), per_body?: bool (a file for every sheet body, `<path>-<body>.dxf`, or their DXF texts without a path → files: [{body, path | dxf, bends}]; not with `body`) → DXF (AutoCAD 2000, mm): layers OUTLINE (the outer contour), CUT (what is cut out inside it), TEXT or ETCH (letters), BEND_UP and BEND_DOWN (dashed centre lines), BEND_NOTES, POCKET_<BOTTOM|TOP|INTERNAL>_Z<from>_TO_<to>_MM (one per side and depth) and PERFORATION; inner contours come before the outline",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -2841,7 +2855,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sheet.rs:80",
+      "source": "crates/engine/src/cmd/sheet.rs:82",
       "sourceNote": null
     },
     {
@@ -2945,15 +2959,71 @@
     {
       "disabled_reason": null,
       "enabled": true,
+      "icon": "frame_member",
+      "id": "frame.member",
+      "label": "Frame Member",
+      "panel": "CREATE",
+      "params": "sketch: the frame sketch (id or name; 2D or 3D); lines?: [curve ids] (one member each; default: every straight line drawn in the sketch: not construction, not projected or otherwise linked, not of no length); profile: {kind: bar|round_bar|rect_tube|round_tube|angle|channel|i_beam, …its dimensions: each a number in the design's units or a length expression over its parameters (\"tube_wall\", \"2 in\")} (frame.profile.list gives each kind's dimensions and an example; dimensions left out take defaults from the profile's size) | profile_sketch: a sketch whose profile is the section, in its own x and y around its origin, with profiles?: picks as solid.extrude takes them (default: its material, nested loops alternating, so two circles make a tube); anchor?: origin|center|centroid|top_left|top|top_right|left|right|bottom_left|bottom|bottom_right (the profile point that sits on each line, default origin); angle?: angle expr (the profile turned about the line; default 0: its y as near world up as the line allows, a vertical member's x along world X); mirror?: bool (the profile mirrored across its y axis); name?; body_name? (what the members are named after, then numbered: `Rail`, `Rail (2)`…; default the profile's description, `Rect Tube 40x40x3`, or the profile sketch's name); names?: {line id: name} (names to keep, as Edit Feature keeps them). One body per line, from its start to its end; each member keeps its name when other lines are added or deleted. Returns the feature and the bodies it made",
+      "shortcut": null,
+      "tab": "SOLID",
+      "planned": null,
+      "source": "crates/engine/src/cmd/frame.rs:33",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "library",
+      "id": "frame.profile.list",
+      "label": "Profile Library",
+      "panel": "",
+      "params": "Returns kinds: [{kind, label, required, optional, example}]: the built-in profiles, each SolidCraft's own parametric definition",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/frame.rs:38",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "measure",
+      "id": "frame.profile.properties",
+      "label": "Profile Properties",
+      "panel": "",
+      "params": "profile: {kind: bar|round_bar|rect_tube|round_tube|angle|channel|i_beam, …its dimensions: each a number in the design's units or a length expression over its parameters (\"tube_wall\", \"2 in\")} (frame.profile.list gives each kind's dimensions and an example; dimensions left out take defaults from the profile's size); density?: kg/m³ (adds mass_per_m, kg/m). Returns profile (every default filled in), area (mm²), centroid [x,y] (mm, from the bounding box centre), ixx, iyy, ixy (mm⁴ about the centroid), width, height",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/frame.rs:42",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
+      "enabled": false,
+      "icon": "import",
+      "id": "frame.profile.insert",
+      "label": "Insert Profile",
+      "panel": "",
+      "params": "profile: {kind: bar|round_bar|rect_tube|round_tube|angle|channel|i_beam, …its dimensions: each a number in the design's units or a length expression over its parameters (\"tube_wall\", \"2 in\")} (frame.profile.list gives each kind's dimensions and an example; dimensions left out take defaults from the profile's size); at?: [x,y] (sketch mm, default the origin); anchor?: origin|center|centroid|top_left|top|top_right|left|right|bottom_left|bottom|bottom_right (the profile point placed on `at`: its origin, the default and a built-in profile's centre, its bounding box's centre, its centroid, or a corner or edge middle of its bounding box); angle?: radians, counter-clockwise; fixed?: bool (default true: the curves are locked, so solving the sketch keeps the shape); sketch?: id|name (default: the sketch being edited). Returns the section as frame.profile.properties does. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/frame.rs:46",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
       "icon": "component",
       "id": "component.create",
       "label": "New Component",
       "panel": "ASSEMBLE",
-      "params": "name?, parent?: component id or name (default: the active one); parent_path?: exact parent placement; activate?: bool (default true)",
+      "params": "name?, parent?: component id or name (default: the active one); parent_path?: exact parent placement; activate?: bool (default true); grounded?: bool (default: true for the design's first part, false otherwise)",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:27",
+      "source": "crates/engine/src/cmd/component.rs:29",
       "sourceNote": null
     },
     {
@@ -2967,7 +3037,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:31",
+      "source": "crates/engine/src/cmd/component.rs:33",
       "sourceNote": null
     },
     {
@@ -2981,7 +3051,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:34",
+      "source": "crates/engine/src/cmd/component.rs:36",
       "sourceNote": null
     },
     {
@@ -2995,7 +3065,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:35",
+      "source": "crates/engine/src/cmd/component.rs:37",
       "sourceNote": null
     },
     {
@@ -3009,7 +3079,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:39",
+      "source": "crates/engine/src/cmd/component.rs:41",
       "sourceNote": null
     },
     {
@@ -3023,7 +3093,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:42",
+      "source": "crates/engine/src/cmd/component.rs:44",
       "sourceNote": null
     },
     {
@@ -3037,7 +3107,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:45",
+      "source": "crates/engine/src/cmd/component.rs:47",
       "sourceNote": null
     },
     {
@@ -3051,7 +3121,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:46",
+      "source": "crates/engine/src/cmd/component.rs:48",
       "sourceNote": null
     },
     {
@@ -3065,7 +3135,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:47",
+      "source": "crates/engine/src/cmd/component.rs:49",
       "sourceNote": null
     },
     {
@@ -3079,7 +3149,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:51",
+      "source": "crates/engine/src/cmd/component.rs:53",
       "sourceNote": null
     },
     {
@@ -3093,7 +3163,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:52",
+      "source": "crates/engine/src/cmd/component.rs:54",
       "sourceNote": null
     },
     {
@@ -3107,7 +3177,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:53",
+      "source": "crates/engine/src/cmd/component.rs:55",
       "sourceNote": null
     },
     {
@@ -3121,7 +3191,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:55",
+      "source": "crates/engine/src/cmd/component.rs:57",
       "sourceNote": null
     },
     {
@@ -3131,11 +3201,25 @@
       "id": "occurrence.move",
       "label": "Move Occurrence",
       "panel": "",
-      "params": "occurrence; path?: exact placement; space?: local|world (default local); translate?: [x,y,z]; axis?: [x,y,z], angle?: radians or \"30 deg\", origin?: [x,y,z]; matrix?: [12 or 16 numbers] (instead of translate/axis/angle/origin: a rigid move as a row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows; one that is a rotation only up to rounding is orthonormalised, a scale, shear or mirror is refused); tolerance?: largest accepted |RᵀR − I| (default 1e-9, at most 1e-3); capture?: bool (default true; false keeps it pending until Capture Position). Nested occurrence definitions remain shared",
+      "params": "occurrence; path?: exact placement; space?: local|world (default local); translate?: [x,y,z]; axis?: [x,y,z], angle?: radians or \"30 deg\", origin?: [x,y,z]; matrix?: [12 or 16 numbers] (instead of translate/axis/angle/origin: a rigid move as a row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows; one that is a rotation only up to rounding is orthonormalised, a scale, shear or mirror is refused); tolerance?: largest accepted |RᵀR − I| (default 1e-9, at most 1e-3); capture?: bool (default true; false keeps it pending until Capture Position); move_grounded?: bool (default false: a grounded occurrence refuses; true moves it and it stays grounded). Nested occurrence definitions remain shared",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:56",
+      "source": "crates/engine/src/cmd/component.rs:58",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "move",
+      "id": "occurrence.drag",
+      "label": "Drag Occurrence",
+      "panel": "",
+      "params": "occurrence or path: exact placement; at: [x,y,z] world point on it; point: [x,y,z] where it goes. Moves the placement by point - at (with any chain of joints it is in that is joined to nothing grounded) and captures its position; other pending moves stay pending. Shared definitions move in all placements. Grounded parts and parts joints hold to something fixed are refused (joint.reach moves those)",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/component.rs:60",
       "sourceNote": null
     },
     {
@@ -3149,7 +3233,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:58",
+      "source": "crates/engine/src/cmd/component.rs:65",
       "sourceNote": null
     },
     {
@@ -3163,7 +3247,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:59",
+      "source": "crates/engine/src/cmd/component.rs:66",
       "sourceNote": null
     },
     {
@@ -3177,7 +3261,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:60",
+      "source": "crates/engine/src/cmd/component.rs:67",
       "sourceNote": null
     },
     {
@@ -3187,11 +3271,11 @@
       "id": "component.insert_design",
       "label": "Insert Design",
       "panel": "ASSEMBLE",
-      "params": "path: a .solidcraft design → a new component linked to it, holding its solid bodies as placed in that design; name? (default: the design's name); parent?: component id or name (default: the active one); translate?: [x,y,z]; reuse?: bool (default false): insert another occurrence of an existing link to the same file",
+      "params": "path: a .solidcraft design → a new component linked to it, holding its solid bodies as placed in that design; name? (default: the design's name); parent?: component id or name (default: the active one); translate?: [x,y,z]; reuse?: bool (default false): insert a free occurrence, reusing an existing link to the same file when available",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:24",
+      "source": "crates/engine/src/cmd/component_link.rs:29",
       "sourceNote": null
     },
     {
@@ -3201,11 +3285,11 @@
       "id": "component.update_links",
       "label": "Update Links",
       "panel": "",
-      "params": "component?: id or name (default: every linked component) — reads the linked designs again and replaces their bodies where they changed",
+      "params": "component?: id or name (default: every linked component) — reads the linked designs again and replaces their bodies where they changed; → updated, unchanged, warnings (also joints whose faces are gone or that no longer solve)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:29",
+      "source": "crates/engine/src/cmd/component_link.rs:34",
       "sourceNote": null
     },
     {
@@ -3219,7 +3303,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:32",
+      "source": "crates/engine/src/cmd/component_link.rs:38",
       "sourceNote": null
     },
     {
@@ -3233,7 +3317,49 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:35",
+      "source": "crates/engine/src/cmd/component_link.rs:41",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "export",
+      "id": "component.extract",
+      "label": "Extract to File",
+      "panel": "",
+      "params": "component: id or name of a component that is not linked; path: the .solidcraft design to write → its history, subcomponents and their joints move to that design, and the component becomes linked to it (as component.insert_design makes it); returns path, file, feature, bodies, notices (what stays behind), warnings and copies (components that build the same bodies: see component.replace_with_link)",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/component_link.rs:44",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "component.copies",
+      "label": "Find Identical Copies",
+      "panel": "",
+      "params": "component: id or name of a linked component → copies: [{component, name}], the components not linked whose own history builds the same bodies",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/component_link.rs:49",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "chain",
+      "id": "component.replace_with_link",
+      "label": "Replace with Link",
+      "panel": "",
+      "params": "component or components: [ids or names] of components that are not linked; with: a linked component, or path: a .solidcraft design (its link here, else a new linked component) → each component's history goes and its placements become placements of the linked component; refused when its bodies are not the same as the link's; returns component, name, replaced and warnings",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/component_link.rs:52",
       "sourceNote": null
     },
     {
@@ -3247,7 +3373,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:38",
+      "source": "crates/engine/src/cmd/component_link.rs:57",
       "sourceNote": null
     },
     {
@@ -3527,7 +3653,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:35",
+      "source": "crates/engine/src/cmd/motion.rs:37",
       "sourceNote": null
     },
     {
@@ -3541,7 +3667,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:38",
+      "source": "crates/engine/src/cmd/motion.rs:40",
       "sourceNote": null
     },
     {
@@ -3555,7 +3681,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:42",
+      "source": "crates/engine/src/cmd/motion.rs:44",
       "sourceNote": null
     },
     {
@@ -3569,7 +3695,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:43",
+      "source": "crates/engine/src/cmd/motion.rs:45",
       "sourceNote": null
     },
     {
@@ -3583,7 +3709,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:47",
+      "source": "crates/engine/src/cmd/motion.rs:49",
       "sourceNote": null
     },
     {
@@ -3597,7 +3723,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:50",
+      "source": "crates/engine/src/cmd/motion.rs:52",
       "sourceNote": null
     },
     {
@@ -3611,7 +3737,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:51",
+      "source": "crates/engine/src/cmd/motion.rs:53",
       "sourceNote": null
     },
     {
@@ -3625,7 +3751,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:55",
+      "source": "crates/engine/src/cmd/motion.rs:57",
       "sourceNote": null
     },
     {
@@ -3639,7 +3765,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:59",
+      "source": "crates/engine/src/cmd/motion.rs:61",
       "sourceNote": null
     },
     {
@@ -3653,7 +3779,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:65",
+      "source": "crates/engine/src/cmd/motion.rs:67",
       "sourceNote": null
     },
     {
@@ -3663,11 +3789,11 @@
       "id": "motion.export_animation",
       "label": "Export Motion Animation",
       "panel": "",
-      "params": "study: id|name, or joint: id|name with from and to (degrees for angles, mm for distances, or expressions) and index?;          path: a .gif file, or a folder for PNG frames (frame-0001.png, frame-0002.png, …); samples? (frames, 2…1000; default the          study's steps + 1, or 100); width?, height? (16…4096 pixels, default 800 × 500); camera?: {target, yaw, pitch, roll?,          distance, fov?, up?} (ui.camera's reply; fields left out keep the default view: view.apply's camera, or the home view          framing the model); fps? (1…50, default 20); grid?, axes? (default true: the ground grid and the origin's axes) - draws the study as it plays, or the joint as it is driven, with the headless          renderer → path, format, frames, width, height, fps (GIF), bytes, renderer, stopped_at, stopped_by_loop,          stopped_by_contact (the design is not changed)",
+      "params": "study: id|name, or joint: id|name with from and to (degrees for angles, mm for distances, or expressions) and index?, or view: id|name (an exploded view, coming apart from the assembled placement) with back? (default false; true: back together too, exploded at the middle frame of an odd count); path: a .gif file, or a folder for PNG frames (frame-0001.png, frame-0002.png, …); samples? (frames, 2…1000; default the study's steps + 1, 100 for a joint, 41 for a view or 81 with back); width?, height? (16…4096 pixels, default 800 × 500); camera?: {target, yaw, pitch, roll?, distance, fov?, up?} (ui.camera's reply; fields left out keep the default view: view.apply's camera, or the home view framing the model, for a view both assembled and exploded); fps? (1…50, default 20); grid?, axes? (default true: the ground grid and the origin's axes) - draws the study as it plays, the joint as it is driven or the view as it explodes, with the headless renderer → path, format, frames, width, height, fps (GIF), bytes, renderer, stopped_at, stopped_by_loop, stopped_by_contact (the design is not changed, nor its placements)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:69",
+      "source": "crates/engine/src/cmd/motion.rs:71",
       "sourceNote": null
     },
     {
@@ -3681,7 +3807,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:72",
+      "source": "crates/engine/src/cmd/motion.rs:83",
       "sourceNote": null
     },
     {
@@ -3691,11 +3817,25 @@
       "id": "motion.trace.keep",
       "label": "Keep Motion Trace",
       "panel": "",
-      "params": "occurrence: id|name, or an occurrence path [ids] (an instance inside sub-assemblies); point: [x,y,z] world point on it, where it is placed now; study: id|name, or joint: id|name with from and to (degrees for angles, mm for distances, or expressions) and index? (which value, default 0); samples? (2…500, default the study's steps + 1, or 100) - the point's path as the study plays or the joint is driven, closed loops following; name? (default Motion TraceN) - keeps the trace as a 3D sketch spline through its points (a new sketch with 3D Sketch on, in the root component, where no joint moves it; a fixed curve, it does not follow later changes) → sketch, name, curves, points",
+      "params": "occurrence: id|name, or an occurrence path [ids] (an instance inside sub-assemblies); point: [x,y,z] world point on it, where it is placed now; study: id|name, or joint: id|name with from and to (degrees for angles, mm for distances, or expressions) and index? (which value, default 0); samples? (2…500, default the study's steps + 1, or 100) - the point's path as the study plays or the joint is driven, closed loops following; name? (default Motion TraceN); auto_update?: bool (default true); point_ref?: joint origin snap - keeps the trace as a root 3D sketch spline. Associative curves follow mechanism and driving-input edits; false keeps a fixed curve. point_ref retains a geometry snap; otherwise point is retained in component coordinates → sketch, name, curves, points",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:77",
+      "source": "crates/engine/src/cmd/motion.rs:88",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "trace",
+      "id": "motion.trace.edit",
+      "label": "Edit Motion Trace",
+      "panel": "",
+      "params": "sketch: id|name; joint? with from and to, or study?; index?; samples? (2…500); auto_update?: false to detach. Edits a saved associative trace's driving conditions in one undo step",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/motion.rs:94",
       "sourceNote": null
     },
     {
@@ -3709,7 +3849,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:82",
+      "source": "crates/engine/src/cmd/motion.rs:98",
       "sourceNote": null
     },
     {
@@ -3723,7 +3863,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:83",
+      "source": "crates/engine/src/cmd/motion.rs:99",
       "sourceNote": null
     },
     {
@@ -3737,7 +3877,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:84",
+      "source": "crates/engine/src/cmd/motion.rs:103",
       "sourceNote": null
     },
     {
@@ -3751,7 +3891,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:85",
+      "source": "crates/engine/src/cmd/motion.rs:104",
       "sourceNote": null
     },
     {
@@ -3765,7 +3905,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:86",
+      "source": "crates/engine/src/cmd/motion.rs:105",
       "sourceNote": null
     },
     {
@@ -3779,7 +3919,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:87",
+      "source": "crates/engine/src/cmd/motion.rs:106",
       "sourceNote": null
     },
     {
@@ -3793,7 +3933,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:91",
+      "source": "crates/engine/src/cmd/motion.rs:110",
       "sourceNote": null
     },
     {
@@ -3807,7 +3947,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:95",
+      "source": "crates/engine/src/cmd/motion.rs:114",
       "sourceNote": null
     },
     {
@@ -3821,7 +3961,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/motion.rs:96",
+      "source": "crates/engine/src/cmd/motion.rs:115",
       "sourceNote": null
     },
     {
@@ -3835,7 +3975,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:12",
+      "source": "crates/engine/src/cmd/config.rs:13",
       "sourceNote": null
     },
     {
@@ -3849,7 +3989,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:15",
+      "source": "crates/engine/src/cmd/config.rs:16",
       "sourceNote": null
     },
     {
@@ -3863,7 +4003,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:20",
+      "source": "crates/engine/src/cmd/config.rs:21",
       "sourceNote": null
     },
     {
@@ -3877,7 +4017,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:21",
+      "source": "crates/engine/src/cmd/config.rs:22",
       "sourceNote": null
     },
     {
@@ -3891,7 +4031,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:24",
+      "source": "crates/engine/src/cmd/config.rs:25",
       "sourceNote": null
     },
     {
@@ -3905,7 +4045,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:25",
+      "source": "crates/engine/src/cmd/config.rs:26",
       "sourceNote": null
     },
     {
@@ -3915,11 +4055,11 @@
       "id": "config.rule",
       "label": "Configuration Rule",
       "panel": "",
-      "params": "rule?: {id,name,enabled,condition,effect}; id? + delete?; id? + index? (ordered move)",
+      "params": "rule?: {id,name,enabled,condition,effect}; rules?: [rule…] (added or replaced together, then the rows checked once); id? + delete?; id? + index? (ordered move)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:26",
+      "source": "crates/engine/src/cmd/config.rs:27",
       "sourceNote": null
     },
     {
@@ -3933,7 +4073,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/config.rs:27",
+      "source": "crates/engine/src/cmd/config.rs:30",
       "sourceNote": null
     },
     {
@@ -4045,7 +4185,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:16",
+      "source": "crates/engine/src/cmd/browser.rs:21",
       "sourceNote": null
     },
     {
@@ -4055,11 +4195,11 @@
       "id": "sketch.redefine",
       "label": "Redefine Sketch Plane",
       "panel": "",
-      "params": "sketch: id or name; plane: as sketch.create; author_path?: exact owner occurrence ids; explicitly rebinds or freezes the plane while preserving geometry and dimension names",
+      "params": "sketch: id or name; plane: as sketch.create; frame?: as sketch.create; author_path?: exact owner occurrence ids; explicitly rebinds or freezes the plane while preserving geometry and dimension names",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:17",
+      "source": "crates/engine/src/cmd/browser.rs:22",
       "sourceNote": null
     },
     {
@@ -4073,7 +4213,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:20",
+      "source": "crates/engine/src/cmd/browser.rs:25",
       "sourceNote": null
     },
     {
@@ -4087,7 +4227,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:23",
+      "source": "crates/engine/src/cmd/browser.rs:28",
       "sourceNote": null
     },
     {
@@ -4101,7 +4241,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:24",
+      "source": "crates/engine/src/cmd/browser.rs:29",
       "sourceNote": null
     },
     {
@@ -4115,7 +4255,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:25",
+      "source": "crates/engine/src/cmd/browser.rs:30",
       "sourceNote": null
     },
     {
@@ -4129,7 +4269,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:27",
+      "source": "crates/engine/src/cmd/browser.rs:32",
       "sourceNote": null
     },
     {
@@ -4143,7 +4283,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:30",
+      "source": "crates/engine/src/cmd/browser.rs:35",
       "sourceNote": null
     },
     {
@@ -4157,7 +4297,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:33",
+      "source": "crates/engine/src/cmd/browser.rs:38",
       "sourceNote": null
     },
     {
@@ -4171,7 +4311,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:34",
+      "source": "crates/engine/src/cmd/browser.rs:39",
       "sourceNote": null
     },
     {
@@ -4185,7 +4325,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:35",
+      "source": "crates/engine/src/cmd/browser.rs:40",
       "sourceNote": null
     },
     {
@@ -4195,11 +4335,11 @@
       "id": "view.apply",
       "label": "Restore Named View",
       "panel": "",
-      "params": "view?: front|back|top|bottom|left|right|iso|home (frames the model) | a named view's name; or camera?: {target: [x,y,z], yaw, pitch, distance, fov?} (radians, mm) → camera. The viewport (and the MCP screenshot) moves there. View state: not saved, not an undo step",
+      "params": "view?: front|back|top|bottom|left|right|iso|home (frames the model) | a named view's name; or camera?: {target: [x,y,z], yaw, pitch, distance, fov?, roll?} (radians, mm; roll defaults to 0, must be finite and is clamped to ±π; up is refused: the up axis comes from the design settings) → camera. The viewport (and the MCP screenshot) moves there. View state: not saved, not an undo step",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:36",
+      "source": "crates/engine/src/cmd/browser.rs:41",
       "sourceNote": null
     },
     {
@@ -4213,7 +4353,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:39",
+      "source": "crates/engine/src/cmd/browser.rs:44",
       "sourceNote": null
     },
     {
@@ -4223,11 +4363,39 @@
       "id": "browser.visibility",
       "label": "Show/Hide",
       "panel": "",
-      "params": "visible: bool; items?: [sketch id or name | body name | construction name | joint name | O|X|Y|Z|XY|XZ|YZ]; or joints?: [joint id or name] (their glyphs; they still constrain and move parts); or folder?: bodies|sketches|construction|origin|joints (all of it; showing also shows its browser folders and groups); or tree_folders?: [browser folder or group key: c0/bodies, o:4/sketches, c0/g7, c0/joints, c0/canvases] (the folder or group itself: its items keep their own state); or paths?: [[occurrence ids]] (exact placements and descendants), isolate?: bool (requires paths and visible:true). Saved with the design; not an undo step",
+      "params": "visible: bool; items?: [sketch id or name | body name | construction name | joint name | O|X|Y|Z|XY|XZ|YZ]; or joints?: [joint id or name] (their glyphs; they still constrain and move parts); or folder?: bodies|sketches|construction|origin|joints|all (all of it; showing also shows its browser folders and groups, and `all` takes in the occurrence hides too); or tree_folders?: [browser folder or group key: c0/bodies, o:4/sketches, c0/g7, c0/joints, c0/canvases] (the folder or group itself: its items keep their own state); or paths?: [[occurrence ids]] (exact placements and descendants), isolate?: bool (requires paths and visible:true). Saved with the design and undone like any other change (the camera is not)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/browser.rs:40",
+      "source": "crates/engine/src/cmd/browser.rs:45",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "folder",
+      "id": "browser.expand_all",
+      "label": "Expand All",
+      "panel": "",
+      "params": "path?: [occurrence ids] (that placement and its descendants); component?: id (that component's own folders); omit both for the whole tree, including folders that start closed (Origin, Named Views, Features). Display only: open/closed rows are not saved in the design and are not an undo step → open, open_by_default, closed_by_default",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/browser.rs:52",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "folder",
+      "id": "browser.collapse_all",
+      "label": "Collapse All",
+      "panel": "",
+      "params": "path?: [occurrence ids]; component?: id; omit both for the whole tree (the design row stays open so the first level remains visible). Display only; not an undo step → open, open_by_default, closed_by_default",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/browser.rs:57",
       "sourceNote": null
     },
     {
@@ -4405,7 +4573,7 @@
       "id": "timeline.move_many",
       "label": "Move Timeline Items",
       "panel": "",
-      "params": "features?: [id|name], groups?: [folder ids], group?: folder id, position: insertion slot; atomically changes folder membership and moves all selected contents as one block",
+      "params": "features?: [id|name], groups?: [folder ids], group?: folder id, position: insertion slot, active?: bool (true = the moved contents end up before the history marker, false = behind it; other features keep their state); atomically changes folder membership and moves all selected contents as one block",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -4447,7 +4615,7 @@
       "id": "timeline.reorder",
       "label": "Reorder Feature",
       "panel": "",
-      "params": "feature: id|name, position: its new index; refused when a feature that worked would fail",
+      "params": "feature: id|name, position: its new index, active?: bool (true = it ends up before the history marker, false = behind it; other features keep their state); refused when a feature that worked would fail, unless allow_errors?: bool (default false): then made, and broken: [{feature, error}] lists the features it broke",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -4461,7 +4629,7 @@
       "id": "timeline.reorder_many",
       "label": "Reorder Features",
       "panel": "",
-      "params": "features: [id|name], position: insertion slot in the current history; selected features keep their relative order; refused when a feature that worked would fail",
+      "params": "features: [id|name], position: insertion slot in the current history; selected features keep their relative order; active?: bool (as timeline.reorder's); refused when a feature that worked would fail, unless allow_errors?: bool (default false): then made, and broken: [{feature, error}] lists the features it broke",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -4671,7 +4839,7 @@
       "id": "parameters.change",
       "label": "Change Parameters",
       "panel": "MODIFY",
-      "params": "name, expression (number or text), unit?: mm|cm|m|in|ft|deg|rad|\"\" (new parameters default to their value's unit), comment?, favorite?: bool, new_name?: rename (references follow); or delete: name; or changes: {name: expression, …} (existing parameters, checked together and rebuilt once, all or nothing) → changed?: {name: value} (with changes), recomputed: features rebuilt, restored: features whose earlier result for the same inputs was reused (e.g. a value set back)",
+      "params": "name, expression (number or text), unit?: mm|cm|m|in|ft|deg|rad|\"\" (new parameters default to their value's unit), comment?, favorite?: bool, new_name?: rename (references follow); or delete: name; or changes: {name: expression, …} (existing parameters, checked together and rebuilt once, all or nothing) → changed?: {name: value} (with changes), recomputed: features rebuilt, restored: features whose earlier result for the same inputs was reused (e.g. a value set back), switched?: [{feature, name, suppressed}] (the configuration rules that switch a feature's suppression and read a parameter whose value changed run in their order, as on activation; driven parameters and restrictions wait for a configuration edit or activation)",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -4689,7 +4857,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:19",
+      "source": "crates/engine/src/cmd/parameters.rs:21",
       "sourceNote": null
     },
     {
@@ -4703,7 +4871,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:23",
+      "source": "crates/engine/src/cmd/parameters.rs:25",
       "sourceNote": null
     },
     {
@@ -4717,7 +4885,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:24",
+      "source": "crates/engine/src/cmd/parameters.rs:26",
       "sourceNote": null
     },
     {
@@ -4731,7 +4899,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:27",
+      "source": "crates/engine/src/cmd/parameters.rs:29",
       "sourceNote": null
     },
     {
@@ -4745,7 +4913,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:30",
+      "source": "crates/engine/src/cmd/parameters.rs:32",
       "sourceNote": null
     },
     {
@@ -4759,7 +4927,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:31",
+      "source": "crates/engine/src/cmd/parameters.rs:33",
       "sourceNote": null
     },
     {
@@ -4773,7 +4941,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:34",
+      "source": "crates/engine/src/cmd/parameters.rs:36",
       "sourceNote": null
     },
     {
@@ -4787,7 +4955,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:35",
+      "source": "crates/engine/src/cmd/parameters.rs:37",
       "sourceNote": null
     },
     {
@@ -4801,7 +4969,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:39",
+      "source": "crates/engine/src/cmd/parameters.rs:41",
       "sourceNote": null
     },
     {
@@ -4815,7 +4983,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:43",
+      "source": "crates/engine/src/cmd/parameters.rs:45",
       "sourceNote": null
     },
     {
@@ -4829,7 +4997,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:47",
+      "source": "crates/engine/src/cmd/parameters.rs:49",
       "sourceNote": null
     },
     {
@@ -4843,7 +5011,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:50",
+      "source": "crates/engine/src/cmd/parameters.rs:52",
       "sourceNote": null
     },
     {
@@ -4857,7 +5025,21 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parameters.rs:55",
+      "source": "crates/engine/src/cmd/parameters.rs:57",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "params",
+      "id": "inspect.parameter_sweep",
+      "label": "Parameter Sweep",
+      "panel": "",
+      "params": "parameter: name; values: [number | expression] (at most 200) | from, to: numbers, steps? (default 10, at most 199: steps + 1 values) → for each value, in a copy of the design (the design itself is not changed): {value, ms (the rebuild), ok, failed: [{feature, name, error}], warned: [{feature, name, warning}] (features that build at the current value and fail or warn at this one), joints_lost: [{joint, name, origin?: a|b, why}], joints_flipped: [{joint, name, origin: a|b, degrees}] (an origin's z turned more than 90° on its own part from where it is now), sketches_flipped: [{sketch, name, degrees}] (the sketch plane's normal turned more than 90°), sketches_failed: [{sketch, name, failing, folded}] (a solve that fails, or keeps a triangle's turn or an offset's side only by flipping it)} (or {value, ms, ok: false, error} where the parameter takes no such value); summary: {values, ok, slowest_ms, failed, joints_lost, joints_flipped, sketches_flipped, sketches_failed} (how many values show each)",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/parameter_sweep.rs:16",
       "sourceNote": null
     },
     {
@@ -5006,10 +5188,10 @@
       "icon": "mesh_export",
       "id": "file.save_mesh",
       "label": "Save As Mesh",
-      "panel": "MODIFY",
+      "panel": "FILES",
       "params": "path; format?: stl|3mf|3mf-tagged (default from the extension, else stl; 3mf-tagged: docs/formats/3mf-face-tags.md); bodies?: [names] (default: all); ascii?: bool (STL); slicer?: id, name or program path from file.slicers (open the saved file there)",
       "shortcut": null,
-      "tab": "MESH",
+      "tab": "INSERT",
       "planned": null,
       "source": "crates/engine/src/cmd/file.rs:52",
       "sourceNote": null
@@ -5077,7 +5259,7 @@
       "id": "inspect.measure",
       "label": "Measure",
       "panel": "INSPECT",
-      "params": "bodies?: [names] (default all); or items: [1-2 selections] → length/area/volume; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle",
+      "params": "bodies?: [names] (default all); or items: [1-2 selections] (face/edge: type, body, point; index optional) → length/area/volume; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle",
       "shortcut": "I",
       "tab": "SOLID",
       "planned": null,
@@ -5175,7 +5357,7 @@
       "id": "appearance.assign",
       "label": "Appearance",
       "panel": "MODIFY",
-      "params": "bodies?: [names]; faces?: [[x,y,z] on faces] (body?: which body, default the nearest); components?: [names or ids, or occurrence names]; appearance?: library name (appearance.library) | color: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1, default 1); pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (requires color/appearance and opacity 1); omitted/null uses legacy scalar shading. Neither appearance nor color (or color: null): clear, so the face follows its body, the body its component, the component its material",
+      "params": "bodies?: [names]; faces?: [[x,y,z] on faces] (body?: which body, default the nearest); components?: [names or ids, or occurrence names]; appearance?: library name or stable starter.* ID (appearance.library) | color: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1, default 1); name?: inert copied look label (requires color, mutually exclusive with appearance); pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (requires color/appearance and opacity 1); a starter ID or registered starter name resolves its recipe before color overrides; omitted pbr retains that response and pbr: null explicitly clears it. Unavailable glass recipes refuse through either selector. Other custom labels with an explicit color retain legacy scalar behavior. Neither appearance nor color (or color: null): clear, so the face follows its body, the body its component, the component its material",
       "shortcut": "A",
       "tab": "SOLID",
       "planned": null,
@@ -5189,7 +5371,7 @@
       "id": "appearance.library",
       "label": "Appearance Library",
       "panel": "",
-      "params": "→ the built-in appearances (name, colour, opacity)",
+      "params": "→ 20 legacy scalar appearances, six opaque PBR finishes and 40 starter recipes with IDs, categories, provenance, requirements and availability; six starter glass recipes are unavailable",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5217,7 +5399,7 @@
       "id": "material.list",
       "label": "List Materials",
       "panel": "",
-      "params": "→ the built-in materials, then the design's own (user: true, with their look)",
+      "params": "→ built-in and design-owned materials (user: true, look, optional physical_card/physical_validation/density_comparison). Read-only; candidate engineering records do not certify sources or supply a solver",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5287,7 +5469,7 @@
       "id": "material.create",
       "label": "New Physical Material",
       "panel": "",
-      "params": "name (not a built-in material's); density_g_cm3: (0, 1000]; appearance?: library name (appearance.library) | color?: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1), pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (opaque only, needs color/appearance): the default look. Optical edits do not change density. Assign it with material.assign",
+      "params": "name (not a built-in material's); density_g_cm3: (0, 1000]; appearance?: library name (appearance.library) | color?: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1), pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (opaque only, needs color/appearance): the default look. A named appearance keeps its preset response when pbr is omitted; pbr: null selects scalar shading. Optical edits do not change density. physical_card?: validated SI candidate record (null/omitted means unknown); card density never changes assigned density. Assign it with material.assign",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5301,11 +5483,25 @@
       "id": "material.edit",
       "label": "Edit Physical Material",
       "panel": "",
-      "params": "material: a material defined in this design; name? (bodies and configuration cells follow); density_g_cm3?; appearance? | color?, opacity?, pbr? (as material.create; color: null clears the look). Omitted appearance/color retains the entire current look",
+      "params": "material: a material defined in this design; name? (bodies and configuration cells follow); density_g_cm3?; appearance? | color?, opacity?, pbr? (as material.create; color: null clears the look). physical_card?: validated SI candidate record (omitted retains, null clears). Omitted appearance/color retains the entire current look",
       "shortcut": null,
       "tab": "",
       "planned": null,
       "source": "crates/engine/src/cmd/materials.rs:21",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "material",
+      "id": "material.inspect",
+      "label": "Inspect Physical Material",
+      "panel": "",
+      "params": "material: built-in or design-owned name. Returns assigned density, default appearance, optional physical_card, validation and density comparison. Read-only; missing engineering data remains unknown and card density does not change mass",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/materials.rs:24",
       "sourceNote": null
     },
     {
@@ -5319,7 +5515,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/materials.rs:24",
+      "source": "crates/engine/src/cmd/materials.rs:27",
       "sourceNote": null
     },
     {
@@ -5357,7 +5553,7 @@
       "id": "library.inspect",
       "label": "Inspect Local Library",
       "panel": "",
-      "params": "path: scalar library JSON; returns validated catalog and exact entry revisions, without changing the design",
+      "params": "path: v1/v2 library JSON; returns validated catalog and exact entry revisions, without changing the design",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5371,7 +5567,7 @@
       "id": "library.export",
       "label": "Export Design Library",
       "panel": "",
-      "params": "path: .json; id? (default user.local), name?, provenance?, overwrite? false. Copies assigned looks and design-local physical definitions; never changes the design",
+      "params": "path: .json; id? (default user.local), name?, provenance?, overwrite? false, format? solidcraft-library/2 (default) | solidcraft-library/1 (refuses PBR/cards). Copies assigned looks and design-local physical definitions; never changes the design",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5399,7 +5595,7 @@
       "id": "inspect.section",
       "label": "Section Analysis",
       "panel": "INSPECT",
-      "params": "plane: XY|XZ|YZ | construction plane name or id | {origin, normal}; offset?: expr along the plane's normal (XY: +Z, XZ: +Y, YZ: +X); at?: expr, the cut's world coordinate on the named plane's axis (XY: Z, XZ: Y, YZ: X), instead of offset; flip?: bool; or clear: true. Returns the cut's origin and normal, and for a named plane its axis and at",
+      "params": "plane: XY|XZ|YZ | construction plane name or id | {origin, normal}; offset?: expr along the plane's normal (XY: +Z, XZ: +Y, YZ: +X); at?: expr, the cut's world coordinate on the named plane's axis (XY: Z, XZ: Y, YZ: X), instead of offset; flip?: bool; hatch?: bool (hatch the cut faces, in each body's colour; default true); or clear: true. Returns the cut's origin and normal, and for a named plane its axis and at",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -5493,6 +5689,104 @@
     {
       "disabled_reason": null,
       "enabled": true,
+      "icon": "camera",
+      "id": "view.front",
+      "label": "Front View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+1",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:28",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.back",
+      "label": "Back View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+2",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:29",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.left",
+      "label": "Left View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+3",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:30",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.right",
+      "label": "Right View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+4",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:31",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.top",
+      "label": "Top View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+5",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:32",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.bottom",
+      "label": "Bottom View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+6",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:33",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.isometric",
+      "label": "Isometric View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "shortcut": "Ctrl+7",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:34",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
       "icon": "export",
       "id": "file.export_view_dxf",
       "label": "Export Current View as DXF",
@@ -5563,15 +5857,463 @@
     {
       "disabled_reason": null,
       "enabled": true,
+      "icon": "appearance",
+      "id": "render.aging.describe",
+      "label": "Layered Surface Aging",
+      "panel": "",
+      "params": "Empty object. Read-only original Rust/patina/dust/grime/scratch/chip/fading presets and exact GPU aging contract. UI activation opens the shared Aging tab; edits remain a saved render draft, never engineering geometry or material-property mutation.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:32",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "render.effects.describe",
+      "label": "Lens and Creative Effects",
+      "panel": "",
+      "params": "Empty object. Read-only original photographic/creative filter defaults and constraints. UI activation opens shared Effects controls. Saved finishing and exact-master regrading preserve raw EXR bytes; no physical lens or branded-film calibration is implied.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:34",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.optics.bind",
+      "label": "Save Optical Binding",
+      "panel": "",
+      "params": "name: GPU setup; set?: complete numerical setup patch; body_index and body_name: exact captured target; expected_revision; optics:{ior,absorption_per_mm:[r,g,b],boundary:closed_mesh|closed_box|thin_sheet,thickness_mm,shadow_transmission,subsurface?:{scattering_per_mm,anisotropy}}; replace?:false. Stores stable definition/feature/occurrence identity in one undo without modifying engineering geometry/materials. Nested media require separate job.options.nested_media and producer certification. Unresolved or incompatible targets refuse atomically.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:36",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.optics.unbind",
+      "label": "Remove Optical Binding",
+      "panel": "",
+      "params": "name: saved setup; target: exact saved definition/feature/component/occurrence_path; expected_revision. Removes only that optical assignment in one undo without a device or file access.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:38",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_image",
+      "id": "render.result.regrade",
+      "label": "Regrade Linear Master",
+      "panel": "",
+      "params": "job: exact completed JobId; presentation: {exposure_ev?,tone_map?,finishing?,backdrop?,background?,transparent_background?}. Queues cancellable nondestructive PNG presentation from that retained native FLOAT32 master, not from PNG. Captured geometry/camera/lighting and source EXR remain unchanged; no path tracing, denoising, external EXR import or automatic file writes. Returns a distinct job with source identity and original-master digest. Existing frame retention and export rules still apply.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:40",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "render.camera.set",
+      "label": "Set Render Camera",
+      "panel": "",
+      "params": "camera: complete Render Camera snapshot (target, yaw, pitch, distance, fov; roll defaults to 0 and up to z). Validates the same finite mm/radian bounds as saved render intent, preserves explicit roll/up and changes only transient view state. No model evaluation, setup save, renderer, dirty flag or undo step. Design view.apply retains its separate up-axis policy.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:42",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "render.camera.get",
+      "label": "Inspect Render Camera",
+      "panel": "",
+      "params": "No parameters. Returns the explicitly defined current view camera, or null if the session has no camera override. No camera is fitted, no job is started and no saved setup or engineering document is changed.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:44",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "render.camera.fit",
+      "label": "Frame Render Subject",
+      "panel": "",
+      "params": "No parameters. Fits the current camera to the visible product bounds through the shared Camera::fit contract; changes only view state, not a saved setup, rendering job, stage or engineering geometry.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:46",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_scene",
+      "id": "render.preset.resolve",
+      "label": "Review Native Studio",
+      "panel": "",
+      "params": "id: NATIVE-STUDIO-001..025; name; set?: typed GPU setup patch; expected_revision?:u64. Resolves original built-in HDR/rig/passive ground with conservative geometry clearance, returns all replacements and preserved fields without mutation. Unbound SCENE-* concepts are not accepted.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:48",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_scene",
+      "id": "render.preset.apply",
+      "label": "Apply Native Studio",
+      "panel": "",
+      "params": "Same reviewed input as render.preset.resolve, expected_revision required, replace_lighting_and_environment:true and replace_stage:true when an existing stage would change. Re-resolves the complete candidate and publishes one undo or no mutation; camera, optical bindings, geometry and engineering materials are preserved.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:50",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "settings",
+      "id": "render.quality.prepare",
+      "label": "Review Fixed Sampling Budget",
+      "panel": "",
+      "params": "id: Q-*; variant:fixed_samples_png; acknowledge_omissions:true. Read-only bounded GPU still-budget projection, not full adaptive/convergence/linear-master quality acceptance. Returns dimensions/samples/depth/seed/denoise and explicit omissions. Never switches executor or mutates a shot.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:52",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "copy",
+      "id": "render.shot.duplicate",
+      "label": "Duplicate Render Shot",
+      "panel": "",
+      "params": "name, new_name, expected_revision:u64. Copies exact saved setup and resource references in one undo. Existing destinations refuse; captured jobs and camera navigation are unchanged.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:54",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "settings",
+      "id": "render.shot.rename",
+      "label": "Rename Render Shot",
+      "panel": "",
+      "params": "name, new_name, expected_revision:u64. Renames exact saved setup in one undo; an existing destination or stale review refuses.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:56",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "delete",
+      "id": "render.shot.remove",
+      "label": "Remove Render Shot",
+      "panel": "",
+      "params": "name, expected_revision:u64. Removes only that saved setup in one undo; retains resources, geometry and captured results.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:58",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.library.preview",
+      "label": "Inspect Original Surface Map",
+      "panel": "",
+      "params": "id: SURF-*. Returns bounded hash-verified original base-color PNG bytes and source-map fidelity label, not a rendered material thumbnail. No external paths, rendering or document edits.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:60",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "render.library.physical.prepare",
+      "label": "Prepare Physical Reference",
+      "panel": "",
+      "params": "id: named built-in physical profile, name: proposed new material label, acknowledge_reference:true. Read-only loss-aware creation plan using native ValidatedCard admission and one point density; returns source receipts, extended fields and omissions. Does not execute material.create, assign bodies or infer effective-part physics.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:62",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_scene",
+      "id": "render.stage.ground",
+      "label": "Save Render Ground",
+      "panel": "",
+      "params": "name: typed raytrace setup, set?: setup patch, margin_fraction?:0.25, gap_mm?:0.1, reflectance_linear?:[0.18,0.18,0.18], replace_stage?:false. Fits one finite passive ground below the visible product once and saves its physical transforms in one undo. Product AABB separation is rechecked on every render.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:64",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_scene",
+      "id": "render.stage.backdrop",
+      "label": "Save Physical Render Background",
+      "panel": "",
+      "params": "name: typed raytrace setup, set?: setup patch, kind: floor_wall or cyclorama, reflectance_linear?: [0.18,0.18,0.18], expected_revision: reviewed revision, replace_stage?:false. Fits a finite floor/wall or a 24-strip polygonal cyclorama behind the visible subject using the saved camera azimuth; world +Z up and a minimum one-mm stage envelope. Preserves subject geometry, lighting, output, pose and engineering materials; one undo and rechecked product separation. Not an infinite/analytically smooth/terrain background.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:66",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "render_scene",
+      "id": "render.stage.clear",
+      "label": "Remove Render Stage",
+      "panel": "",
+      "params": "name: setup, set?: setup patch. Removes saved render-only panels atomically; CAD geometry and lighting are unchanged.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:68",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.library.surface.bind",
+      "label": "Save Surface Binding",
+      "panel": "",
+      "params": "name: GPU setup; set?: setup patch; surface: same input as render.library.surface.prepare; replace?: false. Pins exact source hashes and definition/feature/occurrence identity with local-mm mapping in one undo. No paths, mesh ordinals or physical material changes.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:70",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.library.surface.unbind",
+      "label": "Remove Surface Binding",
+      "panel": "",
+      "params": "name: setup, target: saved definition/feature/component/occurrence_path, set?: setup patch. Removes only that explicit binding in one undo; no device or current geometry required.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:72",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "render.result.pin",
+      "label": "Retain Displayed Render Result",
+      "panel": "",
+      "params": "job: completed JobId, or null to release the displayed-result pin. Retains at most one completed result independently of a newer completion; preserves exact export bytes and original host memory accounting. No design/undo change; preview or foreign jobs refuse.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:74",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "list",
+      "id": "render.library.targets",
+      "label": "Find Render Library Targets",
+      "panel": "",
+      "params": "query?: exact-name substring; offset?:0; limit?:128 (1..128). Returns a bounded page of captured body ordinals/names, revision and scene bounds. Settles the model through ordinary command handling; never returns a large mesh payload.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:76",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "list",
+      "id": "render.library.list",
+      "label": "Browse Render Library",
+      "panel": "",
+      "params": "kind?: surfaces, selene_appearances, hdr, rigs, scenes, materials, lighting, environments, quality, native_scenes, selene_shots or capabilities; query?: bounded search; availability?: all/usable/specification/blocked; offset?:0; limit?:48 (1..128). Returns source status and explicit implemented projections separately. No device, file IO or design change.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:78",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "render.library.describe",
+      "label": "Inspect Render Library Resource",
+      "panel": "",
+      "params": "kind, id: exact authored resource. Returns original specification, runtime projection variants and explicit omissions. A concept is not an executable preset.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:80",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.library.appearance.apply",
+      "label": "Apply Library Opaque Appearance",
+      "panel": "",
+      "params": "id: SURF-* or SELENE-AP-*; variant: uniform_opaque (required); bodies: 1..256 exact body names. Applies the original scalar baseline through ordinary appearance assignment in one undo, preserving physical properties. Spatial maps and advanced target effects are explicitly excluded.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:82",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "settings",
+      "id": "render.library.environment.apply",
+      "label": "Apply Built-in HDR Environment",
+      "panel": "",
+      "params": "id: HDR-*; name: saved setup; set?: typed CPU/GPU setup patch; rotation_rad?: authored rotation (native origin offset is explicit in the reply); intensity?:1; samples?:16 for CPU; replace_environment?:false. Hash-verifies and embeds original bytes, saves one atomic undo without external files or a render device. An HDR-owned sun cannot duplicate an analytic sun.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:84",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "appearance",
+      "id": "render.library.surface.prepare",
+      "label": "Prepare Authored Surface Maps",
+      "panel": "",
+      "params": "id: SURF-*; body_index and body_name from render.scene; origin?:[0,0,0]; plane?:xy/yz/zx; scale?:1. Returns an explicit GPU planar map binding with source hashes, original millimetre scale, image-up normal orientation and absolute base-color semantics. No document change; height/displacement and true anisotropy are not included.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:86",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "render.library.studio.prepare",
+      "label": "Prepare Authored Studio Lights",
+      "panel": "",
+      "params": "id: RIG-*; variant: complete for emitter-only rigs, emitters_only for rigs with passive cards; center_mm and subject_extent_mm required. Converts exact rectangular half-edges and solar direction/radius to GPU lighting. Blocked calibration and external-sun rigs refuse. Returns a geometry-clearance review requirement; does not create cards or modify the scene.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:88",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "settings",
+      "id": "render.library.studio.apply",
+      "label": "Apply Authored Studio Lights",
+      "panel": "",
+      "params": "rig: render.library.studio.prepare parameters; name; set?: typed GPU setup patch; replace_lighting_and_environment:true required. Saves the explicit rig projection in one undo, removing prior lighting/environment only with that confirmation. Subject clearance still needs review; passive cards are never silently omitted.",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:90",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "inspect",
+      "id": "render.hdr.inspect",
+      "label": "Inspect HDR Source",
+      "panel": "",
+      "params": "path: scoped Radiance HDR file; validates the complete bounded source and returns sha256, width, height, encoded_bytes and primaries without saving or rendering",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:92",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "settings",
+      "id": "render.settings.capture_hdr",
+      "label": "Save Render Settings with HDR",
+      "panel": "",
+      "params": "name, set: typed CPU/GPU setup patch with hdr/environment unset; path: scoped HDR; expected_sha256?: digest returned by render.hdr.inspect (changed sources refuse); rotation_rad?:0, intensity?:1; samples?:1/4/16/64 for CPU only (default16); assume_linear_srgb?:false for GPU only. Captures immutable bytes and saves resource plus setup atomically in one undo, without a host; returns name/setup/resource metadata, never source bytes",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/render.rs:94",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
       "icon": "inspect",
       "id": "render.preflight",
       "label": "Check Render Request",
       "panel": "",
-      "params": "setup?: saved name OR settings?: full RenderSetup; transparent_background?: false; replace?: false. Validates the installed image host and bounded captured product scene without starting work. Stale geometry is rejected. See docs/render-jobs.md",
+      "params": "setup?: saved name OR settings?: full RenderSetup. A typed job selects raster/cpu_raytrace/gpu_path and its numerical options plus embedded HDR before dispatch; only replace may accompany it. Without job, the legacy runtime controls below remain available. See docs/render-settings.md. integrator?: raster (default) or raytrace; progressive?: false (registered GPU path, CPU integrator/LED options are mutually exclusive); samples?: 1..4096; max_depth?: 1..16; seed?: u32 for progressive; raytrace?: bounded runtime progressive/primary_samples/lights/punctual_lights/area_lights/area_samples/seed/exposure_ev/shadows/reflections/anisotropic_faces/emissions/surface_effects/dielectrics/environment options, only with raytrace. CPU raytrace.budget?: compact (legacy default), studio or workstation; see docs/render-cpu-resource-profiles.md for explicit image/geometry/memory/work limits. CPU raytrace.progressive?: {samples_per_pixel:1..profile limit, seed:u32}; requires primary_samples:1 and selected reflections.samples:1; no area/LED, anisotropy or dielectrics in this initial mode. See docs/render-cpu-progressive.md; environment?: {path: scoped HDR, expected_sha256?: inspected digest, rotation_radians: 0, intensity: 1, samples: 16} OR {resource: saved HDR digest, rotation_radians, intensity, samples}; embedded resources cannot combine with path/hash; explicit sRGB/D65 HDR primaries required. Opaque CPU preview with selected mirror/rough-specular reflections and certified planar anisotropy. HDR with rough reflections or anisotropy requires fully metallic selected bodies and all effective faces; unsupported combinations refuse. No MIS or GI. CPU runtime dielectrics support only certified thin_sheet/closed_box boundaries with explicit IOR and Beer absorption; see docs/render-raytrace-dielectrics.md. CPU emissions are visible radiance only; surface_effects change roughness/shading normals without geometry changes. led_strip?: continuous world-mm LED rectangle recipe; led_samples?: 1/4/16/64 for the whole strip, default16. At most8directional+8punctual+4rectangle/LED sources; shared area N. See docs/render-light-union.md. transparent_background?: false; replace?: false. With progressive:true, raytrace instead accepts GPU dielectrics/clear_coats/textures; environment instead accepts tagged hdr/embedded_hdr/sky with rotation_rad/intensity; file hdr supports expected_sha256, embedded_hdr uses a document resource digest. See docs/render-hdr-resources.md. GPU lens, studio lighting, tone_map, denoise, bounded finishing/backdrop and linear_exr retention are also available. GPU adaptive?: {pilot_samples:16..256,min_samples:16..samples,relative_error:0..1,absolute_error:0.000001..1000000,coverage_error:0.001..0.25} allocates independent production budgets; pilots are discarded, not a certified error guarantee. transmission_samples?:1|2|4 stratifies the first Fresnel branch with extra path cost. volume?:{min_mm:[x,y,z],max_mm:[x,y,z],extinction_per_mm:0..1000,scattering_albedo:[r,g,b],anisotropy:-0.95..0.95} is one finite homogeneous world-mm medium; active media require explicit lighting/environment and refuse glass, denoise and multiple transmission strata. These fields also persist in GPU job.options. See docs/render-materials/TRANSPORT-MASTER-BATCH-2026-10-23.md; see docs/render-transmission.md, render-environment.md, render-runtime-textures.md, render-thin-lens.md, render-studio-lighting.md and render-denoise.md. Optional CPU raytracing requires a raytrace-cpu build and native host, checked before scene capture. Stale geometry is rejected. See docs/render-jobs.md",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:16",
+      "source": "crates/engine/src/cmd/render.rs:96",
       "sourceNote": null
     },
     {
@@ -5585,7 +6327,7 @@
       "shortcut": null,
       "tab": "RENDER",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:18",
+      "source": "crates/engine/src/cmd/render.rs:98",
       "sourceNote": null
     },
     {
@@ -5595,11 +6337,11 @@
       "id": "render.status",
       "label": "Render Progress",
       "panel": "",
-      "params": "job: {session, serial, generation}. Non-blocking progress, error and completed frame metadata; no image bytes and no rendering in this call.",
+      "params": "job: {session, serial, generation}. Non-blocking progress, error, optional CPU preview metadata {frame_sequence,samples_per_pixel,frame}, and completed frame metadata, optional sampling allocation/work counts and retained-master presentation provenance; no image bytes and no rendering in this call. Preview is separate from the exportable final image.",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:20",
+      "source": "crates/engine/src/cmd/render.rs:100",
       "sourceNote": null
     },
     {
@@ -5613,7 +6355,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:22",
+      "source": "crates/engine/src/cmd/render.rs:102",
       "sourceNote": null
     },
     {
@@ -5623,11 +6365,11 @@
       "id": "render.export",
       "label": "Export Render Image",
       "panel": "",
-      "params": "job: {session, serial, generation}, path: PNG destination, overwrite?: false. Exports a retained completed image atomically; an existing destination is preserved on failure. See docs/render-jobs.md",
+      "params": "job: {session, serial, generation}, path: destination matching format?: png (default) or exr, overwrite?: false. EXR requires an opt-in raw linear master retained by that completed GPU job; never converts PNG pixels. Exports a retained completed image atomically; an existing destination is preserved on failure. See docs/render-jobs.md",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:24",
+      "source": "crates/engine/src/cmd/render.rs:104",
       "sourceNote": null
     },
     {
@@ -5641,7 +6383,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:26",
+      "source": "crates/engine/src/cmd/render.rs:106",
       "sourceNote": null
     },
     {
@@ -5655,7 +6397,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:30",
+      "source": "crates/engine/src/cmd/render.rs:110",
       "sourceNote": null
     },
     {
@@ -5665,11 +6407,11 @@
       "id": "render.settings.set",
       "label": "Save Render Settings",
       "panel": "",
-      "params": "name: setup name, set: object of fields to replace (backend, mode, camera, width, height, format, exposure_ev, environment_rotation, environment_intensity, background). Creates from defaults, validates atomically, one undo step; identical edits are no-ops. See docs/render-settings.md",
+      "params": "name: setup name, set: object of fields to replace (backend, mode, camera, width, height, format, exposure_ev, environment_rotation, environment_intensity, background, job, surfaces, stage). job?: typed active raster/cpu_raytrace/gpu_path configuration with optional validated embedded HDR reference; omitted preserves, null clears, object replaces the complete job. Creates from defaults and saves without a host, validates atomically, one undo step; identical edits are no-ops. See docs/render-settings.md",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:32",
+      "source": "crates/engine/src/cmd/render.rs:112",
       "sourceNote": null
     },
     {
@@ -5683,7 +6425,7 @@
       "shortcut": null,
       "tab": "RENDER",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:34",
+      "source": "crates/engine/src/cmd/render.rs:114",
       "sourceNote": null
     },
     {
@@ -5697,7 +6439,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/render.rs:36",
+      "source": "crates/engine/src/cmd/render.rs:116",
       "sourceNote": null
     }
   ]

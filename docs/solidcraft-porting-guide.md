@@ -55,11 +55,11 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 170 of upstream's 407
-command ids at the pin (sketch 64, solid 34 incl. `face.delete` and `body.rename`, construction 19,
-parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 12) and 35 of its 71 `FeatureKind`
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 178 of upstream's 460
+command ids at the pin (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 19,
+parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 72 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
-configurations, render, materials, canvases, libraries, drawings) is out of scope by design; a new
+configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
 area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
 
 **Order** (gate decision uc4c): a human-usable CAD app first, for human testing, before any AI
@@ -176,7 +176,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
-| `engine/cmd/*` (396 command specs at the first pin, 407 at f79cbc21) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 460 at 2741cd9a) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
@@ -210,7 +210,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 102 of 407 false at the pin)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 104 of 460 false at the pin)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -463,7 +463,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (407 rows at the pin; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (460 rows at the pin; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;
@@ -627,8 +627,11 @@ environment; zero units checked is exit 1; "no structural difference detected" i
 
 ### 13.3 The weekly triage checklist
 
-Run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`) or the
-script by hand, then for every reported item:
+Start with upstream's roadmap diff, `git -C <path> diff <pin>..<head> -- ROADMAP.md`: it names the
+milestones that moved, and a feature it names inside the scope (§1) is a candidate for step 1 below.
+Fixes to ported commands rarely reach the roadmap, so the script's report stays the authority on what
+changed. Then run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`)
+or the script by hand, and for every reported item:
 
 1. **New command in scope?** Add it to the scope block if it belongs to basic CAD; a row appears
    `not_started`; else add it to `exclude` (an id under an included prefix) or leave it out of scope.
@@ -655,8 +658,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 
 ### 13.4 Move-the-pin runbook
 
-1. Skim upstream's `Cargo.lock` and `build.rs` diff between the pin and the new rev (toolchain,
-   `rust-version`, new build steps that the extractor must know about).
+1. Read upstream's `ROADMAP.md` diff between the pin and the new rev first (the milestones that
+   moved, §13.3), then skim its `Cargo.lock` and `build.rs` diff (toolchain, `rust-version`, new
+   build steps that the extractor must know about).
 2. `scripts/solidcraft-extract.sh --repo <path> --rev <new>` into a temp dir (no `--publish`).
 3. `scripts/solidcraft-sync.sh --repo <path> --head <new>`; read the markdown.
 4. For each changed parameter on a ported id: a recorded compatibility decision (13.3 step 2).

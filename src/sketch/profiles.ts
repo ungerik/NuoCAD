@@ -204,6 +204,46 @@ function withoutOverlaps(edges: readonly Edge[]): Edge[] {
   });
 }
 
+/** Profiles past this many are taken whole, as upstream's default_extrude_profiles takes them. */
+const NESTING_LIMIT = 10_000;
+
+/**
+ * The profiles even-odd nesting makes material (upstream default_extrude_profiles, #5172): a loop inside an outline is
+ * its hole and a loop inside that hole is material again, so the number of profiles holding a profile's material in one
+ * of their holes is its depth, and an even depth is material. Null when that is every profile (nothing is nested), so
+ * the caller keeps taking them all.
+ */
+export function nestedMaterial(profiles: readonly Profile[]): Profile[] | null {
+  if (profiles.length > NESTING_LIMIT || profiles.every((p) => !p.holes.length)) return null;
+  const holes = profiles.map((p) => p.holes.map(loopPolyline));
+  const material = profiles.filter((p, i) => {
+    const probe = interiorPoint(loopPolyline(p.outer), holes[i]!);
+    return !probe || holes.filter((hs) => hs.some((h) => inside(probe, h))).length % 2 === 0;
+  });
+  return material.length === profiles.length ? null : material;
+}
+
+/** A point of a region's material (inside `outer`, outside every hole): the middle of the widest stretch a scanline
+ *  across it finds, the scanline placed off any vertex a sketch is likely to have. Null for a region too thin to find. */
+function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
+  const lo = Math.min(...outer.map((p) => p[1])), hi = Math.max(...outer.map((p) => p[1]));
+  for (const f of [0.5 + 1e-3 * Math.SQRT2, 0.25 + 1e-3 * Math.SQRT1_2, 0.75 - 1e-3 * Math.SQRT2]) {
+    const y = lo + (hi - lo) * f;
+    const xs: number[] = [];
+    for (const poly of [outer, ...holes]) {
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const a = poly[i]!, b = poly[j]!;
+        if (a[1] > y !== b[1] > y) xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    let best: Vec2 | null = null;
+    for (let i = 0, w = 0; i + 1 < xs.length; i += 2) if (xs[i + 1]! - xs[i]! > w) (w = xs[i + 1]! - xs[i]!), (best = [(xs[i]! + xs[i + 1]!) / 2, y]);
+    if (best) return best;
+  }
+  return null;
+}
+
 /** A loop's polyline (sketch coordinates), for display and tests. */
 export function loopPolyline(loop: ProfileLoop): Vec2[] {
   const pts: Vec2[] = [];

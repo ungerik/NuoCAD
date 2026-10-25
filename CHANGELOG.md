@@ -4,6 +4,46 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 2741cd9a (2026-10-25)
+
+**solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (2026-10-25, Cargo version 0.22.0), the new ledger
+pin, 326 commits past `f79cbc21`. Upstream's roadmap moved mostly outside the scope (frames and weldments as M15, the
+Render workspace, assembly dragging, exploded-view animation, holes placed from edges). The 34 ported units were
+re-read against it (`lastReconciled` moved); each decision is in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`), each with its test:
+
+- `solid.extrude` (#5172): without `profiles`, a loop inside another is its hole and a loop inside that hole is
+  material again, so circles drawn in a plate are its holes; the step records the regions it took. `"all"` still takes
+  every profile, and a log written earlier keeps taking them all. (#5023): a repeated profile index, more picks than
+  the sketch has profiles, or an index it does not have is refused before anything lands, where the step landed
+  failed.
+- `sketch.constraint.midpoint` (#5011): a point picked before its line goes to the line's middle and the line stays;
+  the line turned about its far end before.
+- `sketch.constraint.coincident` (#5038): two circles or arcs lay the second on the first (Concentric and Equal in one
+  step), adding only the half that is missing.
+- `sketch.constraint.equal` (#4985): `curves: [2 to 200]` makes each equal to the first in one step. NuoCAD refuses
+  `a`/`b` given with `curves`, where upstream ignores them.
+- `sketch.point` (#4691): `point` may be the snap `"mid:<line>"` or `"on:<curve>:x,y"`, which holds the point there.
+  Upstream's snaps to the model (`vertex`, `on_edge`) wait for `sketch.project`.
+- `sketch.dimension` (#4872): an entity may be `"mid:<line>"`, reusing the point a midpoint constraint holds there, and
+  two midpoints measure horizontally once the text is above or below their box, vertically beside it. (#3786): the
+  first dimension scales the sketch only when its curves are one drawing; a separate shape keeps its size and place.
+- `sketch.cancel` (#3838), new in the scope and ported (ledger status `ported`): takes the open sketch away as one
+  retract of its `sketch.create`, which Undo brings back. Refused when the sketch was finished before, or when
+  something outside it changed since it was created.
+
+Preserved: `sketch.create`'s `frame` (#6000; components are not ported, so explicit planes stay in world
+coordinates), a dimension's `#name = value` (#2371; parameters are not ported), multi-body fillet picks (#6378;
+NuoCAD refuses edges of more than one body), `inspect.measure`'s face and edge items by point (#4099; NuoCAD measures
+whole bodies). Already as upstream: `construction` on arcs and circles (#5352). Upstream's other changes to
+`apply_in_order` (#4030: one movable first pick is enough for the plain solve) match NuoCAD's single-entity picks.
+
+Scope: `sketch.cancel` and `view.front` … `view.isometric` (#5057, Ctrl+1…7) join it; `frame.` is out of scope by
+design. Snapshot, catalogue (178 in-scope ids of 460), overlay, ledger and token-floor figures are regenerated; the
+sync reports nothing pending. The porting instructions (the solidcraft-sync skill, porting guide §13.3–13.4 and
+`AGENTS.md`) now start every port iteration from upstream's `ROADMAP.md` diff since the pin.
+
 ## Unreleased: UI changes ported from f79cbc21 (2026-10-22)
 
 **solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (the pin). Of the 34 upstream commits under the

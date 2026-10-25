@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 407 commands at the pin)
-filtered by the ledger's `scope` block (170 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 460 commands at the pin)
+filtered by the ledger's `scope` block (178 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -129,16 +129,16 @@ non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_histo
 told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for `file-io`,
 `openWorldHint` for `external`.
 
-Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
+Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-22 with `--dry-run`
-(no API key was available in the implementation session): 176 tools (170 catalogue + 6 non-catalogue),
-7 authored params schemas, 163 of 170 fell back to a draft from the params doc (116 params were opaque
-and carry only a description; every draft validates as JSON Schema), 135,094 bytes of serialised tool definitions. The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-25 with `--dry-run`
+(no API key was available in the implementation session): 184 tools (178 catalogue + 6 non-catalogue),
+7 authored params schemas, 171 of 178 fell back to a draft from the params doc (128 params were opaque
+and carry only a description; every draft validates as JSON Schema), 142,962 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 135 KB of
+paste the `tokens` value here with its date. Expect the order of 32,000 input tokens for 143 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -213,6 +213,13 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
+  another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log
+  written earlier recorded none, so its steps keep taking every profile. A repeated profile index, more picks than
+  the sketch has profiles, or an index it does not have is refused (`BadParams`, nothing lands; #5023) where the
+  step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
+  middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.
+
 - 2026-10-20, `solid.extrude`: with `extent: "symmetric"`, `distance` is the total thickness. The pilot read
   it per side before, so a log written earlier builds half as thick on replay; double the distance of
   those steps. Upstream's `legacy_per_side` is not offered.
@@ -229,9 +236,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   what it recorded (keys sent back unchanged, or with their default, change nothing), and one of a reference is refused (a dimension step's
   lands when it sets `driven: false`); an amend may not remove `fixed` or `value`; geometry steps report the sketch's
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
-  picked) where the pilot refused it.
+  picked) where the pilot refused it. `sketch.cancel` (2026-10-25) takes the open sketch away as one retract of
+  its `sketch.create`, which undo brings back.
 
-Draft until their units are ported: every `paramsSchema: null` entry (163 of 170; the sketch vocabulary
+Draft until their units are ported: every `paramsSchema: null` entry (171 of 178; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the

@@ -11,7 +11,7 @@
 // edgeDecision).
 
 import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
+import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
@@ -710,6 +710,25 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+/**
+ * The regions an extrude without `profiles` takes (upstream default_extrude_profiles, #5172), as `{curves}` picks for the
+ * step to record: every profile, except that a loop inside another is its hole and a loop inside that hole is material
+ * again, so circles drawn in a plate are its holes. Undefined when nothing is nested (the step takes them all), or when
+ * the picks would not find the same regions again (two regions bounded by the same curves): it takes them all then too,
+ * as upstream. A step that recorded none (a log from before) keeps taking them all.
+ */
+export function defaultProfileDecision(model: SketchModel): { curves: string[] }[] | undefined {
+  const material = nestedMaterial(findProfiles(model).profiles);
+  if (!material) return undefined;
+  const picks = material.map((p) => ({ curves: p.outer.segments.map((s) => s.curveId) }));
+  try {
+    selectProfiles(model, picks);
+    return picks;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

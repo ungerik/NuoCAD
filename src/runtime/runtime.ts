@@ -85,6 +85,7 @@ export class CadRuntime {
       case "sketch.create": return ops.sketch.create(call.params, meta);
       case "sketch.edit": return ops.execute(call.command, call.params as Record<string, unknown>, meta);
       case "sketch.finish": return ops.sketch.finish(call.params, meta);
+      case "sketch.cancel": return ops.sketch.cancel(call.params, meta);
       case "solid.extrude": return ops.solid.extrude(call.params, meta);
       case "solid.fillet": return ops.solid.fillet(call.params, meta);
       case "execute": return ops.execute(call.id, call.params, meta);

@@ -16,6 +16,7 @@ export type OpCall =
   | { readonly op: "sketch.create"; readonly params: { plane: unknown; name?: string } }
   | SketchEditCall
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
+  | { readonly op: "sketch.cancel"; readonly params: Record<string, never> }
   | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
