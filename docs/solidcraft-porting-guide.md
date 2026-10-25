@@ -4,9 +4,11 @@ Deliverable D2 of `docs/plans/2026-10-18-solidcraft-port-plan.md`. Status: **com
 pilot scope, draft for the rest** (2026-10-19). The findings this guide rests on are in
 `docs/solidcraft-investigation.md` (D1); the generated tables it links are in `docs/generated/`
 (D8); the ledger is `docs/solidcraft-port-ledger.json` (D4); the interface is `spec/cad-api.ts`
-and `docs/cad-api.md` (D3). Receipts `path:line` are relative to the solidcraft repo at the pin.
+and `docs/cad-api.md` (D3).
 
-Pin: solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2).
+Written against solidcraft `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, version 0.16.2):
+receipts `path:line` and every count "at the pin" in this guide refer to that commit. The current
+pin is the ledger's `pin`; `CHANGELOG.md` records each move.
 
 ## 0. First ten minutes
 
@@ -16,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: three upstream oracle cases plus edge-case, replay, kernel and solver tests, ≈1.6 s
+bun run test       # vitest: seven upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -43,6 +45,7 @@ call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sk
 | lookup chain name → alias → nearest → stored point | exact role or **conflict** | an orphaned reference is a `conflict` with a `conflictKey`, answered by a `resolution` entry |
 | `created: {points, curves, constraints, dimensions}` | same keys | returned by `sketch.rectangle.two_point` |
 | radians internally, bare numbers read as degrees | degrees everywhere | the pilot has no angles yet; the rule stands |
+| `direction: symmetric`, `convention: total_distance` (the default) | `extent: "symmetric"`, `distance` the total thickness | `legacy_per_side` is not offered; until 2026-10-20 the pilot read the distance per side (a recorded draft-contract break) |
 
 ## 1. Purpose, scope, and the one-sentence rule
 
@@ -52,11 +55,11 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 167 of upstream's 396
-command ids (sketch 63, solid 34 incl. `face.delete` and `body.rename`, construction 19,
-parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 10) and 35 of its 71 `FeatureKind`
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 178 of upstream's 460
+command ids at `2741cd9a` (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 19,
+parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 72 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
-configurations, render, materials, canvases, libraries, drawings) is out of scope by design; a new
+configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
 area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
 
 **Order** (gate decision uc4c): a human-usable CAD app first, for human testing, before any AI
@@ -173,10 +176,10 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
-| `engine/cmd/*` (396 command specs) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 460 at 2741cd9a) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
-| `ui-egui` (egui front end) | 97.7k | React UI written from the **UX command map** (§11) | no egui code is read; the registry's `tab`/`panel`/`shortcut`/`label` and the interaction patterns are the map |
+| `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
 | `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
 | tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
 | `skills/` | – | re-authored Agent Skills against NuoCAD's tools (§12) | discipline kept, text rewritten |
@@ -207,7 +210,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 100 of 396 false)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 104 of 460 false at `2741cd9a`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -337,10 +340,10 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported first** as the model: `src/sketch/model.ts` has points, lines, five constraint kinds; the full vocabulary (6 curve kinds, 32 constraint kinds of which 14 are dimensions, `Constraint {id, kind, param, driven, text}`, `Sketch {points, curves, constraints, patterns, links, offsets, …}`, the 20,000-point and 40,000-constraint limits) is the next unit |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 12 constraint kinds and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
-| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | port with the first non-rectangle profile unit (`closedLoop` in `model.ts` is the single-loop pilot version) |
+| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); crossing curves are not split (named instead), loose-end warnings not ported |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
 | `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | deferred: patterns, dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
@@ -358,15 +361,24 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 1e-9`, `ACCEPT 1e-6`), the constructive seed. **What to defer**: text, splines, conics, 3D wires.
 
 **Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
-{p1_id, p2_id}`; horizontal/vertical → `horizontal_l`/`vertical_l`; coincident → `p2p_coincident`;
-distance → `p2p_distance`; fix → `coordinate_x` + `coordinate_y`; `driven` → `driving: false`.
-The wrapper is created per solve and destroyed after (WASM memory). Measured: 8 ms module load, a
-rectangle solves in under a millisecond.
+{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
+horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
+`p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
+`p2p_symmetric_ppp`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
+`point_on_line_pl`; equal → `equal_length`/`equal_radius_*`; tangent → `angle_via_point` at 0 or π where the
+curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line),
+else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
+`p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
+line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
+supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. A driven dimension is left out: planegcs
+counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
+point is measured by holding the point and comparing degrees of freedom. The wrapper is created per solve and
+destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
 
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 71 variants, 36 same-file types);
+the generated table** `generated/solidcraft-features.md` (D8; 72 variants and 38 same-file types at `2741cd9a`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -449,10 +461,10 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 ## 11. UX command map
 
-The React UI is written from this map, never from egui code. **The registry columns** (`label`,
+The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (396 rows; the in-scope rows are the ones the ledger's scope
-selects). Tabs and panels at the pin: SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
+`generated/solidcraft-command-map.md` (460 rows at `2741cd9a`; the in-scope rows are the ones the ledger's scope
+selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;
 182 commands are not on the toolbar. Twenty-two default shortcuts (`docs/book/src/guide/shortcuts.md`):
@@ -584,7 +596,8 @@ One unit, one row:
 | reconciled | dropped`; a `ported` or `reconciled` row must carry `lastReconciled` and an existing
 `target`, a `dropped` row a note (`E_LEDGER_DISCIPLINE`). `workflowTag` ∈ `required | helpful |
 unrelated | unresolved` for the rib workflow (§16). Rows for every in-scope id and feature kind are
-generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept).
+generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept, except that a `source` line in the
+pin's file follows the pin; a source pointed at another file is left alone).
 
 ### 13.2 The pin and the sync script
 
@@ -614,8 +627,11 @@ environment; zero units checked is exit 1; "no structural difference detected" i
 
 ### 13.3 The weekly triage checklist
 
-Run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`) or the
-script by hand, then for every reported item:
+Start with upstream's roadmap diff, `git -C <path> diff <pin>..<head> -- ROADMAP.md`: it names the
+milestones that moved, and a feature it names inside the scope (§1) is a candidate for step 1 below.
+Fixes to ported commands rarely reach the roadmap, so the script's report stays the authority on what
+changed. Then run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`)
+or the script by hand, and for every reported item:
 
 1. **New command in scope?** Add it to the scope block if it belongs to basic CAD; a row appears
    `not_started`; else add it to `exclude` (an id under an included prefix) or leave it out of scope.
@@ -642,8 +658,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 
 ### 13.4 Move-the-pin runbook
 
-1. Skim upstream's `Cargo.lock` and `build.rs` diff between the pin and the new rev (toolchain,
-   `rust-version`, new build steps that the extractor must know about).
+1. Read upstream's `ROADMAP.md` diff between the pin and the new rev first (the milestones that
+   moved, §13.3), then skim its `Cargo.lock` and `build.rs` diff (toolchain, `rust-version`, new
+   build steps that the extractor must know about).
 2. `scripts/solidcraft-extract.sh --repo <path> --rev <new>` into a temp dir (no `--publish`).
 3. `scripts/solidcraft-sync.sh --repo <path> --head <new>`; read the markdown.
 4. For each changed parameter on a ported id: a recorded compatibility decision (13.3 step 2).
@@ -824,7 +841,7 @@ as an implementation commitment.
 | Milestone | Units (ledger rows) | Done when |
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
-| 1. Sketch by hand | the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10) | the 8 sketch-focused oracle cases pass; DOF and redundancy reported; a person draws a dimensioned profile in the React sketcher |
+| 1. Sketch by hand | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10) | the 8 sketch-focused oracle cases pass; DOF and redundancy reported; a person draws a dimensioned profile in the React sketcher |
 | 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |

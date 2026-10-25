@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 396 commands at the pin)
-filtered by the ledger's `scope` block (167 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 460 commands at the pin)
+filtered by the ledger's `scope` block (178 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -98,7 +98,11 @@ A reference that does not resolve at call time is refused (`UnresolvedReference`
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
 `resolve(conflictKey, { rebind } | { retract })`, an entry on the path. There is no geometric
-fallback. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
+fallback. An index is read when its step lands and recorded as what it named (an edge's role, a
+profile's bounding curves; a rebind by index likewise), and a sketch edit records the ids it minted
+(`p1`, `l1`, `k1`, never minted again) and the ties and constraints it inferred: a replay after an
+earlier amend or retract applies the record instead of deciding again, so later steps keep what they
+named. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
 
@@ -125,16 +129,16 @@ non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_histo
 told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for `file-io`,
 `openWorldHint` for `external`.
 
-Clients that cannot hold ~170 tools get a configured subset plus `execute`: `mcp-profiles.json`
+Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-19 with `--dry-run`
-(no API key was available in the implementation session): 173 tools (167 catalogue + 6 non-catalogue),
-7 authored params schemas, 160 of 167 fell back to a draft from the params doc (108 params were opaque
-and carry only a description; every draft validates as JSON Schema), 130,266 bytes of serialised tool definitions. The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-25 with `--dry-run`
+(no API key was available in the implementation session): 184 tools (178 catalogue + 6 non-catalogue),
+7 authored params schemas, 171 of 178 fell back to a draft from the params doc (128 params were opaque
+and carry only a description; every draft validates as JSON Schema), 142,962 bytes of serialised tool definitions. The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 30,000 input tokens for 130 KB of
+paste the `tokens` value here with its date. Expect the order of 32,000 input tokens for 143 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -199,15 +203,45 @@ the overlay's `paramsSchema` arrives with the runtime), `amend` checked against 
 key set to `null` is removed, so an extrude's `direction` can give way to a symmetric extent; a body
 name cannot be removed, and a fillet cannot be amended to build on itself), idempotent retries answered
 before any guard (an `operationId` reused for another request is refused), the open sketch read from
-the path (undo and retract reopen it), roles for an extrude's faces and edges, conflicts as entries
+the path (undo and retract reopen it), `sketch.cancel` taking the open sketch away as one retract of its
+`sketch.create` that undo brings back, the sketch's own steps reported `retracted` with it (2026-10-25,
+`tests/sketch.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
 earlier fillet rounded away fails loudly), failed builds memoised like built ones, a kernel that refuses
-every build after a WebAssembly trap, undo as a head entry over every entry kind.
+every build after a WebAssembly trap, undo as a head entry over every entry kind, and a symmetric extrude's
+`distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
-Draft until their units are ported: every `paramsSchema: null` entry (160 of 167), the cap-role
+Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
+  another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log
+  written earlier recorded none, so its steps keep taking every profile. A repeated profile index, more picks than
+  the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
+  refused (`BadParams`, nothing lands; #5023) where the step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
+  middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.
+
+- 2026-10-20, `solid.extrude`: with `extent: "symmetric"`, `distance` is the total thickness. The pilot read
+  it per side before, so a log written earlier builds half as thick on replay; double the distance of
+  those steps. Upstream's `legacy_per_side` is not offered.
+- 2026-10-20, sketches (the sketch tools unit, aligning with upstream): constraint and dimension ids are `k1`…
+  (they were `c1`…, which upstream gives circles); every sketch has the fixed point `origin`, and a point a
+  command places exactly on an existing one is tied to it (`connect: true`), so a rectangle drawn from the
+  origin now creates five constraints; a sketch edit that does not apply is refused (`BadParams`, nothing
+  lands) instead of landing as a failed step, its `context` carrying the evaluator's `reason` and, for a
+  dimension the sketch already determines, `cause: "determined"`; sketch edits, index picks and rebinds by
+  index record what they decided when they land (§4), so an amend or retract of an earlier step lands and
+  later steps keep what they named (a step on an entity that is gone fails loudly; a tie to it goes with
+  it; a fix pins its points where they are then); fix and construction steps record the value they took
+  (`fixed`, `value`); a value-only amend of a driving dimension, or of a dimensioned shape's typed values, keeps
+  what it recorded (keys sent back unchanged, or with their default, change nothing), and one of a reference is refused (a dimension step's
+  lands when it sets `driven: false`); an amend may not remove `fixed` or `value`; geometry steps report the sketch's
+  solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
+  picked) where the pilot refused it.
+
+Draft until their units are ported: every `paramsSchema: null` entry (171 of 178; the sketch vocabulary
+ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
-`to`/`through_all` extents, the symmetric-extent convention (the pilot's is per side, upstream's
-default is now total distance: a recorded compatibility decision is pending in the ledger).
+`to`/`through_all` extents.

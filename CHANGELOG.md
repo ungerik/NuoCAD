@@ -4,6 +4,410 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: UI changes ported from 2741cd9a (2026-10-25)
+
+**solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (the pin). Of the 178 upstream commits under the
+watched UI paths since `f79cbc21`, these change UI NuoCAD has, and are ported, each with its test:
+
+- **Leaving a sketch keeps the camera (#4909):** Finish Sketch and the double Esc that takes a blank sketch away leave
+  the view where it is; entering a sketch still turns the view to face it.
+- **Cancel Sketch (#3838):** in the sketch's right-click menu. A refusal leaves the sketch open, and the status line
+  says why.
+- **Point (#4691):** a click snapped to a line's midpoint or onto a curve is sent as the snap, so the point stays there.
+- **Equal (#4985):** three or more curves selected are made equal to the first at once, in pick order.
+- **Dimension (#4872):** a click on a line's midpoint picks the line, so one pick still measures its length, and the
+  midpoint once a second entity follows. The midpoint under the pointer shows as a ring with its label. NuoCAD differs
+  from upstream in one place: a dimension between two midpoints keeps the type-first value box (the text follows the
+  pointer and the value re-derives as the text crosses an axis), where upstream switches such pairs to place-first.
+
+Fixed in review:
+- **Value boxes:** the Dimension tool's sits beside its text while the text follows the pointer, on the pointer's other
+  side near an edge (upstream's edit_box only clamps it), and over the text once a click pins it. It sat under the
+  pointer and took the clicks meant for the second pick or the text's place. The drawing tools' boxes are mirrored
+  through the pointer at the drawing area's edge (upstream in_view, #2201), at upstream's 76 × 24 px. A midpoint
+  already picked is not offered again, and the Dimension tool's midpoint snap is drawn as an ordinary snapped hover
+  labelled "Mid".
+- **Sketch exits:** a quick double Esc takes away a blank sketch (also one whose entities were all deleted again),
+  whatever builds on it, as upstream's is_blank; it used to finish it. Cancel Sketch names itself on the status line.
+- **Editing and selection:** Edit Feature finishes the open sketch first and does nothing for the open sketch's own
+  item, as upstream's edit_feature; Enter edits the selected feature outside a sketch only, once per press. A deleted
+  feature leaves the selection, and so does a face or edge whose body was rebuilt (Undo, Redo, an amend).
+- **Startup:** a request made while the CAD runtime still loads waits for it, and fails when it does not start.
+- **Keys and status:** Ctrl+S, N and O are caught before any input sees them. The status line counts standalone
+  points' freedom, and the command line's status is a live region that announces every message.
+
+Waiting for the re-vendored icons (the shell redesign in `TODOS.md`): Cancel Sketch's ribbon button beside Finish
+Sketch, with upstream's `sketch_cancel` icon. `TODOS.md` ("Upstream changes found at 2741cd9a") lists the other UI
+commits worth porting, and the ones that wait for unported features. The rest concern features NuoCAD has not ported:
+the Render workspace, frames, assemblies, sheet metal, meshes, the browser tree, parameters, preferences, the 3D mouse,
+the shell and themes.
+
+## Unreleased: pin moved to 2741cd9a (2026-10-25)
+
+**solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (2026-10-25, Cargo version 0.22.0), the new ledger
+pin, 326 commits past `f79cbc21`. Upstream's roadmap moved mostly outside the scope (frames and weldments as M15, the
+Render workspace, assembly dragging, exploded-view animation, holes placed from edges). The 34 ported units were
+re-read against it (`lastReconciled` moved); each decision is in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`), each with its test:
+
+- `solid.extrude` (#5172): without `profiles`, a loop inside another is its hole and a loop inside that hole is
+  material again, so circles drawn in a plate are its holes; the step records the regions it took. `"all"` still takes
+  every profile, and a log written earlier keeps taking them all. (#5023): a repeated profile index, more picks than
+  the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
+  refused before anything lands, where the step landed failed.
+- `sketch.constraint.midpoint` (#5011): a point picked before its line goes to the line's middle and the line stays;
+  the line turned about its far end before.
+- `sketch.constraint.coincident` (#5038): two circles or arcs lay the second on the first (Concentric and Equal in one
+  step), adding only the half that is missing.
+- `sketch.constraint.equal` (#4985): `curves: [2 to 200]` makes each equal to the first in one step. NuoCAD refuses
+  `a`/`b` given with `curves`, where upstream ignores them.
+- `sketch.point` (#4691): `point` may be the snap `"mid:<line>"` or `"on:<curve>:x,y"`, which holds the point there.
+  Upstream's snaps to the model (`vertex`, `on_edge`) wait for `sketch.project`.
+- `sketch.dimension` (#4872): an entity may be `"mid:<line>"`, reusing the point a midpoint constraint holds there, and
+  two midpoints measure horizontally once the text is above or below their box, vertically beside it. (#3786): the
+  first dimension scales the sketch only when its curves are one drawing; a separate shape keeps its size and place.
+  Matched in review (upstream `in_range`, `radius_in_range`, which NuoCAD lacked since e9b1a077): a first dimension
+  whose scale would carry a point or a radius past 1,000,000 mm applies unscaled.
+- `sketch.cancel` (#3838), new in the scope and ported (ledger status `ported`): takes the open sketch away as one
+  retract of its `sketch.create`, which Undo brings back. Refused when the sketch was finished before, or when
+  something outside it changed since it was created. A retracted `sketch.create` (Cancel Sketch, or Delete in the
+  timeline) now takes the sketch's own steps with it, reported `retracted` rather than failed with a warning on every
+  later answer; an extrude of it still fails.
+
+Fixed in review: a profile pick is exactly `{curves: [ids]}` (another key is refused), object keys in agent params
+are bounded like ids and lists, a step's error text is cut to 400 characters (a long pick no longer comes back in
+every later answer), steps that went with their retracted sketch are refused by an amend or retract naming that sketch,
+a constraint whose moving entity has no size (a point, an arc) tries each hold once, and the sketch's radii are held
+to the modelling range (1 km) as its points are (upstream's radius_in_range; the builders took up to 1e8 mm).
+
+Preserved: `sketch.create`'s `frame` (#6000; components are not ported, so explicit planes stay in world
+coordinates), a dimension's `#name = value` (#2371; parameters are not ported), multi-body fillet picks (#6378;
+NuoCAD refuses edges of more than one body), `inspect.measure`'s face and edge items by point (#4099; NuoCAD measures
+whole bodies). Already as upstream: `construction` on arcs and circles (#5352). Upstream's other changes to
+`apply_in_order` (#4030: one movable first pick is enough for the plain solve) match NuoCAD's single-entity picks.
+
+Scope: `sketch.cancel` and `view.front` … `view.isometric` (#5057, Ctrl+1…7) join it; `frame.` is out of scope by
+design. Snapshot, catalogue (178 in-scope ids of 460), overlay, ledger and token-floor figures are regenerated; the
+sync reports nothing pending. The porting instructions (the solidcraft-sync skill, porting guide §13.3–13.4 and
+`AGENTS.md`) now start every port iteration from upstream's `ROADMAP.md` diff since the pin.
+
+## Unreleased: UI changes ported from f79cbc21 (2026-10-22)
+
+**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (the pin). Of the 34 upstream commits under the
+watched UI paths since `e9490093`, three change UI NuoCAD ported. They are ported, each with its test:
+
+- **Center Diameter Circle (#3099):** a second click snapped onto a point is sent as `through`, so the circle stays on
+  that point. A typed diameter drops the snap, so it sends none.
+- **MidPoint (#3836):** the tool sends its picks as `a` and `b` in pick order, so two lines centre the second on the
+  first, and a preselected pair of lines does the same. The hint says so. Lines whose midpoints meet share one MidPoint
+  glyph, which names every constraint it stands for and is lit, failing or dimmed for all of them. Hovered or
+  selected, it lights every line whose midpoint it holds. Deleting it removes those constraints, plus the point they
+  shared once nothing else holds it.
+- **Arrow keys (#4090):** a tap is one animated 15° step (Shift 90°). A tap while a step is in flight turns from where
+  that step is going, so taps add up in one animation. Held past 0.15 s, an arrow turns the view at 90°/s (Shift
+  180°/s), the browser's key repeat does nothing, and releasing the arrow, blur, Cmd or Ctrl going down, an open menu,
+  the S box or a text field stops the turn. NuoCAD differs from upstream in one place: the steady turn moves where the
+  tap's step is going instead of cancelling the step, so a press just past 0.15 s is one step plus the turn (upstream
+  ends it short of the step, at 7.9° for a 200 ms press).
+
+Matched to upstream in review (they predate this pin; each with its test):
+
+- **Up and Down** raise and lower the eye, as upstream's "up" turn does; they were reversed since the UI port.
+- **Ctrl+arrows** pan at once, as upstream's camera motions do; they animated, so two quick pans did not add up.
+- **Constraint glyphs:** a hovered glyph shows its label at the pointer (the name, the ids it stands for, and
+  "redundant: already implied by other constraints" when its own constraint is) and lights the entities its constraints
+  tie. Dimming fades only the glyph's content, and a lit or failing glyph keeps its colours; H and V letters take the
+  state colour; leaders are faint; points draw under the glyphs; the dark theme gets upstream's glyph rim colour.
+- **Leaving the page:** the design lives only in the runtime, so a reload or a closed tab asks first once it was
+  edited, and Ctrl+S, N and O say they are not ported instead of reaching the browser.
+- **3-Point Arc preview:** shows nothing where the command refuses (it shares the model's circumcircle).
+
+Already as upstream, so nothing changed:
+- Camera animation was removed (#4296) and brought back for view changes, with orbit, pan and zoom instant (#4596).
+  NuoCAD keeps its view-change glide.
+- A face's hover highlight is keyed by the face alone (#4668).
+
+Waiting for unported features:
+- Normal to Selection (#1912), now `view.normal_to` in the scope, and free orbit;
+- MidPoint in the sketch context menu (NuoCAD's has no constraint entries yet);
+- the dimension box's `name = value` (#2916);
+- Rename's Tab (#3313; renaming is not ported);
+- origin planes for other plane-picking dialogs (#2581; only Create Sketch picks a plane);
+- sketch tool variants (#4308);
+- the extrude preview's cut (#3085).
+
+The shell redesign stays with the owner decision in `TODOS.md`. It covers the history sidebar (#2028), compact layout
+(#2029), the home page as the File view (#2027) and 14 more themes. The remaining commits concern features NuoCAD has
+not ported: meshes, picking buffers, the ribbon's panel cache, the 3D mouse, the start page, startup fonts,
+parameters, tapped holes, threads, Align, DXF export and the bug report form.
+
+## Unreleased: pin moved to f79cbc21 (2026-10-22)
+
+**solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (2026-10-22, Cargo version 0.19.0), the new ledger
+pin, 51 commits past `e9490093`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision is
+in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`):
+
+- `sketch.circle.center` (#3099): `through` takes a point reference (an id, `<curve>.end`, the `mid:`/`on:` snaps) and
+  keeps that point on the circle through a point-on-curve constraint the step creates, so the radius follows it;
+  coordinates attach nothing.
+- `sketch.constraint.midpoint` (#3836): `a` and `b` in pick order take a point and a line either way round, or two
+  lines whose midpoints meet: one point sits at the middle of both, reusing a midpoint either line already holds, and
+  the same pair again is refused. The first pick stays and the second moves. NuoCAD refuses `point`/`line` given with
+  `a`/`b`, where upstream ignores them.
+
+Corrected to match upstream (ported at e9b1a077 without it): the constraint commands apply the first pick held as
+upstream's `apply_in_order` does in full. The entity that moves first keeps its size (a line its length, a circle its
+radius, upstream's temporary `keep_size` constraints) and only resizes when it must, and a point the two share may
+slide (a line made tangent to an arc it ends on, whose centre is pinned, turns about its other end). A centred line, a
+parallel or a tangent line used to stretch or shrink. A point a constraint moves gets no size to keep, as upstream's:
+a line whose end is made coincident with a point still stretches.
+
+Fixed in review: a recorded constraint whose held points an earlier amend re-pointed (a line now starting on another
+point) holds the points its curves have now instead of failing as a solver abort, and a constraint the sketch cannot
+meet at all is refused once the hold-alone try and one plain solve show the conflict, not after every hold try.
+
+Preserved: `sketch.dimension`'s value may be `name = expression` upstream (#2916), which defines a user parameter;
+parameters and expressions are not ported, so a string value stays refused. Re-read and unchanged: the other sketch
+commands (#3836 also moves a midpoint helper that horizontal/vertical shares, with the same behaviour), `solid.extrude`
+(a cut from a component with no body of its own takes every body, #3085; cut is not ported), `solid.fillet`,
+`inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (no field changes; `Feature` gains
+`kernel_piece_order` for split-face numbering, #3902, and the ported subset splits no face) and the seven oracle
+fixtures (unchanged).
+
+Catalogue: 404 → 407 commands. `view.normal_to` (Normal to Selection) joins the scope as a `not_started` row (170
+in-scope ids). `view.layout` and `view.history_layout` are display layout, like `view.graphics_preset`, and stay out of
+scope. `view.navigate` (in scope, not started) gains `free_orbit`. `solid.align`, the `Align` feature and `MeshData`
+changed outside the scope. No oracle case changed.
+
+UI: the ports from the 34 upstream commits under the watched UI paths are in "UI changes ported from f79cbc21" above.
+
+Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
+
+## Unreleased: UI changes ported from e9490093 (2026-10-21)
+
+**solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (the pin). Of the 76 upstream commits under the watched
+UI paths since `e9b1a077`, 34 touch UI NuoCAD ported; these are ported (each with its test):
+
+- **Quick double Esc (#3950):** a second Esc within 0.4 s finishes the open sketch, also when the first press put a tool
+  down. A sketch nothing was drawn in is taken away instead, as one retract.
+- **Look At (#3198):** centres on the sketch's geometry and zooms out to fit it, never in.
+- **Standalone points (#3267):** finished sketches show the points no curve uses (4 px squares).
+- **Dimension tool (#3168):** before anything is typed, moving the text to where it measures something else (from across
+  a slanted line to above its span) re-derives the value. Enter used to apply the aligned length as the horizontal span
+  and move the picked points.
+- **Horizontal/Vertical (#2087):** Shift offers a line's midpoint (an 8 px ring and "Midpoint"), sent as `{midpoint}`.
+- **Repeat (#3045):** Shift+R, and the Repeat row at the top of the viewport's context menu, repeat the last tool or
+  dialog; R alone is still the rectangle.
+- **Ribbon tooltips (#2758):** extrude, fillet, chamfer, hole, revolve and shell carry two sentences of help under the
+  name, on the buttons and in the drop-down rows.
+- **Browser (#3940, #3584):** a label cut short shows in full as its tooltip; the Features folder lists the features
+  other than sketches and shows only when there are any.
+- **Search and scrolling (#3940, #3356):** Solve Sketch is never offered in command search (agents still have it); the
+  timeline scrolls sideways with a plain wheel.
+
+Already as upstream, so nothing changed: Finish Sketch after the last panel and in the sketch palette (#3958, #3937),
+and fillet previews that keep updating (#3150). Waiting for unported features: dimension names in expressions, the
+timeline marker while editing a sketch, and fillet tangent chains. The shell redesign (#2016: tabs, cards, the command
+line, overlays, fonts, icons and palette) waits for an owner decision (`TODOS.md`); the icons, palette and the UI's
+command list stay vendored from `e9b1a077` until then. The other 42 UI commits concern features NuoCAD has not ported.
+
+## Unreleased: pin moved to e9490093 (2026-10-21)
+
+**solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (2026-10-21, Cargo version 0.18.2), the new ledger
+pin, 157 commits past `e9b1a077`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision
+is in the row's `notes`.
+
+Ported at this commit (ledger status `reconciled`):
+
+- `sketch.arc.three_point` (#2166): `through` takes a point reference too (an id, `<curve>.end`, the `mid:`/`on:`
+  snaps), and a referenced through point stays on the arc through a point-on-curve constraint the step creates. The
+  3-Point Arc tool sends its snapped third click, as upstream's.
+- `sketch.constraint.horizontal_vertical` (#2087): `points` take `{midpoint: <line>}`, which reuses the point a driving
+  midpoint constraint already holds on that line (one a drawing made included) or places one with a midpoint
+  constraint in the same step.
+- `sketch.dimension` (#2724): two lines that share an end measure the angle between them from that end (two radii
+  120° apart read 120°, not 60°); the supplement stays the other reading. NuoCAD applies it with or without `text_at`,
+  since upstream's text-sector placement is not ported.
+- Dimension display (`crates/sketch/src/dims.rs`, #3393): a radius or diameter whose arrow lies past an arc's ends gets
+  the arc continued from the nearer end round to the arrow and 4 px past it.
+
+Preserved: `sketch.create`'s custom plane `origin` is now documented as optional and three numbers (#3248); NuoCAD
+already refuses a non-numeric one (and `null`, which upstream reads as the world origin). Re-read and unchanged: the
+other sketch commands (upstream's changes there are to symmetry, drags and solver analysis levels, none ported),
+`solid.extrude` and `solid.fillet` (typed parameter contracts, checked only at a non-default level; holes and nested
+STEP faces), `inspect.measure`, the feature kinds `Sketch`, `Extrude` and `Fillet` (renames no longer rebuild; no
+field changes) and the seven oracle fixtures (unchanged). Upstream already stores an extrude's index picks by their
+curves (`stable_profiles`), as NuoCAD's recorded decisions now do.
+
+Catalogue: 401 → 404 commands. `sketch.trim.path` (Trim Along Path) and `engine.describe` (Describe Command, read-only,
+the sibling of `engine.commands`) join the scope as `not_started` rows (169 in-scope ids); `joint.inspect` is out of
+scope (`joint.`). No feature kind changed fields; no oracle case changed.
+
+UI: the 76 upstream commits under the watched UI paths were triaged; the ports are in "UI changes ported from e9490093"
+above, and the shell redesign (#2016) with its icon and palette refresh waits for an owner decision (`TODOS.md`).
+
+Upstream build: `rust-version` stays 1.95; new crates `schemars` 1.2 (with `schemars_derive`), `serde_path_to_error`
+0.1, `dyn-clone`, `ref-cast` and `serde_derive_internals` (all MIT or MIT/Apache-2.0; three are proc-macros that run at
+build time); `crates/ui-egui/build.rs` reads one more palette entry (`constraint` in the red-green variant).
+
+## Unreleased: the sketch tools (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin). Ported from `crates/engine/src/cmd/sketch.rs`
+and `sketch_dimensioned.rs`, `crates/sketch/src/model.rs` and `profiles.rs` (core), and `crates/ui-egui/src/tools.rs`,
+`sketch_dims.rs`, `dim_view.rs` and `viewport.rs` (UI). Sketches can now be drawn, constrained and dimensioned by hand.
+
+Core (`src/sketch`, `src/ops/sketchops.ts`; ledger rows `ported`):
+- **Drawing:** `sketch.line` (chained through `"<line>.end"`, `infer` adds H/V and tangent/perpendicular starts),
+  `sketch.circle.center`, `sketch.arc.three_point`, `sketch.arc.center_point` (end or signed sweep), `sketch.point`,
+  and `sketch.rectangle.two_point` with `construction` and `connect`. Point arguments take ids, `<curve>.start|end|center`,
+  and the snapped forms `"mid:<line>"` and `"on:<curve>:x,y"`. A new point landing on an existing one (the origin
+  included) is tied to it, as upstream's `connect: true`.
+- **Constraints:** horizontal/vertical (a line or two points), coincident (also point on curve, and two lines' closest
+  ends), tangent, equal, parallel, perpendicular, concentric, collinear, midpoint, fix/unfix. The first-picked entity
+  stays and the second moves (upstream `apply_in_order`, with its `collapsed` check). A constraint that over-constrains
+  the sketch is refused; one the sketch already holds is kept and reported redundant.
+- **Dimensions:** `sketch.dimension` infers its type from the picks: length (horizontal or vertical by `text_at`), the
+  distance between points, from a point or a parallel line to a line, radius, diameter, the angle between lines (the
+  value picks θ or 180° − θ), and the first length dimension of an unsized sketch scales the whole sketch. A dimension
+  the sketch already determines is refused, or placed driven with `if_redundant: "driven"`; one it determines with
+  another value is refused either way (as upstream). `sketch.draw.dimensioned` lands a shape and the values typed while
+  drawing it as one step (a typed value the sketch cannot take refuses the shape). Values are numbers (mm, degrees); a
+  dimension's value is changed by amending the step that placed it, which keeps the dimension the step placed (its
+  kind, reading and scale factor) and changes only the value. NuoCAD's `reading` (`direct`, `supplement`) picks the
+  angle an angle dimension reads (upstream picks by the text's sector).
+- **Editing:** `sketch.construction`, `sketch.delete`.
+- **Profiles:** closed regions of lines, arcs and circles that meet at their ends, with holes and islands
+  (`src/sketch/profiles.ts`). `solid.extrude` takes `profiles: "all" | [index] | [{curves}]`, builds faces from OCCT
+  edges (one wall per curve, a circle's included) and fuses several profiles into one body; two picks of one profile
+  fail the step. Curves on top of each other between the same two vertices (a rectangle drawn onto another's side) are
+  one boundary named by the earlier curve (upstream `without_overlaps`), so both sides of it are profiles. Crossing
+  curves are not split (upstream splits them); such a sketch names the crossing curves instead of building. Tracing has
+  a work budget (circles that cannot meet cost nothing), and the profiles shown are cached per sketch.
+- **Solving:** every sketch edit solves (memoised with the solved model), so the degrees of freedom are known while
+  drawing; the views of the open sketch carry which points and curves the constraints determine. Driven dimensions stay
+  out of the solve (planegcs counts their value as a free parameter) and follow it.
+- **Refusals:** a sketch edit the open sketch cannot take (an unknown point, a zero-length line, a conflict) is
+  refused with the evaluator's reason before anything lands, and so is an amend that would do the same. A dimension
+  the sketch already determines carries `context.cause: "determined"`.
+- **Recorded decisions** (docs/design.md, "Recorded decisions"): a step's log entry records what the replay decided
+  when it landed, and later replays apply the record: a sketch edit's points, curves and constraints under the ids it
+  minted (so the ties and constraints drawing infers by position, two lines' closest ends, a dimension's type, reading
+  and value and a typed value placed driven are kept), an extrude's index picks as the `{curves}` they named, a
+  fillet's index picks and a rebind by index as the edge roles they named; fix and construction steps record the value
+  they took. An amend or retract of an earlier step therefore lands and later steps keep what they named: a step on an
+  entity that is gone fails loudly (a midpoint or on-curve snap it picked included), and a tie or inferred constraint
+  goes with it. A fix pins its points where they are when it replays; a reference-if-determined dimension follows a
+  changed determining value; a dimensioned shape whose typed value an earlier change determines otherwise fails alone.
+  An amended sketch edit keeps its ids, and no id is ever minted twice, a retracted step's included. A new typed value
+  of a dimensioned shape keeps its ties (keys sent back unchanged, or with their default, change nothing), a value
+  amend of a reference is refused, and an amend may not remove the value a fix or construction switch took. Edit
+  Feature shows an extrude's or fillet's recorded regions or edges (a rebound fillet's included) and keeps the picks OK
+  leaves as they are. A dialog's OK waits, visibly, for the preview of the current fields; once those fields fail, the
+  preview shows nothing (upstream #3254). The inline dimension editor applies an Enter after an edit in flight lands.
+  Entries without a record decide on every replay as before.
+
+UI (`src/ui/sketch`): the Line (L), 2-Point Rectangle (R), Center Diameter Circle (C), 3-Point Arc, Center Point Arc and
+Point tools with upstream's snapping (points, midpoints, on-curve, H/V with the previous point, grid), rubber bands,
+value boxes (Length/Angle, Width/Height, Diameter, Radius then Sweep; typed values become dimensions); the Dimension
+tool (D: value box with the measured value, text follows the pointer until a click pins it; a determined dimension is
+placed driven at once); the constraint tools with picks in click order and complete preselections applied at once;
+Normal/Construction (X) and Delete on the selection; constraint glyphs, dimensions (double-click edits the value),
+points coloured by determination, curves white once determined; the DOF line and the palette's Sketch Status; profile
+picking in the Extrude dialog (one profile is the default only when the sketch has exactly one). Edits go to the
+runtime one at a time and the tools ignore clicks while one is in flight; undo, redo and other commands clear what a
+tool has pending; held keys act once; an open menu keeps Esc, Enter and the arrows to itself; a dialog takes Enter and
+Esc only from its own fields or with nothing focused, its OK and Cancel wait while an edit is in flight (the viewport
+shows a busy cursor once one takes longer than 250 ms), an unbuildable preview shows its error, and it docks left
+while the sketch palette holds the right edge; the toolbar's panels scroll sideways in a narrow window. The inline
+dimension editor edits the open sketch's dimension (ids are numbered per sketch). The runtime answers every request with a value (a defect, or a worker that
+died, is a `failed` answer, after which the UI reads the design again), and works out what the open sketch determines
+only for committed snapshots of up to 150 points and circles.
+
+New oracle fixtures, copied as data (ATTRIBUTION.md): `tests/oracle/02-cylinder`, `19-l-bracket-constrained`,
+`20-slot-constrained`, `25-sketch-triangle`, all passing to 1e-6.
+
+Draft-contract changes (`docs/cad-api.md` §9): constraint ids are upstream's `k1`… (they were `c1`…); a sketch has the
+fixed `origin` point, and a rectangle drawn from it is tied to it; sketch edits that do not apply are refused rather
+than landed as failed steps; geometry ops report the sketch's solve; an extrude needs a profile pick when the sketch
+has several profiles (all of them are taken when `profiles` is absent, as upstream).
+
+## Unreleased: the CAD app, its UI ported from solidcraft (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin), whose `crates/ui-egui` the UI is
+ported from (owner decision: port solidcraft's UI rather than design a new one; the guide's rule that the
+React UI is written without reading egui code is replaced, guide §3 and §11).
+
+`bun run dev` opens the app. It is React 19, react-three-fiber, three.js and zustand, as `docs/design.md`
+names, with the CAD core in a Web Worker (`src/runtime`: OCCT and planegcs as separately loaded WASM).
+- **Shell:** the app bar, the toolbar (DESIGN workspace card; SOLID and contextual SKETCH tabs; panels
+  built from the registry in toolbar order with upstream's promoted buttons and full dropdowns), the browser
+  tree, the command line, the timeline, the S box and the status chip. Upstream's dark and light themes come
+  from `palettes.rs`, and its icons are vendored (`scripts/gen-ui-assets.ts`, ATTRIBUTION.md).
+- **Viewport:** the orthographic orbit camera with Z up and the iso home view, the "fusion" mouse preset, the
+  axis compass and navigation bar, the adaptive grid, the origin axes and planes, upstream's body shading
+  and edge widths, hover and selection highlights, and picking (edges, then faces, then planes).
+- **Commands working end to end:**
+  - Create Sketch on an origin plane: the sketch faces the viewer, and the camera turns to look at it.
+  - The 2-point rectangle: rubber band, snapping, Width/Height value boxes with typed and locked values, Tab
+    and Enter.
+  - Finish Sketch, which restores the camera.
+  - Extrude (one side, reversed, symmetric) and Fillet (edges picked in the viewport), each with live preview
+    in a docked dialog.
+  - Measure for bodies.
+  - Timeline double-click to edit an extrude or fillet (an `amend`, previewed live), Delete (a `retract`),
+    and undo/redo.
+- **Disabled, with the reason:** every in-scope command the core does not implement yet. Nothing in the port
+  scope is hidden.
+
+Core additions for the UI: the kernel seam's `tessellate()`, `PilotCadOps.displayBodies()`, `sketches()`,
+`foldedSteps()` and `preview()` (a mutation run against a copy of the log, never an entry), and the
+`Internal` error constructor. The ledger watches `crates/ui-egui/src`, `assets/styles/ui` and
+`assets/icons/ui/design`, so the weekly sync reports upstream UI changes. `scripts/test.sh` gains an app
+build stage.
+
+## Unreleased: pin moved to e9b1a077 (2026-10-20)
+
+**solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (2026-10-20, Cargo version 0.16.2), the
+new ledger pin, 139 commits past `f9342aa8` (it includes `3b4db52c`, the target the previous entry named).
+No unit was newly ported; the pilot's units were re-read against this commit.
+
+Reconciled at this commit (ledger status `reconciled`; each decision is in the row's `notes`):
+
+- `solid.extrude`: upstream documents `distance2` as Two Sides (a second distance the other way from the
+  first side, which may be through all or To Object). Preserve behaviour: the pilot keeps rejecting
+  `distance2`, and the overlay's `rejectedModes` now says what it is.
+- `solid.fillet`: the params doc changed only for `type: curvature`, which may now end on sloped faces.
+  Preserve behaviour: the pilot ports constant radius only.
+- feature kinds `Extrude` (a two-sided extrude now follows `direction`, with a format step for older
+  designs) and `Sketch` (points placed by parameter expressions, a line-to-circle distance dimension):
+  both changes lie outside the pilot subsets; milestone 1 ports the sketch ones.
+
+Re-read and unchanged (status stays `ported`, `lastReconciled` moved to this commit): `sketch.create`,
+`sketch.finish`, `sketch.rectangle.two_point`, `inspect.measure`, feature kind `Fillet`, and the fixtures
+`tests/oracle/01-box`, `06-symmetric-extrude` and `07-fillet-all-edges`. The ledger's `source` for
+`sketch.rectangle.two_point` named `sketch_create.rs`; the command lives in `sketch.rs`, so the sync now
+watches the right file.
+
+Catalogue: 396 → 401 commands. The 5 new ids (`assembly.bom`, `component.metadata`,
+`component.metadata.set`, `component.relink`, `joint.sweep`) are out of scope; `assembly.` joins
+`excludePrefixes`. The in-scope ids whose params changed (batched `parameters.change`, multi-feature
+`timeline.suppress`/`timeline.delete`, expression-placed `sketch.point`, line-to-circle
+`sketch.dimension`, loft guide rails, and others) are all `not_started`, so their units start from the
+new docs. Feature kinds stay at 71; `Loft` gained `rails` and `rail_fit`. No oracle case changed.
+
+Upstream build: `rust-version` stays 1.95; one new crate (`chardetng` 0.1.17, MIT OR Apache-2.0); a new
+`crates/io/build.rs` only runs `git rev-parse HEAD`.
+
+**Draft-contract break** (owner decision, clears the last `pending[]` event): with `extent: "symmetric"`,
+`solid.extrude`'s `distance` is now the total thickness, split evenly about the sketch plane, as upstream's
+default `total_distance`. The pilot read it per side before; a log written earlier builds half as thick, so
+double the distance of those steps. `legacy_per_side` is not offered. Oracle case 06 now passes
+`distance: 30` for its "15 mm each side", as upstream's recipe translator does. A symmetric `1e308` no longer
+overflows to infinity; OCCT refuses it at once, and the kernel's guard against infinite lengths stays.
+
 ## Unreleased: solidcraft port foundation (2026-10-19)
 
 **solidcraft commit:** `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, Cargo version 0.16.2), the

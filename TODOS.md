@@ -7,6 +7,39 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
+## P1 — Continue the UI port (milestone 1, guide §16)
+
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Next, in order: (1) the rest of the sketcher: dragging points and curves (`sketch.drag`, `drag_snap.rs`), Trim/Extend/Break, Edit Sketch on a finished sketch (timeline rollback), the remaining CREATE tools (3-point and centre rectangles, 2- and 3-point circles, polygons, slots, tangent arc), splitting crossing curves into profiles (`profiles.rs`), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
+- **Pros:** Each step is a slice a person can test in the browser.
+- **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
+- **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
+- **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
+
+## P2 — Upstream's shell redesign (#2016), with its icons and palette
+
+- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:
+  - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
+  - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
+  - **Overlays:** the rubber band is drawn in `sketch_accent`, the status chip becomes a toast, and the compass changes.
+  - **Fonts and tokens:** IBM Plex fonts and new tokens.
+  - **Icons:** new masters and colours, including a near-black dark ink (#1f2021) and new sketch, constraint, construction, surface and mesh accents.
+  - **Since `e9490093` (the `f79cbc21` pin):** a restyled vertical history sidebar (63f210b4, #2028), a compact workspace layout with `view.layout` and `view.history_layout` (4b23bb3a, #2029), the home page redesigned as the File view (f79cbc21, #2027) and 14 more official themes (e23a5bf2).
+- **Why:** The UI port follows upstream's look; the redesign also moves where each command lives. Until then NuoCAD keeps the shell, icons, palette and vendored command list of `e9b1a077` (so `sketch.trim.path`, `engine.describe`, `sketch.cancel` and `view.front` … `view.isometric` are not in the UI's command list, and Cancel Sketch has no ribbon button beside Finish Sketch: its `sketch_cancel` icon is not vendored).
+- **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev <the pin then>` (2741cd9a8b0b now), then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
+
+## P2 — Upstream changes found at 2741cd9a, not ported yet
+
+- **What:** The `2741cd9a` triage (CHANGELOG "pin moved to 2741cd9a" and "UI changes ported from 2741cd9a") ported what changed in the commands and UI NuoCAD has. These remain, each for when it is next in line or the feature it waits for lands:
+  - **Upstream behaviour NuoCAD's sketch tools lack (found by the 2026-10-25 review, older than this pin):** the Dimension tool draws its live dimension (dim_view.rs show: the draft's extension lines, arrows and text, so the kind the text position picks is visible before Enter; NuoCAD shows the value box only); the cursor ring and coordinates for every sketch tool (tools.rs preview; NuoCAD draws them for the drawing tools only); loose-end markers on the open sketch (viewport.rs loose_end_markers: a `warning` ring at each open end, a diamond at each untied end); one Dimension value widget (dim_view.rs edit_box: the pinned type-first box looks and sits like the click-to-edit editor, at text - (45, 11); NuoCAD draws it as a drawing tool's box).
+  - **Small UI ports of what NuoCAD has:** with the Dimension tool on and nothing picked, a click on a dimension's text edits it and the tool stays on (99fd05af, #5451); a line's midpoint selected without a tool, which a Horizontal/Vertical preselection takes (4f4b1fc2, #5159; its context-menu half waits for constraint entries in the sketch menu); Create Sketch as the first entry of the empty-space right-click menu (a8051760, #3033); Esc first ends a nav-bar Orbit, Pan or Zoom mode (c1e9d2f0, #4233); Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058; `view.front` … `view.isometric` joined the scope; browser tab shortcuts may clash); a trackpad swipe pans and Shift+swipe orbits while wheel notches and pinch zoom (be873036 #4834, 04dc68d9 #3446); a "select…"/"pick…" refusal shown as a hint, not an error (eef9a688, #6101); tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce, #4592); the palette's Finish Sketch spanning the footer inset, its label centred (2c9d0a28, #5387).
+  - **With the sketcher's next units ("Continue the UI port" (1)):** dragging keeps a tangent line's far end still (a2ae3ffb, #4925), moves a linkage held by redundant parallelograms (60efbe39, #4585) and stops a live frame once its solves have done their share (43f21e8f, #6330); tool variants: the Create menu's family icons (98699977, #5244), a pinned tool leaving the main tool alone (d366b892, #4023), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459), a typed diameter for the 2-point circle (d18cc0df, #3278); the Line tool's diameter snap through a circle's centre (43fa2545, #4326; with its tangent, parallel and extension snaps); the driving/driven toggle in the right-click menu (96303873, #320; `sketch.toggle_driven`); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; `sketch.constraint.symmetric`, whose multi-entity first pick needs upstream's new apply_in_order condition); Trim at a tangent point (c0da9fe8, #5074), Extend of a free arc (4e6939b5, #4615), Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196), sketch fillet and chamfer refusing an offset's corners (46f80b76, #2874).
+  - **With features not ported yet:** the extrude dialog's automatic operation decided where the extrude starts (2e3f27f0, #467), manually picked target planes (28fe5fdb, #4974), a face, vertex or parallel plane off the profile switching to To Object (1ed394f8, #2855), a face under a picked profile extruded too (ae7176cc, #3926) and press-and-pull extrude (cf1b0d67, #4767), all with join/cut and To/From Object; picked regions expanding across projected references (16286249, #5302) with `sketch.project`; Measure between items: faces and edges by point (2fd7b6f0, #4099), obtuse corner angles (eec6da06, #4625), projected and intersection curves pickable (0b91ff8a, #4337) and a copy button by the distance (2cab9dc1, #4442); fillet picks on several bodies (bba19536, #6378); `sketch.create`'s `frame` (ab03aa5b, #6000) with components; Look At's tooltip naming Ctrl+8 (26c9d1c4, #2476) with `view.normal_to`; orbit about the cursor over empty space (ee3d4121, #2616) with its preference; the running tool's icon beside the pointer and reference geometry seen through bodies (b671265f #4869, b79c03d2 #2697) with the View settings; `#name = value` and a leading `=` in expressions (f7b08ab8 #2371, a9c3c8bb #4681) with parameters.
+- **Why:** The ledger tracks commands only; UI commits, and changes that wait for a feature, are easy to lose between pin moves.
+- **Context:** The sync at the next pin lists what moved since `2741cd9a`; upstream changes to `not_started` units are read when those units are ported, so they are not listed here.
+- **Effort:** human M / CC S for the small UI ports; the rest rides on the units named. **Priority:** P2. **Depends on:** nothing for the small UI ports.
+
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
 - **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP. Receipts: `docs/solidcraft-investigation.md` §16.
@@ -34,14 +67,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Plan §7 and §10 (hybrid recommended provisionally); D12 records the token floor. Clients to compare: Claude Code and Codex.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** pilot slice, MCP server.
 
-## P1 — Port upstream 3b4db52c (move the pin)
+## DONE (2026-10-20) — Move the pin past 3b4db52c
 
-- **What:** Run `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft` against `3b4db52c10279251a068cfca5eb7447068bc28e7`, triage the report (guide §13.3), then follow the move-the-pin runbook (§13.4): publish the snapshot, regenerate, reconcile the ported rows, and add a CHANGELOG.md entry naming the new SHA.
-- **Why:** Upstream moved 22 commits past the pin (`f9342aa8`) on 2026-10-19; in-scope areas changed (chamfer, the timeline/MCP API, `eval.rs`).
-- **Pros:** Keeps the port one iteration behind at most; a git-only check found no change in the ported units, so it should be mostly mechanical.
-- **Cons:** The sync builds and runs upstream's CLI (see the sandbox item below).
-- **Context:** Deferred from the foundation PR by decision D13 (2026-10-19) so that PR stays at the commit it was reviewed at.
-- **Effort:** human S / CC S. **Priority:** P1. **Depends on:** the foundation PR merging.
+- **What:** The pin moved to `e9b1a077` (139 commits past `f9342aa8`, `3b4db52c` included); the triage and the decisions are in `CHANGELOG.md` and the ledger rows' `notes`.
 
 ## P1 — Sandbox the upstream build in the weekly sync
 
@@ -70,6 +98,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship adversarial review 2026-10-19 (Codex finding 3). The memo bound (`MEMO_LIMIT` in `src/ops/replay.ts`) bounds memory, not the walk.
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
+## P2 — Edit Feature keeps whole-body and whole-sketch selections
+
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are omitted or `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection.
+- **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
+- **Pros:** Edit Feature round-trips every selection form the API accepts.
+- **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
+- **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — A log loader that checks what it loads
+
+- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today `DocumentLog.fold` checks a resolution's choice and decision shape and replay checks recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` past its own index makes a later entry its own parent (`path()` then loops forever) or points `path()` at an entry that does not exist. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
+- **Why:** One malformed entry would hang the worker on every replay.
+- **Pros:** Hand-written and imported logs fail loudly at load.
+- **Cons:** None.
+- **Context:** /ship re-run security specialist 2026-10-22 (D3 item 13, deferred; predates the branch).
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+
 ## P2 — get_state payload and redo from the log
 
 - **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. Redo comes from an in-memory stack (`PilotCadOps.undone`), so it does not survive reloading a saved log; derive it from the head entries instead.
@@ -79,14 +125,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
 
-## P2 — Stable sketch entity ids across retracts
+## DONE (2026-10-21) — Freeze replay-derived decisions when a step lands
 
-- **What:** Sketch entity ids (`p1`, `l1`) are minted again on every replay, so retracting an earlier rectangle renumbers the later ones and a reference held from a reply can land on another entity. Store the minted ids in the op entry at append and replay them.
-- **Why:** The guide (§6) promises ids that are never reused.
-- **Pros:** References from replies stay valid.
-- **Cons:** The log entry grows the ids it minted.
-- **Context:** /ship review pass 2 (D10) and pass 3 red team (raised again). Harmless while the pilot allows one loop per sketch.
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the sketch-constraint unit.
+- **What:** Op and amend entries carry `decided` (docs/design.md, "Recorded decisions"): a sketch edit's points, curves and constraints under the ids it minted, an extrude's index picks as `{curves}`, a fillet's index picks and rebinds by index as roles. The `retargeted` guard and the dimension value pins (`scale`) are gone; amends and retracts of earlier steps land and later steps keep what they named. It also settles the P2 item "Stable sketch entity ids across retracts".
 
 ## P3 — Lazy fillet topology, cheaper topology extraction, planegcs component split
 
@@ -105,3 +146,118 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Needs a key and a network.
 - **Context:** /ship decision D8.1 (2026-10-19).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** an API key.
+
+## P2 — Sketch edits replay twice and clone the model per step
+
+- **What:** Replay and preview work that grows with the sketch. Measured by the 2026-10-21 /ship re-run review (performance specialist):
+  - **Two replays per edit:** every typed sketch edit, and every amend of one, replays the whole log twice: first the trial, which refuses an edit the sketch cannot take and records what it decided, then the real append. A preview does both inside its draft, so a one-point preview on a 100-rectangle sketch takes 76 ms (355 ms at 200). It also leaves two memo entries, each holding a full model copy, under a step id that never lands, and they push useful entries out. Fix: return the trial's draft state in preview mode, skip the alias for preview-only steps, and adopt the trial's state for a commit whose recorded decision is the trial's.
+  - **A model clone per edit:** the replayer `structuredClone`s the sketch model on each edit's miss and hit, so an all-hit replay of a sketch with k edits copies it k times. 100 rectangles take 30 ms, 23 ms of it cloning; 200 take 168 ms, 121 ms of it cloning. Memory grows O(k²) as well. Fix: keep memo models frozen and copy on write: clone once before the first write on a miss, the finish solve or the drivenIfRedundant retry.
+  - **Two hashes per finish:** `sketch.finish` hashes the whole serialised model twice on every replay (the memo key and the content hash): 8 of 36 ms for 8 sketches of 25 rectangles. Fix: key it on the edit chain hash (`target.hash`) and reuse `key` in `chain()` when there is no prior.
+  - **Uncoalesced dry runs:** the Dimension tool's re-derivation sends a `dryRun` on every pointer move that crosses an orientation boundary. Unlike `requestPreview`, these are not coalesced, so they queue in the single worker ahead of Enter. Fix: one request in flight with the latest pending, and drop an answer whose text position no longer matches.
+  - **Viewport rebuilds:** the Viewport builds a new `sketches` array on every render, so while the Extrude dialog is open its sketch re-tessellates, re-triangulates and re-uploads on every hover change, preview answer and status chip; the open sketch does the same on every hover change between curves. Fix: memoise `sketches`, and memoise geometry apart from highlighting.
+  - **Standalone points per tick:** `SketchOverlay` recomputes the other sketches' standalone points on every camera tick, also in solid mode. Fix: memoise them on the snapshot and only project per tick.
+- **Why:** Drawing in the browser feels it first: each click costs two replays of the path, and big sketches slow every orbit and hover.
+- **Pros:** Halves the replay work per edit; less garbage per step; steady frame times with a dialog open.
+- **Cons:** The trial state must be provably the state the append would build (same revision, same step id); copy-on-write needs every write site to clone first.
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14), and the 2026-10-21 re-run (D1 item 12, deferred). The memo keeps solves down; the walk, the clones and the hashes remain. Related: "Incremental replay".
+- **Effort:** human M / CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — planegcs runs out of memory far below MAX_ENTITIES
+
+- **What:** The vendored planegcs WASM build has a fixed heap (its `emscripten_resize_heap` stub calls `abort("OOM")`). A solve aborts at about 1,800 entities: 140 disjoint rectangles (1,681 entities) solve in 29 ms, and 150 (1,801) throw `Aborted(OOM)`. `MAX_ENTITIES` (src/sketch/model.ts) allows 10,000. Past the limit, every solve aborts:
+  - constraints and dimensions are refused;
+  - geometry lands unsolved;
+  - `sketch.finish` fails.
+
+  Aborts are never memoised, so each replay repeats every deterministic OOM. With 150 rectangles, 6 aborting steps make a replay take 68 ms instead of 41 ms.
+- **Why:** An agent may send what `MAX_ENTITIES` allows and get a sketch that can never solve, with a solver abort as the only explanation.
+- **Pros:** The cap then states what the solver can really hold.
+- **Cons:** Lowering the cap (to about 1,500) changes what agents may send; rebuilding planegcs with `ALLOW_MEMORY_GROWTH` means owning a WASM build.
+- **Context:** /ship re-run review 2026-10-21 (performance, D1 item 13, deferred). Options: lower `MAX_ENTITIES`; refuse an edit past a measured solver capacity with a clear error; rebuild or replace planegcs with memory growth; memoise aborts that are deterministic for the same input (an OOM) and retry only transient ones.
+- **Effort:** human S / CC S (cap or check), human M / CC M (WASM rebuild). **Priority:** P2. **Depends on:** nothing.
+
+## P3 — Fuse several profiles at once
+
+- **What:** An extrude of several profiles fuses the pieces one after another (`src/kernel/replicad.ts`), so n profiles cost n − 1 fuses that each grow. Fuse them in one boolean (or a balanced tree).
+- **Why:** A sketch with many islands extrudes slowly.
+- **Pros:** Linear-ish instead of growing fuses.
+- **Cons:** None at pilot sizes.
+- **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P2 — Accessibility of the app shell
+
+- **What:** Toolbar buttons carry `aria-label` (from the command registry) and `aria-disabled`, and the tool and dialog buttons `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
+- **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
+- **Pros:** Mostly mechanical once the registry supplies labels.
+- **Cons:** The viewport itself stays pointer-first.
+- **Context:** /ship pre-landing review 2026-10-20 (design/a11y, deferred item 14).
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — Simplifications the review advised
+
+- **What:** Fold the duplicate point-in-polygon helpers (`profiles.ts` `inside`, `geom.ts` `insidePolygon`) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; move the Extrude and Fillet dialogs' remaining shared plumbing (the preview request and dialog-error effect, the apply body) next to `useApply`.
+- **Why:** Each is dead or duplicated code a later port would trip over.
+- **Pros:** Less code; one place per rule.
+- **Cons:** Touches many UI files for no behaviour change.
+- **Context:** /ship pre-landing review 2026-10-20 (maintainability advisories, deferred item 14). The Ubuntu font is in the P1 UI item.
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — The sketch tool preview rebuilds its line material on every pointer move
+
+- **What:** `ToolPreview` (src/ui/sketch/ToolOverlay.tsx) reads the whole tool state and memoises on it, so every pointer move builds a new `LineSegments2` and `LineMaterial`, disposes the old one and renders a frame, also for tools that draw no preview. Subscribe to the fields the preview uses, skip the frame when both line lists are empty, and keep one material per role (rubber band, guide) for the tool's lifetime.
+- **Why:** When no other live material shares the program, disposing it frees the GL program and the next frame recompiles it, per move (2026-10-25 performance review; not measured in a browser yet).
+- **Context:** three 0.186 `WebGLPrograms.releaseProgram`; the origin axes keep the opaque variants alive only while the origin is shown.
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P2 — Fillet hover and clicks pick against the committed bodies while a preview is drawn
+
+- **What:** With a Fillet preview shown, the viewport draws the preview bodies but hit-tests hover and clicks against the committed bodies and meshes (`Viewport.tsx` pickInput, `clickPick`), and draws the hover index on the preview mesh, whose edges are numbered differently. Hit-test what is drawn (the preview's bodies and meshes, and the ref from the same BodyView), or light the hover by ref as `lit` does.
+- **Why:** After the first pick the edge lit under the cursor is not the one a click picks (2026-10-25 Red Team, third pass).
+- **Context:** Edit Fillet has the same mismatch. A browser check is needed: the unit lane has no WebGL.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — A message history the status chip can open
+
+- **What:** The viewport's status chip says "for all messages of this session" but only logs them to the developer console (`Viewport.tsx`), and a status line clears after six seconds. Port upstream's message list (or a small panel) so a person can read an earlier error.
+- **Why:** An error that scrolled away is otherwise lost to anyone without developer tools.
+- **Pros:** The store already keeps the last 200 messages.
+- **Cons:** A new panel to place and style.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (Codex design voice, deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Allowlist the vendored icon markup
+
+- **What:** `Icon.tsx` injects the upstream SVG masters as HTML; `renderIcon` recolours them and passes every other element and attribute through. Keep only geometry elements and paint/transform attributes (or fail `scripts/gen-ui-assets.ts` on anything else), so a future pin move cannot bring script into the app's origin.
+- **Why:** Defence in depth for content copied from another repository.
+- **Pros:** `tests/ui.test.ts` "render without active content" already guards today's masters.
+- **Cons:** An allowlist must keep up with the masters' markup.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (security, informational; deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Generate the icon palette from upstream's TOML
+
+- **What:** `src/ui/icons/render.ts` hand-copies `palette.toml`'s roles and accents and parses `aliases.toml` with a regex reader. Have `scripts/gen-ui-assets.ts` read both with `Bun.TOML.parse` and write JSON that `render.ts` imports.
+- **Why:** The copied colours go stale silently when the pin moves; the palette calls itself the single colour authority.
+- **Pros:** About 20 lines fewer.
+- **Cons:** One more generated file.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Collapse toolbar panels as upstream does in a narrow window
+
+- **What:** In a narrow window the toolbar's panel strip scrolls sideways (wheel or trackpad). Upstream instead moves promoted buttons into each panel's dropdown, drops the Sketch > Create labels, collapses panels to a caret, and finally adds a "»" menu of the remaining panels (`toolbar.rs:770-800, 1030-1056`). Port that.
+- **Why:** Scrolling hides SELECT and FINISH SKETCH without saying they are there.
+- **Pros:** Upstream parity; nothing is ever off-screen.
+- **Cons:** Measuring panel widths in React.
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (design; owner decision: keep scrolling for now).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — One operationId per user action
+
+- **What:** The runtime mints the idempotency key for every mutation, so a retry after an unclear failure (a `failed` answer whose mutation may have landed) is a new operation and can land twice. Let the client mint the operationId per user action, carry it in `Mutation`, and reuse it when retrying.
+- **Why:** The core's retry protection (committed results by operationId) then covers the UI too.
+- **Pros:** Small protocol change.
+- **Cons:** The store must remember the key of an action until it settles.
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (red team, informational; deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.

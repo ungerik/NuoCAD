@@ -1,0 +1,267 @@
+// The browser: the design as a tree (ui-egui browser.rs:277-1966, browser_model.rs). Root, Document Settings, Named
+// Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder (features other than sketches,
+// shown when there are any); 22 px rows indented 14 px, fold arrow, eye column, icon and label (a long one ends in an
+// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
+
+import { useState, type ReactNode } from "react";
+import { createSketchOn, finishSketch, start } from "../actions";
+import { Icon } from "../icons/Icon";
+import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
+import { camera, HOME, lookFrom } from "../viewport/camera";
+import { featureFolder } from "./features";
+
+function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
+  return (
+    <span
+      className="eye"
+      title={on ? "Hide" : "Show"}
+      onClick={(e) => {
+        e.stopPropagation();
+        toggle();
+      }}
+    >
+      <svg width="15" height="15" viewBox="0 0 15 15">
+        <path d="M1.5 7.5 C3.5 4 5.5 3 7.5 3 C9.5 3 11.5 4 13.5 7.5 C11.5 11 9.5 12 7.5 12 C5.5 12 3.5 11 1.5 7.5 Z" fill="none" stroke="var(--text_dim)" strokeWidth="1.1" opacity={on ? 1 : 0.4} />
+        <circle cx="7.5" cy="7.5" r="2" fill="var(--text_dim)" opacity={on ? 1 : 0.4} />
+        {!on && <path d="M2.5 12.5 L12.5 2.5" stroke="var(--text_dim)" strokeWidth="1.4" />}
+      </svg>
+    </span>
+  );
+}
+
+interface RowProps {
+  depth: number;
+  icon: string;
+  label: string;
+  open?: boolean | undefined;
+  onFold?: () => void | undefined;
+  eye?: { on: boolean; toggle: () => void } | undefined;
+  radio?: boolean;
+  selected?: boolean;
+  lit?: boolean;
+  dim?: boolean;
+  editing?: boolean;
+  title?: string;
+  onClick?: (e: React.MouseEvent) => void;
+  onDoubleClick?: () => void;
+  onHover?: (on: boolean) => void;
+}
+
+function Row(p: RowProps) {
+  return (
+    <div
+      className={`brow ${p.selected ? "selected" : ""} ${p.lit ? "lit" : ""} ${p.dim ? "dim" : ""} ${p.editing ? "editing" : ""}`}
+      style={{ paddingLeft: 2 + p.depth * 14 }}
+      title={p.title}
+      onClick={p.onClick}
+      onDoubleClick={p.onDoubleClick}
+      onPointerEnter={() => p.onHover?.(true)}
+      onPointerLeave={() => p.onHover?.(false)}
+    >
+      <span
+        className="arrow"
+        title={p.onFold ? (p.open ? "Collapse" : "Expand") : undefined}
+        onClick={(e) => {
+          if (!p.onFold) return;
+          e.stopPropagation();
+          p.onFold();
+        }}
+      >
+        {p.onFold ? (p.open ? "▼" : "▶") : ""}
+      </span>
+      {p.eye ? <Eye on={p.eye.on} toggle={p.eye.toggle} /> : <span className="eye" />}
+      {p.radio !== undefined && (
+        <span className="radio" title="Active component">
+          <svg width="12" height="12" viewBox="0 0 12 12">
+            <circle cx="6" cy="6" r="5" fill="none" stroke="var(--accent)" strokeWidth="1.2" />
+            <circle cx="6" cy="6" r="2.8" fill="var(--accent)" />
+          </svg>
+        </span>
+      )}
+      <span className="bicon">
+        <Icon id={p.icon} size={16} />
+      </span>
+      <span
+        className="label"
+        onPointerEnter={(e) => {
+          // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
+          const el = e.currentTarget;
+          // A label that fits keeps no title of its own, so the row's hint shows through.
+          if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
+          else el.removeAttribute("title");
+        }}
+      >
+        {p.label}
+      </span>
+    </div>
+  );
+}
+
+export function Browser() {
+  const snap = useStore((s) => s.snapshot);
+  const selection = useStore((s) => s.selection);
+  const hidden = useStore((s) => s.hiddenBodies);
+  const showOrigin = useStore((s) => s.showOrigin);
+  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true });
+  const fold = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const s = useStore.getState();
+  const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
+  const click = (x: Sel) => (e: React.MouseEvent) => s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace");
+
+  const rows: ReactNode[] = [];
+  rows.push(<Row key="root" depth={0} icon="component" label="Untitled" radio open={open["root"]} onFold={() => fold("root")} onClick={() => s.select(null)} />);
+  if (open["root"]) {
+    rows.push(<Row key="settings" depth={1} icon="settings" label="Document Settings" open={open["settings"]} onFold={() => fold("settings")} />);
+    if (open["settings"]) rows.push(<Row key="units" depth={2} icon="settings" label="Units: mm" title="Units other than mm are not ported to NuoCAD yet" />);
+    rows.push(<Row key="views" depth={1} icon="folder" label="Named Views" open={open["views"]} onFold={() => fold("views")} />);
+    if (open["views"]) {
+      const view = (name: string, d: readonly [number, number, number] | null) => (
+        <Row key={`view-${name}`}
+          depth={2}
+          icon={name === "Home" ? "home" : "perspective"}
+          label={name}
+          title="Double-click to restore the view"
+          onDoubleClick={() => camera.animateTo({ ...camera.get(), ...(d ? lookFrom(d, camera.get().yaw) : HOME) })}
+        />
+      );
+      rows.push(view("Top", [0, 0, 1]), view("Front", [0, -1, 0]), view("Right", [1, 0, 0]), view("Home", null));
+    }
+    rows.push(
+      <Row key="origin" depth={1} icon="origin" label="Origin" open={open["origin"]} onFold={() => fold("origin")} eye={{ on: showOrigin, toggle: () => s.setShowOrigin(!showOrigin) }} />,
+    );
+    if (open["origin"]) {
+      rows.push(<Row key="o" depth={2} icon="point" label="O" dim={!showOrigin} />);
+      for (const a of ["X", "Y", "Z"]) rows.push(<Row key={a} depth={2} icon="axis" label={a} dim={!showOrigin} />);
+      for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
+        rows.push(
+          <Row key={p}
+            depth={2}
+            icon="plane"
+            label={p}
+            dim={!showOrigin}
+            selected={isSel({ kind: "plane", name: p })}
+            onClick={(e) => {
+              // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
+              if (useStore.getState().dialog?.kind === "createSketch") void createSketchOn(p);
+              else click({ kind: "plane", name: p })(e);
+            }}
+          />,
+        );
+      }
+    }
+    const bodies = snap?.bodies ?? [];
+    if (bodies.length) {
+      rows.push(<Row key="bodies" depth={1} icon="folder" label="Bodies" open={open["bodies"]} onFold={() => fold("bodies")} />);
+      if (open["bodies"]) {
+        for (const b of bodies) {
+          const sel: Sel = { kind: "body", body: b.name };
+          const lit = selection.some((x) => (x.kind === "face" || x.kind === "edge") && x.body === b.name);
+          rows.push(
+            <Row key={`body-${b.name}`}
+              depth={2}
+              icon="body"
+              label={b.name}
+              eye={{ on: !hidden.has(b.name), toggle: () => s.toggleBody(b.name) }}
+              dim={hidden.has(b.name)}
+              selected={isSel(sel)}
+              lit={lit}
+              onClick={click(sel)}
+              onHover={(on) => s.setHover(on ? sel : null)}
+            />,
+          );
+        }
+      }
+    }
+    const sketches = snap?.sketches ?? [];
+    if (sketches.length) {
+      rows.push(<Row key="sketches" depth={1} icon="folder" label="Sketches" open={open["sketches"]} onFold={() => fold("sketches")} />);
+      if (open["sketches"]) {
+        sketches.forEach((k, i) => {
+          const editing = snap?.state.activeSketch === k.stepId;
+          const sel: Sel = { kind: "sketch", step: k.stepId };
+          rows.push(
+            <Row key={`sk-${k.stepId}`}
+              depth={2}
+              icon="sketch"
+              label={`Sketch${i + 1}${editing ? "  (editing)" : ""}`}
+              editing={editing}
+              selected={editing || isSel(sel)}
+              onClick={click(sel)}
+              onDoubleClick={() => (editing ? undefined : s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true))}
+            />,
+          );
+        });
+      }
+    }
+    const features = snap ? featureFolder(snap) : [];
+    if (features.length) rows.push(<Row key="features" depth={1} icon="folder" label="Features" open={open["features"]} onFold={() => fold("features")} />);
+    if (features.length && open["features"]) {
+      for (const f of features) {
+        const sel: Sel = { kind: "feature", step: f.step };
+        rows.push(<Row key={`f-${f.step}`} depth={2} icon={f.icon} label={f.name} selected={isSel(sel)} onClick={click(sel)} onDoubleClick={() => void editFeature(f.step)} />);
+      }
+    }
+  }
+  return (
+    <div className="browser">
+      <div className="head">BROWSER</div>
+      <div className="rows">{rows}</div>
+    </div>
+  );
+}
+
+/** Edit Feature (lib.rs edit_feature): the open sketch's own item does nothing, as it is being edited already
+ *  (edit_sketch); any other feature finishes the open sketch first (finish_sketch_for_edit), as starting Extrude does,
+ *  so the edit is not made inside it and Cancel Sketch keeps its way back. */
+export async function editFeature(step: string): Promise<void> {
+  let s = useStore.getState();
+  const open = s.snapshot?.state.activeSketch ?? null;
+  if (step === open) return;
+  const found = s.snapshot?.steps.find((x) => x.stepId === step);
+  if (!found) return;
+  if (found.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
+  if (open !== null) {
+    await finishSketch();
+    s = useStore.getState();
+    if (s.snapshot?.state.activeSketch != null) return; // the finish was refused: the status line says why
+  }
+  const params = s.snapshot?.steps.find((x) => x.stepId === step);
+  if (!params) return;
+  if (params.command === "solid.extrude") {
+    const p = params.params;
+    const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
+    // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, or (a log written
+    // before defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for
+    // a step that recorded none.
+    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+    const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
+      typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
+    );
+    s.openDialog({
+      kind: "extrude",
+      sketch: String(p["sketch"]),
+      profiles,
+      distance: `${Number(p["distance"])} mm`,
+      direction: p["extent"] === "symmetric" ? "symmetric" : "one",
+      reverse: p["direction"] === "negative",
+      editing: step,
+    });
+    return;
+  }
+  if (params.command === "solid.fillet") {
+    const p = params.params;
+    // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
+    // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
+    const meant = params.picks as readonly EdgePick["ref"][] | undefined;
+    const edges = Array.isArray(p["edges"])
+      ? (p["edges"] as EdgePick["ref"][]).map((ref, i): EdgePick => {
+          const m = meant?.[i];
+          const match = m && JSON.stringify(m) !== JSON.stringify(ref) ? m : undefined;
+          return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
+        })
+      : [];
+    s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
+    return;
+  }
+  void start(params.command);
+}

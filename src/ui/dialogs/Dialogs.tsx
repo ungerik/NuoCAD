@@ -1,0 +1,338 @@
+// Command dialogs, ported from ui-egui dialogs.rs and frame.rs: docked to the viewport's right edge 168 px below its
+// top (left while the sketch palette holds the right edge), an upper-case title band with a fold button, a two-column
+// grid of fields (labels 92–150 px, fields 124 px), selection chips, an error row, and OK / Cancel. Enter applies and
+// Esc cancels, from the dialog's own fields or with nothing focused (never from the command line); OK and Cancel
+// wait while an edit is in flight. A dialog never changes the design until OK; its live preview is a replay with the draft
+// (preview.rs), asked again when the design changes underneath it.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { SketchView } from "../../ops/cadops";
+import { createSketchOn, finishSketch } from "../actions";
+import { previewKey, useStore, type Dialog } from "../store";
+import type { OpCall } from "../../runtime/protocol";
+import { extrudeCall, filletCall } from "./calls";
+
+/** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
+ *  these fields on this design has answered with an error; `current` once that preview has answered. */
+export function okState(key: string | null, previewFor: string | null, hasPreview: boolean, previewError: string | null): { enabled: boolean; current: boolean } {
+  const current = key !== null && previewFor === key;
+  return { enabled: key !== null && (!current || (hasPreview && !previewError)), current };
+}
+
+/** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
+ *  lands without an error, so an Enter typed straight after a field is neither lost nor commits what nothing previewed. */
+function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; waiting: boolean; run: () => void } {
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  const previewFor = useStore((x) => x.previewFor);
+  const previewError = useStore((x) => x.previewError);
+  const hasPreview = useStore((x) => x.preview !== null);
+  const key = typeof call === "string" ? null : previewKey(call, revision);
+  const state = okState(key, previewFor, hasPreview, previewError);
+  const [waiting, setWaiting] = useState<string | null>(null);
+  useEffect(() => {
+    if (waiting === null) return;
+    if (waiting !== key) setWaiting(null); // the fields changed again: press again
+    else if (state.current) {
+      setWaiting(null);
+      if (!previewError) apply();
+    }
+  }, [key, previewFor, previewError, waiting]);
+  return { ...state, waiting: waiting !== null && waiting === key, run: () => (state.current ? apply() : setWaiting(key)) };
+}
+
+function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
+  const [collapsed, setCollapsed] = useState(false);
+  // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
+  const left = useStore((s) => s.snapshot?.state.activeSketch != null);
+  // A preview error belongs to the fields it answered: hidden while the current fields' preview is out.
+  const error = useStore((s) => s.dialogError ?? (props.ok?.current === false ? null : s.previewError));
+  // While an edit is in flight OK waits: a second click or Enter would queue the same command again.
+  const busy = useStore((s) => s.busy);
+  const okEnabled = Boolean(props.ok?.enabled) && !busy;
+  const ref = useRef<HTMLDivElement>(null);
+  // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
+  const cancel = () => void (useStore.getState().busy || useStore.getState().openDialog(null));
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const action = dialogKeyAction(e.key, e.target as Element, ref.current, e.repeat);
+      if (action === "cancel") cancel();
+      else if (action === "apply" && okEnabled) props.ok?.run();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [props.ok, okEnabled]);
+  return (
+    <div ref={ref} className={`dialog ${left ? "left" : ""}`} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+      <div className="title">
+        <button className="fold" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
+        <span>{props.title}</span>
+        <span className="chev" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "«" : "»"}</span>
+      </div>
+      {!collapsed && (
+        <>
+          <div className="body">
+            {props.children}
+            {error && <div className="error full">{error}</div>}
+          </div>
+          <div className="footer">
+            <span className="info" title={props.title}>i</span>
+            <span className="spacer" />
+            {props.ok && (
+              <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
+                OK
+              </button>
+            )}
+            <button className="btn" disabled={busy} onClick={cancel}>
+              {props.cancelLabel ?? "Cancel"}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What a key does to the open dialog (dialogs.rs:3230-3244): Esc cancels and Enter applies, from the dialog's own
+ * fields (inputs and selects) or with nothing focused. Enter on a button is the button's own (OK clicks once, Cancel cancels), a held key
+ * acts once, and keys typed elsewhere (the command line) are not the dialog's.
+ */
+export function dialogKeyAction(key: string, target: Element | null, dialog: Element | null, repeat: boolean): "apply" | "cancel" | null {
+  if (repeat) return null;
+  const nothing = target === null || target === document.body;
+  const inside = Boolean(target && dialog?.contains(target));
+  if (key === "Escape") return nothing || inside ? "cancel" : null;
+  if (key === "Enter") return nothing || (inside && (target!.tagName === "INPUT" || target!.tagName === "SELECT")) ? "apply" : null;
+  return null;
+}
+
+function Chip({ text, filled, active, onClear, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; title: string }) {
+  return (
+    <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title}>
+      <span>↖ {text}</span>
+      {filled && onClear && (
+        <span className="x" onClick={onClear}>
+          ×
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ---- CREATE SKETCH (dialogs.rs:527, 3245-3258): no OK, the first plane picked starts the sketch ----------------------
+
+function CreateSketchDialog() {
+  return (
+    <Frame title="CREATE SKETCH">
+      <span className="lbl">Plane</span>
+      <Chip text="Select" filled={false} active title="click an origin plane in the viewport or the browser (planar faces are not ported yet)" />
+      <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
+        Pick an origin plane to sketch on.
+      </span>
+      <PlaneButtons />
+    </Frame>
+  );
+}
+
+function PlaneButtons() {
+  return (
+    <div className="full" style={{ display: "flex", gap: 6 }}>
+      {(["XY", "XZ", "YZ"] as const).map((p) => (
+        <button key={p} className="btn" style={{ minWidth: 40 }} onClick={() => void createSketchOn(p)}>
+          {p}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- EXTRUDE (dialogs.rs:528-547, 2473-2590, 3852-3956) ----------------------------------------------------------------
+
+function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
+  const s = useStore.getState();
+  const call = extrudeCall(d);
+  // A preview of the design as it is now: an undo or another edit while the dialog is open asks again.
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    if (typeof call === "string") s.setDialogError(call);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
+    // Close this dialog only: another may have opened while the edit was in flight.
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={ok}>
+      <span className="lbl">Profiles</span>
+      <Chip
+        text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
+        filled={d.profiles.length > 0}
+        active
+        title="click closed regions of the sketch in the viewport (click again to remove)"
+        onClear={() => s.patchDialog({ profiles: [] })}
+      />
+      <span className="lbl">Start</span>
+      <select disabled value="profile" title="start offsets are not ported to NuoCAD yet">
+        <option value="profile">Profile Plane</option>
+      </select>
+      <span className="lbl">Direction</span>
+      <select value={d.direction} onChange={(e) => s.patchDialog({ direction: e.target.value as "one" | "symmetric" })}>
+        <option value="one">One Side</option>
+        <option value="two" disabled>
+          Two Sides (not ported)
+        </option>
+        <option value="symmetric">Symmetric</option>
+      </select>
+      {d.direction === "one" && (
+        <>
+          <span className="lbl">Reverse Direction</span>
+          <input type="checkbox" checked={d.reverse} onChange={(e) => s.patchDialog({ reverse: e.target.checked })} style={{ justifySelf: "start" }} />
+        </>
+      )}
+      <span className="lbl">Extent Type</span>
+      <select disabled value="distance" title="To Object and All are not ported to NuoCAD yet">
+        <option value="distance">Distance</option>
+      </select>
+      <span className="lbl">Distance</span>
+      <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+      <span className="lbl">Operation</span>
+      <select disabled value="new" title="Join, Cut and Intersect are not ported to NuoCAD yet">
+        <option value="new">New Body</option>
+      </select>
+    </Frame>
+  );
+}
+
+// ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038) ---------------------------------------------------------------------
+
+function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
+  const s = useStore.getState();
+  const call = filletCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(typeof call === "string" && d.edges.length ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the fillet: radius ${d.radius}` : `round ${d.edges.length} edge${d.edges.length === 1 ? "" : "s"} with radius ${d.radius}`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={ok}>
+      <span className="lbl">Edges</span>
+      <Chip
+        text={d.edges.length ? `${d.edges.length} selected` : "Select"}
+        filled={d.edges.length > 0}
+        active
+        title="click edges in the viewport (click again to remove)"
+        onClear={() => s.patchDialog({ edges: [] })}
+      />
+      <span className="lbl">Radius Type</span>
+      <select disabled value="constant" title="Chord Length, Variable, Spline and Curvature are not ported to NuoCAD yet">
+        <option value="constant">Constant</option>
+      </select>
+      <span className="lbl">Radius</span>
+      <input type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
+      <span className="lbl">Tangent Chain</span>
+      <input type="checkbox" disabled checked={false} title="tangent chains are not ported to NuoCAD yet" style={{ justifySelf: "start" }} />
+    </Frame>
+  );
+}
+
+// ---- MEASURE (dialogs.rs:633-636, 2107-2192): the measures of the bodies the picked items are on ------------------------
+
+function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
+  const snap = useStore((x) => x.snapshot);
+  const bodies = [...new Set(d.items.map((i) => (i.kind === "body" || i.kind === "face" || i.kind === "edge" ? i.body : null)).filter(Boolean))] as string[];
+  const f = (v: number) => v.toFixed(2);
+  return (
+    <Frame title="MEASURE" cancelLabel="Close">
+      <span className="lbl">Items</span>
+      <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title="click faces, edges or bodies; the body's measures show (distances between items are not ported yet)" />
+      <div className="measures">
+        {bodies.length === 0 && <span style={{ color: "var(--text_dim)" }}>pick a face, edge or body</span>}
+        {bodies.map((name) => {
+          const m = snap?.state.bodies.find((b) => b.name === name)?.measures;
+          if (!m) return null;
+          return (
+            <div key={name} style={{ marginBottom: 6 }}>
+              <b>{name}</b>
+              <div><span className="k">Volume</span>{f(m.volume_mm3)} mm³</div>
+              <div><span className="k">Area</span>{f(m.area_mm2)} mm²</div>
+              <div><span className="k">Centre of mass</span>{m.center_of_mass.map(f).join(", ")}</div>
+              <div><span className="k">Size</span>{m.bbox.max.map((v, i) => f(v - m.bbox.min[i]!)).join(" × ")} mm</div>
+              <div><span className="k">Faces / edges</span>{m.faces} / {m.edges}</div>
+            </div>
+          );
+        })}
+      </div>
+    </Frame>
+  );
+}
+
+// ---- sketch palette (sketch_palette.rs): options, status and Finish Sketch while a sketch is open ----------------------
+
+export function SketchPalette() {
+  const snap = useStore((s) => s.snapshot);
+  const snapOn = useStore((s) => s.snap);
+  const active = snap?.state.activeSketch;
+  if (!active) return null;
+  const sk = snap.sketches.find((k) => k.stepId === active);
+  const status = sketchStatus(sk ?? null);
+  return (
+    <div className="palette" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="section">Options</div>
+      <div className="opts">
+        <label>
+          Snap
+          <input type="checkbox" checked={snapOn} onChange={(e) => useStore.getState().setSnap(e.target.checked)} />
+        </label>
+        <label title="hiding the grid is ignored upstream too (viewport.rs:750)">
+          Sketch Grid
+          <input type="checkbox" checked disabled />
+        </label>
+        <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
+          Look At
+        </button>
+      </div>
+      <div className="section">Sketch Status</div>
+      <div className="status" style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
+        {status.text}
+      </div>
+      <div className="foot">
+        <button className="btn ok" onClick={() => void finishSketch()}>
+          Finish Sketch
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The palette's Sketch Status line (sketch_palette.rs): no geometry yet, fully constrained, N degrees of freedom, or
+ *  constraints conflict; sketch_accent once fully constrained with geometry. */
+export function sketchStatus(sk: SketchView | null): { text: string; done: boolean; error: boolean } {
+  if (!sk || sk.curves.length === 0) return { text: "No geometry yet", done: false, error: false };
+  if (sk.report.status !== "ok") return { text: "Constraints conflict", done: false, error: true };
+  if (sk.report.dof === 0) return { text: "Fully constrained", done: true, error: false };
+  return { text: sk.report.dof === 1 ? "1 degree of freedom" : `${sk.report.dof} degrees of freedom`, done: false, error: false };
+}
+
+export function DialogDock() {
+  const d = useStore((s) => s.dialog);
+  // Each opening is its own instance: the same dialog opened again asks for its preview afresh.
+  const gen = useStore((s) => s.dialogGen);
+  if (!d) return null;
+  switch (d.kind) {
+    case "createSketch": return <CreateSketchDialog key={gen} />;
+    case "extrude": return <ExtrudeDialog key={gen} d={d} />;
+    case "fillet": return <FilletDialog key={gen} d={d} />;
+    case "measure": return <MeasureDialog key={gen} d={d} />;
+  }
+}

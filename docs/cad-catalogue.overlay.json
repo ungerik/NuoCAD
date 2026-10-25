@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "f9342aa8b6346716f67b43a993e9026d3084142e",
+  "pin": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -385,6 +385,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "engine.describe": {
+      "canonicalId": "engine.describe",
+      "toolName": "engine_describe",
+      "method": "ops.engine.describe",
+      "namespace": "engine",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "expr.evaluate": {
       "canonicalId": "expr.evaluate",
       "toolName": "expr_evaluate",
@@ -608,7 +622,7 @@
         "body (one body by name; default all)"
       ],
       "rejectedModes": [
-        "items (one or two selections: length, diameter, min/max distance, angle; a later unit)"
+        "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1014,6 +1028,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.cancel": {
+      "canonicalId": "sketch.cancel",
+      "toolName": "sketch_cancel",
+      "method": "ops.sketch.cancel",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.chamfer.distance_angle": {
       "canonicalId": "sketch.chamfer.distance_angle",
       "toolName": "sketch_chamfer_distance_angle",
@@ -1311,7 +1339,8 @@
         "offset",
         "flip",
         "project_edges",
-        "construction plane by name or id (needs construct.* first)"
+        "construction plane by name or id (needs construct.* first)",
+        "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1809,12 +1838,11 @@
       "batchable": true,
       "supportedVariants": [
         "p0, p1",
-        "sketch (defaults to the active sketch)"
-      ],
-      "rejectedModes": [
+        "sketch (defaults to the active sketch)",
         "construction",
-        "connect (snapping a new corner onto an existing point)"
+        "connect (default true: a corner landing exactly on an existing point, the origin included, is tied to it)"
       ],
+      "rejectedModes": [],
       "dependencies": [
         "sketch.create"
       ],
@@ -1837,6 +1865,14 @@
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "draw the four sides as construction lines"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a corner landing exactly on an existing point to it"
           }
         },
         "$defs": {
@@ -2039,6 +2075,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.trim.path": {
+      "canonicalId": "sketch.trim.path",
+      "toolName": "sketch_trim_path",
+      "method": "ops.sketch.trimPath",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.boundary_fill": {
       "canonicalId": "solid.boundary_fill",
       "toolName": "solid_boundary_fill",
@@ -2146,19 +2196,20 @@
       "batchable": true,
       "supportedVariants": [
         "distance (number, mm)",
-        "extent: distance|symmetric",
+        "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
+        "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023) or {curves: [ids]} picks (the profile whose outer loop is exactly these curves)",
         "name"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
         "through_all",
+        "profiles: [{point: [x, y]}] (point picks)",
         "taper",
-        "profiles selection (the pilot takes the single closed loop)",
         "face / faces / face_body (extrude a body face)",
-        "convention: legacy_per_side",
-        "distance2",
+        "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
+        "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
         "to / to_offset / from (To Object, From Object)",
         "operation: join|cut|intersect|auto",
@@ -2178,7 +2229,7 @@
         "properties": {
           "distance": {
             "type": "number",
-            "description": "mm; with extent symmetric the distance on each side (upstream's total_distance convention is a later unit)",
+            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance)",
             "maximum": 1000000,
             "minimum": 0.000001
           },
@@ -2195,6 +2246,46 @@
               "negative"
             ],
             "default": "positive"
+          },
+          "profiles": {
+            "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise) or by the curves of a profile's outer loop; a pick that bounds no profile, or a second pick of one through its curves, fails the step",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           },
           "sketch": {
             "type": "string",
@@ -2274,7 +2365,7 @@
         }
       },
       "authored": true,
-      "note": "The pilot's symmetric extent is per side (upstream v0.2.0 semantics); upstream now defaults to total_distance. Compatibility decision pending: see the ledger."
+      "note": "Draft-contract break of 2026-10-20 (owner decision): a symmetric distance is the total thickness, as upstream's default total_distance; the pilot read it per side before. legacy_per_side is not offered."
     },
     "solid.fillet": {
       "canonicalId": "solid.fillet",
@@ -2884,6 +2975,76 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.back": {
+      "canonicalId": "view.back",
+      "toolName": "view_back",
+      "method": "ops.view.back",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.bottom": {
+      "canonicalId": "view.bottom",
+      "toolName": "view_bottom",
+      "method": "ops.view.bottom",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.front": {
+      "canonicalId": "view.front",
+      "toolName": "view_front",
+      "method": "ops.view.front",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.isometric": {
+      "canonicalId": "view.isometric",
+      "toolName": "view_isometric",
+      "method": "ops.view.isometric",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.left": {
+      "canonicalId": "view.left",
+      "toolName": "view_left",
+      "method": "ops.view.left",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.list": {
       "canonicalId": "view.list",
       "toolName": "view_list",
@@ -2912,10 +3073,52 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.normal_to": {
+      "canonicalId": "view.normal_to",
+      "toolName": "view_normal_to",
+      "method": "ops.view.normalTo",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.right": {
+      "canonicalId": "view.right",
+      "toolName": "view_right",
+      "method": "ops.view.right",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.save": {
       "canonicalId": "view.save",
       "toolName": "view_save",
       "method": "ops.view.save",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.top": {
+      "canonicalId": "view.top",
+      "toolName": "view_top",
+      "method": "ops.view.top",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

@@ -1,0 +1,134 @@
+// The UI's command model: solidcraft's registry (label, tab, panel, shortcut, icon, in registry order, which is
+// toolbar order upstream) for the in-scope commands, and which of them NuoCAD's core implements yet. A command the
+// core does not implement is shown, disabled, with the reason; nothing is hidden that the port scope includes.
+
+import registry from "./generated/commands.json";
+
+export interface Command {
+  readonly id: string;
+  readonly label: string;
+  readonly tab: string;
+  readonly panel: string;
+  readonly shortcut: string | null;
+  readonly icon: string;
+}
+
+export const COMMANDS: readonly Command[] = registry.commands;
+export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
+
+/** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
+export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  "sketch.create",
+  "sketch.line",
+  "sketch.rectangle.two_point",
+  "sketch.circle.center",
+  "sketch.arc.three_point",
+  "sketch.arc.center_point",
+  "sketch.point",
+  "sketch.dimension",
+  "sketch.construction",
+  "sketch.constraint.horizontal_vertical",
+  "sketch.constraint.coincident",
+  "sketch.constraint.tangent",
+  "sketch.constraint.equal",
+  "sketch.constraint.parallel",
+  "sketch.constraint.perpendicular",
+  "sketch.constraint.fix",
+  "sketch.constraint.midpoint",
+  "sketch.constraint.concentric",
+  "sketch.constraint.collinear",
+  "sketch.finish",
+  "solid.extrude",
+  "solid.fillet",
+  "inspect.measure",
+  "edit.undo",
+  "edit.redo",
+]);
+
+export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
+
+/** Labels of core commands newer than the vendored registry (regenerating it waits for the shell redesign, TODOS.md). */
+const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch" };
+
+export function label(id: string): string {
+  return BY_ID.get(id)?.label ?? NEWER_LABELS[id] ?? id;
+}
+
+/** Tabs and panels of the DESIGN workspace (ui-egui workspace.rs:99, toolbar.rs:26). */
+export const SOLID_PANELS = ["CREATE", "MODIFY", "CONFIGURE", "CONSTRUCT", "INSPECT", "INSERT", "SELECT"] as const;
+export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INSPECT", "INSERT", "SELECT", "FINISH SKETCH"] as const;
+
+/** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */
+const PROMOTED_COUNT: Record<string, number> = {
+  "SOLID/CREATE": 4,
+  "SOLID/MODIFY": 4,
+  "SKETCH/CONSTRAINTS": 6,
+  "SKETCH/PATTERN": 3,
+  "SKETCH/FINISH SKETCH": 1,
+};
+const PROMOTED_IDS: Record<string, readonly string[]> = {
+  "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
+  // Upstream promotes Interference and Bill of Materials here, both outside the port scope.
+  "SOLID/INSPECT": ["inspect.measure", "inspect.section"],
+  "SOLID/CONFIGURE": ["parameters.change"],
+};
+
+/** Every in-scope command of a toolbar panel, in registry order. Parameters live in CONFIGURE upstream (toolbar.rs:861). */
+export function panelCommands(tab: string, panel: string): Command[] {
+  if (tab === "SOLID" && panel === "CONFIGURE") return ["parameters.change"].flatMap((id) => (BY_ID.has(id) ? [BY_ID.get(id)!] : []));
+  return COMMANDS.filter((c) => c.tab === tab && c.panel === panel);
+}
+
+export function promoted(tab: string, panel: string): Command[] {
+  const key = `${tab}/${panel}`;
+  const all = panelCommands(tab, panel);
+  const ids = PROMOTED_IDS[key];
+  if (ids) return ids.flatMap((id) => all.filter((c) => c.id === id));
+  return all.slice(0, PROMOTED_COUNT[key] ?? 2);
+}
+
+/** The S box's score (ui-egui shortcut_box.rs:63-130): prefix, word start, substring, letters in order. */
+export function matchScore(text: string, query: string): number {
+  const t = text.toLowerCase(), q = query.toLowerCase();
+  if (!q) return 0;
+  if (t.startsWith(q)) return 1000 - t.length;
+  if (t.split(/[^a-z0-9]+/).some((w) => w.startsWith(q))) return 800;
+  if (t.includes(q)) return 600;
+  let at = -1, gaps = 0;
+  for (const ch of q) {
+    const i = t.indexOf(ch, at + 1);
+    if (i < 0) return 0;
+    if (at >= 0 && i > at + 1) gaps++;
+    at = i;
+  }
+  return Math.max(10, 300 - 20 * gaps);
+}
+
+/** Written help for the ribbon tooltips (command_help.rs and en.json `help.<id>`, upstream #2758): two short sentences
+ *  shown under the tool's name. */
+export const COMMAND_HELP: Readonly<Record<string, string>> = {
+  "solid.chamfer": "Cuts the selected edges with a flat bevel of the distance you set. Use it to break sharp edges or to ease the entry of a pin or screw.",
+  "solid.extrude": "Pushes a sketch profile into 3D along a distance, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
+  "solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",
+  "solid.hole": "Drills a round hole of the diameter you set at a chosen point on a face. Use it for screw clearances, pins and other simple round openings.",
+  "solid.revolve": "Spins a sketch profile around an axis to make a round solid. Use it for shafts, knobs, bowls and any part that is round about a centre line.",
+  "solid.shell": "Hollows out a solid, leaving walls of the thickness you set, and can open the faces you pick. Use it for boxes, covers and other thin-walled parts.",
+};
+
+/** Commands for agents only, never offered in the UI (workspace.rs AGENT_ONLY): sketches solve on every edit. */
+export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve"]);
+
+export function searchCommands(query: string, enabled: (id: string) => boolean, recent: readonly string[]): Command[] {
+  const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id)).map((c) => {
+    let s = query
+      ? Math.max(matchScore(c.label, query), matchScore(c.id, query) * 0.9, matchScore(c.tab, query) / 3, matchScore(c.panel, query) / 3)
+      : 0;
+    if (query && s === 0) return { c, s: -1 };
+    if (enabled(c.id)) s += 150;
+    const r = recent.indexOf(c.id);
+    if (r >= 0) s += query ? (2000 - r) / 20 : 2000 - r;
+    return { c, s };
+  }).filter((x) => x.s >= 0);
+  scored.sort((a, b) => b.s - a.s || a.c.label.localeCompare(b.c.label));
+  return scored.slice(0, 80).map((x) => x.c);
+}

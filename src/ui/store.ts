@@ -1,0 +1,398 @@
+// The app's state (zustand): the runtime connection, the latest committed snapshot and the meshes it references, the
+// selection and hover, the active sketch tool and command dialog, the live preview, and the status line. Every
+// mutation goes through the runtime worker with an intent and the revision the UI last saw, one at a time: a mutation
+// asked for while another is in flight waits for its snapshot, so it never carries a revision that is already stale.
+
+import { create } from "zustand";
+import type { BodyMesh } from "../kernel/types";
+import type { EntityRef } from "../log/document";
+import type { OpResult } from "../ops/cadops";
+import type { ErrorBase } from "../ops/errors";
+import { RuntimeClient, type Transport } from "../runtime/client";
+import type { OpCall, PreviewSnapshot, Response, Snapshot } from "../runtime/protocol";
+import { label } from "./commands";
+import { applyTheme, type ThemeName } from "./theme";
+
+export type PlaneName = "XY" | "XZ" | "YZ";
+
+/** What a click selects (ui-egui selection.rs, reduced to what the ported commands use). */
+export type Sel =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "face"; readonly body: string; readonly index: number }
+  | { readonly kind: "edge"; readonly body: string; readonly index: number }
+  | { readonly kind: "feature"; readonly step: string }
+  | { readonly kind: "plane"; readonly name: PlaneName }
+  | { readonly kind: "sketch"; readonly step: string }
+  /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
+  | { readonly kind: "skpoint"; readonly id: string }
+  | { readonly kind: "skcurve"; readonly id: string }
+  | { readonly kind: "skcons"; readonly id: string };
+
+export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A picked edge in a dialog's selection box: the viewport item and the reference the command takes. */
+export interface EdgePick {
+  readonly body: string;
+  readonly index: number;
+  readonly ref: EntityRef;
+  readonly label: string;
+  /** The edge the pick means now, when that differs from `ref` (Edit Feature): the edge an index pick recorded, or the edge a
+   *  rebind answering the pick names. The viewport finds the pick on the body by it. */
+  readonly match?: EntityRef;
+}
+
+/** What a preview answers: the call on the design at one revision (an undo while a dialog is open asks again). */
+export function previewKey(call: OpCall, revision: number | undefined): string {
+  return JSON.stringify([call, revision ?? 0]);
+}
+
+/** Whether a dialog's edge pick names the body edge `ref` (by the edge it means now, when that differs from its ref). */
+export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
+  const r = pick.match ?? pick.ref;
+  return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
+}
+
+export type Dialog =
+  | { readonly kind: "createSketch" }
+  | {
+      readonly kind: "extrude";
+      readonly sketch: string | null;
+      readonly distance: string;
+      readonly direction: "one" | "symmetric";
+      readonly reverse: boolean;
+      /** Picked profiles, each named by the curves of its outer loop (the `{curves}` pick the command takes). */
+      readonly profiles: readonly (readonly string[])[];
+      /** The extrude step being edited (timeline double-click), else a new extrude. */
+      readonly editing?: string;
+    }
+  | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
+  | { readonly kind: "measure"; readonly items: readonly Sel[] };
+
+export interface Status {
+  readonly text: string;
+  readonly error: boolean;
+  readonly at: number;
+}
+
+export interface AppState {
+  readonly ready: boolean;
+  readonly startError: string | null;
+  readonly snapshot: Snapshot | null;
+  readonly meshes: ReadonlyMap<string, BodyMesh>;
+  readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, BodyMesh> } | null;
+  readonly previewError: string | null;
+  /** What the shown preview or preview error answers (previewKey): a dialog commits only what it has seen previewed. */
+  readonly previewFor: string | null;
+  readonly theme: ThemeName;
+  readonly tab: "SOLID" | "SKETCH";
+  readonly selection: readonly Sel[];
+  readonly hover: Sel | null;
+  /** The sketch tool's command id (sketch/tools.ts holds its state). */
+  readonly tool: string | null;
+  readonly dialog: Dialog | null;
+  /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
+   *  opening, and opening the same dialog again starts afresh. */
+  readonly dialogGen: number;
+  readonly dialogError: string | null;
+  readonly status: Status | null;
+  readonly messages: readonly Status[];
+  /** A mutation is in flight or queued (sketch tools ignore clicks meanwhile). */
+  readonly busy: boolean;
+  readonly showOrigin: boolean;
+  readonly hiddenBodies: ReadonlySet<string>;
+  readonly sbox: { readonly x: number; readonly y: number } | null;
+  /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
+  readonly menus: number;
+  readonly recent: readonly string[];
+  readonly snap: boolean;
+  /** Bumped when the camera should look at the open sketch (Viewport reacts). */
+  readonly lookAtSketch: number;
+  readonly fitRequest: number;
+
+  connect(transport: Transport): Promise<void>;
+  mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
+  /** Resolves once the mutations queued so far have answered and their snapshots are adopted. */
+  settled(): Promise<void>;
+  requestPreview(call: OpCall | null): void;
+  /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
+  dryRun(call: OpCall): Promise<Response | null>;
+  setTheme(t: ThemeName): void;
+  select(sel: Sel | null, mode?: "replace" | "toggle"): void;
+  setHover(sel: Sel | null): void;
+  setTool(tool: string | null): void;
+  openDialog(d: Dialog | null): void;
+  patchDialog(patch: Partial<Dialog>): void;
+  setDialogError(e: string | null): void;
+  say(text: string, error?: boolean): void;
+  toggleBody(name: string): void;
+  setShowOrigin(v: boolean): void;
+  openSBox(at: { x: number; y: number } | null): void;
+  /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
+  claimViewKeys(): () => void;
+  noteRecent(id: string): void;
+  setSnap(v: boolean): void;
+  requestLookAtSketch(): void;
+  requestFit(): void;
+}
+
+let client: RuntimeClient | null = null;
+/** The mutation queue: each waits for the one before it to answer. */
+let queue: Promise<unknown> = Promise.resolve();
+let queued = 0;
+/** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
+let previewInFlight = false;
+let previewPending: OpCall | null | undefined;
+let previewGen = 0;
+
+function internalError(what: string): ErrorBase {
+  return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
+}
+
+export function mergeMeshes(prev: ReadonlyMap<string, BodyMesh>, snap: Snapshot): Map<string, BodyMesh> {
+  // The client keeps exactly the meshes the latest snapshot references (the runtime assumes so).
+  const next = new Map<string, BodyMesh>();
+  for (const b of snap.bodies) {
+    const m = snap.meshes[b.meshId] ?? prev.get(b.meshId);
+    if (m) next.set(b.meshId, m);
+  }
+  return next;
+}
+
+export const useStore = create<AppState>()((set, get) => {
+  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759). */
+  const adopt = (snap: Snapshot): void => {
+    const sketching = snap.state.activeSketch !== null;
+    const bodies = new Set(snap.bodies.map((b) => b.name));
+    // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
+    const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
+    const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
+    const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
+    // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
+    // anew, so the old index would light, and preselect for Fillet, another one.
+    const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
+    const before = new Map((get().snapshot?.bodies ?? []).map((b) => [b.name, b.meshId]));
+    set((s) => ({
+      snapshot: snap,
+      meshes: mergeMeshes(s.meshes, snap),
+      tab: sketching ? "SKETCH" : "SOLID",
+      tool: sketching ? s.tool : null,
+      selection: s.selection.filter((x) =>
+        x.kind === "body" ? bodies.has(x.body)
+        : x.kind === "face" || x.kind === "edge" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
+        : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
+        : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
+        : true,
+      ),
+    }));
+  };
+
+  const runPreview = (call: OpCall | null): void => {
+    const gen = ++previewGen;
+    if (!call || !client) {
+      set({ preview: null, previewError: null, previewFor: null });
+      return;
+    }
+    const answers = previewKey(call, get().snapshot?.state.revision);
+    // Once the current inputs make the feature fail, nothing is previewed: the last good geometry would contradict them
+    // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
+    const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
+    previewInFlight = true;
+    void client.request({ kind: "preview", call }).then((r: Response) => {
+      previewInFlight = false;
+      if (r.kind === "preview" && gen === previewGen) {
+        const ev = r.ok ? r.preview.result.evaluation : null;
+        if (ev && (ev.status === "failed" || ev.status === "conflict")) {
+          // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
+          failed(ev.error?.what ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`);
+        } else if (r.ok) {
+          const meshes = new Map(get().meshes);
+          for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
+          set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
+        } else failed(r.error.what);
+      } else if (r.kind === "failed" && gen === previewGen) failed(r.error.what);
+      if (previewPending !== undefined) {
+        const next = previewPending;
+        previewPending = undefined;
+        runPreview(next);
+      }
+    });
+  };
+
+  return {
+    ready: false,
+    startError: null,
+    snapshot: null,
+    meshes: new Map(),
+    preview: null,
+    previewError: null,
+    previewFor: null,
+    theme: "dark",
+    tab: "SOLID",
+    selection: [],
+    hover: null,
+    tool: null,
+    dialog: null,
+    dialogGen: 0,
+    dialogError: null,
+    status: null,
+    messages: [],
+    busy: false,
+    showOrigin: true,
+    hiddenBodies: new Set(),
+    sbox: null,
+    menus: 0,
+    recent: [],
+    snap: true,
+    lookAtSketch: 0,
+    fitRequest: 0,
+
+    async connect(transport) {
+      client = new RuntimeClient(transport);
+      try {
+        await client.ready;
+        const r = await client.request({ kind: "snapshot" });
+        if (r.kind === "failed") throw new Error(r.error.what);
+        if (r.kind === "snapshot") adopt(r.snapshot);
+        set({ ready: true });
+      } catch (e) {
+        set({ startError: e instanceof Error ? e.message : String(e) });
+      }
+    },
+
+    mutate(call, intent) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
+      const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
+      const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
+      const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
+        // The revision is read when the mutation is sent, after the ones queued before it have answered.
+        const expectedRevision = get().snapshot?.state.revision ?? 0;
+        const r = await c.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
+        if (r.kind !== "mutated") {
+          const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
+          get().say(`${name}: ${error.what}`, true);
+          // Whether it landed is unknown: read the design again, so the next edit carries the current revision.
+          const fresh = await c.request({ kind: "snapshot" });
+          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
+          return { ok: false, error };
+        }
+        adopt(r.snapshot);
+        if (!r.ok) {
+          get().say(`${name}: ${r.error.what}`, true);
+          return { ok: false, error: r.error };
+        }
+        const ev = r.result.evaluation;
+        if (ev.status === "failed" || ev.status === "conflict") get().say(`${name}: ${ev.error?.what ?? ev.conflict?.phrase ?? ev.status}`, true);
+        else get().say(`${name} done`);
+        return { ok: true, result: r.result };
+      };
+      queued++;
+      set({ busy: true });
+      const done = queue.then(run, run).finally(() => {
+        if (--queued === 0) set({ busy: false });
+      });
+      queue = done.catch(() => undefined);
+      return done;
+    },
+
+    settled() {
+      return queue.then(() => undefined);
+    },
+
+    async dryRun(call) {
+      if (!client) return null;
+      return client.request({ kind: "preview", call });
+    },
+
+    requestPreview(call) {
+      if (previewInFlight) previewPending = call;
+      else runPreview(call);
+    },
+
+    setTheme(t) {
+      applyTheme(t);
+      set({ theme: t });
+    },
+
+    select(sel, mode = "replace") {
+      if (!sel) return set({ selection: [] });
+      const cur = get().selection;
+      if (mode === "toggle") {
+        const has = cur.some((x) => sameSel(x, sel));
+        return set({ selection: has ? cur.filter((x) => !sameSel(x, sel)) : [...cur, sel] });
+      }
+      set({ selection: [sel] });
+    },
+
+    setHover(sel) {
+      const cur = get().hover;
+      if (cur === sel || (cur && sel && sameSel(cur, sel))) return;
+      set({ hover: sel });
+    },
+
+    setTool(tool) {
+      set({ tool });
+    },
+
+    openDialog(d) {
+      previewPending = undefined;
+      runPreview(null);
+      set({ dialog: d, dialogGen: get().dialogGen + 1, dialogError: null, tool: d ? null : get().tool, hover: null });
+    },
+
+    patchDialog(patch) {
+      const d = get().dialog;
+      if (d) set({ dialog: { ...d, ...patch } as Dialog, dialogError: null });
+    },
+
+    setDialogError(e) {
+      set({ dialogError: e });
+    },
+
+    say(text, error = false) {
+      const status = { text, error, at: Date.now() };
+      set((s) => ({ status, messages: [...s.messages.slice(-199), status] }));
+    },
+
+    toggleBody(name) {
+      const next = new Set(get().hiddenBodies);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      set({ hiddenBodies: next });
+    },
+
+    setShowOrigin(v) {
+      set({ showOrigin: v });
+    },
+
+    openSBox(at) {
+      set({ sbox: at });
+    },
+
+    claimViewKeys() {
+      set((s) => ({ menus: s.menus + 1 }));
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        set((s) => ({ menus: s.menus - 1 }));
+      };
+    },
+
+    noteRecent(id) {
+      set((s) => ({ recent: [id, ...s.recent.filter((x) => x !== id)].slice(0, 12) }));
+    },
+
+    setSnap(v) {
+      set({ snap: v });
+    },
+
+    requestLookAtSketch() {
+      set((s) => ({ lookAtSketch: s.lookAtSketch + 1 }));
+    },
+
+    requestFit() {
+      set((s) => ({ fitRequest: s.fitRequest + 1 }));
+    },
+  };
+});

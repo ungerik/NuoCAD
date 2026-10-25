@@ -1,0 +1,518 @@
+// The 3D viewport (ui-egui viewport.rs, navigation.rs): an orthographic orbit camera with Z up, the "fusion" mouse
+// preset (wheel zooms at the cursor, middle drag pans, right drag orbits; nav-bar modes put orbit/pan/zoom on the left
+// button), hover picking and clicks that select or feed the open dialog, and the overlays: axis compass, navigation
+// bar, sketch status, status chip, the sketch tool's cursor and value boxes, docked dialogs and the sketch palette.
+
+import { Canvas, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import type { BodyView } from "../../runtime/protocol";
+import { cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { label } from "../commands";
+import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
+import { Menu, type MenuItem } from "../shell/Menu";
+import type { SketchView } from "../../ops/cadops";
+import { ORIGIN } from "../../sketch/model";
+import { curvePolyline, profileAt } from "../sketch/geom";
+import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
+import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
+import { glyphDeletion } from "../sketch/annotate";
+import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
+import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
+import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { Compass } from "./Compass";
+import { setLineResolution } from "./lines";
+import { NavBar, type StickyMode } from "./NavBar";
+import { pickAt, type Pick, type PickInput } from "./pick";
+import { Body, CameraAnimator, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
+import { onPlane, syncCamera, view } from "./view";
+
+(view.camera as THREE.OrthographicCamera & { manual?: boolean }).manual = true; // R3F must not resize its frustum
+
+/** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync. */
+function Sync() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    syncCamera(camera.get());
+    return camera.subscribe(() => {
+      syncCamera(camera.get());
+      invalidate();
+    });
+  }, [invalidate]);
+  return null;
+}
+
+function pickInput(): PickInput | null {
+  const s = useStore.getState();
+  if (!s.snapshot || s.tool) return null;
+  const kinds: Sel["kind"][] =
+    s.dialog?.kind === "createSketch" ? ["plane"]
+    : s.dialog?.kind === "fillet" ? ["edge"]
+    : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
+    : s.dialog ? []
+    : ["edge", "face", "plane"];
+  const showPlanes = s.showOrigin || s.dialog?.kind === "createSketch";
+  return {
+    bodies: s.snapshot.bodies,
+    meshes: s.meshes,
+    hidden: s.hiddenBodies,
+    planeSize: showPlanes ? 0.15 * 0.4 * camera.get().distance : 0,
+    accept: new Set(kinds),
+    planesXray: s.dialog?.kind === "createSketch",
+  };
+}
+
+/** A click into the open dialog's active input, or a selection (ui-egui viewport.rs:2561-2600, dialogs.rs:1066-1109). */
+function clickPick(p: Pick | null, toggle: boolean): void {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind === "createSketch") {
+    if (p?.sel.kind === "plane") void createSketchOn(p.sel.name);
+    return;
+  }
+  if (d?.kind === "fillet") {
+    if (p?.sel.kind !== "edge") return;
+    const sel = p.sel;
+    const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
+    if (!view?.ref) return s.say("Fillet: this edge has no stable reference yet (a fillet's own edges are not referencable in the pilot)", true);
+    const ref = view.ref;
+    const same = (e: EdgePick) => picksEdge(e, ref);
+    const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
+    s.patchDialog({ edges });
+    return;
+  }
+  if (d?.kind === "measure") {
+    if (!p) return;
+    const items = d.items.length >= 2 ? [p.sel] : [...d.items, p.sel]; // a third pick starts over (dialogs.rs:1069-1072)
+    s.patchDialog({ items });
+    return;
+  }
+  if (d) return;
+  if (!p) return s.select(null);
+  s.select(p.sel, toggle ? "toggle" : "replace");
+}
+
+/** The sketch the Extrude dialog takes its profiles from. */
+function extrudeSketch(): SketchView | null {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind !== "extrude") return null;
+  const id = d.sketch ?? (d.editing ? String(s.snapshot?.steps.find((x) => x.stepId === d.editing)?.params["sketch"]) : null);
+  const all = s.preview?.snapshot.sketches ?? s.snapshot?.sketches ?? [];
+  return all.find((k) => k.stepId === id) ?? null;
+}
+
+/** The profile of the Extrude dialog's sketch under (x, y). */
+function profileUnder(x: number, y: number): { sketch: SketchView; index: number } | null {
+  const sk = extrudeSketch();
+  if (!sk) return null;
+  const p = toSketch(sk, x, y);
+  const index = p ? profileAt(sk, p) : null;
+  return index === null ? null : { sketch: sk, index };
+}
+
+const curveKey = (curves: readonly string[]) => [...curves].sort().join(",");
+
+function sceneBounds(): { min: V3; max: V3 } | null {
+  const s = useStore.getState();
+  const snap = s.snapshot;
+  if (!snap) return null;
+  const box = new THREE.Box3();
+  for (const b of snap.state.bodies) {
+    if (s.hiddenBodies.has(b.name)) continue;
+    box.expandByPoint(new THREE.Vector3(...b.measures.bbox.min)).expandByPoint(new THREE.Vector3(...b.measures.bbox.max));
+  }
+  for (const k of snap.sketches) {
+    for (const p of k.points) {
+      const f = k.frame;
+      box.expandByPoint(new THREE.Vector3(f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]));
+    }
+  }
+  return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
+}
+
+/** Delete with sketch entities selected: sketch.delete (selection.delete upstream). A MidPoint glyph shared by lines
+ *  whose midpoints meet removes every constraint it shows, and the point they shared when nothing else holds it. */
+export async function deleteSketchSelection(): Promise<void> {
+  const s = useStore.getState();
+  const sk = activeSketch();
+  const ids = [...new Set(s.selection.flatMap((q) => (q.kind === "skcons" && sk ? glyphDeletion(sk, q.id) : (q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons") && q.id !== ORIGIN ? [q.id] : [])))];
+  if (!ids.length) return;
+  s.select(null);
+  await s.mutate({ op: "sketch.edit", command: "sketch.delete", params: { entities: ids } }, `delete ${ids.join(", ")}`);
+}
+
+export function fitView(): void {
+  const b = sceneBounds();
+  const c = camera.get();
+  camera.animateTo(b ? fit(c, b.min, b.max, view.width / Math.max(1, view.height)) : { ...c, target: [0, 0, 0], distance: 150 });
+}
+
+interface Drag {
+  readonly kind: "orbit" | "pan" | "zoom" | "click";
+  readonly button: number;
+  readonly x0: number;
+  readonly y0: number;
+  lastX: number;
+  lastY: number;
+  readonly cam0: OrbitCamera;
+  moved: boolean;
+}
+
+export function Viewport() {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [mode, setMode] = useState<StickyMode>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [profileHover, setProfileHover] = useState<number | null>(null);
+  useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
+  // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
+  const editing = useStore((s) => s.busy);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!editing) return setBusy(false);
+    const t = setTimeout(() => setBusy(true), 250);
+    return () => clearTimeout(t);
+  }, [editing]);
+  const toolPicks = useTool((s) => s.picks);
+  const toolHit = useTool((s) => s.hoverHit);
+  const snap = useStore((s) => s.snapshot);
+  const preview = useStore((s) => s.preview);
+  const meshes = useStore((s) => s.meshes);
+  const dialog = useStore((s) => s.dialog);
+  const hover = useStore((s) => s.hover);
+  const selection = useStore((s) => s.selection);
+  const hidden = useStore((s) => s.hiddenBodies);
+  const showOrigin = useStore((s) => s.showOrigin);
+  const status = useStore((s) => s.status);
+  const lookReq = useStore((s) => s.lookAtSketch);
+  const fitReq = useStore((s) => s.fitRequest);
+  const ready = useStore((s) => s.ready);
+  const startError = useStore((s) => s.startError);
+  const [, setNow] = useState(0);
+
+  // Canvas size → camera frustum and line widths.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      view.width = el.clientWidth;
+      view.height = el.clientHeight;
+      const dpr = globalThis.devicePixelRatio ?? 1;
+      setLineResolution(view.width * dpr, view.height * dpr);
+      camera.set(camera.get());
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Near/far follow what is drawn (camera.rs:285-292).
+  useEffect(() => {
+    const b = sceneBounds();
+    view.sceneRadius = b ? Math.max(10, new THREE.Vector3(...b.max).distanceTo(new THREE.Vector3(...b.min)) / 2 + new THREE.Vector3(...b.max).add(new THREE.Vector3(...b.min)).multiplyScalar(0.5).distanceTo(new THREE.Vector3(...camera.get().target))) : 50;
+    syncCamera(camera.get());
+  }, [snap]);
+
+  const activeFrame = useMemo(() => snap?.sketches.find((k) => k.stepId === snap.state.activeSketch)?.frame ?? null, [snap]);
+
+  // Look at the open sketch: along its normal, the sketch's x axis to the right in top and bottom views
+  // (dialogs.rs:3682-3695), centred on its geometry (onto_sketch).
+  useEffect(() => {
+    const sk = snap?.sketches.find((k) => k.stepId === snap.state.activeSketch);
+    if (!lookReq || !activeFrame || !sk) return;
+    const cur = camera.get();
+    const n = activeFrame.normal;
+    const o = lookFrom(n, cur.yaw);
+    if (Math.abs(n[2]) > 0.999) o.yaw = Math.atan2(-activeFrame.xDir[1], activeFrame.xDir[0]);
+    // The bounds in one pass: a sketch of many circles has more polyline points than a spread call may take.
+    const lo: [number, number] = [Infinity, Infinity], hi: [number, number] = [-Infinity, -Infinity];
+    for (const c of sk.curves) for (const p of curvePolyline(sk, c)) {
+      lo[0] = Math.min(lo[0], p[0]), lo[1] = Math.min(lo[1], p[1]), hi[0] = Math.max(hi[0], p[0]), hi[1] = Math.max(hi[1], p[1]);
+    }
+    // No point traced (no curves, or none that resolves): the view turns onto the plane without fitting.
+    const corners = lo[0] <= hi[0] ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
+    camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
+  }, [lookReq]);
+
+  useEffect(() => {
+    if (fitReq) fitView();
+  }, [fitReq]);
+
+  // The status chip shows for 6 s (viewport.rs:2914-2931).
+  useEffect(() => {
+    if (!status) return;
+    const t = setTimeout(() => setNow(Date.now()), 6100);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  // What is drawn: the preview's bodies while a dialog previews, else the committed ones.
+  const bodies: { view: BodyView; tint: BodyTint }[] = useMemo(() => {
+    const committed = snap?.bodies ?? [];
+    if (!preview) return committed.map((v) => ({ view: v, tint: "normal" as const }));
+    const byName = new Map(committed.map((b) => [b.name, b]));
+    return preview.snapshot.bodies.map((v) => {
+      const old = byName.get(v.name);
+      return { view: v, tint: !old ? ("preview_new" as const) : old.meshId !== v.meshId ? ("preview_add" as const) : ("normal" as const) };
+    });
+  }, [snap, preview]);
+  const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
+  // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
+  // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
+  const lit: Sel[] = useMemo(() => {
+    if (dialog?.kind === "measure") return [...dialog.items];
+    if (dialog?.kind !== "fillet") return [];
+    const out: Sel[] = [];
+    for (const { view: b } of bodies) {
+      b.edges.forEach((e, k) => {
+        if (e.ref && dialog.edges.some((p) => picksEdge(p, e.ref!))) out.push({ kind: "edge", body: b.name, index: k });
+      });
+    }
+    return out;
+  }, [dialog, bodies]);
+  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
+  const dialogSketch = dialog?.kind === "extrude" ? extrudeSketch()?.stepId : undefined;
+  const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
+  // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
+  const sketchLit = useMemo((): SketchLit => {
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks]);
+    const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
+    return { hover: h, selected };
+  }, [selection, toolPicks, toolHit, hover]);
+  const profileLit = useMemo((): SketchLit | undefined => {
+    if (dialog?.kind !== "extrude") return undefined;
+    const sk = sketches.find((k) => k.stepId === dialogSketch);
+    const picked = new Set(dialog.profiles.map(curveKey));
+    const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(curveKey(p.curves)) ? [i] : [])));
+    return { hover: null, selected: new Set(), profileHover, profiles };
+  }, [dialog, sketches, dialogSketch, profileHover]);
+
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    setMenu(null);
+    const { x, y } = local(e);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    const s = useStore.getState();
+    let kind: Drag["kind"] = "click";
+    if (e.button === 1) kind = e.shiftKey ? "orbit" : "pan";
+    else if (e.button === 2) kind = "orbit";
+    else if (e.button === 0 && mode) kind = mode;
+    else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
+    drag.current = { kind, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    if (kind === "click" && s.tool) toolPress(x, y);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const { x, y } = local(e);
+    const d = drag.current;
+    const s = useStore.getState();
+    if (d) {
+      if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
+      const dx = x - d.lastX, dy = y - d.lastY;
+      d.lastX = x;
+      d.lastY = y;
+      if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
+      else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
+      else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
+      else if (d.kind === "click" && s.tool) toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      return;
+    }
+    if (s.tool) return toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+    if (s.dialog?.kind === "extrude") {
+      const p = profileUnder(x, y);
+      setProfileHover(p?.index ?? null);
+      if (p) return s.setHover(null);
+    }
+    const sk = activeSketch();
+    if (sk && !s.dialog) {
+      const hit = sketchSelAt(sk, x, y);
+      if (hit) return s.setHover(hit);
+    }
+    const input = pickInput();
+    s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    const { x, y } = local(e);
+    const s = useStore.getState();
+    if (d.kind === "click" && d.button === 0) {
+      if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
+      if (d.moved) return;
+      const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
+      // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
+      const dlg = s.dialog;
+      if (dlg?.kind === "extrude") {
+        const p = profileUnder(x, y);
+        if (p) {
+          const curves = [...p.sketch.profiles[p.index]!.curves];
+          const key = curveKey(curves);
+          const has = dlg.profiles.some((c) => curveKey(c) === key);
+          s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => curveKey(c) !== key) : [...dlg.profiles, curves] });
+        }
+        return;
+      }
+      const sk = activeSketch();
+      if (sk && !dlg) {
+        const hit = sketchSelAt(sk, x, y);
+        if (hit) return s.select(hit, toggle ? "toggle" : "replace");
+      }
+      const input = pickInput();
+      clickPick(input ? pickAt(x, y, input) : null, toggle);
+      return;
+    }
+    if (d.button === 2 && !d.moved) {
+      if (s.tool) return toolEscape(); // right-click ends the pending shape (tools.rs:542-562)
+      openContextMenu(e.clientX, e.clientY, x, y);
+    }
+  };
+
+  const openContextMenu = (cx: number, cy: number, x: number, y: number) => {
+    const s = useStore.getState();
+    const input = pickInput();
+    const p = input ? pickAt(x, y, input) : null;
+    if (p && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
+    const sketching = s.snapshot?.state.activeSketch != null;
+    let items: MenuItem[];
+    if (sketching) {
+      const sk = activeSketch();
+      const hit = sk ? sketchSelAt(sk, x, y) : null;
+      if (hit && !s.selection.some((q) => sameSel(q, hit))) s.select(hit);
+      const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
+      const ids = chosen.flatMap((q) => ("id" in q && q.id !== ORIGIN ? [q.id] : []));
+      const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
+      const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
+      items = [
+        ...(ids.length
+          ? ([
+              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
+              ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
+              { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
+              "sep",
+            ] as MenuItem[])
+          : []),
+        { label: "Line", icon: "line", key: "L", run: () => void start("sketch.line") },
+        { label: "2-Point Rectangle", icon: "rect", key: "R", run: () => void start("sketch.rectangle.two_point") },
+        { label: "Center Diameter Circle", icon: "circle", key: "C", run: () => void start("sketch.circle.center") },
+        { label: "3-Point Arc", icon: "arc3", run: () => void start("sketch.arc.three_point") },
+        { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => void start("sketch.dimension") },
+        "sep",
+        { label: "Finish Sketch", icon: "finish", run: () => void finishSketch() },
+        // Upstream's icon (sketch_cancel) comes with the re-vendored icons (TODOS.md, shell redesign).
+        { label: "Cancel Sketch", run: () => void cancelSketch() },
+        "sep",
+        { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
+        { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },
+      ];
+    } else if (p?.sel.kind === "edge") {
+      items = [
+        { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
+        { label: "Chamfer", icon: "chamfer", disabled: "not ported to NuoCAD yet" },
+        "sep",
+        { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
+        "sep",
+        { label: "Clear Selection", key: "Esc", run: () => s.select(null) },
+      ];
+    } else if (p?.sel.kind === "face") {
+      items = [
+        { label: "Create Sketch", icon: "sketch", disabled: "sketching on a face is not ported to NuoCAD yet" },
+        { label: "Extrude", icon: "extrude", key: "E", disabled: "extruding a face is not ported to NuoCAD yet" },
+        "sep",
+        { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
+        "sep",
+        { label: "Clear Selection", key: "Esc", run: () => s.select(null) },
+      ];
+    } else if (p?.sel.kind === "plane") {
+      const name = p.sel.name;
+      items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
+    } else {
+      items = [
+        { label: "Fit", icon: "fit", key: "F6", run: () => fitView() },
+        { label: "Home View", icon: "home", run: () => camera.animateTo({ ...camera.get(), ...HOME }) },
+        "sep",
+        { label: "Extrude", icon: "extrude", key: "E", run: () => void start("solid.extrude") },
+        { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
+        "sep",
+        { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
+        { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },
+        "sep",
+        { label: s.showOrigin ? "Hide Origin" : "Show Origin", run: () => s.setShowOrigin(!s.showOrigin) },
+      ];
+    }
+    // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
+    const last = lastCommand();
+    if (last) items = [{ label: `Repeat ${label(last)}`, icon: "redo", key: "Shift+R", disabled: disabledReason(last), run: () => void repeatLast() }, "sep", ...items];
+    setMenu({ x: cx, y: cy, items });
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const { x, y } = local(e);
+    const c = camera.get();
+    // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
+    const input = pickInput();
+    const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;
+    const anchor: V3 = hit ? (hit.point.toArray() as unknown as V3) : (onPlane(x, y, c.target, back(c)) ?? c.target);
+    const steps = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+    const factor = Math.exp(steps * (e.ctrlKey ? 0.01 : 0.0015)); // pinch arrives as a wheel with Ctrl
+    camera.set(zoomAt(c, factor, anchor));
+  };
+
+  const statusVisible = status && Date.now() - status.at < 6000;
+
+  return (
+    <div
+      ref={ref}
+      className={`viewport ${busy ? "busy" : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerLeave={() => useStore.getState().setHover(null)}
+      onDoubleClick={(e) => {
+        // A double-click on a dimension edits its value (dim_view.rs).
+        const sk = activeSketch();
+        if (!sk || useStore.getState().tool) return;
+        const { x, y } = local(e);
+        const hit = sketchSelAt(sk, x, y);
+        if (hit?.kind === "skcons") startDimensionEdit(hit.id);
+      }}
+      onWheel={onWheel}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ cursor: mode && !busy ? "move" : undefined }}
+    >
+      <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
+        <Sync />
+        <CameraAnimator />
+        <Grid frame={activeFrame} />
+        {(showOrigin || dialog?.kind === "createSketch") && <Origin xray={dialog?.kind === "createSketch"} hover={hover} />}
+        {bodies.map(({ view: b, tint }) => {
+          const m = meshOf(b.meshId);
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hover} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
+        })}
+        {sketches.map((k) => {
+          const active = k.stepId === snap?.state.activeSketch;
+          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
+        })}
+        <ToolPreview />
+      </Canvas>
+      <Compass />
+      <NavBar mode={mode} setMode={setMode} />
+
+      {statusVisible && (
+        <div className={`overlay-chip ${status.error ? "error" : ""}`} title="Click for all messages of this session" onPointerDown={(e) => e.stopPropagation()} onClick={() => console.table(useStore.getState().messages)}>
+          {status.text}
+        </div>
+      )}
+      <SketchOverlay />
+      <ToolOverlay />
+      <SketchPalette />
+      <DialogDock />
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
+    </div>
+  );
+}

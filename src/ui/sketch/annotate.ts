@@ -1,0 +1,359 @@
+// Where a sketch's constraint glyphs and dimensions go on screen, ported from ui-egui viewport.rs (constraint glyphs:
+// 15 px boxes at the curve's midpoint or the point, 0.9 × 15 px to the left of the curve, stepped 17 px along it to
+// avoid overlap, a leader when pushed more than 24 px away) and dim_view.rs (dimension lines, extension lines, 9 px
+// arrows, the text box) and crates/sketch dims.rs (an arc's radius past its ends). One layout feeds both the drawing and
+// the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
+
+import type { SketchView } from "../../ops/cadops";
+import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
+
+type S = { x: number; y: number };
+
+export interface Glyph {
+  readonly id: string;
+  /** The constraints the glyph stands for: its own, or every driving midpoint on a point lines' midpoints share. */
+  readonly group: readonly string[];
+  /** The c_* icon, or a letter (H, V). */
+  readonly icon: string | null;
+  readonly letter: string | null;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  /** The anchor, when the glyph was pushed away from it (a leader is drawn). */
+  readonly leader: S | null;
+}
+
+export interface DimView {
+  readonly id: string;
+  readonly text: string;
+  readonly driven: boolean;
+  /** Text centre (screen) and box half-size. */
+  readonly at: S;
+  readonly half: { readonly w: number; readonly h: number };
+  readonly lines: readonly (readonly [S, S])[];
+  readonly arrows: readonly (readonly [S, S, S])[];
+  /** An angle's arc; the arc a radius or diameter continues to its arrow. */
+  readonly arcs: readonly (readonly S[])[];
+}
+
+const GLYPH = 15;
+const STEP = 17;
+
+const ICONS: Record<string, string> = {
+  coincident: "c_coincident",
+  point_on_curve: "c_coincident",
+  midpoint: "c_midpoint",
+  parallel: "c_parallel",
+  perpendicular: "c_perpendicular",
+  collinear: "c_collinear",
+  tangent: "c_tangent",
+  equal: "c_equal",
+  concentric: "c_concentric",
+  fix: "c_fix",
+};
+
+/** The constraints one glyph stands for: a point at the middle of several lines (their midpoints meet) shows one
+ *  MidPoint glyph, the first constraint's, for all of them; any other constraint stands for itself. */
+export function glyphGroup(sk: SketchView, id: string): string[] {
+  const c = sk.constraints.find((x) => x.id === id);
+  if (!c || c.kind.kind !== "midpoint" || c.driven) return [id];
+  const p = c.kind.point;
+  return sk.constraints.filter((x) => !x.driven && x.kind.kind === "midpoint" && x.kind.point === p).map((x) => x.id);
+}
+
+/** What deleting glyph `id` removes (glyph_deletion): the constraints it stands for and, for a MidPoint glyph shared by
+ *  several lines, their common point once nothing else holds it (it only tied the midpoints together) and it is not
+ *  fixed (the origin is). */
+export function glyphDeletion(sk: SketchView, id: string): string[] {
+  const group = glyphGroup(sk, id);
+  if (group.length < 2) return group;
+  const p = (sk.constraints.find((x) => x.id === id)!.kind as { point: string }).point;
+  const held = sk.curves.some((c) => curvePoints(c).includes(p)) || sk.constraints.some((c) => !group.includes(c.id) && constraintRefs(c.kind).points.includes(p));
+  const pt = sk.points.find((q) => q.id === p);
+  return held || !pt || pt.fixed ? group : [...group, p];
+}
+
+/** How a glyph draws (sketch_tools.rs glyphs): failing (any constraint it stands for conflicts) in the error colour, lit
+ *  (selected or hovered) in the accent, else redundant (all of them implied by others) with its content dimmed; the box
+ *  itself is never dimmed, so a lit or failing glyph reads at full strength. */
+export function glyphLook(g: Glyph, s: { lit: boolean; conflicting: ReadonlySet<string>; redundant: ReadonlySet<string> }): { fill: string; edge: string; ink: string; dim: boolean } {
+  const failing = g.group.some((id) => s.conflicting.has(id));
+  const ink = failing ? "var(--error)" : s.lit ? "var(--accent)" : "var(--glyph_text)";
+  return { fill: s.lit ? "var(--accent_soft)" : "var(--glyph_bg)", edge: failing || s.lit ? ink : "var(--glyph_edge)", ink, dim: !failing && !s.lit && g.group.every((id) => s.redundant.has(id)) };
+}
+
+/** A hovered glyph's label (sketch_tools.rs): its name with every id it stands for, and "redundant" when its own (first)
+ *  constraint is, as upstream's label checks the hovered id (dimming needs all of them: glyphLook). */
+export function glyphLabel(g: Glyph, redundant: ReadonlySet<string>): string {
+  return redundant.has(g.id) ? `${g.name}, redundant: already implied by other constraints` : g.name;
+}
+
+/** The curves and points a glyph's constraints tie together, lit while it is hovered or selected (for a shared MidPoint
+ *  glyph, every line whose midpoint it holds). */
+export function glyphEntities(sk: SketchView, g: Glyph): { curves: string[]; points: string[] } {
+  const refs = sk.constraints.filter((c) => g.group.includes(c.id)).map((c) => constraintRefs(c.kind));
+  return { curves: [...new Set(refs.flatMap((r) => r.curves))], points: [...new Set(refs.flatMap((r) => r.points))] };
+}
+
+/** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
+ *  the dimension texts in `avoid`. */
+export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = []): Glyph[] {
+  const out: Glyph[] = [];
+  const taken: S[] = [];
+  const free = (p: S) =>
+    !taken.some((q) => Math.abs(q.x - p.x) < GLYPH + 1 && Math.abs(q.y - p.y) < GLYPH + 1) &&
+    !avoid.some((d) => Math.abs(d.at.x - p.x) < d.half.w + GLYPH / 2 + 1 && Math.abs(d.at.y - p.y) < d.half.h + GLYPH / 2 + 1);
+  /** A glyph 0.9 × 15 px left of the direction `d` at `anchor`, stepped along `d` until it is clear. */
+  const put = (c: SketchConstraint, anchor: S | null, d: S, icon: string | null, letter: string | null, name: string) => {
+    if (!anchor) return;
+    const n = { x: d.y, y: -d.x };
+    const base = { x: anchor.x + n.x * 0.9 * GLYPH, y: anchor.y + n.y * 0.9 * GLYPH };
+    let at = base;
+    for (let k = 1; k <= 12 && !free(at); k++) {
+      const s = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * STEP;
+      at = { x: base.x + d.x * s, y: base.y + d.y * s };
+    }
+    taken.push(at);
+    const far = Math.hypot(at.x - anchor.x, at.y - anchor.y) > 24;
+    out.push({ id: c.id, group: groups.get(c.id) ?? [c.id], icon, letter, name, x: at.x, y: at.y, leader: far ? anchor : null });
+  };
+  const curveAnchor = (id: string): { at: S | null; d: S } => {
+    const c = sk.curves.find((x) => x.id === id);
+    if (!c) return { at: null, d: { x: 1, y: 0 } };
+    const poly = curvePolyline(sk, c);
+    const i = Math.floor((poly.length - 1) / 2);
+    const a = project(poly[i]!), b = project(poly[Math.min(poly.length - 1, i + 1)]!);
+    if (!a || !b) return { at: null, d: { x: 1, y: 0 } };
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const mid = c.type === "line" ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a;
+    return { at: mid, d: { x: (b.x - a.x) / l, y: (b.y - a.y) / l } };
+  };
+  const pointAnchor = (id: string): S | null => {
+    const p = pointAt(sk, id);
+    return p ? project(p) : null;
+  };
+  // The driving midpoint constraints on each point, gathered once: the first one's glyph stands for all of them.
+  const sharing = new Map<string, string[]>();
+  for (const c of sk.constraints) if (c.kind.kind === "midpoint" && !c.driven) sharing.set(c.kind.point, [...(sharing.get(c.kind.point) ?? []), c.id]);
+  const groups = new Map<string, readonly string[]>();
+  for (const ids of sharing.values()) groups.set(ids[0]!, ids);
+  for (const c of sk.constraints) {
+    const k = c.kind;
+    if (isDimension(k)) continue;
+    if (k.kind === "midpoint" && !c.driven && !groups.has(c.id)) continue; // shown by the first glyph on its point
+    const name = `${constraintName(k)} (${(groups.get(c.id) ?? [c.id]).join(", ")})`;
+    switch (k.kind) {
+      case "horizontal":
+      case "vertical": {
+        const { at, d } = curveAnchor(k.curve);
+        put(c, at, d, null, k.kind === "horizontal" ? "H" : "V", name);
+        break;
+      }
+      case "horizontal_points":
+      case "vertical_points": {
+        const a = pointAnchor(k.a), b = pointAnchor(k.b);
+        if (a && b) put(c, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { x: 1, y: 0 }, null, k.kind === "horizontal_points" ? "H" : "V", name);
+        break;
+      }
+      case "coincident": put(c, pointAnchor(k.b), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
+      case "point_on_curve":
+      case "midpoint":
+      case "fix": put(c, pointAnchor(k.point), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
+      case "concentric": {
+        for (const id of [k.a, k.b]) {
+          const cu = sk.curves.find((x) => x.id === id);
+          if (cu && cu.type !== "line") put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
+        }
+        break;
+      }
+      default: {
+        for (const id of [k.a, k.b]) {
+          const { at, d } = curveAnchor(id);
+          put(c, at, d, ICONS[k.kind] ?? null, null, name);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
+export function dimensionText(k: DimensionKind, driven: boolean, value = k.value): string {
+  const len = (v: number) => `${Number(v.toFixed(2))}`;
+  const deg = (v: number) => `${((v * 180) / Math.PI).toFixed(1)}°`;
+  const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `Ø${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
+  return driven ? `(${t})` : t;
+}
+
+/** Dimension lines, arrows and text boxes in screen space; `px` is mm per pixel (for default text positions). */
+export function layoutDimensions(sk: SketchView, project: Projector, px: number): DimView[] {
+  const m = asModel(sk);
+  const out: DimView[] = [];
+  const P = (id: string) => pointAt(sk, id);
+  for (const c of sk.constraints) {
+    const k = c.kind;
+    if (!isDimension(k)) continue;
+    let value = k.value;
+    try {
+      if (c.driven) value = measureDimension(m, k);
+    } catch {
+      continue;
+    }
+    const text = dimensionText(k, c.driven, value);
+    const half = { w: (text.length * 7.6) / 2 + 3, h: 10 };
+    const lines: [S, S][] = [];
+    const arrows: [S, S, S][] = [];
+    const arcs: S[][] = [];
+    const seg = (a: P2, b: P2) => {
+      const sa = project(a), sb = project(b);
+      if (sa && sb) lines.push([sa, sb]);
+    };
+    const arrow = (tip: P2, from: P2) => {
+      const st = project(tip), sf = project(from);
+      if (!st || !sf) return;
+      const l = Math.hypot(sf.x - st.x, sf.y - st.y) || 1;
+      const u = { x: (sf.x - st.x) / l, y: (sf.y - st.y) / l }, n = { x: -u.y, y: u.x };
+      const base = { x: st.x + u.x * 9, y: st.y + u.y * 9 };
+      arrows.push([st, { x: base.x + n.x * 3, y: base.y + n.y * 3 }, { x: base.x - n.x * 3, y: base.y - n.y * 3 }]);
+    };
+    let at: P2 | null = c.textAt ?? null;
+    const off = 24 * px;
+    switch (k.kind) {
+      case "distance":
+      case "length":
+      case "distance_x":
+      case "distance_y": {
+        let a: P2 | undefined, b: P2 | undefined;
+        if (k.kind === "length") {
+          const l = sk.curves.find((x) => x.id === k.curve);
+          if (l?.type !== "line") continue;
+          a = P(l.start), b = P(l.end);
+        } else a = P(k.a), b = P(k.b);
+        if (!a || !b) continue;
+        if (k.kind === "distance_x" || k.kind === "distance_y") {
+          const h = k.kind === "distance_x";
+          at ??= h ? [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + off] : [Math.max(a[0], b[0]) + off, (a[1] + b[1]) / 2];
+          const ea: P2 = h ? [a[0], at[1]] : [at[0], a[1]], eb: P2 = h ? [b[0], at[1]] : [at[0], b[1]];
+          seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
+        } else {
+          const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
+          const n: P2 = [-d[1] / l, d[0] / l];
+          at ??= [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off];
+          const h = (at[0] - a[0]) * n[0] + (at[1] - a[1]) * n[1];
+          const ea: P2 = [a[0] + n[0] * h, a[1] + n[1] * h], eb: P2 = [b[0] + n[0] * h, b[1] + n[1] * h];
+          seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
+        }
+        break;
+      }
+      case "point_line_distance": {
+        const q = P(k.point), l = sk.curves.find((x) => x.id === k.curve);
+        if (!q || l?.type !== "line") continue;
+        const a = P(l.start), b = P(l.end);
+        if (!a || !b) continue;
+        const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2 || 1;
+        const t = ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2;
+        const f: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
+        const u: P2 = [d[0] / Math.sqrt(l2), d[1] / Math.sqrt(l2)];
+        at ??= [(q[0] + f[0]) / 2 + u[0] * off, (q[1] + f[1]) / 2 + u[1] * off];
+        const s = (at[0] - f[0]) * u[0] + (at[1] - f[1]) * u[1];
+        const qa: P2 = [q[0] + u[0] * s, q[1] + u[1] * s], fa: P2 = [f[0] + u[0] * s, f[1] + u[1] * s];
+        seg(q, qa), seg(f, fa), seg(qa, fa), arrow(qa, fa), arrow(fa, qa);
+        break;
+      }
+      case "radius":
+      case "diameter": {
+        const cu = sk.curves.find((x) => x.id === k.curve);
+        if (!cu || cu.type === "line") continue;
+        const ctr = P(cu.center);
+        if (!ctr) continue;
+        const r = k.kind === "radius" ? value : value / 2;
+        at ??= [ctr[0] + (r + off) * Math.SQRT1_2, ctr[1] + (r + off) * Math.SQRT1_2];
+        const d: P2 = [at[0] - ctr[0], at[1] - ctr[1]], l = Math.hypot(d[0], d[1]) || 1;
+        const u: P2 = [d[0] / l, d[1] / l];
+        const rim: P2 = [ctr[0] + u[0] * r, ctr[1] + u[1] * r];
+        if (k.kind === "radius") {
+          seg(ctr, l > r ? at : rim), arrow(rim, ctr);
+        } else {
+          const other: P2 = [ctr[0] - u[0] * r, ctr[1] - u[1] * r];
+          seg(other, l > r ? at : rim), arrow(rim, other), arrow(other, rim);
+        }
+        // An arrow past an arc's ends points at the arc continued round to it (upstream #3393).
+        if (cu.type === "arc") {
+          const [a0, a1] = arcAngles(m, cu);
+          for (const tip of k.kind === "radius" ? [u] : [u, [-u[0], -u[1]] as P2]) {
+            const ext = arcExtension(ctr, r, a0, a1 - a0, Math.atan2(tip[1], tip[0]), 4 * px);
+            const pts = ext?.map(project).filter((x): x is S => x !== null) ?? [];
+            if (pts.length > 1) arcs.push(pts);
+          }
+        }
+        break;
+      }
+      case "angle":
+      case "line_angle": {
+        let o: P2, a0: number, sweep: number;
+        if (k.kind === "line_angle") {
+          const l = sk.curves.find((x) => x.id === k.curve);
+          if (l?.type !== "line") continue;
+          const s = P(l.start);
+          if (!s) continue;
+          o = s, a0 = 0, sweep = value;
+        } else {
+          const la = sk.curves.find((x) => x.id === k.a), lb = sk.curves.find((x) => x.id === k.b);
+          if (la?.type !== "line" || lb?.type !== "line") continue;
+          const [a0p, a1p, b0p, b1p] = [P(la.start), P(la.end), P(lb.start), P(lb.end)];
+          if (!a0p || !a1p || !b0p || !b1p) continue;
+          const da: P2 = [a1p[0] - a0p[0], a1p[1] - a0p[1]];
+          let db: P2 = [b1p[0] - b0p[0], b1p[1] - b0p[1]];
+          if (k.flip) db = [-db[0], -db[1]];
+          const den = da[0] * db[1] - da[1] * db[0];
+          // Where the lines cross (parallel: between them).
+          o = Math.abs(den) < 1e-12 ? a0p : (() => {
+            const t = ((b0p[0] - a0p[0]) * db[1] - (b0p[1] - a0p[1]) * db[0]) / den;
+            return [a0p[0] + da[0] * t, a0p[1] + da[1] * t] as P2;
+          })();
+          a0 = Math.atan2(da[1], da[0]);
+          sweep = value;
+        }
+        const r = at ? Math.hypot(at[0] - o[0], at[1] - o[1]) : 40 * px;
+        at ??= [o[0] + r * Math.cos(a0 + sweep / 2), o[1] + r * Math.sin(a0 + sweep / 2)];
+        const n = Math.max(4, Math.ceil(Math.abs(sweep) / (Math.PI / 36)));
+        const arc: S[] = [];
+        for (let i = 0; i <= n; i++) {
+          const t = a0 + (sweep * i) / n, s = project([o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)]);
+          if (s) arc.push(s);
+        }
+        arcs.push(arc);
+        const end = (t: number, dt: number): [P2, P2] => [[o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)], [o[0] + r * Math.cos(t + dt), o[1] + r * Math.sin(t + dt)]];
+        const e0 = end(a0, 0.05 * Math.sign(sweep || 1)), e1 = end(a0 + sweep, -0.05 * Math.sign(sweep || 1));
+        arrow(e0[0], e0[1]), arrow(e1[0], e1[1]);
+        break;
+      }
+    }
+    const sat = at ? project(at) : null;
+    if (!sat) continue;
+    out.push({ id: c.id, text, driven: c.driven, at: sat, half, lines, arrows, arcs });
+  }
+  return out;
+}
+
+/** The arc around `c` from the nearer end of the arc (`start`, counter-clockwise by `sweep`) round to angle `at` and
+ *  `over` past it; null when `at` lies on the arc (upstream dims.rs arc_extension). */
+export function arcExtension(c: P2, r: number, start: number, sweep: number, at: number, over: number): P2[] | null {
+  if (!(r > 0 && Number.isFinite(r) && Number.isFinite(sweep) && Number.isFinite(at))) return null;
+  const tau = 2 * Math.PI;
+  const ta = (((at - start) % tau) + tau) % tau;
+  if (ta <= sweep + 1e-9) return null;
+  const past = over / r;
+  const afterEnd = ta - sweep, beforeStart = tau - ta;
+  const [a0, span] = afterEnd <= beforeStart ? [start + sweep, afterEnd + past] : [at - past, beforeStart + past];
+  const n = Math.min(200, Math.max(2, Math.ceil(Math.abs(span) / 0.08)));
+  return Array.from({ length: n + 1 }, (_, i) => [c[0] + r * Math.cos(a0 + (span * i) / n), c[1] + r * Math.sin(a0 + (span * i) / n)] as P2);
+}
+
+/** The annotation under (x, y): a dimension's text box, else a glyph box. */
+export function pickAnnotation(glyphs: readonly Glyph[], dims: readonly DimView[], x: number, y: number): string | null {
+  for (const d of dims) if (Math.abs(x - d.at.x) <= d.half.w && Math.abs(y - d.at.y) <= d.half.h) return d.id;
+  for (const g of glyphs) if (Math.abs(x - g.x) <= GLYPH / 2 + 1 && Math.abs(y - g.y) <= GLYPH / 2 + 1) return g.id;
+  return null;
+}

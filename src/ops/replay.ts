@@ -4,12 +4,18 @@
 // resolutions suffice because its resolved refs and its producer's hash are already in the key. A step
 // that fails lands as `failed` (the entry stays, downstream dependents are skipped, revision has already
 // advanced); a binding that does not resolve is a `conflict` with a conflictKey the owner answers through
-// a resolution entry.
+// a resolution entry. A step whose entry records what it decided when it landed (a sketch edit's ids, ties and
+// inferred constraints, an extrude's regions, a fillet's edges) is replayed from that record. A sketch edit without
+// one is decided here, and what it decided is handed back (ReplayState.decided) for its append to record; an
+// extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
+// appends (profileDecision, defaultProfileDecision, edgeDecision).
 
-import { closedLoop, emptySketch, rectangleTwoPoint, type Created, type SketchModel } from "../sketch/model.js";
-import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
-import { conflictKey, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
+import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
+import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
@@ -20,6 +26,13 @@ export const NAMED_FRAMES: Record<string, Frame> = {
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
+/** The most probes `determined()` runs (one per point and one per circle's radius): each costs a solve, and the
+ *  worker answers nothing while it runs. */
+export const DETERMINED_PROBES = 150;
+/** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
+const DISPLAY_CACHE_LIMIT = 50;
+/** A step's error text is cut to this many characters (describe). */
+const ERROR_CHARS = 400;
 
 export interface Conflict {
   readonly conflictKey: string;
@@ -38,12 +51,15 @@ export interface StepResult {
   readonly command: string;
   readonly status: StepStatus;
   readonly error?: string;
+  /** Why a sketch edit failed, for a caller that acts on it: a dimension the sketch already determines can be placed
+   *  driven instead. */
+  readonly cause?: "determined";
   readonly conflict?: Conflict;
   readonly bodyName?: string;
   readonly topology?: Topology;
-  /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on geometry ops;
-   *  `report` only on sketch.finish (the step that solves); `created` on geometry ops. */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created };
+  /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
+   *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch. */
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number };
   readonly memoHit: boolean;
 }
 
@@ -53,9 +69,13 @@ export interface ReplayState {
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
+  /** Every sketch on the path by its sketch.create step, with solved positions once finished; for display only. */
+  readonly sketches: ReadonlyMap<string, Readonly<SketchState>>;
+  /** What this pass decided for steps whose entries record no decision, by step: what an append records. */
+  readonly decided: ReadonlyMap<string, Decided>;
 }
 
-interface SketchState {
+export interface SketchState {
   readonly stepId: string;
   readonly frame: Frame;
   model: SketchModel;
@@ -63,13 +83,19 @@ interface SketchState {
   closed: boolean;
   /** Closed and solved: consumers may build from it. */
   finished: boolean;
+  /** The last solve: after the latest edit, or the finish. */
+  report: SolveReport;
+  /** The replay's chain hash of the sketch as it is now: equal hashes, equal models (display caches key on it). */
+  hash: string;
 }
 
 interface Memo {
   result: StepResult;
   body?: Body;
-  /** sketch.finish: the solved point positions, restored on a hit instead of solving again. */
-  positions?: ReadonlyMap<string, Vec2>;
+  /** Sketch edits and sketch.finish: the solved model, restored on a hit instead of editing and solving again. */
+  model?: SketchModel;
+  /** A sketch edit decided on that pass: what its append records. */
+  decided?: SketchDecision;
   /** The replay that last used the entry. */
   gen: number;
 }
@@ -78,10 +104,16 @@ interface Ctx {
   sketches: Map<string, SketchState>;
   bodyOfStep: Map<string, { body: Body; name: string; topology: Topology; hash: string }>;
   stepHash: Map<string, string>;
-  /** Steps on the effective path and not retracted (by an entry, or by a resolution as replay goes). */
+  /** Steps on the effective path and not retracted (by an entry, by a resolution as replay goes, or with their sketch: a
+   *  sketch's own steps leave with its retracted sketch.create, noSketch). */
   onPath: Set<string>;
   openSketch: SketchState | null;
   bodies: Map<string, { body: Body; step: string }>;
+  decided: Map<string, Decided>;
+  /** Per sketch, the counters past every id a recorded decision on the path minted (floorOf). */
+  floors: Map<string, Record<string, number>>;
+  /** Per step without a record of its own, the counters past every id the steps before it on its sketch recorded. */
+  floorsBefore: Map<string, Record<string, number>>;
 }
 
 export class Replayer {
@@ -90,6 +122,9 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  /** What the constraints determine, by sketch content (display only, so a small cache). */
+  private readonly determinations = new Map<string, Determination | null>();
+  private readonly profileCache = new Map<string, ProfileResult>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -99,7 +134,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -138,14 +173,14 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
   private producersOf(step: FoldedStep, folded: Folded): string[] {
     const p = step.params;
+    if (isSketchEdit(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
     switch (step.command) {
-      case "sketch.rectangle.two_point":
       case "sketch.finish":
         return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
       case "solid.extrude": {
@@ -168,36 +203,28 @@ export class Replayer {
   private runStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
-    /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. */
+    /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
+     *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
+     *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. */
     const noSketch = (): { result: StepResult } => {
       const id = String(p["sketch"]);
+      if (step.command !== "solid.extrude" && folded.retracted.has(id)) {
+        ctx.onPath.delete(step.stepId);
+        return { result: { ...base, status: "retracted", memoHit: false } };
+      }
       return ctx.onPath.has(id)
         ? { result: { ...base, status: "skipped", error: `sketch ${id} did not build`, memoHit: false } }
         : { result: { ...base, status: "failed", error: `sketch ${id} is not on the path`, memoHit: false } };
     };
+    if (isSketchEdit(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     switch (step.command) {
       case "sketch.create": {
         const frame = resolveFrame(p["plane"]);
         if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
-        const s: SketchState = { stepId: step.stepId, frame, model: emptySketch(), closed: false, finished: false };
+        const s: SketchState = { stepId: step.stepId, frame, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash([step.stepId, p]) };
         ctx.sketches.set(step.stepId, s);
-        ctx.stepHash.set(step.stepId, hash([step.stepId, p]));
+        ctx.stepHash.set(step.stepId, s.hash);
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: s };
-      }
-      case "sketch.rectangle.two_point": {
-        const target = ctx.sketches.get(String(p["sketch"]));
-        if (!target) return noSketch();
-        if (target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is already finished`, memoHit: false } };
-        const p0 = asVec2(p["p0"]), p1 = asVec2(p["p1"]);
-        if (!p0 || !p1) return { result: { ...base, status: "failed", error: "p0 and p1 must be [x, y]", memoHit: false } };
-        let created: Created;
-        try {
-          created = rectangleTwoPoint(target.model, p0, p1);
-        } catch (e) {
-          return { result: { ...base, status: "failed", error: String((e as Error).message), memoHit: false } };
-        }
-        ctx.stepHash.set(step.stepId, hash([step.stepId, p, ctx.stepHash.get(target.stepId)]));
-        return { result: { ...base, status: "ok", sketch: { curves: created.curves, created }, memoHit: false } };
       }
       case "sketch.finish": {
         const target = ctx.sketches.get(String(p["sketch"]));
@@ -207,12 +234,9 @@ export class Replayer {
         // The model is rebuilt from its ops on every replay: a hit restores the solved positions, a miss solves.
         let report: SolveReport;
         let thrown: string | undefined;
-        if (hit?.result.sketch?.report && hit.positions) {
+        if (hit?.result.sketch?.report && hit.model) {
           report = hit.result.sketch.report;
-          for (const pt of target.model.points) {
-            const pos = hit.positions.get(pt.id);
-            if (pos) pt.pos = [pos[0], pos[1]];
-          }
+          target.model = structuredClone(hit.model);
         } else {
           try {
             report = this.solver.solve(target.model);
@@ -225,10 +249,12 @@ export class Replayer {
         // A sketch that does not solve is closed but not finished: its consumers are skipped.
         target.closed = true;
         target.finished = report.status === "ok";
+        target.report = report;
         // The sketch's input hash is its solved content on its plane: consumers (extrude) key their memo on it.
         const contentHash = hash([key, serialiseSketch(target.model), target.frame]);
         ctx.stepHash.set(step.stepId, contentHash);
         ctx.stepHash.set(target.stepId, contentHash);
+        target.hash = contentHash;
         const error = thrown ? `the solver aborted: ${thrown}` : `sketch does not solve: conflicting ${report.conflicting.join(",") || "none"}`;
         const result: StepResult = {
           ...base,
@@ -237,7 +263,7 @@ export class Replayer {
           sketch: { report, curves: target.model.curves.map((c) => c.id) },
           memoHit: Boolean(hit),
         };
-        if (!hit && !thrown) this.memoSet(step.stepId, key, { result: { ...result, memoHit: false }, positions: new Map(target.model.points.map((pt) => [pt.id, pt.pos])), gen: this.gen });
+        if (!hit && !thrown) this.memoSet(step.stepId, key, { result: { ...result, memoHit: false }, model: structuredClone(target.model), gen: this.gen });
         return ctx.openSketch === target ? { result, openSketch: null } : { result };
       }
       case "solid.extrude": {
@@ -251,11 +277,10 @@ export class Replayer {
         const name = typeof p["name"] === "string" ? p["name"] : `Body${ctx.bodyOfStep.size + 1}`;
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
-        const key = hash([step.stepId, extent, ctx.stepHash.get(target.stepId) ?? ""]);
-        return this.buildBody(step, ctx, key, name, () => {
-          const loop = closedLoop(target.model);
-          return this.kernel.extrude({ points: loop.points, curveIds: loop.curveIds }, target.frame, extent);
-        });
+        // Index picks build the regions they named when the step landed (profileDecision).
+        const picks = step.decided?.["profiles"] ?? p["profiles"];
+        const key = hash([step.stepId, extent, picks ?? "all", ctx.stepHash.get(target.stepId) ?? ""]);
+        return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, picks), target.frame, extent));
       }
       case "solid.fillet": {
         const radius = p["radius"];
@@ -263,19 +288,22 @@ export class Replayer {
         const parsed = parseFilletEdges(p["edges"]);
         if (!parsed) return { result: { ...base, status: "failed", error: "edges must be a list of {step, role|index} references or {all: <step>}", memoHit: false } };
         const { refs, all } = parsed;
+        // Index picks round the edges they named when the step landed (edgeDecision).
+        const named = step.decided?.["edges"];
+        const decided = Array.isArray(named) && named.length === refs.length && named.every(isEdgeRef) ? named : null;
         const conflictOf = (ref: EntityRef, candidates: readonly string[], error: string): { result: StepResult } => ({
           result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
         });
         // Resolutions first: a retract drops the fillet (its consumers then see it off the path), a rebind
         // replaces the reference it answers.
         const effective: EntityRef[] = [];
-        for (const ref of refs) {
+        for (const [i, ref] of refs.entries()) {
           const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
           if (resolution && "retract" in resolution) {
             ctx.onPath.delete(step.stepId);
             return { result: { ...base, status: "retracted", memoHit: false } };
           }
-          effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : ref);
+          effective.push(resolution && "rebind" in resolution ? (all ? { step: resolution.rebind.step } : resolution.rebind) : (decided?.[i] ?? ref));
         }
         // A producer that left the path orphans its reference; one on the path that did not build skips the fillet.
         for (let i = 0; i < refs.length; i++) {
@@ -310,6 +338,234 @@ export class Replayer {
       default:
         return { result: { ...base, status: "failed", error: `no evaluator for ${step.command}`, memoHit: false } };
     }
+  }
+
+  /**
+   * A sketch edit (sketchops.ts): applied to the open sketch's model, then solved. A step with a recorded decision is
+   * applied as recorded; one without is run and decides (an amended one keeping the ids it gave and minting above every id
+   * recorded on the path, any other above the ids recorded before it; an edit that mints nothing has no floor), and its
+   * decision goes to ReplayState.decided.
+   * Memoised on the step, its params, its decision (or the floor it mints above) and the sketch's state before it; a hit
+   * restores the solved model. An edit that throws, or a strict one (a constraint or dimension) that over-constrains the
+   * sketch, fails and leaves the model as it was, so later edits still apply.
+   */
+  private sketchEdit(step: FoldedStep, command: SketchEditCommand, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is already finished`, memoHit: false } };
+    const decided = step.decided?.["sketch"] as SketchDecision | undefined;
+    // The decision an amend replaced, whose ids the re-run keeps: one of another shape (a log written by hand) is ignored.
+    const was = decided ? undefined : step.prior?.["sketch"];
+    const prior = isSketchDecision(was) ? was : undefined;
+    const input = ctx.stepHash.get(target.stepId) ?? "";
+    // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
+    // new op must not reuse ids that op has taken since.
+    const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
+    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash([step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
+    const key = keyOf(decided, prior);
+    // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
+    // so the steps after an amended one find what the amend's dry run built.
+    const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted]);
+    const hit = this.memoGet(step.stepId, key);
+    if (hit) {
+      if (hit.model) target.model = structuredClone(hit.model);
+      if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
+      if (hit.decided && !decided) ctx.decided.set(step.stepId, { sketch: hit.decided });
+      target.hash = chain(decided ?? hit.decided, hit.result.status, false); // as the miss that stored it chained
+      ctx.stepHash.set(target.stepId, target.hash);
+      return { result: { ...hit.result, memoHit: true } };
+    }
+    const before = structuredClone(target.model);
+    // A solver abort is never cached: once the solver works, the next replay solves the step again.
+    let aborted = false;
+    const solve = (m: SketchModel, opts?: SolveOptions): SolveReport => {
+      try {
+        return this.solver.solve(m, opts);
+      } catch (e) {
+        aborted = true;
+        throw e;
+      }
+    };
+    /** What this run decided (a step replayed from its record decides nothing). */
+    let made: SketchDecision | undefined;
+    const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
+      if (d) return applyDecision(command, params, target.model, d);
+      for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
+      const counters = { ...target.model.counters };
+      const e = applySketchEdit(command, params, target.model, (m) => solve(m));
+      const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
+      made = decisionOf(command, params, before, target.model, kept);
+      return kept;
+    };
+    const settle = (result: StepResult): { result: StepResult } => {
+      const ok = result.status === "ok";
+      if (!ok) target.model = before;
+      const decision = ok ? made : undefined;
+      if (!aborted) {
+        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), gen: this.gen };
+        this.memoSet(step.stepId, key, memo);
+        // The append that records the decision replays it on this same sketch, and finds what this run built.
+        if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);
+      }
+      if (decision) ctx.decided.set(step.stepId, { sketch: decision });
+      target.hash = chain(decided ?? decision, result.status, aborted);
+      ctx.stepHash.set(target.stepId, target.hash);
+      return { result };
+    };
+    const failed = (error: string, cause?: "determined") => settle({ ...base, status: "failed", error, ...(cause ? { cause } : {}), memoHit: false });
+    let edit: SketchEdit;
+    try {
+      edit = apply(p, decided);
+    } catch (e) {
+      return failed(describe(e));
+    }
+    let report: SolveReport;
+    try {
+      report = this.solveEdit(target.model, edit, solve);
+    } catch (e) {
+      aborted = true;
+      if (edit.strict) return failed(`the solver aborted: ${describe(e)}`);
+      // Geometry stays where it was drawn, as for a solve that fails.
+      report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error" };
+    }
+    // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
+    // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
+    if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
+      return failed(`a typed dimension conflicts with the sketch: other constraints already determine it with a different value (conflicting ${report.conflicting.join(",") || "none"})`);
+    }
+    const added = edit.constraint ? target.model.constraints.find((c) => c.id === edit.constraint) : undefined;
+    // A constraint satisfied only by shrinking a curve to nothing (two parallel lines made perpendicular) is a conflict.
+    if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed("that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)");
+    if (edit.strict) {
+      // Upstream `redundancy`: a constraint that removes no degree of freedom is redundant (measured against the last
+      // solve that held); a dimension the sketch already determines may not drive it. One the sketch determines with
+      // another value conflicts, and is refused even with if_redundant: "driven".
+      const conflicts = report.status !== "ok";
+      const redundant = !conflicts && added !== undefined && target.report.status === "ok" && report.dof >= target.report.dof;
+      const dimension = added !== undefined && isDimension(added.kind);
+      // A recorded if_redundant dimension with no value of its own recorded what it measured: once an earlier change
+      // determines that otherwise, it follows as the reference it asked to be (a typed value conflicts, as it lands).
+      const follows = conflicts && decided !== undefined && p["value"] === undefined && target.report.status === "ok";
+      if ((redundant || follows) && dimension && edit.drivenIfRedundant) {
+        target.model = structuredClone(before);
+        try {
+          edit = decided
+            ? apply(p, drivenDecision(decided))
+            : apply({ ...p, driven: true, value: undefined, if_redundant: undefined, scale_sketch: undefined }, undefined);
+          report = this.solveEdit(target.model, edit, solve);
+        } catch (e) {
+          return failed(describe(e));
+        }
+      } else if (conflicts) {
+        const others = report.conflicting.filter((c) => c !== edit.constraint);
+        return failed(`that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`);
+      } else if (redundant && dimension) {
+        return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
+      }
+    }
+    // Geometry that does not solve is kept where it was drawn (the solver leaves positions unchanged on failure).
+    target.report = report;
+    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}) }, memoHit: false });
+  }
+
+  /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
+   *  it on its sketch minted, so a log decided step by step replays as it was decided; with `all`, past every id recorded
+   *  on the sketch's path, a later step's and a retracted step's included (an amended step, whose new ids must meet
+   *  none of them). One walk per sketch and replay serves both. A counter a log written by hand got wrong is left out: the
+   *  step that recorded it fails on it. */
+  private floorOf(step: FoldedStep, folded: Folded, ctx: Ctx, all: boolean): Record<string, number> {
+    const sketch = String(step.params["sketch"]);
+    let floor = ctx.floors.get(sketch);
+    if (!floor) {
+      floor = {};
+      for (const s of folded.steps) {
+        if (s.params["sketch"] !== sketch) continue;
+        if (!s.decided?.["sketch"]) ctx.floorsBefore.set(s.stepId, { ...floor });
+        for (const d of [s.decided?.["sketch"], s.prior?.["sketch"]]) {
+          const counters = (d as { counters?: unknown } | undefined)?.counters;
+          if (counters === null || typeof counters !== "object") continue;
+          for (const [prefix, n] of Object.entries(counters)) if (isCounter(prefix, n)) floor[prefix] = Math.max(floor[prefix] ?? 0, n);
+        }
+      }
+      ctx.floors.set(sketch, floor);
+    }
+    return all ? floor : (ctx.floorsBefore.get(step.stepId) ?? {});
+  }
+
+  /** Upstream apply_in_order: with one entity held (holdFirst), then the other (holdSecond), the constraint moves the
+   *  free one, first keeping its size (holdTries); the positions of the first try that solves start the ordinary solve.
+   *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
+   *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
+   *  as they are now and anything gone is let go. */
+  private solveEdit(model: SketchModel, edit: SketchEdit, solve: (m: SketchModel, opts?: SolveOptions) => SolveReport): SolveReport {
+    const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
+    const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
+    let plain: SolveReport | null = null;
+    for (const hold of [edit.holdFirst, edit.holdSecond]) {
+      if (!hold) continue;
+      for (const t of holdTries(hold)) {
+        const trial = structuredClone(model);
+        // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
+        const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
+          const c = trial.curves.find((x) => x.id === id)!;
+          return c.type === "line" ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }] : [];
+        });
+        trial.constraints = [...trial.constraints, ...keep];
+        const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
+        if (!ok || collapsed(model, trial)) {
+          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: once a try that
+          // keeps no size of the mover fails (a resizing constraint fails the kept-size try by design, and solves the
+          // next), one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to cost
+          // up to nine solves).
+          if (!t.sized) plain ??= solve(structuredClone(model));
+          if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
+          continue;
+        }
+        model.points = trial.points;
+        model.curves = trial.curves;
+        return solve(model);
+      }
+    }
+    return solve(model);
+  }
+
+  /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
+   *  every sketch). A sketch the tracer throws on has none, with the reason. */
+  profiles(sk: Readonly<SketchState>): ProfileResult {
+    let found = this.profileCache.get(sk.hash);
+    if (found) {
+      this.profileCache.delete(sk.hash); // most recently used last, so eviction takes the stale ones
+    } else {
+      try {
+        found = findProfiles(sk.model);
+      } catch (e) {
+        found = { profiles: [], error: `profiles could not be found: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
+    this.profileCache.set(sk.hash, found);
+    if (this.profileCache.size > DISPLAY_CACHE_LIMIT) this.profileCache.delete(this.profileCache.keys().next().value!);
+    return found;
+  }
+
+  /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
+   *  point and circle, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
+  determined(model: SketchModel): Determination | null {
+    const probes = model.points.length + model.curves.filter((c) => c.type === "circle").length;
+    if (!this.solver.determined || probes > DETERMINED_PROBES) return null;
+    const key = hash(serialiseSketch(model));
+    let d = this.determinations.get(key);
+    if (d === undefined) {
+      try {
+        d = this.solver.determined(structuredClone(model));
+      } catch {
+        d = null;
+      }
+      this.determinations.set(key, d);
+      if (this.determinations.size > DISPLAY_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
+    }
+    return d;
   }
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape. */
@@ -390,6 +646,18 @@ export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
 }
 
+/** Upstream `collapsed`: did a solve shrink a line or an arc to nothing (a degenerate way to satisfy tangency)? */
+function collapsed(before: SketchModel, after: SketchModel): boolean {
+  const size = (m: SketchModel, id: string): number | null => {
+    const c = m.curves.find((x) => x.id === id);
+    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+  };
+  return before.curves.some((c) => {
+    const b = size(before, c.id), a = size(after, c.id);
+    return b !== null && a !== null && b > 1e-6 && a < b * 1e-3;
+  });
+}
+
 /** An edge reference: exactly `{step, role}` or `{step, index}` (a non-negative integer); any other key is refused. */
 export function isEdgeRef(r: unknown): r is EntityRef {
   if (r === null || typeof r !== "object" || Array.isArray(r)) return false;
@@ -426,6 +694,88 @@ export function resolveFrame(plane: unknown): Frame | null {
   return null;
 }
 
+/**
+ * The profiles an extrude builds from (upstream ProfileSel): all of them by default, or `profiles` as indices into
+ * the sketch's profile list or `{curves: [ids]}` picks (the profile whose outer loop is made of exactly these curves).
+ * Throws when the sketch has none, a pick matches none, or two picks name the same profile.
+ */
+export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
+  const found = findProfiles(model);
+  if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
+  if (sel === undefined || sel === "all") return [...found.profiles];
+  if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices or a list of {curves: [ids]}");
+  const picked = sel.map((x) => {
+    if (Number.isInteger(x)) {
+      const p = found.profiles[x as number];
+      if (!p) throw new RangeError(`profile ${x as number} of ${found.profiles.length}`);
+      return p;
+    }
+    const want = (x as { curves?: unknown })?.curves;
+    if (!Array.isArray(want)) throw new RangeError("a profile pick is an index or {curves: [ids]}");
+    const key = [...want].map(String).sort().join(",");
+    const hits = found.profiles.filter((p) => p.outer.segments.map((s) => s.curveId).sort().join(",") === key);
+    if (hits.length !== 1) throw new RangeError(hits.length ? `several profiles are bounded by ${key}` : `no profile is bounded by exactly ${key}`);
+    return hits[0]!;
+  });
+  const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
+  if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
+  return picked;
+}
+
+/**
+ * The regions an extrude without `profiles` takes (upstream default_extrude_profiles, #5172), as `{curves}` picks for the
+ * step to record: every profile, except that a loop inside another is its hole and a loop inside that hole is material
+ * again, so circles drawn in a plate are its holes. Undefined when nothing is nested (the step takes them all), or when
+ * the picks would not find the same regions again (two regions bounded by the same curves): it takes them all then too,
+ * as upstream. A step that recorded none (a log from before) keeps taking them all.
+ */
+export function defaultProfileDecision(model: SketchModel): { curves: string[] }[] | undefined {
+  const material = nestedMaterial(findProfiles(model).profiles);
+  if (!material) return undefined;
+  const picks = material.map((p) => ({ curves: p.outer.segments.map((s) => s.curveId) }));
+  try {
+    selectProfiles(model, picks);
+    return picks;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The regions an extrude's index picks name now, as `{curves}` picks, for the step to record: profiles are numbered by
+ * area, so a replay after an earlier amend could hand an index another region. Undefined when nothing is picked by
+ * index, or when the picks or their curves do not name one region each (the step then decides on every replay).
+ */
+export function profileDecision(model: SketchModel, sel: unknown): { curves: string[] }[] | undefined {
+  if (!Array.isArray(sel) || !sel.some(Number.isInteger)) return undefined;
+  try {
+    const picks = selectProfiles(model, sel).map((p) => ({ curves: p.outer.segments.map((s) => s.curveId) }));
+    selectProfiles(model, picks);
+    return picks;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The edges a fillet's index picks name now, as role references, for the step to record: an extrude's edges are indexed
+ * by position, so a replay after an earlier amend could hand an index another edge. Undefined when every pick is by role
+ * or an index names no edge (the step then fails or conflicts as it would).
+ */
+export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string) => Topology["edges"] | undefined): EntityRef[] | undefined {
+  if (!refs.some((r) => r.index !== undefined)) return undefined;
+  const out: EntityRef[] = [];
+  for (const r of refs) {
+    if (r.index === undefined) out.push(r);
+    else {
+      const role = edgesOf(r.step)?.find((e) => e.index === r.index)?.role;
+      if (role === undefined) return undefined;
+      out.push({ step: r.step, role });
+    }
+  }
+  return out;
+}
+
 function asExtent(p: Record<string, unknown>): Extent | null {
   const d = p["distance"], ext = p["extent"], dir = p["direction"];
   if (!(typeof d === "number" && Number.isFinite(d) && d >= MIN_LENGTH_MM)) return null;
@@ -435,9 +785,6 @@ function asExtent(p: Record<string, unknown>): Extent | null {
   return { type: "distance", distance: d, direction: dir === "negative" ? "negative" : "positive" };
 }
 
-function asVec2(v: unknown): Vec2 | null {
-  return Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1]] : null;
-}
 function asVec3(v: unknown): Vec3 | null {
   return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1], v[2]] : null;
 }
@@ -446,9 +793,11 @@ function serialiseSketch(m: SketchModel): unknown {
   return { points: m.points, curves: m.curves, constraints: m.constraints };
 }
 
+/** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
+ *  so a large input it names (a long {curves} pick) is never sent back in full. */
 function describe(e: unknown): string {
-  if (e instanceof KernelFailure) return `${e.operation}: ${e.detail} (${e.inputSummary})`;
-  return e instanceof Error ? e.message : String(e);
+  const text = e instanceof KernelFailure ? `${e.operation}: ${e.detail} (${e.inputSummary})` : e instanceof Error ? e.message : String(e);
+  return text.length > ERROR_CHARS ? `${text.slice(0, ERROR_CHARS)}… (${text.length} characters)` : text;
 }
 
 /** Canonical JSON: object keys sorted at every level; numbers rounded to 1e-9 when `round` (memo keys), exact otherwise. */

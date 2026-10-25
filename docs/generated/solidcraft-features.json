@@ -1,7 +1,7 @@
 {
   "enum": "FeatureKind",
   "file": "crates/doc/src/document.rs",
-  "line": 523,
+  "line": 527,
   "doc": "Feature definitions.",
   "attrs": [
     {
@@ -796,7 +796,7 @@
         {
           "name": "placements",
           "type": "Vec<Vec<u64>>",
-          "doc": "Where each of `bodies` is mirrored from: the occurrence path of the placement it was picked at. The body is mirrored where that placement shows it, as the feature's own component sees it. Empty in older designs, which mirror the bodies' own geometry.",
+          "doc": "Where each of `bodies` is mirrored from: the occurrence path of the placement it was picked at. The body is mirrored where that placement shows it, in the plane of the feature's own component, and its copy joins the body's component (or, when that is placed more than once, the innermost component around it placed once). Empty in older designs, which mirror the bodies' own geometry.",
           "attrs": [
             {
               "name": "serde",
@@ -923,6 +923,18 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "references",
+          "type": "Vec<HoleReference>",
+          "doc": "Up to two straight edges of the face (#37): the hole's centre sits at each one's distance from its edge, measured in the face's plane, and follows the edges when the part changes. `position` keeps where it was placed.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -1014,6 +1026,30 @@
             {
               "name": "serde",
               "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "rails",
+          "type": "Vec<SweepRail>",
+          "doc": "Guide rails (one or two) the loft follows between its sections.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "rail_fit",
+          "type": "RailFit",
+          "doc": "How the rails reshape the sections between.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"RailFit::is_scale\""
             }
           ],
           "serdeDefault": "Default::default"
@@ -1669,6 +1705,104 @@
       ]
     },
     {
+      "name": "FrameMember",
+      "kind": "struct",
+      "doc": "Structural members (#4003): one body per straight line of a frame sketch (2D sketch lines and 3D sketch lines), its cross-section the profile, square to the line from end to end.",
+      "attrs": [],
+      "fields": [
+        {
+          "name": "path_sketch",
+          "type": "SketchId",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "lines",
+          "type": "Vec<String>",
+          "doc": "The lines, by curve id; none: every straight line drawn in the sketch (not construction, not projected or otherwise linked, not of no length).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "profile",
+          "type": "crate::frame::MemberProfile",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "anchor",
+          "type": "crate::frame::Anchor",
+          "doc": "The profile point that sits on the line.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"crate::frame::Anchor::is_origin\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "angle",
+          "type": "Option<Expr>",
+          "doc": "How far the profile turns about the line (see `frame::member_axes`).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
+            {
+              "name": "walk",
+              "args": "angle = \"Rotation\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "mirror",
+          "type": "bool",
+          "doc": "The profile mirrored across its y axis (before it turns).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "body_name",
+          "type": "Option<String>",
+          "doc": "What members without a name of their own are named after (`Rail`, `Rail (2)`...); none: the profile's description (`Rect Tube 40x40x3`) or the profile sketch's name.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "names",
+          "type": "std::collections::BTreeMap<String, String>",
+          "doc": "Each member's body name, by its line's id, so a member keeps its name when other lines come and go (`frame::member_names`).",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::collections::BTreeMap::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
+    {
       "name": "Emboss",
       "kind": "struct",
       "doc": "Raise or sink profiles on a planar face, or wrap them on a selected cylindrical wall.",
@@ -1925,6 +2059,30 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "from_plane",
+          "type": "Option<PlaneRef>",
+          "doc": "A plane the bodies move with (an origin or construction plane): its origin and normal are the `from` point and normal, worked out again whenever the plane moves.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "to_plane",
+          "type": "Option<PlaneRef>",
+          "doc": "A plane the bodies move onto: after turning to meet it (when `from` has a normal) the `from` point is brought onto the plane along its normal, so the plane may move and the bodies follow. Replaces `to`.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -1963,16 +2121,48 @@
           "serdeDefault": "z_axis"
         },
         {
-          "name": "diameter",
-          "type": "Expr",
+          "name": "sketch",
+          "type": "Option<SketchId>",
+          "doc": "The sketch whose plane and profile the coil sweeps. Its absence means the primitive circular or square section below.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "profiles",
+          "type": "ProfileSel",
           "doc": "",
           "attrs": [
+            {
+              "name": "serde",
+              "args": "default = \"all_profiles\", skip_serializing_if = \"profiles_are_all\""
+            },
+            {
+              "name": "walk",
+              "args": "profiles_of = sketch"
+            }
+          ],
+          "serdeDefault": "all_profiles"
+        },
+        {
+          "name": "diameter",
+          "type": "Option<Expr>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
             {
               "name": "walk",
               "args": "length = \"Diameter\""
             }
           ],
-          "serdeDefault": null
+          "serdeDefault": "Default::default"
         },
         {
           "name": "pitch",
@@ -2000,15 +2190,19 @@
         },
         {
           "name": "section_size",
-          "type": "Expr",
+          "type": "Option<Expr>",
           "doc": "",
           "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            },
             {
               "name": "walk",
               "args": "length = \"Section size\""
             }
           ],
-          "serdeDefault": null
+          "serdeDefault": "Default::default"
         },
         {
           "name": "section",
@@ -3840,6 +4034,30 @@
             }
           ],
           "serdeDefault": "Default::default"
+        },
+        {
+          "name": "rails",
+          "type": "Vec<SweepRail>",
+          "doc": "Guide rails (one or two) the loft follows between its sections.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "rail_fit",
+          "type": "RailFit",
+          "doc": "How the rails reshape the sections between.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"RailFit::is_scale\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -4147,6 +4365,18 @@
           "serdeDefault": "Default::default"
         },
         {
+          "name": "seam",
+          "type": "Option<[Position; 2]>",
+          "doc": "Where each chain's stations start, when two closed chains should not pair the way that keeps the blend from twisting: a point on each chain, [from, to]. An open chain starts at the end nearer its point.",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
           "name": "stitch",
           "type": "bool",
           "doc": "Sew the blend onto its two bodies where the boundaries meet.",
@@ -4388,7 +4618,7 @@
     {
       "name": "SurfaceTrim",
       "kind": "struct",
-      "doc": "A surface body trimmed by a plane, or by a face of a body (`tool`), keeping the side of `keep`.",
+      "doc": "A surface body trimmed by a plane, by a face of a body (`tool`, its surface extended) or by sketch curves swept onto it (`curves`), keeping the side of `keep`; with `keep_more`, the regions (pieces that hang together once cut) `keep` and those points pick instead. With `with`, a mutual trim: `body` and `with` (one face each) cut each other, `with` keeping the side of its one `keep_with` point or the regions of several; `extend` extends one that stops short of the other to meet it, and `stitch` sews the two kept pieces into `body` (`with` is then gone).",
       "attrs": [],
       "fields": [
         {
@@ -4423,6 +4653,78 @@
           "doc": "",
           "attrs": [],
           "serdeDefault": null
+        },
+        {
+          "name": "keep_more",
+          "type": "Vec<Position>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "curves",
+          "type": "Option<TrimCurves>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "with",
+          "type": "Option<BodyName>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "keep_with",
+          "type": "Vec<Position>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "stitch",
+          "type": "bool",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "extend",
+          "type": "bool",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+            }
+          ],
+          "serdeDefault": "Default::default"
         }
       ]
     },
@@ -4589,11 +4891,11 @@
       ]
     }
   ],
-  "variantCount": 71,
+  "variantCount": 72,
   "types": {
     "AxisRef": {
       "kind": "enum",
-      "line": 360,
+      "line": 362,
       "doc": "Revolve axis.",
       "attrs": [
         {
@@ -4672,12 +4974,27 @@
               "serdeDefault": null
             }
           ]
+        },
+        {
+          "name": "Construction",
+          "kind": "struct",
+          "doc": "A construction axis feature, by name, where it is when the revolve is evaluated.",
+          "attrs": [],
+          "fields": [
+            {
+              "name": "name",
+              "type": "FeatureName",
+              "doc": "",
+              "attrs": [],
+              "serdeDefault": null
+            }
+          ]
         }
       ]
     },
     "BlendSide": {
       "kind": "struct",
-      "line": 1703,
+      "line": 1806,
       "doc": "One end of a blend: a body and the points that pick the edges of its boundary chain. With two picks on the same edge the chain is that one edge; more pick a chain that runs on from pick to pick (the order of the picks does not matter).",
       "attrs": [
         {
@@ -4704,7 +5021,7 @@
     },
     "CoilSection": {
       "kind": "enum",
-      "line": 1883,
+      "line": 1996,
       "doc": "Coil cross-sections.",
       "attrs": [
         {
@@ -4783,7 +5100,7 @@
     },
     "EdgeContinuity": {
       "kind": "struct",
-      "line": 1741,
+      "line": 1844,
       "doc": "One edge of a patch's loop (a point on it) and how the patch meets the face beside it.",
       "attrs": [
         {
@@ -4810,7 +5127,7 @@
     },
     "EmbossFace": {
       "kind": "struct",
-      "line": 373,
+      "line": 377,
       "doc": "Persistent cylindrical Emboss selection, authored in the feature component frame.",
       "attrs": [
         {
@@ -4866,7 +5183,7 @@
     },
     "ExtendMode": {
       "kind": "enum",
-      "line": 1588,
+      "line": 1679,
       "doc": "How Extend continues a surface past its edges.",
       "attrs": [
         {
@@ -4909,7 +5226,7 @@
     },
     "ExtendTo": {
       "kind": "enum",
-      "line": 1607,
+      "line": 1698,
       "doc": "What Extend extends up to instead of a distance.",
       "attrs": [
         {
@@ -5011,7 +5328,7 @@
         {
           "name": "distance2",
           "type": "Option<Expr>",
-          "doc": "Optional second side distance (two-sided extrude), along the negative normal.",
+          "doc": "Optional second side distance (two-sided extrude): the other way from the first side (against the normal, or along it when the first side goes against it: `direction: negative`, a negative distance, or a To Object below the sketch).",
           "attrs": [
             {
               "name": "serde",
@@ -5148,7 +5465,7 @@
     },
     "FaceAt": {
       "kind": "struct",
-      "line": 1694,
+      "line": 1797,
       "doc": "A face picked by a point on it, on a named body.",
       "attrs": [
         {
@@ -5175,7 +5492,7 @@
     },
     "FilletCorner": {
       "kind": "enum",
-      "line": 1571,
+      "line": 1662,
       "doc": "What fills the corner where three blended edges meet.",
       "attrs": [
         {
@@ -5211,7 +5528,7 @@
     },
     "FilletFit": {
       "kind": "enum",
-      "line": 1656,
+      "line": 1747,
       "doc": "A fillet radius too large for the geometry around its edges: refused (`Exact`, the default), reduced to the largest that works for all of them (`Reduce`), or tapered along each edge it doesn't fit to the room there, down to zero where a face closes to a point (`Taper`); a warning says what was done.",
       "attrs": [
         {
@@ -5254,7 +5571,7 @@
     },
     "FilletStyle": {
       "kind": "enum",
-      "line": 1619,
+      "line": 1710,
       "doc": "How a fillet's size is given.",
       "attrs": [
         {
@@ -5386,7 +5703,7 @@
     },
     "FlangeEdge": {
       "kind": "struct",
-      "line": 456,
+      "line": 460,
       "doc": "One edge of an edge flange feature: a point on the sheet's edge and, where given, this edge's own angle and height (expressions) in place of the feature's. In a design file an edge with neither is the point `[x, y, z]`, as every edge was before; one with its own values is `{\"point\": [x, y, z], \"angle\": \"…\", \"height\": \"…\"}`.",
       "attrs": [
         {
@@ -5430,7 +5747,7 @@
     },
     "HoleKind": {
       "kind": "enum",
-      "line": 1901,
+      "line": 2014,
       "doc": "Hole shapes.",
       "attrs": [
         {
@@ -5541,9 +5858,41 @@
         }
       ]
     },
+    "HoleReference": {
+      "kind": "struct",
+      "line": 2039,
+      "doc": "A Single hole's reference edge (#37): a point on a straight edge of the hole's face, and the distance of the hole's centre from that edge's line, in the face's plane.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk"
+        }
+      ],
+      "fields": [
+        {
+          "name": "edge",
+          "type": "Position",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "distance",
+          "type": "Expr",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "walk",
+              "args": "length = \"Reference distance\""
+            }
+          ],
+          "serdeDefault": null
+        }
+      ]
+    },
     "LoftSection": {
       "kind": "struct",
-      "line": 1837,
+      "line": 1950,
       "doc": "One loft section: profiles of a sketch.",
       "attrs": [
         {
@@ -5587,8 +5936,8 @@
     },
     "MeshData": {
       "kind": "struct",
-      "line": 1800,
-      "doc": "Triangles of one imported mesh body (millimetres).",
+      "line": 1905,
+      "doc": "Triangles of one imported mesh body (millimetres). The arrays are shared by clones: every edit keeps the design as it was for undo, and a scanned part's triangles (hundreds of megabytes) are not copied for that.",
       "attrs": [
         {
           "name": "derive",
@@ -5605,14 +5954,14 @@
         },
         {
           "name": "positions",
-          "type": "Vec<f64>",
+          "type": "std::sync::Arc<[f64]>",
           "doc": "x, y, z per vertex.",
           "attrs": [],
           "serdeDefault": null
         },
         {
           "name": "triangles",
-          "type": "Vec<u32>",
+          "type": "std::sync::Arc<[u32]>",
           "doc": "Three vertex indices per triangle.",
           "attrs": [],
           "serdeDefault": null
@@ -5633,7 +5982,7 @@
     },
     "NetworkCurve": {
       "kind": "struct",
-      "line": 1714,
+      "line": 1817,
       "doc": "One curve of a boundary surface's network ([`FeatureKind::SurfaceNetwork`]): a chain of a sketch's `curves` (planar or 3D, meeting end to end), a chain of `body`'s edges picked by points on them (`edges`), or a side collapsed to the point `point` (the apex of a three-sided patch). A chain of a surface's open edges may carry `continuity` with the face beside it (G0, the default, G1 or G2).",
       "attrs": [
         {
@@ -5768,7 +6117,7 @@
     },
     "PatchContinuity": {
       "kind": "struct",
-      "line": 1732,
+      "line": 1835,
       "doc": "How a patch on a loop of edges meets the faces beside the loop: every edge with `all`, but the edges picked in `edges` with their own.",
       "attrs": [
         {
@@ -5805,7 +6154,7 @@
     },
     "PatternKind": {
       "kind": "enum",
-      "line": 1926,
+      "line": 2048,
       "doc": "Pattern layouts.",
       "attrs": [
         {
@@ -6013,6 +6362,18 @@
                 {
                   "name": "serde",
                   "args": "default, skip_serializing_if = \"std::ops::Not::not\""
+                }
+              ],
+              "serdeDefault": "Default::default"
+            },
+            {
+              "name": "axis_feature",
+              "type": "Option<FeatureName>",
+              "doc": "A construction axis the copies turn about, by name, followed when it moves; `origin` and `axis` are where it was when the pattern was made.",
+              "attrs": [
+                {
+                  "name": "serde",
+                  "args": "default, skip_serializing_if = \"Option::is_none\""
                 }
               ],
               "serdeDefault": "Default::default"
@@ -6471,7 +6832,7 @@
     },
     "PointExpr": {
       "kind": "type",
-      "line": 1995,
+      "line": 2121,
       "doc": "A point whose coordinates are length expressions (`[\"basin_width / 2\", \"10 mm\", \"0\"]`), so it follows parameter changes. Primitives are placed by one.",
       "attrs": [],
       "target": "[Expr; 3]"
@@ -6577,7 +6938,7 @@
     },
     "RailFit": {
       "kind": "enum",
-      "line": 313,
+      "line": 315,
       "doc": "How a sweep's guide rails reshape its profile.",
       "attrs": [
         {
@@ -6735,7 +7096,7 @@
     },
     "SheetSection": {
       "kind": "struct",
-      "line": 1849,
+      "line": 1962,
       "doc": "A section of a surface loft: one chain from a sketch (one profile's boundary, or curves meeting end to end).",
       "attrs": [
         {
@@ -6807,7 +7168,7 @@
     },
     "SketchPoints": {
       "kind": "struct",
-      "line": 1812,
+      "line": 1917,
       "doc": "Points of a sketch, by id.",
       "attrs": [
         {
@@ -6858,7 +7219,7 @@
     },
     "SweepOrientation": {
       "kind": "enum",
-      "line": 285,
+      "line": 287,
       "doc": "How a swept profile turns as it follows its path.",
       "attrs": [
         {
@@ -6909,8 +7270,8 @@
     },
     "SweepRail": {
       "kind": "struct",
-      "line": 305,
-      "doc": "A sweep's guide rail: a chain of curves of a sketch, followed from the end nearest the path's start.",
+      "line": 307,
+      "doc": "A sweep's or a loft's guide rail: a chain of curves of a sketch, followed from the end nearest the path's start (the loft's first section).",
       "attrs": [
         {
           "name": "derive",
@@ -6936,7 +7297,7 @@
     },
     "ThinSide": {
       "kind": "enum",
-      "line": 332,
+      "line": 334,
       "doc": "Where a thin wall lies against its curves. A closed loop's inside is the area it encloses; an open chain's is the side it bends toward (a straight one's, the left of its first curve as drawn).",
       "attrs": [
         {
@@ -6986,7 +7347,7 @@
     },
     "ThinWall": {
       "kind": "struct",
-      "line": 267,
+      "line": 269,
       "doc": "Thin Extrude: a wall of constant thickness along sketch curves instead of the profiles.",
       "attrs": [
         {
@@ -7044,6 +7405,50 @@
         }
       ]
     },
+    "TrimCurves": {
+      "kind": "struct",
+      "line": 1787,
+      "doc": "Sketch curves a trim cuts with: chains of the curves `curves` (every curve of the sketch that is not construction geometry when empty) swept along `direction` (the sketch's normal when none) onto the surface.",
+      "attrs": [
+        {
+          "name": "derive",
+          "args": "Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk"
+        }
+      ],
+      "fields": [
+        {
+          "name": "sketch",
+          "type": "SketchId",
+          "doc": "",
+          "attrs": [],
+          "serdeDefault": null
+        },
+        {
+          "name": "curves",
+          "type": "Vec<String>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Vec::is_empty\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        },
+        {
+          "name": "direction",
+          "type": "Option<Dir>",
+          "doc": "",
+          "attrs": [
+            {
+              "name": "serde",
+              "args": "default, skip_serializing_if = \"Option::is_none\""
+            }
+          ],
+          "serdeDefault": "Default::default"
+        }
+      ]
+    },
     "WholeProfileBoundary": {
       "kind": "struct",
       "line": 100,
@@ -7077,6 +7482,7 @@
     }
   },
   "externalTypes": [
+    "Anchor",
     "AxisDef",
     "BodyName",
     "Continuity",
@@ -7087,6 +7493,7 @@
     "FeatureName",
     "GeoRef",
     "Mat",
+    "MemberProfile",
     "PatternAlignment",
     "Plane",
     "PointDef",
@@ -7097,5 +7504,5 @@
     "Vec2",
     "Vec3"
   ],
-  "sha": "f9342aa8b6346716f67b43a993e9026d3084142e"
+  "sha": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73"
 }

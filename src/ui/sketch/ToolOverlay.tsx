@@ -1,0 +1,239 @@
+// What a sketch tool draws, ported from ui-egui tools.rs preview (812-906) and sketch_dims.rs show (425-493): the shape
+// being drawn as a 1.5 px `rubber_band` curve in the scene, the dashed inference guide, and over the canvas the cursor
+// ring (r 3, r 6 when snapped), the coordinate label at +(10,10), the snap glyph at +(12,-24), the "H"/"V" hint of an
+// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
+// the text follows the pointer, over it once a click pins it (dim_view.rs edit_box).
+
+import { useEffect, useMemo, useRef } from "react";
+import { useThree } from "@react-three/fiber";
+import { escapeTwice } from "../actions";
+import { useStore } from "../store";
+import { THEMES } from "../theme";
+import { camera, halfHeight } from "../viewport/camera";
+import { disposeLine, lineSegments } from "../viewport/lines";
+import { toWorld } from "../viewport/scene";
+import { view } from "../viewport/view";
+import { axisAligned, live, valueBoxAt } from "./dims";
+import { arcPoints, arcThrough, type P2 } from "./geom";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
+
+/** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
+function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null): P2[][] {
+  if (!e || !pts.length) return [];
+  const a = pts.at(-1)!;
+  switch (cmd) {
+    case "sketch.line": return [[a, e]];
+    case "sketch.rectangle.two_point": return [[a, [e[0], a[1]], e, [a[0], e[1]], a]];
+    case "sketch.circle.center": return [arcPoints(a, Math.hypot(e[0] - a[0], e[1] - a[1]), 0, 2 * Math.PI)];
+    case "sketch.arc.three_point": {
+      if (pts.length === 1) return [[a, e]];
+      return [arcThrough(pts[0]!, pts[1]!, e) ?? [pts[0]!, pts[1]!]];
+    }
+    case "sketch.arc.center_point": {
+      const c = pts[0]!;
+      if (pts.length === 1) return [[c, e]];
+      const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+      const a0 = Math.atan2(a[1] - c[1], a[0] - c[0]);
+      const sweep = (((Math.atan2(e[1] - c[1], e[0] - c[0]) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      return [arcPoints(c, r, a0, a0 + sweep), [c, a]];
+    }
+    default: return [];
+  }
+}
+
+export function ToolPreview() {
+  const cmd = useStore((s) => s.tool);
+  const theme = useStore((s) => s.theme);
+  useStore((s) => s.snapshot);
+  const st = useTool();
+  const invalidate = useThree((s) => s.invalidate);
+  const sk = activeSketch();
+  const lines = useMemo(() => {
+    if (!sk || !cmd) return [];
+    const e = shownPoint(cmd, st);
+    const out = [];
+    const segs = (poly: readonly P2[]) => poly.slice(1).flatMap((p, i) => {
+      const a = toWorld(sk.frame, poly[i]!), b = toWorld(sk.frame, p);
+      return [a.x, a.y, a.z, b.x, b.y, b.z];
+    });
+    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e).flatMap(segs);
+    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
+    // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
+    const g = st.hover?.guide;
+    if (g) {
+      const px = (2 * halfHeight(camera.get())) / Math.max(1, view.height);
+      out.push(lineSegments(segs([g[0], g[1]]), { color: THEMES[theme].rubber_band, width: 1, depthTest: false, dashed: { dash: 5 * px, gap: 4 * px } }));
+    }
+    for (const l of out) l.renderOrder = 10;
+    return out;
+  }, [sk, cmd, st, theme]);
+  useEffect(() => {
+    invalidate();
+    return () => lines.forEach(disposeLine);
+  }, [lines, invalidate]);
+  return (
+    <>
+      {lines.map((l, i) => (
+        <primitive key={i} object={l} />
+      ))}
+    </>
+  );
+}
+
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (props.focused && ref.current && document.activeElement !== ref.current) {
+      ref.current.focus();
+      ref.current.select(); // the whole text selected, so typing replaces it (sketch_dims.rs:262-276)
+      ref.current.scrollLeft = 0;
+    }
+  }, [props.focused]);
+  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view, props.pointer);
+  return (
+    <input
+      ref={ref}
+      className={`valuebox ${props.locked ? "locked" : ""}`}
+      style={{ left, top }}
+      value={props.text}
+      title={props.title}
+      onChange={(e) => {
+        // The live value keeps rewriting the box, so the first keystroke in a box not yet typed in replaces its text
+        // (upstream selects the whole text for the same effect).
+        const v = e.target.value;
+        props.onText(!props.locked && v.startsWith(props.text) ? v.slice(props.text.length) : v);
+      }}
+      onFocus={props.onFocus}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Tab") {
+          e.preventDefault();
+          props.onTab(e.shiftKey);
+        } else if (e.key === "Enter") props.onEnter();
+        else if (e.key === "Escape") escapeTwice(e.timeStamp), toolEscape(); // counts towards a double Esc (keys.ts)
+      }}
+    />
+  );
+}
+
+export function ToolOverlay() {
+  const cmd = useStore((s) => s.tool);
+  const st = useTool();
+  useStore((s) => s.snapshot);
+  const sk = activeSketch();
+  if (!cmd || !sk || !st.cursorPx) return null;
+  const scr = projector(sk);
+  const at = (p: P2) => scr(p) ?? { x: 0, y: 0 };
+  const e = shownPoint(cmd, st);
+  const cursor = e ? at(e) : st.cursorPx;
+  const drawing = cmd !== "sketch.dimension" && !cmd.startsWith("sketch.constraint.");
+  const ring = st.hover?.label ? 6 : 3;
+  // Line exactly horizontal or vertical: "H"/"V" 12 px off the segment's midpoint (tools.rs:885-895).
+  let hv: React.ReactNode = null;
+  const last = st.pts.at(-1)?.pos;
+  if (cmd === "sketch.line" && last && e) {
+    const aligned = axisAligned(last, e);
+    if (aligned !== null) {
+      const m = at([(last[0] + e[0]) / 2, (last[1] + e[1]) / 2]);
+      hv = <div className="hvhint" style={{ left: m.x + (aligned ? 0 : 12), top: m.y - (aligned ? 24 : 6) }}>{aligned ? "H" : "V"}</div>;
+    }
+  }
+  let boxes: React.ReactNode = null;
+  if (drawing && e && st.pts.length) {
+    const values = livePositions(cmd, st, e);
+    boxes = st.boxes.map((b, i) => {
+      const p = values[i];
+      if (!p) return null;
+      return (
+        <ValueBox key={`${st.stage}-${i}`}
+          text={b.text}
+          locked={b.locked}
+          focused={st.focus === i}
+          title={b.label}
+          at={at(p)}
+          pointer={st.cursorPx}
+          onText={(t) => setBox(i, t)}
+          onFocus={() => useTool.setState({ focus: i })}
+          onTab={cycleBox}
+          onEnter={() => void enterBoxes()}
+        />
+      );
+    });
+  }
+  const dim = st.dim;
+  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (Horizontal/Vertical's Shift midpoint as an
+  // 8 px accent ring labelled "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and
+  // midpoint picks (6 px accent rings), the Dimension tool's first snap included.
+  const midTools = cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.dimension";
+  const mids = midTools
+    ? [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
+        const l = p.startsWith("mid:") ? sk.curves.find((c) => c.id === p.slice(4)) : undefined;
+        const a = l?.type === "line" ? sk.points.find((q) => q.id === l.start)?.pos : undefined, b = l?.type === "line" ? sk.points.find((q) => q.id === l.end)?.pos : undefined;
+        return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
+      })
+    : [];
+  const om = midTools ? offeredMidpoint(st) : null;
+  const offered = om ? at(om.at) : null;
+  return (
+    <>
+      {(offered || mids.length > 0) && (
+        <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          {/* tools.rs preview: Horizontal/Vertical's Shift midpoint gets the 8 px accent ring; the Dimension tool's "Mid"
+          snap is an ordinary snapped hover (the r 6 rubber-band ring). */}
+          {offered &&
+            (cmd === "sketch.dimension" ? (
+              <circle cx={offered.x} cy={offered.y} r={6} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
+            ) : (
+              <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />
+            ))}
+          {mids.map((m, i) => (
+            <circle key={i} cx={m.x} cy={m.y} r={6} fill="none" stroke="var(--accent)" strokeWidth={2} />
+          ))}
+        </svg>
+      )}
+      {offered && (
+        <div className="snaplabel" style={{ left: offered.x + 12, top: offered.y - 24 }}>
+          {cmd === "sketch.dimension" ? "Mid" : "Midpoint"}
+        </div>
+      )}
+      {drawing && (
+        <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          <circle cx={cursor.x} cy={cursor.y} r={ring} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
+        </svg>
+      )}
+      {drawing && e && (
+        <div className="coords" style={{ left: cursor.x + 10, top: cursor.y + 10 }}>
+          {e[0].toFixed(2)}, {e[1].toFixed(2)}
+        </div>
+      )}
+      {drawing && st.hover?.label && (
+        <div className="snaplabel" style={{ left: cursor.x + 12, top: cursor.y - 24 }}>
+          {st.hover.label}
+        </div>
+      )}
+      {hv}
+      {boxes}
+      {dim && (
+        <ValueBox
+          text={dim.text}
+          locked={dim.typed}
+          focused={st.focus === 0}
+          title="Dimension"
+          at={dim.at ? at(dim.at) : st.cursorPx}
+          beside={!dim.pinned}
+          onText={setDimensionText}
+          onFocus={() => useTool.setState({ focus: 0 })}
+          onTab={() => {}}
+          onEnter={() => void commitDimension()}
+        />
+      )}
+    </>
+  );
+}
+
+/** Where each value box sits (sketch coordinates), from dims.ts live. */
+function livePositions(cmd: string, st: ReturnType<typeof useTool.getState>, e: P2): P2[] {
+  const px = (2 * halfHeight(camera.get())) / Math.max(1, view.height);
+  return live(cmd, st.pts.map((p) => p.pos), e, px).map((v) => v.at);
+}

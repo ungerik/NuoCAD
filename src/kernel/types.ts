@@ -17,12 +17,27 @@ export interface Frame {
   readonly normal: Vec3;
 }
 
-/** A closed polyline profile in sketch coordinates; `curveIds` names the sketch curve each segment came from. */
-export interface PolylineProfile {
-  readonly points: readonly Vec2[];
-  readonly curveIds: readonly string[];
+/** A profile boundary piece in sketch coordinates; `curveId` names the sketch curve it came from. */
+export type ProfileSegment =
+  | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
+  /** `ccw`: the arc runs counter-clockwise from `from` to `to`; `mid` is a point on it halfway. */
+  | { readonly kind: "arc"; readonly from: Vec2; readonly to: Vec2; readonly center: Vec2; readonly mid: Vec2; readonly ccw: boolean; readonly curveId: string }
+  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string };
+
+/** A closed loop: its segments end to end (a circle alone). */
+export interface ProfileLoop {
+  readonly segments: readonly ProfileSegment[];
 }
 
+/** A closed region of a sketch: an outer loop and the loops of its holes. */
+export interface Profile {
+  readonly outer: ProfileLoop;
+  readonly holes: readonly ProfileLoop[];
+  /** Enclosed area in mm² (holes subtracted). */
+  readonly area: number;
+}
+
+/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance). */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
   | { readonly type: "symmetric"; readonly distance: number };
@@ -59,6 +74,23 @@ export interface Measures {
   readonly edges: number;
 }
 
+/** A body's display mesh. `faces[k]` and `edges[k]` follow the body's own face and edge order (the order
+ *  `topology(body)` indexes); `center` and `midpoint` are computed as the topology computes them, so a caller
+ *  can map a picked triangle or segment to a role. */
+export interface BodyMesh {
+  /** xyz per vertex. */
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  /** Three vertex indices per triangle. */
+  readonly indices: Uint32Array;
+  /** Per face: the range of `indices` (start, count) its triangles occupy. */
+  readonly faces: readonly { readonly start: number; readonly count: number; readonly center: Vec3 }[];
+  /** Edge polylines as segment pairs (xyz, xyz), ready for line-segment rendering. */
+  readonly lines: Float32Array;
+  /** Per edge: the range of points in `lines` (start, count) its segments occupy. */
+  readonly edges: readonly { readonly start: number; readonly count: number; readonly midpoint: Vec3 }[];
+}
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -70,12 +102,15 @@ export class KernelFailure extends Error {
 }
 
 export interface GeometryKernel {
-  /** Extrude a closed profile on a frame. Faces and edges of the result carry roles derived from the
-   *  profile's curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`). */
-  extrude(profile: PolylineProfile, frame: Frame, extent: Extent): { body: Body; topology: Topology };
+  /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
+   *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
+   *  wall split in two takes `#2`, `#3`… in position order). */
+  extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body;
   measure(body: Body): Measures;
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
+  /** Triangles and edge polylines for display, within `tolerance` mm of the exact surface. */
+  tessellate(body: Body, tolerance?: number): BodyMesh;
 }

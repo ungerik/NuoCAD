@@ -1,0 +1,239 @@
+// Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
+// once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
+
+import type { SketchView } from "../ops/cadops";
+import { ORIGIN } from "../sketch/model";
+import type { Snapshot } from "../runtime/protocol";
+import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
+import { useStore, type EdgePick } from "./store";
+
+/** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
+let toolAfterSketch: string | null = null;
+/** The last command started that has a tool or a dialog, for Shift+R (lib.rs last_command, upstream #3045). */
+let repeatable: string | null = null;
+/** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
+ *  too but is not repeated. */
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure"]);
+
+/** The command Shift+R repeats, or null before any tool or dialog was started. */
+export function lastCommand(): string | null {
+  return repeatable;
+}
+
+/** Shift+R: the last tool or dialog started, again (lib.rs repeat_last); false when none was started yet. */
+export function repeatLast(): boolean {
+  if (!repeatable) return false;
+  void start(repeatable);
+  return true;
+}
+
+// Create Sketch closed (Cancel, Esc, another command, or after its sketch was made): the tool it was opened for is
+// dropped; createSketchOn takes it before closing the dialog.
+useStore.subscribe((s, prev) => {
+  if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch") toolAfterSketch = null;
+});
+
+/** The tool Create Sketch will start once its sketch exists (for tests). */
+export function pendingToolAfterSketch(): string | null {
+  return toolAfterSketch;
+}
+
+/** The sketch an extrude takes by default: the last finished sketch no extrude uses yet (dialogs.rs:799-806). */
+export function defaultProfileSketch(snap: Snapshot): string | null {
+  const used = new Set(snap.steps.filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"])));
+  const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId);
+  return free.at(-1)?.stepId ?? null;
+}
+
+/** The profiles an extrude starts with: the sketch's only profile, else none until picked (dialogs.rs default_profiles). */
+export function defaultProfiles(snap: Snapshot, sketch: string | null): string[][] {
+  const sk = snap.sketches.find((k) => k.stepId === sketch);
+  return sk && sk.profiles.length === 1 ? [[...sk.profiles[0]!.curves]] : [];
+}
+
+/** Why a command cannot start now, or null when it can. */
+export function disabledReason(id: string): string | null {
+  const s = useStore.getState();
+  const state = s.snapshot?.state;
+  if (!IMPLEMENTED.has(id)) return NOT_PORTED;
+  if (!state) return "the CAD runtime is starting";
+  const sketching = state.activeSketch !== null;
+  if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
+  switch (id) {
+    case "sketch.construction":
+      return sketching ? null : "no sketch is being edited";
+    case "sketch.finish":
+      return sketching ? null : "no sketch is being edited";
+    case "solid.fillet":
+      return state.bodies.length ? null : "no body to fillet yet";
+    case "inspect.measure":
+      return state.bodies.length ? null : "no body to measure yet";
+    case "edit.undo":
+      return state.head >= 0 ? null : "nothing to undo";
+    default:
+      return null;
+  }
+}
+
+export async function start(id: string): Promise<void> {
+  const s = useStore.getState();
+  const why = disabledReason(id);
+  if (why) {
+    s.say(`${label(id)}: ${why}`, why !== NOT_PORTED);
+    return;
+  }
+  const state = s.snapshot!.state;
+  const sketching = state.activeSketch !== null;
+  if (Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) repeatable = id;
+  // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
+  if (!Object.hasOwn(TOOLS, id)) resetToolPending();
+  if (Object.hasOwn(TOOLS, id)) {
+    if (!sketching) {
+      toolAfterSketch = id;
+      s.openDialog({ kind: "createSketch" });
+      return;
+    }
+    if (s.dialog) s.openDialog(null);
+    // A complete preselection applies at once (tools.rs constraint_preselection).
+    const pre = preselectionCall(id, s.selection);
+    if (pre) {
+      s.select(null);
+      await s.mutate(pre, `${label(id)} on the selection`);
+      return;
+    }
+    startTool(id);
+    return;
+  }
+  switch (id) {
+    case "sketch.construction": {
+      // With curves selected they switch; with nothing selected there is no drawing mode to toggle yet.
+      const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
+      if (!curves.length) return s.say("Normal/Construction: select sketch curves first (the construction drawing mode is not ported yet)", true);
+      await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
+      return;
+    }
+    case "sketch.create":
+      if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
+      s.openDialog({ kind: "createSketch" });
+      return;
+    case "sketch.finish":
+      await finishSketch();
+      return;
+    case "solid.extrude": {
+      if (sketching) await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const sketch = defaultProfileSketch(snap);
+      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
+      return;
+    }
+    case "solid.fillet": {
+      if (sketching) await finishSketch();
+      const edges = preselectedEdges();
+      s.select(null);
+      s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      return;
+    }
+    case "inspect.measure": {
+      const items = s.selection.slice(-2);
+      s.select(null);
+      s.openDialog({ kind: "measure", items });
+      return;
+    }
+    case "edit.undo":
+      await s.mutate({ op: "undo" }, "undo");
+      return;
+    case "edit.redo":
+      await s.mutate({ op: "redo" }, "redo");
+      return;
+  }
+}
+
+/** Selected edges that carry a reference become the fillet's input (dialogs.rs:740-790). */
+function preselectedEdges(): EdgePick[] {
+  const s = useStore.getState();
+  const out: EdgePick[] = [];
+  for (const sel of s.selection) {
+    if (sel.kind !== "edge") continue;
+    const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
+    if (view?.ref) out.push({ body: sel.body, index: sel.index, ref: view.ref, label: view.label });
+  }
+  return out;
+}
+
+/** Create Sketch on an origin plane: runs at once and turns the camera to face it (dialogs.rs:3245-3258, 3611-3625). */
+export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
+  const s = useStore.getState();
+  const gen = s.dialogGen;
+  const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
+  // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
+  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
+  const tool = toolAfterSketch;
+  s.openDialog(null);
+  s.requestLookAtSketch();
+  if (tool) startTool(tool);
+}
+
+/** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one
+ *  still turns the view to face it. */
+export async function finishSketch(): Promise<void> {
+  const s = useStore.getState();
+  endTool();
+  await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
+}
+
+/** Cancel Sketch (upstream #3838): leaves the sketch without keeping it, as one step Undo brings back. When the core
+ *  refuses (the sketch was finished before, or something outside it changed since), the sketch stays open and the
+ *  status line says why. */
+export async function cancelSketch(): Promise<void> {
+  const s = useStore.getState();
+  endTool();
+  await s.mutate({ op: "sketch.cancel", params: {} }, "cancel the sketch");
+}
+
+/** Two Esc presses within this many ms finish the open sketch (toolbar.rs ESCAPE_TWICE_S, 0.4 s). */
+export const ESCAPE_TWICE_MS = 400;
+let lastEscape: number | null = null;
+
+/** An Esc press at `now` (keys.ts, or a field that handled it itself): true when it is the second of a quick pair. */
+export function escapeTwice(now: number): boolean {
+  const again = lastEscape !== null && now >= lastEscape && now - lastEscape <= ESCAPE_TWICE_MS;
+  lastEscape = now;
+  return again;
+}
+
+/** Any other key: the next Esc starts a new pair. */
+export function otherKey(): void {
+  lastEscape = null;
+}
+
+/** Upstream sketch_palette is_blank: nothing the user added (no curve, no constraint, no point but the origin). */
+export function isBlankSketch(sk: SketchView): boolean {
+  return !sk.curves.length && !sk.constraints.length && sk.points.every((p) => p.id === ORIGIN);
+}
+
+/** The double Esc being carried out: another pair meanwhile finds the sketch already being finished. */
+let escaping: Promise<void> | null = null;
+
+/** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a blank one away (upstream is_blank:
+ *  nothing in it, also when its entities were drawn and deleted again), as one retract of its sketch.create that takes
+ *  its own steps along, the view staying where it is (upstream #4909). An edit still queued lands first, so a sketch that
+ *  just got its first entity is finished, not taken away. As upstream, a blank sketch goes whatever builds on it (an
+ *  extrude of a sketch reopened by retracting its finish has no profile left either way). */
+export function escapeSketch(): Promise<void> {
+  escaping ??= (async () => {
+    try {
+      await useStore.getState().settled();
+      const s = useStore.getState();
+      const id = s.snapshot?.state.activeSketch;
+      const sk = s.snapshot?.sketches.find((k) => k.stepId === id);
+      if (!id || !sk) return;
+      if (!isBlankSketch(sk)) return await finishSketch();
+      endTool();
+      await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
+    } finally {
+      escaping = null;
+    }
+  })();
+  return escaping;
+}

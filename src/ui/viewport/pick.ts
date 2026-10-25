@@ -1,0 +1,141 @@
+// Viewport picking, ported in order from ui-egui viewport.rs:1237-1463: edges within 6 px (only those not hidden behind
+// the nearest face, slack 0.02 · scene radius), then faces by ray depth, then origin planes (a face beats a plane at
+// the same depth). During Create Sketch the planes are drawn and picked through the model (viewport.rs:943, 1986).
+
+import * as THREE from "three";
+import type { BodyMesh } from "../../kernel/types";
+import type { BodyView } from "../../runtime/protocol";
+import type { PlaneName, Sel } from "../store";
+import { project, rayAt, view } from "./view";
+
+const EDGE_PX = 6;
+
+/** Raycast meshes by the mesh data they were built from: mesh ids restart with a new runtime, the data does not. They
+ *  are never drawn, so they hold no GPU memory and go with their mesh. */
+const pickMeshes = new WeakMap<BodyMesh, THREE.Mesh>();
+
+function meshFor(mesh: BodyMesh): THREE.Mesh {
+  let m = pickMeshes.get(mesh);
+  if (!m) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    pickMeshes.set(mesh, m);
+  }
+  return m;
+}
+
+/** The face whose index range holds triangle `tri` (ranges are in index-buffer units, three per triangle). */
+export function faceOfTriangle(mesh: BodyMesh, tri: number): number {
+  const at = tri * 3;
+  for (let k = 0; k < mesh.faces.length; k++) {
+    const f = mesh.faces[k]!;
+    if (at >= f.start && at < f.start + f.count) return k;
+  }
+  return -1;
+}
+
+/** Origin plane squares: the positive quadrant, side `size` (selection.rs:117-129). */
+export function planeCorners(name: PlaneName, size: number): THREE.Vector3[] {
+  const s = size;
+  switch (name) {
+    case "XY": return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(s, 0, 0), new THREE.Vector3(s, s, 0), new THREE.Vector3(0, s, 0)];
+    case "XZ": return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(s, 0, 0), new THREE.Vector3(s, 0, s), new THREE.Vector3(0, 0, s)];
+    case "YZ": return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, s, 0), new THREE.Vector3(0, s, s), new THREE.Vector3(0, 0, s)];
+  }
+}
+
+export interface PickInput {
+  readonly bodies: readonly BodyView[];
+  readonly meshes: ReadonlyMap<string, BodyMesh>;
+  readonly hidden: ReadonlySet<string>;
+  /** Side of the origin plane squares; 0 when the origin is hidden. */
+  readonly planeSize: number;
+  /** Only these kinds may be picked (a dialog's active input; ui-egui viewport.rs:1722-1727). */
+  readonly accept: ReadonlySet<Sel["kind"]>;
+  /** Planes drawn and picked through bodies (Create Sketch). */
+  readonly planesXray: boolean;
+}
+
+export interface Pick {
+  readonly sel: Sel;
+  readonly point: THREE.Vector3;
+}
+
+export function pickAt(x: number, y: number, input: PickInput): Pick | null {
+  const ray = rayAt(x, y);
+  const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
+  // Nearest face.
+  let face: { body: string; index: number; distance: number; point: THREE.Vector3 } | null = null;
+  for (const b of input.bodies) {
+    if (input.hidden.has(b.name)) continue;
+    const mesh = input.meshes.get(b.meshId);
+    if (!mesh || mesh.indices.length === 0) continue;
+    const hit = raycaster.intersectObject(meshFor(mesh), false)[0];
+    if (hit && hit.faceIndex != null && (!face || hit.distance < face.distance)) {
+      face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point };
+    }
+  }
+  const slack = 0.02 * view.sceneRadius;
+  // Planes during Create Sketch win over everything.
+  if (input.planesXray && input.planeSize > 0 && input.accept.has("plane")) {
+    const plane = pickPlane(raycaster, input.planeSize);
+    if (plane) return plane;
+  }
+  // Edges in screen space, hidden ones excluded.
+  if (input.accept.has("edge")) {
+    let best: { body: string; index: number; px: number; point: THREE.Vector3 } | null = null;
+    const p = new THREE.Vector2(x, y);
+    for (const b of input.bodies) {
+      if (input.hidden.has(b.name)) continue;
+      const mesh = input.meshes.get(b.meshId);
+      if (!mesh) continue;
+      mesh.edges.forEach((e, k) => {
+        for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
+          const a = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!] as const;
+          const c = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!] as const;
+          const sa = project(a), sc = project(c);
+          const d = segDist(p, new THREE.Vector2(sa.x, sa.y), new THREE.Vector2(sc.x, sc.y));
+          if (d.dist > EDGE_PX || (best && d.dist >= best.px)) continue;
+          const world = new THREE.Vector3(...a).lerp(new THREE.Vector3(...c), d.t);
+          const depth = world.clone().sub(ray.origin).dot(ray.direction);
+          if (face && depth > face.distance + slack) continue;
+          best = { body: b.name, index: k, px: d.dist, point: world };
+        }
+      });
+    }
+    if (best) {
+      const b = best as { body: string; index: number; point: THREE.Vector3 };
+      return { sel: { kind: "edge", body: b.body, index: b.index }, point: b.point };
+    }
+  }
+  const plane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;
+  if (face && (!plane || face.distance <= raycaster.ray.origin.distanceTo(plane.point) + slack)) {
+    if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point };
+    if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point };
+  }
+  return plane;
+}
+
+function pickPlane(raycaster: THREE.Raycaster, size: number): Pick | null {
+  let best: Pick | null = null;
+  let bestD = Infinity;
+  for (const name of ["XY", "XZ", "YZ"] as PlaneName[]) {
+    const [a, b, c, d] = planeCorners(name, size);
+    const hit = raycaster.ray.intersectTriangle(a!, b!, c!, false, new THREE.Vector3()) ?? raycaster.ray.intersectTriangle(a!, c!, d!, false, new THREE.Vector3());
+    if (!hit) continue;
+    const dist = hit.distanceTo(raycaster.ray.origin);
+    if (dist < bestD) (bestD = dist), (best = { sel: { kind: "plane", name }, point: hit });
+  }
+  return best;
+}
+
+function segDist(p: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): { dist: number; t: number } {
+  const ab = b.clone().sub(a);
+  const len2 = ab.lengthSq();
+  const t = len2 > 0 ? Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / len2)) : 0;
+  return { dist: a.clone().addScaledVector(ab, t).distanceTo(p), t };
+}

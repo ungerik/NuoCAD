@@ -2,6 +2,9 @@
 
 # Porting solidcraft
 
+Start every port iteration with upstream's `ROADMAP.md` diff since the ledger pin for a first impression
+of what moved, then follow `docs/solidcraft-porting-guide.md` §13.3–13.4.
+
 For every port iteration of solidcraft to NuoCAD note the solidcraft git commit hash in the CHANGELOG.md
 to mark what version was ported and what needs to be ported when a newer solidcraft version is pulled.
 
@@ -26,7 +29,7 @@ Key routing rules:
 
 ## Testing
 
-- `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, doc checks, fixtures; no cargo, no network.
+- `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app build, doc checks, fixtures; no cargo, no network.
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`.
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.

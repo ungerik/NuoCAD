@@ -1,12 +1,13 @@
 {
   "runner": "bunx vitest run {files}",
   "dependencies": {
-    "src/**": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
-    "tests/support.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/replicad.test.ts"],
-    "vitest.config.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
-    "tsconfig.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
-    "package.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
-    "bun.lock": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts"],
+    "src/**": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
+    "tests/support.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
+    "vitest.config.ts": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
+    "tsconfig.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
+    "package.json": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
+    "vite.config.ts": [],
+    "bun.lock": ["tests/pilot.test.ts", "tests/cadops-edges.test.ts", "tests/replay.test.ts", "tests/planegcs.test.ts", "tests/replicad.test.ts", "tests/sketch.test.ts", "tests/display.test.ts", "tests/runtime.test.ts", "tests/ui.test.ts"],
     ".gitignore": [],
     ".github/workflows/**": [],
     ".gstack/pregate.json": [],
@@ -26,7 +27,10 @@
       "fix": "run the re-render command the checker names, or correct the doc", "timeout_s": 600 },
     { "id": "fixtures", "when": ["scripts/**"],
       "command": "scripts/test.sh --fixtures",
-      "fix": "repair the script or the fixture; scripts/tests/run.sh prints the failing case", "timeout_s": 900 }
+      "fix": "repair the script or the fixture; scripts/tests/run.sh prints the failing case", "timeout_s": 900 },
+    { "id": "app-build", "when": ["src/ui/**", "src/runtime/**", "vite.config.ts", "package.json", "bun.lock", "tsconfig.json"],
+      "command": "sh -c 'out=$(mktemp -d) && bunx vite build --logLevel error --outDir \"$out\" --emptyOutDir >/dev/null && rm -rf \"$out\"'",
+      "fix": "fix the build error vite reports (imports, the worker, WASM asset URLs)", "timeout_s": 600 }
   ],
-  "strays": { "allow": ["src", "spec", "tests", "scripts", ".github", ".gstack", ".claude", "AGENTS.md", "CLAUDE.md", "ATTRIBUTION.md", "NOTICE", "LICENSE", "README.md", "TODOS.md", "CHANGELOG.md", "package.json", "bun.lock", "tsconfig.json", "vitest.config.ts"] }
+  "strays": { "allow": ["src", "spec", "tests", "scripts", ".github", ".gstack", ".claude", "AGENTS.md", "CLAUDE.md", "ATTRIBUTION.md", "NOTICE", "LICENSE", "README.md", "TODOS.md", "CHANGELOG.md", "package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "vite.config.ts"] }
 }

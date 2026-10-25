@@ -4,11 +4,15 @@
 // trap latch is module state: each trap test latches a fresh instance of the adapter module, never the shared one.
 
 import { describe, expect, it, vi } from "vitest";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type PolylineProfile } from "../src/kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
-const rect = (w: number, h: number): PolylineProfile => ({ points: [[0, 0], [w, 0], [w, h], [0, h]], curveIds: ["l1", "l2", "l3", "l4"] });
+/** A w × h rectangle from the origin as the one profile of an extrude, sides l1…l4 counter-clockwise from the bottom. */
+const rect = (w: number, h: number): Profile[] => {
+  const c: Vec2[] = [[0, 0], [w, 0], [w, h], [0, h]];
+  return [{ outer: { segments: c.map((from, i) => ({ kind: "line" as const, from, to: c[(i + 1) % 4]!, curveId: `l${i + 1}` })) }, holes: [], area: w * h }];
+};
 const failure = (f: () => unknown): KernelFailure => {
   try {
     f();
@@ -21,26 +25,30 @@ const failure = (f: () => unknown): KernelFailure => {
 };
 
 describe("inputs OCCT does not return on", () => {
-  // Value: protects=an extrusion shorter than 1e-6 mm or longer than a finite length is a KernelFailure before OCCT
-  // is called; fails_when=the minimum or the finite guard is dropped (OCCT spins forever on ~1e-162 mm and on
-  // 2 × 1e308); why_new=pass-3 security review hung the process with distance 1e-200; seam=the kernel itself;
-  // no_claim=where between 1e-160 and 1e-6 OCCT starts to misbehave (the minimum is a margin, not a measured limit).
+  // Value: protects=an extrusion shorter than 1e-6 mm, infinite, or past the modelling range is a KernelFailure before
+  // OCCT is called (a 1e308 mm prism does not return either); fails_when=the minimum, finite or range guard is
+  // dropped (OCCT spins forever on ~1e-162 mm and on an infinite length); why_new=pass-3 security review hung the
+  // process with distance 1e-200; seam=the kernel itself; no_claim=where between 1e-160 and 1e-6 OCCT starts to
+  // misbehave (the minimum is a margin, not a measured limit).
   it("refuses a vanishing or an infinite extent", () => {
     for (const extent of [
       { type: "distance", distance: 1e-200, direction: "positive" },
       { type: "symmetric", distance: 1e-200 },
       { type: "distance", distance: MIN_LENGTH_MM / 2, direction: "negative" },
     ] as const) expect(failure(() => kernel.extrude(rect(10, 10), XY, extent)).detail).toContain("at least");
-    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).detail).toContain("finite");
+    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "distance", distance: Number.POSITIVE_INFINITY, direction: "positive" })).detail).toContain("finite");
+    expect(failure(() => kernel.extrude(rect(10, 10), { ...XY, origin: [0, 0, -1.5e308] }, { type: "distance", distance: 1e308, direction: "negative" })).detail).toContain("finite");
+    // A symmetric distance is the total, so 1e308 no longer overflows; it is past the modelling range.
+    expect(failure(() => kernel.extrude(rect(10, 10), XY, { type: "symmetric", distance: 1e308 })).detail).toContain("within");
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: MIN_LENGTH_MM * 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
 
   // Value: protects=a fillet radius below 1e-6 mm is refused before OCCT; fails_when=the minimum is dropped (a 1e-7
   // radius on a sliver trapped the WASM module); why_new=pass-3 security review; seam=the kernel itself;
   // no_claim=which radii OCCT can fillet (that is OCCT's own failure, reported as a KernelFailure).
-  // Value: protects=an OCCT exception while building the sketch plane is a KernelFailure (it escaped as a plain Error
-  // and outside the trap latch); fails_when=Plane moves back outside the try; why_new=the Step 11 fix review;
-  // seam=the kernel itself; no_claim=planes the API can produce (resolveFrame refuses a zero normal).
+  // Value: protects=a frame with a zero normal is a KernelFailure (OCCT does not return on a prism along a zero
+  // vector); fails_when=the normal guard is dropped; why_new=the Step 11 fix review, kept when faces came to be built
+  // from edges; seam=the kernel itself; no_claim=planes the API can produce (resolveFrame refuses a zero normal).
   it("turns a plane OCCT refuses into a KernelFailure", () => {
     const flat: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 0] };
     expect(failure(() => kernel.extrude(rect(10, 10), flat, { type: "distance", distance: 10, direction: "positive" })).operation).toBe("extrude");

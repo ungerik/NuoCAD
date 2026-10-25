@@ -46,6 +46,8 @@ case "$LANE" in
   unit|all)
     stage "type check (tsc)" bun run --silent check
     stage "vitest" bun run --silent test -- --reporter=dot
+    # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served.
+    stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null && rm -rf "$out"'
     ;;
 esac
 case "$LANE" in

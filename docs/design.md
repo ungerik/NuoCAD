@@ -1153,6 +1153,65 @@ here because "we have branches" invites the assumption that merge follows.
 limit, and it is how this design avoids re-opening topological naming: you can only bind to
 things an op chose to expose.
 
+### Recorded decisions
+
+*(Added 2026-10-21.)* Replay re-derives some choices from the design as it stands: a sketch edit's
+entity ids are minted from counters in step order, a point drawn onto another is tied to it by
+where it lands, `infer` and two-line coincidence pick constraints by geometry, a dimension's
+type and angle reading come from the picked entities' positions, and index references (an
+extrude's profile, a fillet's edge, a rebind) are positions in lists ordered by area or
+topology. An amend or retract of an earlier step changes those inputs, so the same later entry
+would silently mean something else.
+
+So an `op` or `amend` entry carries `decided`: what the step decided when it landed. A sketch edit's
+append runs the step on a copy of the log first (the dry run sketch edits already need, to refuse an
+edit that would fail) and records what that run made: the points, curves and constraints under their
+ids (`sketch`). An extrude's or fillet's append reads its index picks from the document as it stands
+and records the `{curves}` (`profiles`) or roles (`edges`) they name; a `resolution` that rebinds by
+index records the role (`decided` on the resolution entry). Replay applies a recorded decision instead of
+deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
+choice, made once from the same replay state the dry run reads, not execution state captured for
+later comparison, and it needs no prefix fold.
+
+The rules that follow:
+
+- An `amend` decides again and records the new decision. A sketch edit amended keeps the ids it
+  gave (curves by position, a curve's own points by role, constraints by what they hold, the
+  dimension of a dimension step as itself); an amend of a driving dimension's `value` alone keeps
+  its kind, reading and scale factor (upstream's parameter edit), and so does an amend of a
+  dimensioned shape's typed values for the same roles (the shape keeps its ids and ties; its new
+  values must solve; its roles keep the order they were typed in), while a reference (a dimension
+  placed or gone driven, a typed value the sketch already determined) has no value to change and
+  its amend is refused (a dimension step's lands when the same amend sets `driven: false`). Keys
+  an amend sends back unchanged, or with their default value, change nothing, and an amend may not remove the value a fix or a
+  construction switch took. An extrude keeps its record unless the amend changes its picks or its
+  sketch; a fillet's picks it already had keep the edges they recorded (or the edge a rebind
+  answering them names), they are checked as such, and only new index picks are read as the
+  document stands. The edit dialogs show what the picks mean (`picks` on the folded steps): the
+  fillet dialog sends its picks back as they are, the extrude dialog sends the recorded regions as
+  `{curves}` picks; OK commits only once the preview of the current fields on the current design
+  has answered without an error (pressed earlier, it waits visibly), and a preview whose current
+  fields fail shows nothing.
+- A recorded entity on something that is gone: a curve on a gone point, the constraint a
+  constraint or dimension step exists for, or a constraint the step made from what the user
+  picked (an alignment's midpoint, an on-curve snap) fails the step loudly; a tie or inferred
+  constraint on a gone entity (`incidental` in the record) goes with it, as upstream's delete takes
+  the constraints on what it removes; an index pick whose region or edge is gone fails or conflicts
+  as a role would.
+- A fix pins the points its params name where they are when it replays, under the ids it recorded,
+  so an earlier change moves what it pins instead of fighting it; a point another fix held when it
+  landed is pinned too once that fix goes (under `<point>.fix`). A reference-if-determined dimension
+  without a value of its own follows a changed determining value as a reference; a typed value
+  that an earlier change determines otherwise fails its step, as it was refused when it landed.
+- Ids are never minted again: an amended step decided afresh mints above every id recorded on the
+  path, a later step's and a retracted step's included (also one that recorded nothing before, such
+  as an unfix amended into a fix); the floor is part of its memo key, so the same amend after an
+  undo and a new op takes no id that op holds. An edit that mints nothing has no floor.
+- An entry without `decided` (a log written by hand, or before decisions were recorded) decides on
+  every replay as before, minting above the ids recorded before it. A recorded id counter out of
+  range, or a recorded constraint of an unknown kind, fails its step; a resolution of another shape
+  leaves its conflict open.
+
 ### Bindings — and where the snapshot actually lives
 
 ```
@@ -2065,7 +2124,7 @@ Three calls in this document were revised by the owner on 2026-10-18 and confirm
 
 1. **OP-LAYER is a guided port, not a greenfield op set.** Where *Approach A* says OP-LAYER "is a
    greenfield build, not a port" and names a small op set, the plan makes it a port of solidcraft's
-   command vocabulary and semantics scoped to basic CAD (167 of 396 upstream ids), tracked by a
+   command vocabulary and semantics scoped to basic CAD (167 of 396 upstream ids at the first pin), tracked by a
    ledger as upstream moves. The vocabulary exists, is MIT, is tested against 83 oracle cases and is
    agent-proven over MCP.
 2. **The sketcher and its solver are in scope now, behind a seam.** Where *The 2D sketcher* defers

@@ -12,11 +12,21 @@ export interface EntryMeta {
   readonly at: string; // ISO timestamp
 }
 
+/**
+ * What the replay decided for a step when it landed, recorded so later replays apply it rather than decide again from a
+ * design an earlier amend or retract has changed: the ids a sketch edit minted and what it tied and inferred
+ * (sketchops.ts SketchDecision under `sketch`), the regions an extrude's index picks meant (`profiles`), the edge roles a
+ * fillet's index picks meant (`edges`). Opaque to the log; an op or amend without one is decided on every replay.
+ */
+export type Decided = Readonly<Record<string, unknown>>;
+
 export type Entry =
-  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> } & EntryMeta)
-  | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown> } & EntryMeta)
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
+  /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
+  | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
   | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
-  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice } & EntryMeta)
+  /** `decided`: a rebind by index recorded as the role it meant. */
+  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 export type ResolutionChoice = { readonly rebind: EntityRef } | { readonly retract: true };
@@ -34,6 +44,11 @@ export interface FoldedStep {
   readonly command: string;
   readonly params: Record<string, unknown>;
   readonly intent: string;
+  readonly decided?: Decided;
+  /** The decision an amend without one replaced: an amended sketch edit keeps the ids it gave. */
+  readonly prior?: Decided;
+  /** An amend changed the step: what it decides afresh may meet ids later steps recorded. */
+  readonly amended?: true;
 }
 
 export interface Folded {
@@ -60,6 +75,17 @@ export class DocumentLog {
   }
   all(): readonly LogEntry[] {
     return this.entries;
+  }
+
+  /** A copy that appends independently: a live preview's draft entry never reaches this log. Entries are
+   *  immutable, so the copy shares them. */
+  clone(): DocumentLog {
+    const c = new DocumentLog();
+    c.entries.push(...this.entries);
+    for (const [k, v] of this.byOperation) c.byOperation.set(k, v);
+    c._head = this._head;
+    c._revision = this._revision;
+    return c;
   }
 
   /** The entry an operationId committed, kept as long as the log (the committed results are not). */
@@ -112,31 +138,55 @@ export class DocumentLog {
         case "op":
           byStep.set(e.stepId, steps.length);
           // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>, intent: e.intent });
+          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
           break;
         case "amend": {
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
-            const s = steps[i]!;
+            const { decided, prior, ...s } = steps[i]!;
             // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
-            const params: Record<string, unknown> = { ...s.params, ...(JSON.parse(JSON.stringify(e.params)) as Record<string, unknown>) };
+            const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            steps[i] = { ...s, params };
+            const was = decided ?? prior;
+            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
           }
           break;
         }
         case "retract":
           retracted.add(e.stepId);
           break;
-        case "resolution":
-          resolutions.set(e.conflictKey, e.choice); // latest on the path wins
+        case "resolution": {
+          // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
+          const choice = isRoleRebind(e.decided) ? e.decided : isResolutionChoice(e.choice) ? e.choice : null;
+          if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
           break;
+        }
         case "head":
           break;
       }
     }
     return { steps, retracted, resolutions };
   }
+}
+
+/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`. */
+function isRoleRebind(c: unknown): c is ResolutionChoice {
+  return isResolutionChoice(c) && "rebind" in c && typeof c.rebind.role === "string";
+}
+
+/** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index
+ *  (neither for an {all} fillet's body): replay reads a choice with a `retract` key as a retract and others by `rebind`. */
+function isResolutionChoice(c: unknown): c is ResolutionChoice {
+  if (c === null || typeof c !== "object" || Array.isArray(c) || Object.keys(c).length !== 1) return false;
+  if ("retract" in c) return (c as { retract?: unknown }).retract === true;
+  const r = (c as { rebind?: unknown }).rebind;
+  if (r === null || typeof r !== "object" || Array.isArray(r) || Object.keys(r).some((k) => k !== "step" && k !== "role" && k !== "index")) return false;
+  const { step, role, index } = r as { step?: unknown; role?: unknown; index?: unknown };
+  return typeof step === "string" && (role === undefined || typeof role === "string") && (index === undefined || (Number.isInteger(index) && (index as number) >= 0)) && (role === undefined || index === undefined);
+}
+
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 /** ULID-shaped step ids: time-ordered, unique, never reused (design.md "Entity IDs"). */

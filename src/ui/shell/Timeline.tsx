@@ -1,0 +1,88 @@
+// The timeline, 40 px at the bottom (ui-egui timeline.rs:251-508): four playback buttons, the features as 28 px icon
+// buttons with their states, and the history marker. Double-click edits a feature in its dialog (an amend), right-click
+// opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
+
+import { useState } from "react";
+import { Icon } from "../icons/Icon";
+import { useStore } from "../store";
+import { editFeature } from "./Browser";
+import { featureList, type FeatureItem } from "./features";
+import { Menu, type MenuItem } from "./Menu";
+import { resetToolPending } from "../sketch/tools";
+import { scrollSideways } from "./scroll";
+
+const ROLL = "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)";
+
+function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; title: string }) {
+  // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
+  const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
+  return (
+    <button className="play" title={`${title}\n${ROLL}`} disabled>
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
+        {glyph === "first" && <><rect x="6" y="6" width="1.6" height="10" /><path d={tri(-1, 8.5)} /></>}
+        {glyph === "back" && <path d={tri(-1, 8)} />}
+        {glyph === "forward" && <path d={tri(1, 8)} />}
+        {glyph === "last" && <><path d={tri(1, 7.5)} /><rect x="14.4" y="6" width="1.6" height="10" /></>}
+      </svg>
+    </button>
+  );
+}
+
+function tip(f: FeatureItem): string {
+  const lines = [`${f.name}  (${f.command})`];
+  if (f.error) lines.push(`Error: ${f.error}`);
+  if (f.intent) lines.push(`Intent: ${f.intent}`);
+  lines.push("Double-click to edit · right-click for more");
+  return lines.join("\n");
+}
+
+export function Timeline() {
+  const snap = useStore((s) => s.snapshot);
+  const selection = useStore((s) => s.selection);
+  const [menu, setMenu] = useState<{ x: number; y: number; f: FeatureItem } | null>(null);
+  const features = snap ? featureList(snap) : [];
+  const s = useStore.getState();
+
+  const menuItems = (f: FeatureItem): MenuItem[] => [
+    { label: "Edit Feature", run: () => void editFeature(f.step) },
+    { label: "Rename", disabled: "renaming a feature is not ported to NuoCAD yet (timeline.rename)" },
+    { label: "Suppress Features", disabled: "suppressing is not ported to NuoCAD yet (timeline.suppress)" },
+    { label: "Roll History Marker Here", disabled: ROLL },
+    "sep",
+    ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
+    { label: "Delete", key: "Del", run: () => (resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`)) },
+  ];
+
+  return (
+    <div className="timeline">
+      <Play glyph="first" title="Roll back to the start" />
+      <Play glyph="back" title="Step back one feature" />
+      <Play glyph="forward" title="Step forward one feature" />
+      <Play glyph="last" title="Play to the end" />
+      <div className="strip" onWheel={scrollSideways}>
+        {features.map((f) => {
+          const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
+          const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
+          return (
+            <button key={f.step}
+              className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
+              title={tip(f)}
+              onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
+              onDoubleClick={() => void editFeature(f.step)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                s.select({ kind: "feature", step: f.step });
+                setMenu({ x: e.clientX, y: e.clientY, f });
+              }}
+            >
+              <Icon id={f.icon} size={20} />
+              {broken && <span className="badge" />}
+            </button>
+          );
+        })}
+        <div className="tlmarker" title={`History marker\n${ROLL}`} />
+      </div>
+      {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.f)} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
