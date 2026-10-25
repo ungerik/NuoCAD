@@ -23,7 +23,7 @@ import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis,
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
-import { applyDimensionEdit, dimensionAmend, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { applyDimensionEdit, dimensionAmend, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { mergeMeshes, picksEdge, previewKey, useStore, type Dialog } from "../src/ui/store.js";
@@ -1092,6 +1092,19 @@ describe("app state and sketch tools", () => {
     for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(-90 * 0.016, 9);
     expect(hold("ArrowRight", false, true)).toEqual(plain);
     for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(180 * 0.016, 9);
+    // Held past the tap's 0.5 s step, with the camera ticking every frame: the turn goes on at 90°/s on the camera itself.
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    const h0 = performance.now();
+    down("ArrowRight", h0);
+    const late: number[] = [];
+    for (let t = h0 + 16; t <= h0 + 1000; t += 16) {
+      camera.tick(t);
+      const before = camera.get().yaw;
+      stepKeyHold(t);
+      if (t - h0 >= 700) late.push(deg(camera.get().yaw - before));
+    }
+    up("ArrowRight", h0 + 1000);
+    for (const d of late) expect(d).toBeCloseTo(-90 * 0.016, 9);
     // A press just past a tap, with the step animating: one quarter turn plus the frames past the tap, never less.
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     const t0 = performance.now();
@@ -1129,7 +1142,7 @@ describe("app state and sketch tools", () => {
   // pan starts from the first one's middle; why_new=/ship review (state machines, design); seam=the key listeners with
   // stand-in events; no_claim=the menu's own key handling (React) and the operating system's key events.
   it("binds the view keys as upstream: pitch, Cmd release, a second arrow, menus and pans", async () => {
-    const { down, up, stepKeyHold } = await keyListeners();
+    const { down, up, stepKeyHold, handlers, ev } = await keyListeners();
     const settle = () => camera.tick(performance.now() + 60_000);
     camera.set({ ...DEFAULT_CAMERA, yaw: 0, pitch: 0 });
     down("ArrowUp", 1000), up("ArrowUp", 1050);
@@ -1172,21 +1185,94 @@ describe("app state and sketch tools", () => {
     expect(Math.hypot(...once)).toBeGreaterThan(0);
     down("ArrowRight", 5010, { ctrl: true });
     camera.get().target.forEach((v, i) => expect(v).toBeCloseTo(2 * once[i]!, 9));
+    // The model moves with the arrow, as under a pan drag.
+    const size = { width: view.width, height: view.height };
+    Object.assign(view, { width: 800, height: 600 });
+    try {
+      for (const [key, dx, dy] of [["ArrowRight", 1, 0], ["ArrowLeft", -1, 0], ["ArrowUp", 0, -1], ["ArrowDown", 0, 1]] as const) {
+        camera.set({ ...DEFAULT_CAMERA, target: [0, 0, 0] });
+        syncCamera(camera.get());
+        const a = project([0, 0, 0])!;
+        down(key, 6000, { ctrl: true });
+        syncCamera(camera.get());
+        const b = project([0, 0, 0])!;
+        expect([key, Math.sign(Math.round(b.x - a.x)), Math.sign(Math.round(b.y - a.y))]).toEqual([key, dx, dy]);
+      }
+    } finally {
+      Object.assign(view, size);
+    }
+    // A repeat after the hold ended (blur) starts nothing, and an arrow typed into a text field is the field's.
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    down("ArrowLeft", 7000);
+    handlers.get("blur")!({});
+    const g0 = camera.goal().yaw;
+    down("ArrowLeft", 7300, { repeat: true });
+    expect([camera.goal().yaw, stepKeyHold(7500)]).toEqual([g0, false]);
+    settle();
+    const at = camera.goal();
+    handlers.get("keydown")!({ ...ev("ArrowLeft", 8000), target: { tagName: "INPUT" } });
+    expect([camera.goal(), stepKeyHold(8300)]).toEqual([at, false]);
+  });
+
+  // Value: protects=the camera across a glide: a glide whose end a held arrow moves past half a turn from its start keeps
+  // turning the way it set out (its sweep moves with its end), set during a glide cancels it, and an idle tick changes
+  // nothing and reports no animation (the viewport then stops re-rendering); fails_when=retarget lets the short way round
+  // flip the view about 100° backwards in one frame, set leaves the glide running, or an idle tick keeps the render loop
+  // busy; why_new=/ship review (state machines); seam=none; no_claim=the render loop (scene.tsx useFrame).
+  it("keeps a retargeted glide turning the way it set out, and lets set cancel it", () => {
+    const rad = (d: number) => (d * Math.PI) / 180;
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
+    camera.animateTo({ ...DEFAULT_CAMERA, yaw: rad(171) }, 0);
+    camera.tick(200);
+    const before = camera.get().yaw;
+    camera.retarget({ ...camera.goal(), yaw: camera.goal().yaw + rad(20) }); // past half a turn from where it started
+    camera.tick(216);
+    const step = deg(camera.get().yaw - before);
+    expect(step > 0 && step < 20).toBe(true); // on the way it set out, not flipped back the short way
+    camera.tick(60_000);
+    expect(apart(deg(camera.get().yaw), 191)).toBeCloseTo(0, 9);
+    camera.animateTo({ ...DEFAULT_CAMERA, yaw: 1 }, 0);
+    camera.tick(100);
+    const c = { ...camera.get(), target: [5, 0, 0] as V3 };
+    camera.set(c);
+    expect(camera.goal()).toBe(camera.get());
+    expect(camera.tick(60_000)).toBe(false);
+    expect(camera.get()).toEqual(c);
+    const idle = camera.get();
+    expect([camera.tick(70_000), camera.get()]).toEqual([false, idle]);
+  });
+
+  // Value: protects=an open menu takes the view keys until it closes: each opening counts once and its release counts
+  // once, so two menus block until both are gone; fails_when=a lost or doubled decrement leaves the arrows dead after the
+  // first menu, or a second menu's close frees them early; why_new=/ship review (state machines: Menu mount/unmount);
+  // seam=the store action Menu's effect calls; no_claim=React running the effect.
+  it("counts each open menu once while it holds the view keys", () => {
+    const base = useStore.getState().menus;
+    const a = useStore.getState().claimViewKeys(), b = useStore.getState().claimViewKeys();
+    expect(useStore.getState().menus).toBe(base + 2);
+    a();
+    a();
+    expect(useStore.getState().menus).toBe(base + 1);
+    b();
+    expect(useStore.getState().menus).toBe(base);
   });
 
   // Value: protects=the design lives only in the runtime: leaving the page (reload, a closed tab) asks first once it was
   // edited, and Ctrl+S, N and O say they are not ported instead of letting the browser save or open a page;
-  // fails_when=a reload drops an edited design without asking, a blank one asks, or Ctrl+S opens the browser's Save Page;
+  // fails_when=a reload drops an edited design without asking, a blank one (or one not connected yet) asks, Ctrl+S, N or
+  // O reach the browser (also from a text field), or Ctrl+Shift+S is taken;
   // why_new=/ship review Red Team; seam=the key listeners with stand-in events and an in-process runtime; no_claim=the
   // browser's own leave dialog (it decides what to show) and keys the browser keeps (Ctrl+N, Ctrl+W in Chrome).
   it("asks before leaving an edited design and keeps Ctrl+S from the browser", async () => {
-    await connected();
     const { handlers, ev } = await keyListeners();
     const leaving = () => {
       let asked = false;
       handlers.get("beforeunload")!({ preventDefault: () => (asked = true) });
       return asked;
     };
+    useStore.setState({ snapshot: null });
+    expect(leaving()).toBe(false); // not connected yet
+    await connected();
     expect(leaving()).toBe(false);
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     expect(leaving()).toBe(true);
@@ -1194,11 +1280,24 @@ describe("app state and sketch tools", () => {
     handlers.get("keydown")!({ ...ev("s", 1000, { meta: true }), preventDefault: () => (prevented = true) });
     expect(prevented).toBe(true);
     expect(useStore.getState().status).toMatchObject({ text: "Save is not ported to NuoCAD yet", error: true });
+    const pressed = (key: string, o: { ctrl?: boolean; shift?: boolean } = {}, tagName = "DIV") => {
+      let p = false;
+      handlers.get("keydown")!({ ...ev(key, 2000, { ctrl: true, ...o }), target: { tagName }, preventDefault: () => (p = true) });
+      return p;
+    };
+    for (const [key, name] of [["n", "New Design"], ["o", "Open"]] as const) {
+      expect([pressed(key), useStore.getState().status?.text]).toEqual([true, `${name} is not ported to NuoCAD yet`]);
+    }
+    expect(pressed("S", { shift: true })).toBe(false); // Ctrl+Shift+S is not Save
+    useStore.getState().say("cleared");
+    expect([pressed("s", {}, "INPUT"), useStore.getState().status?.text]).toEqual([true, "Save is not ported to NuoCAD yet"]); // from a field too
   });
 
-  // Value: protects=a held arrow stops turning the view on the next frame once the keyboard goes elsewhere (the S box
-  // opens), as upstream's view_keys_blocked ends the hold; fails_when=the frame loop's keysElsewhere check goes (the view
-  // keeps spinning behind the S box); why_new=/ship review (testing specialist: deleting the guard passed the suite);
+  // Value: protects=a held arrow stops turning the view on the next frame once the keyboard goes elsewhere (the S box or
+  // a menu opens), as upstream's view_keys_blocked ends the hold; fails_when=the frame loop's keysElsewhere check, or its
+  // menu or text-field clause, goes (the view keeps spinning behind the S box, a right-click menu or while typing);
+  // why_new=/ship review (testing
+  // specialist; the menu row: coverage re-audit);
   // seam=the key listeners with stand-in events and a captured requestAnimationFrame; no_claim=a focused text field
   // (the same check; the stand-in has no DOM).
   it("ends a held arrow's turn when the S box opens", async () => {
@@ -1226,7 +1325,31 @@ describe("app state and sketch tools", () => {
       expect(frames).toHaveLength(0); // the loop stopped
       expect(stepKeyHold(5232)).toBe(false);
       expect(camera.goal().yaw).toBe(turned);
+      // A menu opening mid-hold (a right-click) ends it the same way.
+      useStore.setState({ sbox: null });
+      handlers.get("keydown")!({ key: "ArrowRight", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 7000, target: { tagName: "DIV" }, preventDefault: () => undefined });
+      frames.shift()!(7100);
+      frames.shift()!(7200);
+      const held = camera.goal().yaw;
+      useStore.setState({ menus: 1 });
+      frames.shift()!(7216);
+      expect(frames).toHaveLength(0);
+      expect(stepKeyHold(7232)).toBe(false);
+      expect(camera.goal().yaw).toBe(held);
+      useStore.setState({ menus: 0 });
+      // So does a text field taking the keyboard.
+      handlers.get("keydown")!({ key: "ArrowRight", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 9000, target: { tagName: "DIV" }, preventDefault: () => undefined });
+      frames.shift()!(9100);
+      frames.shift()!(9200);
+      const typed = camera.goal().yaw;
+      (globalThis as { document?: unknown }).document = { activeElement: { tagName: "INPUT" } };
+      frames.shift()!(9216);
+      expect(frames).toHaveLength(0);
+      expect(stepKeyHold(9232)).toBe(false);
+      expect(camera.goal().yaw).toBe(typed);
     } finally {
+      delete (globalThis as { document?: unknown }).document;
+      useStore.setState({ menus: 0 });
       [g.addEventListener, g.removeEventListener] = saved;
       if (saved[2]) g.requestAnimationFrame = saved[2];
       else delete g.requestAnimationFrame;
@@ -1597,8 +1720,12 @@ describe("app state and sketch tools", () => {
     expect(glyphs.map((g) => [g.id, g.name, g.group])).toEqual([[mids[0]!.id, `MidPoint (${mids[0]!.id}, ${mids[1]!.id})`, [mids[0]!.id, mids[1]!.id]]]);
     expect(glyphGroup(sk, mids[1]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);
     expect(glyphDeletion(sk, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id, q]);
-    // Hovered or selected, it lights both lines and the point, and its label names both constraints.
+    // Hovered or selected, it lights both lines and the point, and its label names both constraints, at the pointer.
     const shared = glyphs[0]!;
+    expect(sketchSelAt(sk, shared.x + 2, shared.y)).toEqual({ kind: "skcons", id: shared.id });
+    expect(useAnnotationPointer.getState().at).toEqual({ x: shared.x + 2, y: shared.y });
+    sketchSelAt(sk, -500, -500);
+    expect(useAnnotationPointer.getState().at).toBeNull();
     expect(glyphEntities(sk, shared)).toEqual({ curves: ["l1", "l2"], points: [q] });
     expect(glyphLabel(shared, new Set())).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id})`);
     expect(glyphLabel(shared, new Set([mids[0]!.id]))).toBe(`MidPoint (${mids[0]!.id}, ${mids[1]!.id}), redundant: already implied by other constraints`);
@@ -1609,6 +1736,7 @@ describe("app state and sketch tools", () => {
     expect(look(false, [], [k1, k2]).dim).toBe(true);
     expect(look(true, [], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--accent)", ink: "var(--accent)", dim: false });
     expect(look(true, [k2], [k1, k2])).toEqual({ fill: "var(--accent_soft)", edge: "var(--error)", ink: "var(--error)", dim: false });
+    expect(look(false, [k2], [k1, k2])).toEqual({ fill: "var(--glyph_bg)", edge: "var(--error)", ink: "var(--error)", dim: false });
     // A line drawn from the shared point holds it: Delete takes the constraints only.
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [q, [40, 40]] } }, "a spoke from it");
     expect(glyphDeletion(activeSketch()!, mids[0]!.id)).toEqual([mids[0]!.id, mids[1]!.id]);

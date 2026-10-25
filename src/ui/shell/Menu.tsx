@@ -43,10 +43,7 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
   const [lit, setLit] = useState(-1);
 
   // While open the menu has the keyboard: a held arrow stops turning the view (keys.ts).
-  useEffect(() => {
-    useStore.setState((s) => ({ menus: s.menus + 1 }));
-    return () => useStore.setState((s) => ({ menus: s.menus - 1 }));
-  }, []);
+  useEffect(() => useStore.getState().claimViewKeys(), []);
 
   useLayoutEffect(() => {
     const el = ref.current;

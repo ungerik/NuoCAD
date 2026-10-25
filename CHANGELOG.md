@@ -27,9 +27,13 @@ Matched to upstream in review (they predate this pin; each with its test):
 
 - **Up and Down** raise and lower the eye, as upstream's "up" turn does; they were reversed since the UI port.
 - **Ctrl+arrows** pan at once, as upstream's camera motions do; they animated, so two quick pans did not add up.
-- **Constraint glyphs:** a hovered glyph shows its label (the name, the ids it stands for, and "redundant: already
-  implied by other constraints" when dimmed) and lights the entities its constraints tie. Dimming fades only the
-  glyph's content, and a lit or failing glyph keeps its colours; H and V letters take the state colour.
+- **Constraint glyphs:** a hovered glyph shows its label at the pointer (the name, the ids it stands for, and
+  "redundant: already implied by other constraints" when its own constraint is) and lights the entities its constraints
+  tie. Dimming fades only the glyph's content, and a lit or failing glyph keeps its colours; H and V letters take the
+  state colour; leaders are faint; points draw under the glyphs; the dark theme gets upstream's glyph rim colour.
+- **A recorded constraint** whose held points an earlier amend re-pointed (a line now starting on another point) holds
+  the points its curves have now instead of failing as a solver abort; a constraint the sketch cannot meet at all is
+  refused after one plain solve shows the conflict, not after every hold try.
 - **Leaving the page:** the design lives only in the runtime, so a reload or a closed tab asks first once it was
   edited, and Ctrl+S, N and O say they are not ported instead of reaching the browser.
 - **3-Point Arc preview:** shows nothing where the command refuses (it shares the model's circumcircle).

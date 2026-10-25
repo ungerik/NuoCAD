@@ -526,7 +526,8 @@ export function createdBetween(before: { points: readonly { id: string }[]; curv
   };
 }
 
-/** Circle through three points (upstream circumcircle); null when they are collinear. */
+/** Circle through three points (upstream circumcircle); null when they are collinear, or its centre or radius is not
+ *  finite or the radius is 1e8 mm or more. */
 export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: number } | null {
   const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
   if (Math.abs(d) < 1e-12) return null;

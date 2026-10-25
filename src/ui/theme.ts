@@ -175,6 +175,7 @@ const DARK: Tokens = {
   rubber_band: "#5ca0ff",
   dimension: "#e0e4ea",
   glyph_bg: "#2c323c",
+  glyph_edge: "#c88278",
   glyph_text: "#a05c54",
 };
 

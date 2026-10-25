@@ -118,12 +118,19 @@ export function animationSeconds(from: OrbitCamera, to: OrbitCamera): number {
   return 0.5 * Math.max(1, Math.min(2, turn / (Math.PI / 2)));
 }
 
-/** Linear interpolation with smoothstep easing; yaw takes the short way round (camera.rs:417-439). */
-export function interpolate(a: OrbitCamera, b: OrbitCamera, t: number): OrbitCamera {
-  const s = t * t * (3 - 2 * t);
-  let dy = (b.yaw - a.yaw) % (2 * Math.PI);
+/** The signed turn from yaw `a` to yaw `b` the short way round. */
+function shortTurn(a: number, b: number): number {
+  let dy = (b - a) % (2 * Math.PI);
   if (dy > Math.PI) dy -= 2 * Math.PI;
   if (dy < -Math.PI) dy += 2 * Math.PI;
+  return dy;
+}
+
+/** Linear interpolation with smoothstep easing; yaw takes the short way round (camera.rs:417-439), or turns by `sweep`
+ *  when given (an animation whose end moved on while it ran keeps the direction it set out in). */
+export function interpolate(a: OrbitCamera, b: OrbitCamera, t: number, sweep = shortTurn(a.yaw, b.yaw)): OrbitCamera {
+  const s = t * t * (3 - 2 * t);
+  const dy = sweep;
   return {
     target: add(a.target, sub(b.target, a.target), s),
     yaw: a.yaw + dy * s,
@@ -136,7 +143,8 @@ export function interpolate(a: OrbitCamera, b: OrbitCamera, t: number): OrbitCam
 /** Holds the live camera; viewport, compass and navigation read and write it without React re-renders. */
 export class CameraController {
   private cam: OrbitCamera = DEFAULT_CAMERA;
-  private anim: { from: OrbitCamera; to: OrbitCamera; start: number; seconds: number } | null = null;
+  /** An animation in flight; `sweep` is the yaw it turns, fixed when it starts and moved with its end by retarget. */
+  private anim: { from: OrbitCamera; to: OrbitCamera; start: number; seconds: number; sweep: number } | null = null;
   private readonly listeners = new Set<() => void>();
 
   get(): OrbitCamera {
@@ -154,16 +162,17 @@ export class CameraController {
     return this.anim?.to ?? this.cam;
   }
 
-  /** Moves where the camera is going: an animation in flight keeps its start and pace and ends there instead;
-   *  otherwise the camera goes there at once. */
+  /** Moves where the camera is going: an animation in flight keeps its start and pace and ends there instead, its turn
+   *  growing by the yaw the end moved (past half a turn it does not flip to the short way); otherwise the camera goes
+   *  there at once. */
   retarget(to: OrbitCamera): void {
     if (!this.anim) return this.set(to);
-    this.anim = { ...this.anim, to };
+    this.anim = { ...this.anim, to, sweep: this.anim.sweep + (to.yaw - this.anim.to.yaw) };
     this.emit();
   }
 
   animateTo(to: OrbitCamera, now = performance.now()): void {
-    this.anim = { from: this.cam, to, start: now, seconds: animationSeconds(this.cam, to) };
+    this.anim = { from: this.cam, to, start: now, seconds: animationSeconds(this.cam, to), sweep: shortTurn(this.cam.yaw, to.yaw) };
     this.emit();
   }
 
@@ -171,7 +180,7 @@ export class CameraController {
   tick(now = performance.now()): boolean {
     if (!this.anim) return false;
     const t = Math.min(1, (now - this.anim.start) / 1000 / this.anim.seconds);
-    this.cam = interpolate(this.anim.from, this.anim.to, t);
+    this.cam = interpolate(this.anim.from, this.anim.to, t, this.anim.sweep);
     if (t >= 1) this.anim = null;
     this.emit();
     return this.anim !== null;

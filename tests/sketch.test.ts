@@ -376,8 +376,10 @@ describe("constraints and dimensions", () => {
   // Value: protects=upstream apply_in_order's keep_size: the entity a constraint moves first keeps its size (a line its
   // length, a circle its radius) and only resizes when it must, and a point the two share may slide so the first pick
   // still stays (a line tangent to an arc it ends on, whose centre is pinned); fails_when=the moved line stretches or
-  // shrinks (parallel turned 33.5 mm into 30 mm, a tangent line its 11.2 mm), the circle grows instead of moving, or the
-  // first-picked line moves because the shared end was held; why_new=/ship review (QA ISSUE-001: solveEdit had only the
+  // shrinks (parallel turned 33.5 mm into 30 mm, a tangent line its 11.2 mm), the circle grows instead of moving, the
+  // first-picked line moves because the shared end was held, Equal compromises (27 mm each, a 10 x 10 square) once
+  // the resize try is gone, the shared-end tries drop the line's length, the second order loses its mover, or a replay
+  // or a re-decided amend forgets it (adoptIds); why_new=/ship review (QA ISSUE-001: solveEdit had only the
   // plain holds); seam=none; no_claim=a mover upstream finds locked (fully determined): NuoCAD tries the hold anyway.
   it("moves the second pick keeping its size and lets a shared end slide", () => {
     const len = (o: PilotCadOps, l: string) => {
@@ -398,6 +400,69 @@ describe("constraints and dimensions", () => {
     must(circ.sketch.constraintTangent({ a: "l1", b: c }, meta(circ, "resting on it")));
     expectClose((view(circ).curves.find((x) => x.id === c) as { r: number }).r, 5, 1e-6);
     expectClose(pos(circ, `${c}.center`)[1], 5, 1e-6);
+    // When the mover cannot keep its size (Equal), it resizes with the first pick still held, before a shared end is let go.
+    const eq = new PilotCadOps(kernel, solver);
+    sketchOn(eq);
+    must(eq.sketch.line({ points: [[0, 0], [40, 0]], connect: false }, meta(eq, "40 mm")));
+    must(eq.sketch.line({ points: [[0, 20], [20, 25]], connect: false }, meta(eq, "about 20.6 mm")));
+    must(eq.sketch.constraintEqual({ a: "l1", b: "l2" }, meta(eq, "as long")));
+    expectClose([...pos(eq, "l1.start"), ...pos(eq, "l1.end")], [0, 0, 40, 0], 1e-9);
+    expectClose(len(eq, "l2"), 40, 1e-6);
+    const box = new PilotCadOps(kernel, solver);
+    sketchOn(box);
+    must(box.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(box, "20 x 10")));
+    const sides = view(box).curves.filter((x) => x.type === "line").map((x) => x.id);
+    const [w, h] = [sides.find((id) => Math.abs(len(box, id) - 20) < 1e-9)!, sides.find((id) => Math.abs(len(box, id) - 10) < 1e-9)!];
+    must(box.sketch.constraintEqual({ a: w, b: h }, meta(box, "a square")));
+    expectClose([len(box, w), len(box, h)], [20, 20], 1e-6);
+    // A line mover keeps its length while the shared end slides (try 3), or resizes once that fails too (try 4).
+    const t3 = new PilotCadOps(kernel, solver);
+    sketchOn(t3);
+    must(t3.sketch.line({ points: [[0, 0], [10, 0]] }, meta(t3, "a")));
+    must(t3.sketch.line({ points: ["l1.end", [20, 5]] }, meta(t3, "b from a's end")));
+    must(t3.sketch.constraintFix({ entity: "l2.end" }, meta(t3, "b's far end pinned")));
+    must(t3.sketch.constraintPerpendicular({ a: "l1", b: "l2" }, meta(t3, "square")));
+    expectClose(len(t3, "l2"), Math.hypot(10, 5), 1e-6);
+    expectClose(pos(t3, "l1.start"), [0, 0], 1e-9);
+    const t4 = new PilotCadOps(kernel, solver);
+    sketchOn(t4);
+    must(t4.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], sweep: 90 }, meta(t4, "a quarter arc")));
+    must(t4.sketch.constraintFix({ entity: "a1.center" }, meta(t4, "its centre pinned")));
+    must(t4.sketch.line({ points: ["a1.start", [20, 5]] }, meta(t4, "a line from its start")));
+    const far = (view(t4).curves.find((x) => x.id === "l1") as { end: string }).end;
+    must(t4.sketch.constraintFix({ entity: far }, meta(t4, "its far end pinned")));
+    must(t4.sketch.constraintTangent({ a: "a1", b: "l1" }, meta(t4, "tangent")));
+    expectClose(pos(t4, "a1.end"), [0, 10], 1e-9);
+    expectClose(len(t4, "l1"), Math.sqrt(325), 1e-6);
+    // The second pick pinned: the first order fails, so the second pick stays and the first moves keeping its size, or
+    // resizes for Equal.
+    const hs = new PilotCadOps(kernel, solver);
+    sketchOn(hs);
+    must(hs.sketch.line({ points: [[0, 10], [30, 25]], connect: false }, meta(hs, "a")));
+    must(hs.sketch.line({ points: [[0, 0], [40, 0]], connect: false }, meta(hs, "b")));
+    must(hs.sketch.constraintFix({ entity: "l2" }, meta(hs, "b pinned")));
+    must(hs.sketch.constraintParallel({ a: "l1", b: "l2" }, meta(hs, "a follows b")));
+    expectClose([...pos(hs, "l2.start"), ...pos(hs, "l2.end")], [0, 0, 40, 0], 1e-9);
+    expectClose(len(hs, "l1"), Math.hypot(30, 15), 1e-6);
+    const he = new PilotCadOps(kernel, solver);
+    sketchOn(he);
+    must(he.sketch.line({ points: [[0, 20], [20, 25]], connect: false }, meta(he, "a")));
+    must(he.sketch.line({ points: [[0, 0], [40, 0]], connect: false }, meta(he, "b")));
+    must(he.sketch.constraintFix({ entity: "l2" }, meta(he, "b pinned")));
+    must(he.sketch.constraintEqual({ a: "l1", b: "l2" }, meta(he, "as long")));
+    expectClose(len(he, "l1"), 40, 1e-6);
+    // Replayed from its record after the first pick's step is amended, and re-decided when the step itself is amended
+    // onto another line: the moved line keeps its size either way.
+    const rp = new PilotCadOps(kernel, solver);
+    sketchOn(rp);
+    const ra = must(rp.sketch.line({ points: [[0, 0], [40, 0]], connect: false }, meta(rp, "a")));
+    must(rp.sketch.line({ points: [[0, 10], [30, 25]], connect: false }, meta(rp, "b")));
+    must(rp.sketch.line({ points: [[0, 40], [20, 55]], connect: false }, meta(rp, "c")));
+    const rpar = must(rp.sketch.constraintParallel({ a: "l1", b: "l2" }, meta(rp, "b follows a")));
+    must(rp.amend(ra.feature, { points: [[0, 0], [40, 10]] }, meta(rp, "a tilted")));
+    expectClose(len(rp, "l2"), Math.hypot(30, 15), 1e-6);
+    must(rp.amend(rpar.feature, { a: "l1", b: "l3" }, meta(rp, "c follows a instead")));
+    expectClose(len(rp, "l3"), 25, 1e-6);
     for (const lineFirst of [false, true]) {
       const o = new PilotCadOps(kernel, solver);
       sketchOn(o);
@@ -415,6 +480,34 @@ describe("constraints and dimensions", () => {
       const [s, e, ctr] = [pos(o, l.start), pos(o, l.end), pos(o, "a1.center")];
       expectClose((e[0] - s[0]) * (s[0] - ctr[0]) + (e[1] - s[1]) * (s[1] - ctr[1]), 0, 1e-6);
     }
+  });
+
+  // Value: protects=a recorded constraint whose held points an earlier amend re-pointed (a line now starting on another
+  // line's end, so its own `<curve>.start` is never minted) holds the points its curves have now and lands, and a
+  // refused constraint the sketch cannot meet stops after one plain solve shows the conflict; fails_when=the stale id
+  // reaches the solver (the step fails as "the solver aborted: no sketch point l2.start" and is never memoised) or the
+  // refusal runs every hold try
+  // (five here); why_new=/ship review (Red Team, performance); seam=a counting wrapper around the solver; no_claim=a
+  // refusal the solver meets by collapsing a line (every try still runs, as upstream's: holds are what avoid collapse).
+  it("holds the points a re-pointed curve has now, and refuses a conflict after one plain solve", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "l1")));
+    const l2 = must(ops.sketch.line({ points: [[0, 20], [20, 25]] }, meta(ops, "l2")));
+    const par = must(ops.sketch.constraintParallel({ a: "l2", b: "l1" }, meta(ops, "l1 follows l2")));
+    must(ops.amend(l2.feature, { points: ["l1.end", [20, 25]] }, meta(ops, "l2 starts at l1's end")));
+    const st = ops.getState().steps.find((x) => x.stepId === par.feature)!;
+    expect([st.status, st.error ?? null]).toEqual(["ok", null]);
+    let solves = 0;
+    const counting = { ...solver, solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (solves++, solver.solve(m, o)) };
+    const o = new PilotCadOps(kernel, counting);
+    sketchOn(o);
+    must(o.sketch.line({ points: [[0, 0], [40, 0]], connect: false }, meta(o, "a")));
+    must(o.sketch.line({ points: [[0, 10], [30, 25]], connect: false }, meta(o, "b")));
+    must(o.sketch.constraintFix({ entities: ["l1", "l2"] }, meta(o, "both pinned")));
+    solves = 0;
+    expect(refused(o.sketch.constraintParallel({ a: "l1", b: "l2" }, meta(o, "parallel")), "BadParams").what).toContain("over-constrain");
+    expect(solves).toBe(2); // the first hold try, then the plain solve that shows the conflict
   });
 
   // Value: protects=Horizontal/Vertical on two points aligns them along the axis they are nearer (the second moves),

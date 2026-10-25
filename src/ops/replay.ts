@@ -10,7 +10,7 @@
 // extrude's or fillet's index picks are read from the document by cadops when it appends (profileDecision,
 // edgeDecision).
 
-import { emptySketch, isDimension, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
@@ -486,22 +486,33 @@ export class Replayer {
   }
 
   /** Upstream apply_in_order: with the first-picked entity held, then the second, the constraint moves the other one,
-   *  first keeping its size (holdTries); the positions of the first try that solves are the start of the ordinary solve. */
+   *  first keeping its size (holdTries); the positions of the first try that solves are the start of the ordinary solve.
+   *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
+   *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
+   *  as they are now and anything gone is let go. */
   private solveEdit(model: SketchModel, edit: SketchEdit, solve: (m: SketchModel, opts?: SolveOptions) => SolveReport): SolveReport {
+    const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
+    const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
+    let plain: SolveReport | null = null;
     for (const hold of [edit.holdFirst, edit.holdSecond]) {
       if (!hold) continue;
       for (const t of holdTries(hold)) {
         const trial = structuredClone(model);
         // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
-        const at = (p: string) => trial.points.find((q) => q.id === p)?.pos;
-        const keep = t.keep.flatMap((id): SketchConstraint[] => {
-          const c = trial.curves.find((x) => x.id === id);
-          const a = c?.type === "line" ? at(c.start) : undefined, b = c?.type === "line" ? at(c.end) : undefined;
-          return a && b ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: Math.hypot(b[0] - a[0], b[1] - a[1]) }, driven: false }] : [];
+        const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
+          const c = trial.curves.find((x) => x.id === id)!;
+          return c.type === "line" ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }] : [];
         });
         trial.constraints = [...trial.constraints, ...keep];
-        const ok = solve(trial, { hold: t.points, holdRadii: t.radii }).status === "ok";
-        if (!ok || collapsed(model, trial)) continue;
+        const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
+        if (!ok || collapsed(model, trial)) {
+          // Each try only adds equations, so a sketch the constraint makes inconsistent fails them all: after the first
+          // failure one plain solve tells, and a conflict is reported without the remaining tries (a refusal used to
+          // cost up to nine solves).
+          plain ??= solve(structuredClone(model));
+          if (plain.status !== "ok" && plain.conflicting.length) return plain;
+          continue;
+        }
         model.points = trial.points;
         model.curves = trial.curves;
         return solve(model);
@@ -629,11 +640,7 @@ export function onPathOf(folded: Folded): Set<string> {
 function collapsed(before: SketchModel, after: SketchModel): boolean {
   const size = (m: SketchModel, id: string): number | null => {
     const c = m.curves.find((x) => x.id === id);
-    if (!c) return null;
-    const at = (p: string) => m.points.find((x) => x.id === p)!.pos;
-    if (c.type === "line") return Math.hypot(at(c.end)[0] - at(c.start)[0], at(c.end)[1] - at(c.start)[1]);
-    if (c.type === "circle") return c.r;
-    return Math.hypot(at(c.start)[0] - at(c.center)[0], at(c.start)[1] - at(c.center)[1]);
+    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);

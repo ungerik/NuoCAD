@@ -105,9 +105,10 @@ export interface Hold {
   readonly mover?: { readonly points: readonly string[]; readonly radii: readonly string[]; readonly lines: readonly string[] };
 }
 
-/** The holds upstream apply_in_order tries in turn for one pick order: the mover keeping its size (its lines' lengths and
- *  circles' radii), then free to resize; then both again with the points the two share let go, so the mover can turn
- *  about its other end (a line tangent to an arc it ends on, whose centre is pinned). */
+/** The holds upstream apply_in_order tries in turn for one pick order: (1) the hold with the mover keeping its size (its
+ *  circles' radii and its lines' lengths held), (2) the hold alone; then, with the points the two share let go so the
+ *  mover can turn about its other end (a line tangent to an arc it ends on, whose centre is pinned), (3) as (1) and (4)
+ *  with the mover's radii still held but its lines free, as upstream's second push keeps the extended radii. */
 export function holdTries(h: Hold): { points: readonly string[]; radii: readonly string[]; keep: readonly string[] }[] {
   const m = h.mover;
   if (!m) return [{ points: h.points, radii: h.radii, keep: [] }];

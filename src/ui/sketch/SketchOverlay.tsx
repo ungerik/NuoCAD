@@ -24,6 +24,10 @@ import { activeSketch, projector, useTool } from "./tools";
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
 export const useDimEdit = create<{ id: string | null; text: string; opened?: string }>()(() => ({ id: null, text: "" }));
 
+/** Where the pointer is over a dimension or glyph (screen pixels), for the hovered glyph's label (sketch_tools.rs puts it at
+ *  the pointer: a constraint with two glyphs labels the one under it). */
+export const useAnnotationPointer = create<{ at: { x: number; y: number } | null }>()(() => ({ at: null }));
+
 /** mm per screen pixel at the camera's zoom. */
 function mmPerPx(): number {
   return (2 * halfHeight(camera.get())) / Math.max(1, view.height);
@@ -39,6 +43,7 @@ export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] 
 export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
+  useAnnotationPointer.setState({ at: a ? { x, y } : null });
   if (a) return { kind: "skcons", id: a };
   const hit = pickSketch(sk, projector(sk), x, y);
   if (!hit) return null;
@@ -111,6 +116,7 @@ export function SketchOverlay() {
   const picks = useTool((s) => s.picks);
   const hoverHit = useTool((s) => s.hoverHit);
   const edit = useDimEdit();
+  const pointerAt = useAnnotationPointer((s) => s.at);
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
   const editor = useRef<HTMLInputElement>(null);
@@ -141,14 +147,38 @@ export function SketchOverlay() {
   const editing = dims.find((d) => d.id === edit.id);
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
   // selected one) lights the entities its constraints tie and the hovered one shows its label.
-  const glyphOn = (g: Glyph) => g.group.some((id) => lit({ kind: "skcons", id })) || hovered({ kind: "skcons", id: g.id });
-  const hoverGlyph = glyphs.find((g) => hovered({ kind: "skcons", id: g.id }));
-  const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => lit({ kind: "skcons", id })));
+  const selectedCons = new Set(selection.flatMap((x) => (x.kind === "skcons" ? [x.id] : [])));
+  const hoverId = hover?.kind === "skcons" ? hover.id : null;
+  const looks = glyphs.map((g) => glyphLook(g, { lit: g.group.some((id) => selectedCons.has(id)) || g.id === hoverId, conflicting, redundant }));
+  const hoverGlyph = glyphs.find((g) => g.id === hoverId);
+  const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => selectedCons.has(id)));
   const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
   return (
     <>
       {standalone.length > 0 && others}
       <svg className="sketch-overlay" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+        {/* Upstream's order (viewport.rs overlays, then dim_view, then sketch_tools): points, dimensions, the lit
+            glyph's entities, then the glyphs on top. */}
+        {sk.points.map((pt) => {
+          const s = p(pt.pos);
+          if (!s) return null;
+          const sel = { kind: "skpoint" as const, id: pt.id };
+          const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
+          if (pt.id === "origin")
+            return (
+              <g key={pt.id}>
+                <circle cx={s.x} cy={s.y} r={3.5} fill={FIXED.sketch_origin} stroke="var(--body_edge)" strokeWidth={1} />
+                {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+              </g>
+            );
+          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          return (
+            <g key={pt.id}>
+              <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />
+              {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+            </g>
+          );
+        })}
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
           const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";
@@ -190,10 +220,11 @@ export function SketchOverlay() {
         )}
         {glyphs.map((g, i) => {
           // A shared MidPoint glyph is lit, failing or dimmed for every constraint it stands for.
-          const look = glyphLook(g, { lit: glyphOn(g), conflicting, redundant });
+          const look = looks[i]!;
           return (
             <g key={`${g.id}-${i}`}>
-              {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--glyph_edge)" strokeWidth={0.8} />}
+              {/* A faint leader back to the entity when the glyph was pushed away from it. */}
+              {g.leader && <line x1={g.leader.x} y1={g.leader.y} x2={g.x} y2={g.y} stroke="var(--text_dim)" strokeOpacity={0.6} strokeWidth={0.8} />}
               <rect x={g.x - 7.5} y={g.y - 7.5} width={15} height={15} rx={3} fill={look.fill} stroke={look.edge} strokeWidth={1} />
               {g.letter && (
                 <text x={g.x} y={g.y + 4} textAnchor="middle" className="glyphtext" style={{ fill: look.ink }} opacity={look.dim ? 0.45 : 1}>
@@ -203,37 +234,17 @@ export function SketchOverlay() {
             </g>
           );
         })}
-        {sk.points.map((pt) => {
-          const s = p(pt.pos);
-          if (!s) return null;
-          const sel = { kind: "skpoint" as const, id: pt.id };
-          const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
-          if (pt.id === "origin")
-            return (
-              <g key={pt.id}>
-                <circle cx={s.x} cy={s.y} r={3.5} fill={FIXED.sketch_origin} stroke="var(--body_edge)" strokeWidth={1} />
-                {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
-              </g>
-            );
-          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
-          return (
-            <g key={pt.id}>
-              <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />
-              {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
-            </g>
-          );
-        })}
       </svg>
       {/* Glyph icons go in HTML: the vendored icon renderer emits markup, not SVG nodes. */}
       {glyphs.map((g, i) =>
         g.icon ? (
-          <div key={`i${g.id}-${i}`} className="glyphicon" style={{ left: g.x - 6.5, top: g.y - 6.5, opacity: glyphLook(g, { lit: glyphOn(g), conflicting, redundant }).dim ? 0.45 : 1 }}>
+          <div key={`i${g.id}-${i}`} className="glyphicon" style={{ left: g.x - 6.5, top: g.y - 6.5, opacity: looks[i]!.dim ? 0.45 : 1 }}>
             <Icon id={g.icon} size={13} />
           </div>
         ) : null,
       )}
       {hoverGlyph && (
-        <div className="glyphtip" style={{ left: hoverGlyph.x + 12, top: hoverGlyph.y + 12 }}>
+        <div className="glyphtip" style={{ left: (pointerAt ?? hoverGlyph).x + 12, top: (pointerAt ?? hoverGlyph).y + 12 }}>
           {glyphLabel(hoverGlyph, redundant)}
         </div>
       )}

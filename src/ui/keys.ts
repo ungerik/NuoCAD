@@ -71,9 +71,12 @@ function startHold(key: string, shift: boolean, now: number): void {
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
   const key = (e: KeyboardEvent) => {
+    const s = useStore.getState();
+    // Ctrl+S, N and O are not ported: say so, also from a text field, rather than let the browser save or open a page.
+    const notYet = { s: "Save", n: "New Design", o: "Open" }[(e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
+    if (notYet) return e.preventDefault(), void (e.repeat || s.say(`${notYet} is not ported to NuoCAD yet`, true));
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
-    const s = useStore.getState();
     if (e.key === "Shift" && !e.repeat) shiftChanged(true);
     // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
     if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();
@@ -83,8 +86,6 @@ export function installKeys(): () => void {
     // A held key repeats: undo, redo, delete and command keys act once per press.
     if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
     if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
-    const notYet = { s: "Save", n: "New Design", o: "Open" }[mod && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
-    if (notYet) return e.preventDefault(), void (e.repeat || s.say(`${notYet} is not ported to NuoCAD yet`, true));
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
       if (s.menus > 0) return;

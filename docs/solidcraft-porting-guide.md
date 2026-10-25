@@ -596,7 +596,8 @@ One unit, one row:
 | reconciled | dropped`; a `ported` or `reconciled` row must carry `lastReconciled` and an existing
 `target`, a `dropped` row a note (`E_LEDGER_DISCIPLINE`). `workflowTag` ∈ `required | helpful |
 unrelated | unresolved` for the rib workflow (§16). Rows for every in-scope id and feature kind are
-generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept).
+generated `not_started` by `bun scripts/gen-ledger-units.ts` (existing rows kept, except that a `source` line in the
+pin's file follows the pin; a source pointed at another file is left alone).
 
 ### 13.2 The pin and the sync script
 

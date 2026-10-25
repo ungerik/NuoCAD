@@ -127,6 +127,8 @@ export interface AppState {
   toggleBody(name: string): void;
   setShowOrigin(v: boolean): void;
   openSBox(at: { x: number; y: number } | null): void;
+  /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
+  claimViewKeys(): () => void;
   noteRecent(id: string): void;
   setSnap(v: boolean): void;
   requestLookAtSketch(): void;
@@ -359,6 +361,16 @@ export const useStore = create<AppState>()((set, get) => {
 
     openSBox(at) {
       set({ sbox: at });
+    },
+
+    claimViewKeys() {
+      set((s) => ({ menus: s.menus + 1 }));
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        set((s) => ({ menus: s.menus - 1 }));
+      };
     },
 
     noteRecent(id) {

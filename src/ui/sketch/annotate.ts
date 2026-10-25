@@ -83,7 +83,8 @@ export function glyphLook(g: Glyph, s: { lit: boolean; conflicting: ReadonlySet<
   return { fill: s.lit ? "var(--accent_soft)" : "var(--glyph_bg)", edge: failing || s.lit ? ink : "var(--glyph_edge)", ink, dim: !failing && !s.lit && g.group.every((id) => s.redundant.has(id)) };
 }
 
-/** A hovered glyph's label (sketch_tools.rs): its name with every id it stands for, and why it is dimmed. */
+/** A hovered glyph's label (sketch_tools.rs): its name with every id it stands for, and "redundant" when its own (first)
+ *  constraint is, as upstream's label checks the hovered id (dimming needs all of them: glyphLook). */
 export function glyphLabel(g: Glyph, redundant: ReadonlySet<string>): string {
   return redundant.has(g.id) ? `${g.name}, redundant: already implied by other constraints` : g.name;
 }

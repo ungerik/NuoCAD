@@ -144,6 +144,16 @@ jq '(.commands[] | select(.id == "solid.fillet") | .id) = "solid.round"' "$D/doc
 jq '.renames = {"solid.fillet": "solid.round"} | .scope.ids = ((.scope.ids - ["solid.fillet"]) + ["solid.round"])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "gen-catalogue: a ledger rename carries the authored entry" 0 "carried authored entry solid.fillet → solid.round" -- bun "$D/scripts/gen-catalogue.ts"
 expect "gen-catalogue: the carried entry keeps its schema and notes the rename" 0 "" -- jq -e '.entries["solid.round"] | .authored and .paramsSchema != null and (.note | test("renamed upstream from solid.fillet"))' "$D/docs/cad-catalogue.overlay.json"
+# A row's source line follows the pin when its file is the pin's; a source a human pointed at another file stays.
+D=$(scratch srcline); jq '(.units[] | select(.id == "body.rename") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-ledger-units: a stale source line makes the ledger stale" 1 "ledger is stale" -- bun "$D/scripts/gen-ledger-units.ts" --check
+D=$(scratch srcfile); jq '(.units[] | select(.id == "body.rename") | .source) = "crates/engine/src/cmd/elsewhere.rs:7"' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-ledger-units: a source in another file is left as it is" 0 "no change" -- bun "$D/scripts/gen-ledger-units.ts" --check
+D=$(scratch srcwrite); jq '(.units[] | select(.id == "body.rename") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-ledger-units: the stale line is counted and written" 0 "1 source lines moved" -- bun "$D/scripts/gen-ledger-units.ts"
+expect "gen-ledger-units: the written line is the pin's" 0 "" -- jq -e --slurpfile c "$D/docs/generated/solidcraft-commands.json" '(.units[] | select(.id == "body.rename") | .source) == ($c[0].commands[] | select(.id == "body.rename") | .source)' "$D/docs/solidcraft-port-ledger.json"
+D=$(scratch fkline); jq '(.units[] | select(.kind == "featureKind" and .id == "Box") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 "ledger is stale" -- bun "$D/scripts/gen-ledger-units.ts" --check
 
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
 expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
