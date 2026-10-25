@@ -161,15 +161,17 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
-  // Horizontal/Vertical: the Shift-offered midpoint (an 8 px ring and its label) and midpoint picks (6 px rings).
-  const mids = cmd === "sketch.constraint.horizontal_vertical"
-    ? st.picks.flatMap((p) => {
+  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (an 8 px ring and its label: with Shift, or
+  // the Dimension tool's midpoint snap) and midpoint picks (6 px rings), the Dimension tool's first snap included.
+  const midTools = cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.dimension";
+  const mids = midTools
+    ? [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
         const l = p.startsWith("mid:") ? sk.curves.find((c) => c.id === p.slice(4)) : undefined;
         const a = l?.type === "line" ? sk.points.find((q) => q.id === l.start)?.pos : undefined, b = l?.type === "line" ? sk.points.find((q) => q.id === l.end)?.pos : undefined;
         return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
       })
     : [];
-  const offered = cmd === "sketch.constraint.horizontal_vertical" && st.hvMid ? at(st.hvMid.at) : null;
+  const offered = midTools && st.hvMid ? at(st.hvMid.at) : null;
   return (
     <>
       {(offered || mids.length > 0) && (

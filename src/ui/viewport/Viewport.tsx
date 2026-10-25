@@ -7,7 +7,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
@@ -402,6 +402,8 @@ export function Viewport() {
         { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => void start("sketch.dimension") },
         "sep",
         { label: "Finish Sketch", icon: "finish", run: () => void finishSketch() },
+        // Upstream's icon (sketch_cancel) comes with the re-vendored icons (TODOS.md, shell redesign).
+        { label: "Cancel Sketch", run: () => void cancelSketch() },
         "sep",
         { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
         { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },

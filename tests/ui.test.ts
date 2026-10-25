@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { createSketchOn, defaultProfileSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { cancelSketch, createSketchOn, defaultProfileSketch, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
@@ -229,9 +229,14 @@ describe("sketch tool logic", () => {
     expect(ontoSketch(to, [], 4 / 3)).toBe(to);
   });
 
-  // Value: protects=tools.rs constraint_preselection: a complete selection applies at once in the command's shape;
-  // anything incomplete or mixed starts the tool instead; fails_when=a partial selection runs; seam=none.
+  // Value: protects=tools.rs constraint_preselection: a complete selection applies at once in the command's shape (three
+  // or more curves for Equal as one list, upstream #4985); anything incomplete or mixed starts the tool instead;
+  // fails_when=a partial selection runs, or Equal over three curves falls back to the tool; seam=none.
   it("applies a complete constraint preselection at once", () => {
+    const curve = (id: string) => ({ kind: "skcurve", id });
+    expect(preselectionCall("sketch.constraint.equal", [curve("l1"), curve("l3"), curve("c1")])).toEqual({ op: "sketch.edit", command: "sketch.constraint.equal", params: { curves: ["l1", "l3", "c1"] } });
+    expect(preselectionCall("sketch.constraint.equal", [curve("l1"), curve("l3")])).toBeNull(); // two go through the tool
+    expect(preselectionCall("sketch.constraint.equal", [curve("l1"), curve("l3"), { kind: "skpoint", id: "p1" }])).toBeNull();
     expect(preselectionCall("sketch.constraint.horizontal_vertical", [{ kind: "skcurve", id: "l1" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { line: "l1" } });
     expect(preselectionCall("sketch.constraint.midpoint", [{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: "p3" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.midpoint", params: { point: "p3", line: "l1" } });
     expect(preselectionCall("sketch.constraint.coincident", [{ kind: "skpoint", id: "p1" }])).toBeNull();
@@ -852,6 +857,100 @@ describe("app state and sketch tools", () => {
     expect(refs.map((c) => c.kind)).toMatchObject([{ kind: "length", curve: "l3" }]);
     expect(useTool.getState()).toMatchObject({ dim: null, picks: [] });
     expect(useStore.getState().status?.error).toBe(false);
+  });
+
+  // Value: protects=upstream #4872's tool part (ported at 2741cd9a8b0b): a click on a line's midpoint picks the line (one
+  // pick measures its length), a second midpoint makes the dimension measure between the two midpoints, and the text
+  // position picks horizontal or vertical as soon as it leaves their box; a midpoint after a circle stays the line;
+  // fails_when=the midpoint snap is dropped (two lines measure an angle), the first pick stops measuring its line, or the
+  // text above the box reads the distance between them; why_new=solidcraft sync to 2741cd9a8b0b; seam=an in-process
+  // runtime; no_claim=the rings the overlay draws.
+  it("dimensions between line midpoints", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], connect: false } }, "a base");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [40, 30]], connect: false } }, "a slant");
+    const sk = () => activeSketch()!;
+    const at = (p: [number, number]) => projector(sk())(p)!;
+    const move = (q: { x: number; y: number }) => toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+    startTool("sketch.dimension");
+    const m1 = at([10, 0]);
+    move(m1);
+    expect(useTool.getState().hvMid).toMatchObject({ line: "l1", at: [10, 0] });
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1", dim: { entities: ["l1"], text: "20" } });
+    const m2 = at([25, 20]);
+    move(m2);
+    await toolClick(m2.x, m2.y, false);
+    expect(useTool.getState().picks).toEqual(["mid:l1", "mid:l2"]);
+    const above = at([17, 22]);
+    move(above);
+    await useStore.getState().settled();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useTool.getState().dim).toMatchObject({ entities: ["mid:l1", "mid:l2"], text: "15" });
+    await commitDimension();
+    const placedDim = sk().constraints.filter((c) => c.kind.kind === "distance_x");
+    expect(placedDim.map((c) => (c.kind as { value: number }).value)).toEqual([15]);
+    // A circle first: the line's midpoint is not offered, the line itself is the second pick.
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 60], radius: 3, connect: false } }, "a disc");
+    const rim = at([63, 60]);
+    await toolClick(rim.x, rim.y, false);
+    expect(useTool.getState().picks).toEqual(["c1"]);
+    toolEscape();
+    endTool();
+  });
+
+  // Value: protects=upstream #4691's tool part (ported at 2741cd9a8b0b): the Point tool sends a click snapped to a line's
+  // midpoint as "mid:<line>", so the core holds the point there, and a click on empty space as coordinates;
+  // fails_when=runShape sends coordinates for the snap (the point stays behind when the line changes); why_new=solidcraft
+  // sync to 2741cd9a8b0b; seam=an in-process runtime; no_claim=the on-curve snap (sent the same way).
+  it("sends a point clicked on a midpoint as the snap", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [20, 10]] } }, "a rail");
+    startTool("sketch.point");
+    const click = async (q: { x: number; y: number }) => {
+      toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+      await toolClick(q.x, q.y, false);
+    };
+    await click(projector(activeSketch()!)([10, 10])!);
+    expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "sketch.point", params: { point: "mid:l1" } });
+    expect(activeSketch()!.constraints.some((k) => k.kind.kind === "midpoint" && k.kind.curve === "l1")).toBe(true);
+    await click(projector(activeSketch()!)([30, 40])!);
+    expect(Array.isArray(useStore.getState().snapshot!.steps.at(-1)!.params["point"])).toBe(true);
+    endTool();
+  });
+
+  // Value: protects=upstream #4909 and #3838's tool part (ported at 2741cd9a8b0b): Finish Sketch and the double Esc that
+  // takes a blank sketch away leave the camera where it is, and Cancel Sketch takes the sketch away, or, refused, leaves
+  // it open and says why; fails_when=leaving a sketch glides the view back to where it was before, or a refused cancel
+  // closes the sketch or stays silent; why_new=solidcraft sync to 2741cd9a8b0b; seam=an in-process runtime;
+  // no_claim=the camera turning to face a new sketch (the viewport does that, from the store's request).
+  it("leaves the camera where it is on leaving a sketch, and cancels one", async () => {
+    await connected();
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0.3, pitch: 0.2, distance: 80 });
+    await createSketchOn("XY");
+    // The view turned while sketching (the viewport faces a new sketch; here by hand): leaving keeps it, where the view
+    // from before the sketch used to come back.
+    const turned = { ...DEFAULT_CAMERA, yaw: 0, pitch: Math.PI / 2 - 0.01, distance: 50 };
+    camera.set(turned);
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    await finishSketch();
+    expect([useStore.getState().snapshot!.state.activeSketch, camera.goal()]).toEqual([null, turned]);
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
+    await escapeSketch();
+    expect([useStore.getState().snapshot!.sketches.length, camera.goal()]).toEqual([1, turned]);
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    await cancelSketch();
+    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.sketches.length]).toEqual([null, 1]);
+    await mutated({ op: "undo" }, "back to it");
+    await finishSketch();
+    await mutated({ op: "undo" }, "not finished after all");
+    const open = useStore.getState().snapshot!.state.activeSketch;
+    await cancelSketch();
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(open);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("finished before") });
   });
 
   // Value: protects=viewport picking (viewport.rs pick): an edge within 6 px is picked before the face around it, an

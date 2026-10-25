@@ -4,11 +4,12 @@
 // "<line>.end"; after a shape the tool stays active with its points cleared. Constraint tools take picks in click
 // order; Horizontal/Vertical takes a line or two points. The Dimension tool (dim_view.rs) begins as soon as the picks
 // determine a dimension: its value box shows what the geometry measures, the text follows the pointer until a click
-// pins it, and Enter places it. Esc and right-click clear what is pending, then end the tool.
+// pins it, and Enter places it; a click on a line's midpoint picks the line, and the midpoint once a second entity
+// follows (upstream #4872). Esc and right-click clear what is pending, then end the tool.
 
 import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
-import { autoOrientation } from "../../ops/sketchops";
+import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, isAngle } from "../../sketch/model";
 import { label } from "../commands";
@@ -93,11 +94,15 @@ export interface ToolState {
   /** Where the press that started the shape was (press-drag-release, viewport.rs:2537-2548). */
   readonly pressAt: { readonly x: number; readonly y: number } | null;
   readonly dim: LiveDimension | null;
-  /** Horizontal/Vertical with Shift: the line midpoint under the cursor, offered as a point (tools.rs midpoint_at). */
+  /** The line midpoint under the cursor, offered as a point: Horizontal/Vertical with Shift (tools.rs midpoint_at), and
+   *  the Dimension tool's midpoint snap (upstream #4872). */
   readonly hvMid: { readonly line: string; readonly at: P2 } | null;
+  /** The Dimension tool's first pick was a line's midpoint snap ("mid:<line>"): one pick measures the line, and a second
+   *  measures from its midpoint (tools.rs point_picks). */
+  readonly midSnap: string | null;
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hvMid: null };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hvMid: null, midSnap: null };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -185,7 +190,7 @@ export function endTool(): void {
  *  starts from or a pick names. */
 export function resetToolPending(): void {
   session++;
-  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hvMid: null });
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hvMid: null, midSnap: null });
 }
 
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
@@ -199,6 +204,37 @@ export function midpointAt(sk: SketchView, x: number, y: number, radius: number)
   const at: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const s = projector(sk)(at);
   return s && Math.hypot(s.x - x, s.y - y) <= radius ? { line: c.id, at } : null;
+}
+
+/**
+ * The Dimension tool's midpoint pick at (x, y) (tools.rs on_click Kind::Dimension, upstream #4872): the line whose midpoint
+ * the click snaps to, also through a point a driving midpoint constraint already holds there (an earlier dimension's), so
+ * an overlapping curve that would win the ordinary hit cannot take it. None after a circle or an arc picked first, where a
+ * line still measures the gap to it.
+ */
+export function dimensionMidpoint(sk: SketchView, x: number, y: number, first: string | undefined): { line: string; at: P2 } | null {
+  const snap = sketchPointAt(sk, x, y, { ctrl: false, alt: false, shift: false }, null);
+  if (!snap) return null;
+  let line = snap.ref?.startsWith("mid:") ? snap.ref.slice(4) : undefined;
+  if (!line && snap.pointId) {
+    const held = sk.constraints.find((c) => !c.driven && c.kind.kind === "midpoint" && c.kind.point === snap.pointId);
+    line = held ? (held.kind as { curve: string }).curve : undefined;
+  }
+  if (sk.curves.find((c) => c.id === line)?.type !== "line") return null;
+  const f = first && !first.startsWith("mid:") ? sk.curves.find((c) => c.id === first) : undefined;
+  if (f && f.type !== "line") return null;
+  const l = sk.curves.find((c) => c.id === line) as { start: string; end: string };
+  const a = pointAt(sk, l.start), b = pointAt(sk, l.end);
+  return a && b ? { line: line!, at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } : null;
+}
+
+/** The Dimension tool's picks with `target` added (tools.rs dimension_picks): one line measures its length; a second
+ *  entity turns a first midpoint snap into the midpoint it names and is itself its midpoint snap when it has one. */
+function dimensionPicks(st: ToolState, target: { id: string; mid: boolean }, snap: string | null): string[] {
+  const picks = [...st.picks];
+  if (target.mid && picks.length === 1 && st.midSnap) picks[0] = st.midSnap;
+  picks.push(picks.length === 1 ? (snap ?? target.id) : target.id);
+  return picks;
 }
 
 /** Shift pressed or released: the Horizontal/Vertical tool offers or withdraws a line's midpoint at once, as upstream
@@ -247,7 +283,8 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hvMid: kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : null };
+    const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hvMid: offered };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
       if (at) {
@@ -321,12 +358,17 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     }
     return;
   }
-  // The Dimension tool (tools.rs Kind::Dimension).
+  // The Dimension tool (tools.rs Kind::Dimension). A midpoint snap wins over the ordinary hit; a point or a line may
+  // follow a midpoint and make the dimension measure from it, a circle or an arc does not.
   const at = toSketch(sk, x, y);
+  const mid = st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+  const snap = mid ? `mid:${mid.line}` : null;
+  const target = mid ? { id: mid.line, curve: true, mid: true } : hit ? { id: hit.id, curve: hit.kind === "curve", mid: hit.kind === "point" || sk.curves.find((c) => c.id === hit.id)?.type === "line" } : null;
+  const fresh = target !== null && !st.picks.includes(target.id) && st.picks.length < 2;
   if (st.dim) {
     // Before anything is typed, another entity joins the dimension (a distance, an angle between lines).
-    if (hit && !st.dim.typed && !st.picks.includes(hit.id) && st.picks.length < 2) {
-      const picks = [...st.picks, hit.id];
+    if (target && fresh && !st.dim.typed) {
+      const picks = dimensionPicks(st, target, snap);
       useTool.setState({ picks });
       await beginDimension(picks, at);
       return;
@@ -338,10 +380,10 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     }
     return;
   }
-  if (!hit || st.picks.includes(hit.id) || st.picks.length >= 2) return;
-  const picks = [...st.picks, hit.id];
-  useTool.setState({ picks });
-  if (hit.kind === "curve" || picks.length === 2) await beginDimension(picks, at);
+  if (!target || !fresh) return;
+  const picks = dimensionPicks(st, target, snap);
+  useTool.setState({ picks, ...(st.picks.length ? {} : { midSnap: snap }) });
+  if (target.curve || picks.length === 2) await beginDimension(picks, at);
 }
 
 /** Put down the next point of the shape; the last point runs the command (tools.rs place). */
@@ -423,7 +465,9 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       break;
     }
     case "sketch.point":
-      params = { point: xy(p[0]!) };
+      // A midpoint or on-curve snap goes as itself, so the point is held there (upstream #4691); a snap to an existing
+      // point goes as its place, where `connect` joins them.
+      params = { point: p[0]!.ref?.startsWith("mid:") || p[0]!.ref?.startsWith("on:") ? p[0]!.ref : xy(p[0]!) };
       intent = `a point at ${p[0]!.pos[0].toFixed(2)}, ${p[0]!.pos[1].toFixed(2)}`;
       break;
     default:
@@ -451,6 +495,8 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.
+    case "sketch.constraint.equal": return ids.length >= 3 && ids.length <= MAX_EQUAL_CURVES && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { curves: ids as string[] } } : null;
     case "sketch.constraint.midpoint":
       if (ids.length !== 2 || (!curve(0) && !curve(1))) return null;
       // Two lines centre the second on the first (upstream #3836).
@@ -502,13 +548,23 @@ function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: bo
 }
 
 /** What a text position makes a dimension of two points or one line measure (sketchops.ts autoOrientation): the
- *  distance between them across from them, the horizontal span above or below, the vertical one beside them; null for
- *  picks whose kind does not follow the text. */
+ *  distance between them across from them, the horizontal span above or below, the vertical one beside them, and for two
+ *  line midpoints an axis as soon as the text leaves their box (midpointOrientation); null for picks whose kind does not
+ *  follow the text. */
 function orientation(sk: SketchView, entities: readonly string[], at: P2 | null): string | null {
   if (!at) return null;
   const line = entities.length === 1 ? sk.curves.find((c) => c.id === entities[0]) : undefined;
-  const [a, b] = line?.type === "line" ? [pointAt(sk, line.start), pointAt(sk, line.end)] : entities.length === 2 && !entities.some((e) => sk.curves.some((c) => c.id === e)) ? [pointAt(sk, entities[0]!), pointAt(sk, entities[1]!)] : [];
-  return a && b ? autoOrientation("auto", a, b, at) : null;
+  const [a, b] = line?.type === "line" ? [pointAt(sk, line.start), pointAt(sk, line.end)] : entities.length === 2 && !entities.some((e) => sk.curves.some((c) => c.id === e)) ? [entityPoint(sk, entities[0]!), entityPoint(sk, entities[1]!)] : [];
+  if (!a || !b) return null;
+  return entities.length === 2 && entities.every((e) => e.startsWith("mid:")) ? midpointOrientation("auto", a, b, at) : autoOrientation("auto", a, b, at);
+}
+
+/** Where a dimension's point entity is: a point, or a line's midpoint ("mid:<line>"). */
+function entityPoint(sk: SketchView, e: string): P2 | null {
+  if (!e.startsWith("mid:")) return pointAt(sk, e) ?? null;
+  const l = sk.curves.find((c) => c.id === e.slice(4));
+  const a = l?.type === "line" ? pointAt(sk, l.start) : null, b = l?.type === "line" ? pointAt(sk, l.end) : null;
+  return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
 }
 
 /** Upstream dim_view move_text (#3168): the text moved to where the dimension measures something else, so a value

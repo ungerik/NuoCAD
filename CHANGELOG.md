@@ -4,6 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: UI changes ported from 2741cd9a (2026-10-25)
+
+**solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (the pin). Of the 178 upstream commits under the
+watched UI paths since `f79cbc21`, these change UI NuoCAD has, and are ported, each with its test:
+
+- **Leaving a sketch keeps the camera (#4909):** Finish Sketch and the double Esc that takes a blank sketch away leave
+  the view where it is; entering a sketch still turns the view to face it.
+- **Cancel Sketch (#3838):** in the sketch's right-click menu. A refusal leaves the sketch open, and the status line
+  says why.
+- **Point (#4691):** a click snapped to a line's midpoint or onto a curve is sent as the snap, so the point stays there.
+- **Equal (#4985):** three or more curves selected are made equal to the first at once, in pick order.
+- **Dimension (#4872):** a click on a line's midpoint picks the line, so one pick still measures its length, and the
+  midpoint once a second entity follows. The midpoint under the pointer shows as a ring with its label. NuoCAD differs
+  from upstream in one place: a dimension between two midpoints keeps the type-first value box (the text follows the
+  pointer and the value re-derives as the text crosses an axis), where upstream switches such pairs to place-first.
+
+Waiting for the re-vendored icons (the shell redesign in `TODOS.md`): Cancel Sketch's ribbon button beside Finish
+Sketch, with upstream's `sketch_cancel` icon. `TODOS.md` ("Upstream changes found at 2741cd9a") lists the other UI
+commits worth porting, and the ones that wait for unported features. The rest concern features NuoCAD has not ported:
+the Render workspace, frames, assemblies, sheet metal, meshes, the browser tree, parameters, preferences, the 3D mouse,
+the shell and themes.
+
 ## Unreleased: pin moved to 2741cd9a (2026-10-25)
 
 **solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (2026-10-25, Cargo version 0.22.0), the new ledger

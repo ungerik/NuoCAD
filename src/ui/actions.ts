@@ -6,10 +6,7 @@ import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { useStore, type EdgePick } from "./store";
-import { camera, DEFAULT_CAMERA, type OrbitCamera } from "./viewport/camera";
 
-/** The camera before a sketch opened, restored on Finish Sketch (ui-egui dialogs.rs:3622-3624, lib.rs:1008-1022). */
-let preSketchCamera: OrbitCamera | null = null;
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
 /** The last command started that has a tool or a dialog, for Shift+R (lib.rs last_command, upstream #3045). */
@@ -166,7 +163,6 @@ function preselectedEdges(): EdgePick[] {
 /** Create Sketch on an origin plane: runs at once and turns the camera to face it (dialogs.rs:3245-3258, 3611-3625). */
 export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
   const s = useStore.getState();
-  preSketchCamera = camera.get();
   const gen = s.dialogGen;
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
@@ -177,16 +173,21 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
   if (tool) startTool(tool);
 }
 
+/** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one
+ *  still turns the view to face it. */
 export async function finishSketch(): Promise<void> {
   const s = useStore.getState();
   endTool();
-  const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
-  if (r.ok) restoreCamera();
+  await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
 }
 
-function restoreCamera(): void {
-  camera.animateTo(preSketchCamera ?? { ...DEFAULT_CAMERA, distance: camera.get().distance, target: camera.get().target });
-  preSketchCamera = null;
+/** Cancel Sketch (upstream #3838): leaves the sketch without keeping it, as one step Undo brings back. When the core
+ *  refuses (the sketch was finished before, or something outside it changed since), the sketch stays open and the
+ *  status line says why. */
+export async function cancelSketch(): Promise<void> {
+  const s = useStore.getState();
+  endTool();
+  await s.mutate({ op: "sketch.cancel", params: {} }, "cancel the sketch");
 }
 
 /** Two Esc presses within this many ms finish the open sketch (toolbar.rs ESCAPE_TWICE_S, 0.4 s). */
@@ -214,7 +215,7 @@ export function isBlankSketch(sk: SketchView): boolean {
 let escaping: Promise<void> | null = null;
 
 /** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a sketch nothing was drawn in away
- *  (one retract of its sketch.create, so no empty sketch stays behind) and puts the view back. An edit still queued lands
+ *  (one retract of its sketch.create, so no empty sketch stays behind), the view staying where it is (upstream #4909). An edit still queued lands
  *  first, so a sketch that just got its first entity is finished, not taken away; a sketch whose entities were drawn
  *  and deleted again is finished too, since its steps would fail without it. */
 export function escapeSketch(): Promise<void> {
@@ -228,8 +229,7 @@ export function escapeSketch(): Promise<void> {
       const used = s.snapshot!.steps.some((x) => x.stepId !== id && !x.retracted && x.params["sketch"] === id);
       if (used || !isBlankSketch(sk)) return await finishSketch();
       endTool();
-      const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
-      if (r.ok) restoreCamera();
+      await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
     } finally {
       escaping = null;
     }
