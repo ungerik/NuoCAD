@@ -37,7 +37,10 @@ import {
   radiusOf,
   rectangleTwoPoint,
   resolvePoint,
+  CONNECT_TOL,
+  firstDimensionPivot,
   scaledForFirstDimension,
+  sizesLoneCircle,
   type ConstraintKind,
   type Created,
   type DimensionKind,
@@ -63,6 +66,9 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
+  /** The point it was scaled about, when not the sketch origin (upstream #11043: a drawing not tied to the origin scales
+   *  about its own middle). */
+  readonly scaledAbout?: Vec2;
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
 }
@@ -85,7 +91,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.collinear": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
@@ -151,6 +157,9 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
+  /** The point it scaled the sketch about; absent means the sketch origin, as every decision recorded before upstream
+   *  #11043 was ported, so those replay as they were decided. */
+  readonly scaledAbout?: Vec2;
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
@@ -189,6 +198,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdFirst ? { holdFirst: edit.holdFirst } : {}),
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
+    ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
   };
 }
 
@@ -204,7 +214,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
-  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled) : null;
+  const about = scaledAboutOf(d);
+  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, about) : null;
   if (big) {
     m.points = big.points;
     m.curves = big.curves;
@@ -239,7 +250,19 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
+    ...(big && d.scaledAbout ? { scaledAbout: about } : {}),
   };
+}
+
+/** A recorded decision's scale pivot: the sketch origin when it records none; a log written by hand with one that is not
+ *  two finite numbers fails the step instead. */
+function scaledAboutOf(d: SketchDecision): Vec2 {
+  const a: unknown = d.scaledAbout;
+  if (a === undefined) return [0, 0];
+  if (!Array.isArray(a) || a.length !== 2 || !a.every((x) => typeof x === "number" && Number.isFinite(x))) {
+    throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not two finite numbers`);
+  }
+  return [a[0], a[1]];
 }
 
 /** A recorded decision of the shape replay and the amend paths read (a log written by hand may carry anything): points,
@@ -271,8 +294,8 @@ function countersOf(d: SketchDecision): [string, number][] {
 
 /** A recorded decision placed driven: the dimension a typed value or if_redundant made a reference, scaling nothing. */
 export function drivenDecision(d: SketchDecision): SketchDecision {
-  const { scaled, ...rest } = d;
-  void scaled;
+  const { scaled, scaledAbout, ...rest } = d;
+  void scaled, void scaledAbout;
   return { ...rest, strict: false, constraints: d.constraints.map((c) => (c.id === d.primary ? { ...c, driven: true } : c)) };
 }
 
@@ -392,7 +415,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         const a = args[i]!, b = args[j]!;
         const pa: PointArg = ids[i] ? { pos: a.pos, ref: ids[i]! } : { pos: a.pos };
         const pb: PointArg = ids[j] ? { pos: b.pos, ref: ids[j]! } : { pos: b.pos };
-        if (dist(pa.pos, pb.pos) < 1e-9) throw new RangeError("zero-length line");
+        // Ends closer than the connect distance would both be connected to one point (upstream #11595).
+        if (dist(pa.pos, pb.pos) < CONNECT_TOL) throw new RangeError("zero-length line");
         const l = addLineAt(m, pa, pb);
         ids[i] = l.start, ids[j] = l.end;
         if (infer) {
@@ -886,14 +910,19 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
-  // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
-  if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {
+  let scaledAbout: Vec2 | undefined;
+  // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365), about the origin when the
+  // drawing is tied to it or scale_about_origin asks, else about its own middle (#11043); a lone circle's radius or
+  // diameter scales nothing (#11438).
+  if (p["scale_sketch"] === true && !angle && k.value > 1e-12 && !sizesLoneCircle(m, k)) {
     const factor = value / k.value;
-    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor) : null;
+    const about = firstDimensionPivot(m, p["scale_about_origin"] === true);
+    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor, about) : null;
     if (big) {
       m.points = big.points;
       m.curves = big.curves;
       scaled = factor;
+      if (about[0] !== 0 || about[1] !== 0) scaledAbout = about;
     }
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
@@ -903,6 +932,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     constraint: c.id,
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
+    ...(scaledAbout ? { scaledAbout } : {}),
   };
 }
 

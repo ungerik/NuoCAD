@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "pin": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-  "pinDate": "2026-10-25",
-  "pinVersion": "0.22.0",
+  "pin": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+  "pinDate": "2026-11-14",
+  "pinVersion": "0.42.0",
   "upstream": "https://github.com/bherbruck/solidcraft",
   "scope": {
     "note": "Membership for D4 row generation, D10 id checks and D12 token counts. An id is in scope when it is listed in `ids` or starts with one of `prefixes`, and is not in `exclude`. `excludePrefixes` documents what is out of scope by design (plan §4); `featureKinds` names the FeatureKind variants whose semantics the guide covers (§6.9).",
@@ -235,7 +235,17 @@
     {
       "id": "body.rename",
       "kind": "command",
-      "source": "crates/engine/src/cmd/browser.rs:21",
+      "source": "crates/engine/src/cmd/browser.rs:55",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.axis",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct_auto.rs:26",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -245,7 +255,7 @@
     {
       "id": "construct.axis.edge",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:38",
+      "source": "crates/engine/src/cmd/construct.rs:73",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -255,7 +265,7 @@
     {
       "id": "construct.axis.normal_to_face",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:26",
+      "source": "crates/engine/src/cmd/construct.rs:55",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -265,7 +275,7 @@
     {
       "id": "construct.axis.through_cylinder",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:22",
+      "source": "crates/engine/src/cmd/construct.rs:49",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -275,7 +285,7 @@
     {
       "id": "construct.axis.two_planes",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:30",
+      "source": "crates/engine/src/cmd/construct.rs:61",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -285,7 +295,17 @@
     {
       "id": "construct.axis.two_points",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:34",
+      "source": "crates/engine/src/cmd/construct.rs:67",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct_auto.rs:20",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -295,7 +315,7 @@
     {
       "id": "construct.plane.along_path",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:82",
+      "source": "crates/engine/src/cmd/construct.rs:145",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -305,7 +325,17 @@
     {
       "id": "construct.plane.at_angle",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:108",
+      "source": "crates/engine/src/cmd/features.rs:183",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.plane.axis_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct.rs:127",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -315,7 +345,7 @@
     {
       "id": "construct.plane.midplane",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:66",
+      "source": "crates/engine/src/cmd/construct.rs:115",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -325,7 +355,7 @@
     {
       "id": "construct.plane.offset",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:104",
+      "source": "crates/engine/src/cmd/features.rs:177",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -335,7 +365,7 @@
     {
       "id": "construct.plane.perpendicular",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:86",
+      "source": "crates/engine/src/cmd/construct.rs:151",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -345,7 +375,7 @@
     {
       "id": "construct.plane.tangent",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:78",
+      "source": "crates/engine/src/cmd/construct.rs:139",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -355,7 +385,7 @@
     {
       "id": "construct.plane.three_points",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:74",
+      "source": "crates/engine/src/cmd/construct.rs:133",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -365,7 +395,17 @@
     {
       "id": "construct.plane.two_edges",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:70",
+      "source": "crates/engine/src/cmd/construct.rs:121",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "construct.point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/construct_auto.rs:32",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -375,7 +415,7 @@
     {
       "id": "construct.point.along_path",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:62",
+      "source": "crates/engine/src/cmd/construct.rs:109",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -385,7 +425,7 @@
     {
       "id": "construct.point.center",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:54",
+      "source": "crates/engine/src/cmd/construct.rs:97",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -395,7 +435,7 @@
     {
       "id": "construct.point.edge_plane",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:58",
+      "source": "crates/engine/src/cmd/construct.rs:103",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -405,7 +445,7 @@
     {
       "id": "construct.point.three_planes",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:50",
+      "source": "crates/engine/src/cmd/construct.rs:91",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -415,7 +455,7 @@
     {
       "id": "construct.point.two_edges",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:46",
+      "source": "crates/engine/src/cmd/construct.rs:85",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -425,7 +465,7 @@
     {
       "id": "construct.point.vertex",
       "kind": "command",
-      "source": "crates/engine/src/cmd/construct.rs:42",
+      "source": "crates/engine/src/cmd/construct.rs:79",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -435,7 +475,7 @@
     {
       "id": "doc.open",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:19",
+      "source": "crates/engine/src/cmd/file.rs:53",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -445,7 +485,7 @@
     {
       "id": "document.inspect",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:17",
+      "source": "crates/engine/src/cmd/inspect.rs:57",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -455,7 +495,7 @@
     {
       "id": "edit.checkpoint",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:15",
+      "source": "crates/engine/src/cmd/edit.rs:71",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -465,7 +505,7 @@
     {
       "id": "edit.redo",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:14",
+      "source": "crates/engine/src/cmd/edit.rs:56",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -475,7 +515,7 @@
     {
       "id": "edit.restore_checkpoint",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:19",
+      "source": "crates/engine/src/cmd/edit.rs:77",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -485,7 +525,7 @@
     {
       "id": "edit.undo",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:13",
+      "source": "crates/engine/src/cmd/edit.rs:49",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -495,7 +535,7 @@
     {
       "id": "engine.commands",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:46",
+      "source": "crates/engine/src/cmd/inspect.rs:158",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -505,7 +545,7 @@
     {
       "id": "engine.describe",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:47",
+      "source": "crates/engine/src/cmd/inspect.rs:163",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -515,7 +555,7 @@
     {
       "id": "expr.evaluate",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:52",
+      "source": "crates/engine/src/cmd/parameters.rs:116",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -525,7 +565,7 @@
     {
       "id": "face.delete",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:84",
+      "source": "crates/engine/src/cmd/features.rs:157",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -535,7 +575,7 @@
     {
       "id": "file.export",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:48",
+      "source": "crates/engine/src/cmd/file.rs:114",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -545,7 +585,7 @@
     {
       "id": "file.insert_mesh",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:28",
+      "source": "crates/engine/src/cmd/file.rs:66",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -555,7 +595,7 @@
     {
       "id": "file.insert_step",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:24",
+      "source": "crates/engine/src/cmd/file.rs:60",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -565,7 +605,7 @@
     {
       "id": "file.new",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:18",
+      "source": "crates/engine/src/cmd/file.rs:46",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -575,7 +615,7 @@
     {
       "id": "file.save",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:32",
+      "source": "crates/engine/src/cmd/file.rs:72",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -585,7 +625,7 @@
     {
       "id": "file.save_mesh",
       "kind": "command",
-      "source": "crates/engine/src/cmd/file.rs:52",
+      "source": "crates/engine/src/cmd/file.rs:153",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -595,7 +635,7 @@
     {
       "id": "inspect.center_of_mass",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_inspect.rs:27",
+      "source": "crates/engine/src/cmd/sketch_inspect.rs:63",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -605,7 +645,7 @@
     {
       "id": "inspect.clearance",
       "kind": "command",
-      "source": "crates/engine/src/cmd/clearance.rs:21",
+      "source": "crates/engine/src/cmd/clearance.rs:28",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -615,7 +655,7 @@
     {
       "id": "inspect.compare",
       "kind": "command",
-      "source": "crates/engine/src/cmd/compare.rs:15",
+      "source": "crates/engine/src/cmd/compare.rs:24",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -625,7 +665,7 @@
     {
       "id": "inspect.interference",
       "kind": "command",
-      "source": "crates/engine/src/cmd/joints.rs:96",
+      "source": "crates/engine/src/cmd/joints.rs:213",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -635,17 +675,17 @@
     {
       "id": "inspect.measure",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:11",
+      "source": "crates/engine/src/cmd/inspect.rs:49",
       "target": "src/ops/cadops.ts#inspect.measure",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces); 2741cd9a8b0b: re-read; items now take a face or edge by body and point alone (#4099, the catalogue's +edge), obtuse corner angles (#4625), bodies measured once while unchanged (#6412) and the density rule of physical materials (#4783); decision: preserve, NuoCAD measures whole bodies (items stay in rejectedModes)"
+      "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces); 2741cd9a8b0b: re-read; items now take a face or edge by body and point alone (#4099, the catalogue's +edge), obtuse corner angles (#4625), bodies measured once while unchanged (#6412) and the density rule of physical materials (#4783); decision: preserve, NuoCAD measures whole bodies (items stay in rejectedModes); 22aa00d00726: names_only? (#10402) lists world bodies unmeasured; volume and mass only for closed bodies (open_bodies_skipped); face perimeters (#12048), exact face and edge distances (#15809, #16300, #11833), sphere and torus radii (#7159), datums (#10157), index picks without a point (#14011) all concern items, which NuoCAD does not measure; decision: preserve, names_only is refused as an unknown key (overlay rejectedModes), NuoCAD bodies are always closed solids"
     },
     {
       "id": "inspect.section",
       "kind": "command",
-      "source": "crates/engine/src/cmd/section.rs:12",
+      "source": "crates/engine/src/cmd/section.rs:15",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -655,7 +695,7 @@
     {
       "id": "model.edges",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:19",
+      "source": "crates/engine/src/cmd/inspect.rs:79",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -665,7 +705,7 @@
     {
       "id": "model.faces",
       "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:20",
+      "source": "crates/engine/src/cmd/inspect.rs:85",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -675,7 +715,7 @@
     {
       "id": "parameters.add",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:25",
+      "source": "crates/engine/src/cmd/parameters.rs:63",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -685,7 +725,7 @@
     {
       "id": "parameters.change",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:13",
+      "source": "crates/engine/src/cmd/parameters.rs:38",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -695,7 +735,7 @@
     {
       "id": "parameters.comment",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:36",
+      "source": "crates/engine/src/cmd/parameters.rs:88",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -705,7 +745,7 @@
     {
       "id": "parameters.complete",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:57",
+      "source": "crates/engine/src/cmd/parameters.rs:123",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -715,7 +755,7 @@
     {
       "id": "parameters.delete",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:29",
+      "source": "crates/engine/src/cmd/parameters.rs:73",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -725,7 +765,7 @@
     {
       "id": "parameters.export",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:45",
+      "source": "crates/engine/src/cmd/parameters.rs:105",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -735,7 +775,7 @@
     {
       "id": "parameters.favorite",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:32",
+      "source": "crates/engine/src/cmd/parameters.rs:78",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -745,7 +785,7 @@
     {
       "id": "parameters.graph",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:41",
+      "source": "crates/engine/src/cmd/parameters.rs:99",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -755,7 +795,7 @@
     {
       "id": "parameters.import",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:49",
+      "source": "crates/engine/src/cmd/parameters.rs:111",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -765,7 +805,7 @@
     {
       "id": "parameters.list",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:21",
+      "source": "crates/engine/src/cmd/parameters.rs:53",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -775,7 +815,7 @@
     {
       "id": "parameters.move",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:33",
+      "source": "crates/engine/src/cmd/parameters.rs:83",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -785,7 +825,7 @@
     {
       "id": "parameters.rename",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:26",
+      "source": "crates/engine/src/cmd/parameters.rs:68",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -795,7 +835,7 @@
     {
       "id": "parameters.users",
       "kind": "command",
-      "source": "crates/engine/src/cmd/parameters.rs:37",
+      "source": "crates/engine/src/cmd/parameters.rs:93",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -805,17 +845,17 @@
     {
       "id": "sketch.arc.center_point",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:91",
+      "source": "crates/engine/src/cmd/sketch.rs:189",
       "target": "src/ops/sketchops.ts#sketch.arc.center_point",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "center, start, end (counter-clockwise) | sweep (signed degrees, a clockwise arc stored reversed with <id>.start at its start); id param not ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked every drawn curve construction; decision: preserve, no change"
+      "notes": "center, start, end (counter-clockwise) | sweep (signed degrees, a clockwise arc stored reversed with <id>.start at its start); id param not ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked every drawn curve construction; decision: preserve, no change; 22aa00d00726: clockwise?: bool draws from start to end clockwise; decision: preserve, refused as an unknown key (overlay rejectedModes); a clockwise arc is still drawn with a negative sweep"
     },
     {
       "id": "sketch.arc.tangent",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:34",
+      "source": "crates/engine/src/cmd/sketch_create.rs:69",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -825,17 +865,17 @@
     {
       "id": "sketch.arc.three_point",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:90",
+      "source": "crates/engine/src/cmd/sketch.rs:188",
       "target": "src/ops/sketchops.ts#sketch.arc.three_point",
       "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported; e94900933daf (#2166): through takes a point reference too (an id, <curve>.end, mid:/on: snaps), and a referenced through point stays on the arc (a point-on-curve constraint the step creates); decision: adapt, ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change. Matched in review: an arc whose radius leaves the modelling range (1 km, upstream radius_in_range at NuoCAD's bound) is refused; the model took up to 1e8 mm"
+      "notes": "start, end (points or refs), through; counter-clockwise from start to end through `through`, else stored reversed; id param not ported; e94900933daf (#2166): through takes a point reference too (an id, <curve>.end, mid:/on: snaps), and a referenced through point stays on the arc (a point-on-curve constraint the step creates); decision: adapt, ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change. Matched in review: an arc whose radius leaves the modelling range (1 km, upstream radius_in_range at NuoCAD's bound) is refused; the model took up to 1e8 mm; 22aa00d00726: params unchanged; no commit in the window names three-point arcs; no change"
     },
     {
       "id": "sketch.auto_constrain",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_constraints.rs:24",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:47",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -845,7 +885,7 @@
     {
       "id": "sketch.break",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:74",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:119",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -855,595 +895,15 @@
     {
       "id": "sketch.cancel",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:35",
+      "source": "crates/engine/src/cmd/sketch.rs:114",
       "target": "src/ops/cadops.ts#sketch.cancel",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "2741cd9a8b0b (#3838): leaves the open sketch without keeping it, as one entry Undo brings back: a retract of its sketch.create (as Delete in the timeline), so a new sketch is removed and its own steps go with it (status retracted, no warning; an extrude of it still fails); refused (Disabled, naming edit.undo) when it was finished before (a finish undone or retracted reopened it) or an entry since its creation concerns anything outside it, as upstream refuses once the undo history no longer leads back to where the sketch was opened; NuoCAD opens a sketch only by creating it (sketch.edit not ported); reply: the OpResult of that entry (upstream answers {sketch, removed}); UI: right-click menu (the ribbon button waits for the re-vendored icons)"
+      "notes": "2741cd9a8b0b (#3838): leaves the open sketch without keeping it, as one entry Undo brings back: a retract of its sketch.create (as Delete in the timeline), so a new sketch is removed and its own steps go with it (status retracted, no warning; an extrude of it still fails); refused (Disabled, naming edit.undo) when it was finished before (a finish undone or retracted reopened it) or an entry since its creation concerns anything outside it, as upstream refuses once the undo history no longer leads back to where the sketch was opened; NuoCAD opens a sketch only by creating it (sketch.edit not ported); reply: the OpResult of that entry (upstream answers {sketch, removed}); UI: right-click menu (the ribbon button waits for the re-vendored icons); 22aa00d00726: restore_marker?: bool (default true; false hands the timeline marker to another editor, for sketch.edit); decision: preserve, sketch.edit and the timeline marker are not ported, refused as an unknown key"
     },
     {
       "id": "sketch.chamfer.distance_angle",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:32",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.chamfer.equal_distance",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:27",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.chamfer.two_distance",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:37",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.circle.center",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:70",
-      "target": "src/ops/sketchops.ts#sketch.circle.center",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "center (point or ref), radius | diameter, construction, connect; id param not ported; f79cbc216cf9 (#3099): through: a point reference (an id, <curve>.end, mid:/on: snaps) stays on the circle through a point-on-curve constraint the step creates, so the radius follows that point; coordinates attach nothing; decision: adapt, ported (the Center Diameter Circle tool sends its snapped second click, as upstream's); 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change"
-    },
-    {
-      "id": "sketch.circle.three_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:85",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.circle.two_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:80",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.constraint.coincident",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:130",
-      "target": "src/ops/sketchops.ts#sketch.constraint.coincident",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two points, a point and a curve (point on curve), or two lines (closest endpoints); sketch axes x/y as curves not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5038): two circles or arcs lay the second on the first, Concentric and Equal in one step (the first stays, apply_in_order), only the missing half added, a pair already on each other refused (the catalogue's +first is prose); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.collinear",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:170",
-      "target": "src/ops/sketchops.ts#sketch.constraint.collinear",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two lines (both ends of b on a's line); sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.concentric",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:165",
-      "target": "src/ops/sketchops.ts#sketch.constraint.concentric",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two circles/arcs (their centres coincident); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.curvature",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_constraints.rs:14",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.constraint.equal",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:140",
-      "target": "src/ops/sketchops.ts#sketch.constraint.equal",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two lines (equal_length) or two circles/arcs (equal radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#4985): curves: [2 to 200 lines or circles/arcs], each made equal to the first in one step, a pair already equal skipped; NuoCAD refuses a/b given with curves (upstream ignores them); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.fix",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:155",
-      "target": "src/ops/sketchops.ts#sketch.constraint.fix",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "entity | entities, fixed (default toggles; the step records the value it took, so a replay after an earlier change cannot flip it); a curve is fixed through its points (upstream flags the curve, which also holds a circle's radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy)"
-    },
-    {
-      "id": "sketch.constraint.horizontal_vertical",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:125",
-      "target": "src/ops/sketchops.ts#sketch.constraint.horizontal_vertical",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "line | points [a, b], mode; first pick held (apply_in_order) for points; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); e94900933daf (#2087): points take {midpoint: <line>}, reusing the point a driving midpoint constraint holds on that line or placing one with a midpoint constraint in the same step; decision: adapt, ported (the UI's Shift-picked midpoints: see CHANGELOG); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5159): a line's midpoint selected without a tool joins a Horizontal/Vertical preselection (UI only; TODOS.md); the command's {midpoint} points are unchanged; decision: preserve, no change"
-    },
-    {
-      "id": "sketch.constraint.midpoint",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:160",
-      "target": "src/ops/sketchops.ts#sketch.constraint.midpoint",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "point, line; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 (#3836): a, b in pick order: a point and a line either way round, or two lines whose midpoints meet (one point at the middle of both, reusing a midpoint either line holds; the same pair again is refused); the first pick stays, the second moves; NuoCAD refuses point/line given with a/b (upstream ignores point/line then); decision: adapt, ported; f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5011): a point picked before its line goes to the line's middle and the line stays (upstream swaps the picks, so apply_in_order holds the line first); the line moves only when the point cannot; decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.parallel",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:145",
-      "target": "src/ops/sketchops.ts#sketch.constraint.parallel",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.perpendicular",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:150",
-      "target": "src/ops/sketchops.ts#sketch.constraint.perpendicular",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.constraint.polygon",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_constraints.rs:19",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.constraint.symmetry",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:175",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.constraint.tangent",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:135",
-      "target": "src/ops/sketchops.ts#sketch.constraint.tangent",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "two curves, at least one round; curves meeting at an end use endpoint tangency (planegcs angle_via_point at 0 or 180 degrees), others tangent_lc/la/cc/ca/aa; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported"
-    },
-    {
-      "id": "sketch.construction",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:180",
-      "target": "src/ops/sketchops.ts#sketch.construction",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "curves, value (default toggles; the step records the value it took); centerline and infinite line types not ported"
-    },
-    {
-      "id": "sketch.create",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:29",
-      "target": "src/ops/cadops.ts#sketch.create",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20; e94900933daf (#3248): a custom plane's origin is documented optional and three numbers; decision: preserve, NuoCAD already refuses a non-numeric origin (and null, which upstream reads as the world origin); 2741cd9a8b0b (#6000): frame?: world (default) | component reads an explicit plane in the component's coordinates, and the reply names the frame; components are not ported, so NuoCAD keeps world coordinates and refuses frame (overlay rejectedModes); decision: preserve. sketch.cancel (#3838) leaves a sketch this command created; its own row"
-    },
-    {
-      "id": "sketch.delete",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:186",
-      "target": "src/ops/sketchops.ts#sketch.delete",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "entities: curves (their own points go when unused), points (the curves on them go), constraints; links, wires, offsets not ported"
-    },
-    {
-      "id": "sketch.dimension",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:122",
-      "target": "src/ops/sketchops.ts#sketch.dimension",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds reading (direct|supplement), which picks the angle read (upstream picks by the text's sector); the step records the dimension it placed, so an amend of value alone keeps its kind, reading and scale factor and changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported; e94900933daf (#2724): two lines that share an end measure the angle between them from that end, the supplement the other reading (with or without text_at, since sector placement is not ported); decision: adapt, ported; f79cbc216cf9 (#2916): value may be `name = expression`, which defines the user parameter `name` and dimensions with it (reply `defined`); decision: preserve, parameters and expressions are not ported, so a string value stays refused; 2741cd9a8b0b (#4872): an entity may be \"mid:<line>\" (the point a midpoint constraint holds there, reused, else placed with one), and two midpoints measure horizontally once the text is above or below their box, vertically beside it (midpoint_orientation); decision: adapt, ported. (#3786): the first dimension scales the sketch only when its curves are one drawing (joined by curves and driving constraints, the origin a point too); decision: adapt, ported. Matched in review: upstream's in_range and radius_in_range guards on the scaled sketch (at NuoCAD's bound: points and radii within 1e6 mm), so a scale out of range applies unscaled. (#2371): `#name = value` defines a parameter like `name = value`; decision: preserve, parameters are not ported and a string value stays refused"
-    },
-    {
-      "id": "sketch.edit",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:33",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.ellipse",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:63",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.export_dxf",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_import.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.extend",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:69",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.fillet",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:22",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.finish",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:34",
-      "target": "src/ops/cadops.ts#sketch.finish",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "pilot: closes the sketch and solves it through SketchSolver; e9b1a077: unchanged; every sketch edit now solves (the finish solves again and closes); 2741cd9a8b0b: re-read; finishing clears upstream's Cancel Sketch entry point (#3838), which NuoCAD reads from the log instead; no change"
-    },
-    {
-      "id": "sketch.include_3d",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_project.rs:27",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.inspect",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/inspect.rs:18",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.intersect",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_project.rs:24",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.line",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:40",
-      "target": "src/ops/sketchops.ts#sketch.line",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "points [x,y] | point ref | mid:<line> | on:<curve>:x,y, closed, construction, infer (H/V when exactly axis-aligned, tangent/perpendicular to the curve it starts from), connect; ids and expression-placed points ({at, ref}, \"W / 2\") not ported"
-    },
-    {
-      "id": "sketch.line.midpoint",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:29",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.mirror",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:89",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.move",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:84",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.offset",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.pattern.circular",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:94",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.pattern.rectangular",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:99",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:121",
-      "target": "src/ops/sketchops.ts#sketch.point",
-      "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "point [x,y], connect; expression-placed points and id not ported; 2741cd9a8b0b (#4691): point may be a snap, \"mid:<line>\" or \"on:<curve>:x,y\", which makes the point held by its constraint and ties it to nothing else; upstream's model snaps (\"vertex:x,y,z\", {vertex}, {on_edge}) wait for sketch.project and are refused; decision: adapt, ported"
-    },
-    {
-      "id": "sketch.polygon.circumscribed",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:101",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.polygon.edge",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:106",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.polygon.inscribed",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:96",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.project",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_project.rs:23",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.rectangle.center",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:65",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.rectangle.rounded",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:60",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.rectangle.three_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:55",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.rectangle.two_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:49",
-      "target": "src/ops/sketchops.ts#sketch.rectangle.two_point",
-      "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
-      "workflowTag": "unresolved",
-      "notes": "four points, four lines, horizontal/vertical constraints, construction, connect (a corner landing on an existing point, the origin included, is tied to it; an implied axis constraint is dropped, upstream drop_implied_axes); corners kept in the order given (upstream normalises to bottom-left first, so side and corner names are not returned); e9b1a077: unchanged"
-    },
-    {
-      "id": "sketch.redefine",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/browser.rs:22",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.slot.center_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:48",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.slot.center_to_center",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:111",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.slot.overall",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:116",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.solve",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch.rs:206",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.spline.control_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.spline.fit_point",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:67",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.text",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:103",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.toggle_driven",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_constraints.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.trim",
-      "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_modify.rs:56",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
-      "workflowTag": "unresolved",
-      "notes": ""
-    },
-    {
-      "id": "sketch.trim.path",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:62",
       "target": null,
@@ -1453,9 +913,589 @@
       "notes": ""
     },
     {
+      "id": "sketch.chamfer.equal_distance",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:55",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.chamfer.two_distance",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:69",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.circle.center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:162",
+      "target": "src/ops/sketchops.ts#sketch.circle.center",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "center (point or ref), radius | diameter, construction, connect; id param not ported; f79cbc216cf9 (#3099): through: a point reference (an id, <curve>.end, mid:/on: snaps) stays on the circle through a point-on-curve constraint the step creates, so the radius follows that point; coordinates attach nothing; decision: adapt, ported (the Center Diameter Circle tool sends its snapped second click, as upstream's); 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked it; decision: preserve, no change; 22aa00d00726 (#10251, #8191): center coordinates and radius/diameter take parameter expressions, with `through` a point fixing the radius; text naming no parameter is a number in the design unit; decision: preserve, expressions and parameters are not ported (strings stay refused)"
+    },
+    {
+      "id": "sketch.circle.three_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:181",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.circle.two_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:174",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.coincident",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:249",
+      "target": "src/ops/sketchops.ts#sketch.constraint.coincident",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two points, a point and a curve (point on curve), or two lines (closest endpoints); sketch axes x/y as curves not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5038): two circles or arcs lay the second on the first, Concentric and Equal in one step (the first stays, apply_in_order), only the missing half added, a pair already on each other refused (the catalogue's +first is prose); decision: adapt, ported; 22aa00d00726 (#10311): a or b may be {midpoint: line}, a point tied there; any may be a model edge or vertex, projected first; decision: preserve, NuoCAD's points already take \"mid:<line>\" through sketch.point, and projection is not ported (both refused by the schema)"
+    },
+    {
+      "id": "sketch.constraint.collinear",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:305",
+      "target": "src/ops/sketchops.ts#sketch.constraint.collinear",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two lines (both ends of b on a's line); sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 22aa00d00726: any entity may be a model edge or vertex, projected into the sketch first; decision: preserve, sketch.project is not ported (refused by the schema)"
+    },
+    {
+      "id": "sketch.constraint.concentric",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:298",
+      "target": "src/ops/sketchops.ts#sketch.constraint.concentric",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two circles/arcs (their centres coincident); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 22aa00d00726 (#10487): a circle or arc and a sketch point (the point goes to the centre); a model edge or vertex is projected first; decision: preserve, NuoCAD takes two circles or arcs and refuses a point (\"no sketch curve\"); a candidate for a later port"
+    },
+    {
+      "id": "sketch.constraint.curvature",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:33",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.equal",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:263",
+      "target": "src/ops/sketchops.ts#sketch.constraint.equal",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two lines (equal_length) or two circles/arcs (equal radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#4985): curves: [2 to 200 lines or circles/arcs], each made equal to the first in one step, a pair already equal skipped; NuoCAD refuses a/b given with curves (upstream ignores them); decision: adapt, ported; 22aa00d00726: any curve may be a model edge, projected first; decision: preserve, sketch.project is not ported"
+    },
+    {
+      "id": "sketch.constraint.fix",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:284",
+      "target": "src/ops/sketchops.ts#sketch.constraint.fix",
+      "status": "ported",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "entity | entities, fixed (default toggles; the step records the value it took, so a replay after an earlier change cannot flip it); a curve is fixed through its points (upstream flags the curve, which also holds a circle's radius); refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); 22aa00d00726: params unchanged; #16500 (the move of a fixed point names it) is a drag message; no change"
+    },
+    {
+      "id": "sketch.constraint.horizontal_vertical",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:242",
+      "target": "src/ops/sketchops.ts#sketch.constraint.horizontal_vertical",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "line | points [a, b], mode; first pick held (apply_in_order) for points; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); e94900933daf (#2087): points take {midpoint: <line>}, reusing the point a driving midpoint constraint holds on that line or placing one with a midpoint constraint in the same step; decision: adapt, ported (the UI's Shift-picked midpoints: see CHANGELOG); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5159): a line's midpoint selected without a tool joins a Horizontal/Vertical preselection (UI only; TODOS.md); the command's {midpoint} points are unchanged; decision: preserve, no change; 22aa00d00726: params unchanged; #14298 (a horizontal or vertical distance edited from 0 solves) checked: NuoCAD's solver already moves the point (0 → 0.5 lands); no change"
+    },
+    {
+      "id": "sketch.constraint.midpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:291",
+      "target": "src/ops/sketchops.ts#sketch.constraint.midpoint",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "point, line; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 (#3836): a, b in pick order: a point and a line either way round, or two lines whose midpoints meet (one point at the middle of both, reusing a midpoint either line holds; the same pair again is refused); the first pick stays, the second moves; NuoCAD refuses point/line given with a/b (upstream ignores point/line then); decision: adapt, ported; f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 2741cd9a8b0b (#5011): a point picked before its line goes to the line's middle and the line stays (upstream swaps the picks, so apply_in_order holds the line first); the line moves only when the point cannot; decision: adapt, ported; 22aa00d00726: any entity may be a model edge or vertex, projected first; decision: preserve, sketch.project is not ported"
+    },
+    {
+      "id": "sketch.constraint.parallel",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:270",
+      "target": "src/ops/sketchops.ts#sketch.constraint.parallel",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 22aa00d00726: any line may be a model edge, projected first; decision: preserve, sketch.project is not ported"
+    },
+    {
+      "id": "sketch.constraint.perpendicular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:277",
+      "target": "src/ops/sketchops.ts#sketch.constraint.perpendicular",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two lines; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 22aa00d00726: any line may be a model edge, projected first; decision: preserve, sketch.project is not ported"
+    },
+    {
+      "id": "sketch.constraint.polygon",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:40",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.symmetry",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:312",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.constraint.tangent",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:256",
+      "target": "src/ops/sketchops.ts#sketch.constraint.tangent",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "two curves, at least one round; curves meeting at an end use endpoint tangency (planegcs angle_via_point at 0 or 180 degrees), others tangent_lc/la/cc/ca/aa; sketch axes not ported; refused when it over-constrains the sketch, kept and reported redundant when the sketch already holds it (upstream redundancy); f79cbc216cf9 review: apply_in_order ported in full (the entity that moves keeps its size first: keep_size on a line's length, a circle's radius held; a shared point may slide); decision: adapt, ported; 22aa00d00726 (#13356): the end point of a line or arc and a curve: the end lies on it and its curve is tangent there, in one step, redundant when it already holds; a model edge or vertex is projected first; decision: preserve, NuoCAD takes two curves and refuses a point; a candidate for a later port"
+    },
+    {
+      "id": "sketch.construction",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:319",
+      "target": "src/ops/sketchops.ts#sketch.construction",
+      "status": "ported",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "curves, value (default toggles; the step records the value it took); centerline and infinite line types not ported; 22aa00d00726: params unchanged; #12084 (one rule for what counts as construction) is a refactor; no change"
+    },
+    {
+      "id": "sketch.create",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:100",
+      "target": "src/ops/cadops.ts#sketch.create",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20; e94900933daf (#3248): a custom plane's origin is documented optional and three numbers; decision: preserve, NuoCAD already refuses a non-numeric origin (and null, which upstream reads as the world origin); 2741cd9a8b0b (#6000): frame?: world (default) | component reads an explicit plane in the component's coordinates, and the reply names the frame; components are not ported, so NuoCAD keeps world coordinates and refuses frame (overlay rejectedModes); decision: preserve. sketch.cancel (#3838) leaves a sketch this command created; its own row; 22aa00d00726: the doc now says which way the origin planes' sketch axes run (XZ: +X, -Z), as NuoCAD's frames already do (src/ops/replay.ts); activate_part? concerns components; decision: preserve, refused as an unknown key; PlaneRef gained Datum, ThroughPoint, AxisPoint, a turned Tangent and Construction by feature id, none of which NuoCAD takes"
+    },
+    {
+      "id": "sketch.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:327",
+      "target": "src/ops/sketchops.ts#sketch.delete",
+      "status": "ported",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "entities: curves (their own points go when unused), points (the curves on them go), constraints; links, wires, offsets not ported; 22aa00d00726: params unchanged; no change"
+    },
+    {
+      "id": "sketch.dimension",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:232",
+      "target": "src/ops/sketchops.ts#sketch.dimension",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "entities (1-2), type auto|distance|horizontal|vertical|length|radius|diameter|angle, value (number: mm or degrees; expressions and parameters not ported, so a dimension's value lives in its step and is changed by amend), text_at (auto orientation, text position), driven, scale_sketch (first length dimension scales the sketch), if_redundant: driven (a dimension determined with another value is refused); NuoCAD adds reading (direct|supplement), which picks the angle read (upstream picks by the text's sector); the step records the dimension it placed, so an amend of value alone keeps its kind, reading and scale factor and changes only the value, as upstream's parameter edit; refused when the sketch already determines it; line-to-circle gap, slot overall length, arc length, sweep and sector angles not ported; e94900933daf (#2724): two lines that share an end measure the angle between them from that end, the supplement the other reading (with or without text_at, since sector placement is not ported); decision: adapt, ported; f79cbc216cf9 (#2916): value may be `name = expression`, which defines the user parameter `name` and dimensions with it (reply `defined`); decision: preserve, parameters and expressions are not ported, so a string value stays refused; 2741cd9a8b0b (#4872): an entity may be \"mid:<line>\" (the point a midpoint constraint holds there, reused, else placed with one), and two midpoints measure horizontally once the text is above or below their box, vertically beside it (midpoint_orientation); decision: adapt, ported. (#3786): the first dimension scales the sketch only when its curves are one drawing (joined by curves and driving constraints, the origin a point too); decision: adapt, ported. Matched in review: upstream's in_range and radius_in_range guards on the scaled sketch (at NuoCAD's bound: points and radii within 1e6 mm), so a scale out of range applies unscaled. (#2371): `#name = value` defines a parameter like `name = value`; decision: preserve, parameters are not ported and a string value stays refused; 22aa00d00726 (#11043, 3de9bfefc): the first dimension scales a drawing not tied to the origin about the middle of its points, so it keeps its place; one tied to the origin (joined to it; NuoCAD has no projected axes to tie it otherwise) scales about the origin, and scale_about_origin?: true asks for the origin always; the step records the pivot (scaledAbout) and a decision without one replays about the origin; decision: adapt, ported. (#11438, 21c6faa4e): a lone circle's first radius or diameter scales nothing, so its centre stays; decision: adapt, ported (without upstream's radius seeding: the solver changes only the radius). Model edges and vertices projected first, point-to-circle and circle-to-circle gaps (#4064), ellipse half-axes, arc length from an end point and the widened auto orientation (text a tenth past the ends) are not ported; decision: preserve"
+    },
+    {
+      "id": "sketch.edit",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:106",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.ellipse",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:114",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.export_dxf",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_import.rs:52",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.extend",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:112",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.fillet",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:48",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.finish",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:110",
+      "target": "src/ops/cadops.ts#sketch.finish",
+      "status": "ported",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "pilot: closes the sketch and solves it through SketchSolver; e9b1a077: unchanged; every sketch edit now solves (the finish solves again and closes); 2741cd9a8b0b: re-read; finishing clears upstream's Cancel Sketch entry point (#3838), which NuoCAD reads from the log instead; no change; 22aa00d00726: restore_marker?: bool (sketch.edit's timeline marker); decision: preserve, refused as an unknown key"
+    },
+    {
+      "id": "sketch.include_3d",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:48",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.inspect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/inspect.rs:72",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.intersect",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:45",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.line",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:120",
+      "target": "src/ops/sketchops.ts#sketch.line",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "points [x,y] | point ref | mid:<line> | on:<curve>:x,y, closed, construction, infer (H/V when exactly axis-aligned, tangent/perpendicular to the curve it starts from), connect; ids and expression-placed points ({at, ref}, \"W / 2\") not ported; 22aa00d00726 (#11595, 03b5248dc): ends closer than the connect distance (1e-6 mm) are a zero-length line and refused, where both were tied to one point; decision: adapt, ported (reproduced before the port: a 1e-7 mm line at the origin landed with both ends on it). The reworded doc: a coordinate as text naming no parameter is a number in the design unit; expressions are not ported, no change"
+    },
+    {
+      "id": "sketch.line.midpoint",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:62",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.mirror",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:148",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.move",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:141",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.offset",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:76",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.pattern.circular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:155",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.pattern.rectangular",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:162",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:231",
+      "target": "src/ops/sketchops.ts#sketch.point",
+      "status": "reconciled",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "point [x,y], connect; expression-placed points and id not ported; 2741cd9a8b0b (#4691): point may be a snap, \"mid:<line>\" or \"on:<curve>:x,y\", which makes the point held by its constraint and ties it to nothing else; upstream's model snaps (\"vertex:x,y,z\", {vertex}, {on_edge}) wait for sketch.project and are refused; decision: adapt, ported; 22aa00d00726 (#15387, #4967): \"x:<a>+<b>:x,y\" places a point where two curves cross, held on both; decision: preserve, refused (only mid: and on: snaps are ported); a candidate for the drawing tools' intersection snap"
+    },
+    {
+      "id": "sketch.polygon.circumscribed",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:203",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.polygon.edge",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:210",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.polygon.inscribed",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:196",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.project",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:42",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:155",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.rounded",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:148",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.three_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:141",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.rectangle.two_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:133",
+      "target": "src/ops/sketchops.ts#sketch.rectangle.two_point",
+      "status": "ported",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+      "workflowTag": "unresolved",
+      "notes": "four points, four lines, horizontal/vertical constraints, construction, connect (a corner landing on an existing point, the origin included, is tied to it; an implied axis constraint is dropped, upstream drop_implied_axes); corners kept in the order given (upstream normalises to bottom-left first, so side and corner names are not returned); e9b1a077: unchanged; 22aa00d00726 (#10251): corners take parameter expressions; decision: preserve, expressions are not ported"
+    },
+    {
+      "id": "sketch.redefine",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/browser.rs:68",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.center_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:93",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.center_to_center",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:217",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.slot.overall",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:224",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.solve",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch.rs:379",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.spline.control_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:131",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.spline.fit_point",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:124",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.text",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_create.rs:205",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.toggle_driven",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_constraints.rs:75",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.trim",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:95",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "sketch.trim.path",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_modify.rs:103",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
       "id": "solid.boundary_fill",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:18",
+      "source": "crates/engine/src/cmd/features_more.rs:32",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1465,7 +1505,7 @@
     {
       "id": "solid.box",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:38",
+      "source": "crates/engine/src/cmd/features.rs:70",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1475,7 +1515,7 @@
     {
       "id": "solid.chamfer",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:52",
+      "source": "crates/engine/src/cmd/features.rs:107",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1485,7 +1525,7 @@
     {
       "id": "solid.coil",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:21",
+      "source": "crates/engine/src/cmd/features_more.rs:40",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1495,7 +1535,7 @@
     {
       "id": "solid.combine",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:53",
+      "source": "crates/engine/src/cmd/features.rs:113",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1505,7 +1545,7 @@
     {
       "id": "solid.cylinder",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:44",
+      "source": "crates/engine/src/cmd/features.rs:76",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1515,7 +1555,7 @@
     {
       "id": "solid.draft",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:100",
+      "source": "crates/engine/src/cmd/features.rs:173",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1525,27 +1565,27 @@
     {
       "id": "solid.extrude",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:22",
+      "source": "crates/engine/src/cmd/features.rs:50",
       "target": "src/ops/cadops.ts#solid.extrude",
       "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported; 2026-10-21: index picks are recorded as the {curves} they named when the step lands, so a replay after an earlier amend builds the same regions; e94900933daf: typed parameter contracts (checked only at a non-default param-check level), holes and nested STEP faces; no change to the ported subset (upstream already stores index picks by their curves, stable_profiles, as NuoCAD now records them); f79cbc216cf9 (#3085): a cut or intersect from a component with no body of its own takes every body, in the command and its preview alike; cut and intersect not ported, no change; 2741cd9a8b0b (#5172): without profiles, every profile except that a loop inside another is its hole and a loop inside that hole is material again (even-odd nesting), recorded when the step lands as {curves} picks, as upstream stores the selection; \"all\" still takes every profile; a log from before recorded none and keeps taking them all; decision: adapt, ported (cad-api.md draft-contract break). (#5023): a repeated profile index, more picks than profiles, an index the sketch lacks or a pick that is neither an index nor exactly {curves: [ids]} (upstream's serde refuses it) is refused (BadParams) before anything lands; decision: adapt, ported. (#467) the automatic operation, (#5302) regions across projected references, (#5115) inserted parts and the taper doc (#4098, the catalogue's +positive/negative) concern unported modes; no change"
+      "notes": "pilot: distance and symmetric extents, positive/negative direction, single closed loop; taper, thin, to-object, join/cut/intersect not ported; e9b1a077: distance2 is now documented as Two Sides (a second distance the other way from the first side, which may be through_all or to; follows direction: negative, #2700); decision: preserve behaviour, distance2 stays in the overlay's rejectedModes; symmetric extent decided 2026-10-20 (owner): distance is the total thickness, upstream's default total_distance; a documented draft-contract break (the pilot read it per side), legacy_per_side not offered; 2026-10-20: profiles (all | [index] | [{curves}]) built from lines, arcs and circles with holes, several profiles fused into one body; point picks ([{point}]) not ported; 2026-10-21: index picks are recorded as the {curves} they named when the step lands, so a replay after an earlier amend builds the same regions; e94900933daf: typed parameter contracts (checked only at a non-default param-check level), holes and nested STEP faces; no change to the ported subset (upstream already stores index picks by their curves, stable_profiles, as NuoCAD now records them); f79cbc216cf9 (#3085): a cut or intersect from a component with no body of its own takes every body, in the command and its preview alike; cut and intersect not ported, no change; 2741cd9a8b0b (#5172): without profiles, every profile except that a loop inside another is its hole and a loop inside that hole is material again (even-odd nesting), recorded when the step lands as {curves} picks, as upstream stores the selection; \"all\" still takes every profile; a log from before recorded none and keeps taking them all; decision: adapt, ported (cad-api.md draft-contract break). (#5023): a repeated profile index, more picks than profiles, an index the sketch lacks or a pick that is neither an index nor exactly {curves: [ids]} (upstream's serde refuses it) is refused (BadParams) before anything lands; decision: adapt, ported. (#467) the automatic operation, (#5302) regions across projected references, (#5115) inserted parts and the taper doc (#4098, the catalogue's +positive/negative) concern unported modes; no change; 22aa00d00726: corner? (how a taper closes corners), exact_regions? (index or point picks name exactly one region), fixed? (a face start that does not follow the face), touching? (separate|one_body for pieces that touch along an edge); convention and distance2 reworded (a negative second distance turns only its own side, #8151); decision: preserve, each concerns a mode NuoCAD refuses (taper, point picks, face, join, distance2), listed in the overlay's rejectedModes"
     },
     {
       "id": "solid.fillet",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:47",
+      "source": "crates/engine/src/cmd/features.rs:100",
       "target": "src/ops/cadops.ts#solid.fillet",
       "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected; 2026-10-21: index picks (and rebinds by index) are recorded as the roles they named when the step lands; 2741cd9a8b0b (#6378): edges picked on several bodies are each found on their own body; NuoCAD refuses edges of more than one body; decision: preserve, no change"
+      "notes": "pilot: constant radius on edges referenced by role, or all edges of one body; chord, variable, spline, tangent chains not ported; e9b1a077: params doc reworded for type: curvature only (sloped end faces allowed); decision: preserve behaviour, curvature stays rejected; 2026-10-21: index picks (and rebinds by index) are recorded as the roles they named when the step lands; 2741cd9a8b0b (#6378): edges picked on several bodies are each found on their own body; NuoCAD refuses edges of more than one body; decision: preserve, no change; 22aa00d00726: tangent_chain? (default true: each picked edge's tangent chain is rounded with it), setbacks?, turn? (mitre|swept), body?, and corner: g2 now set back; decision: preserve: OCCT rounds the tangent chain (checked: one pick beside a rounded corner gives the same 10 faces and 23,835.06 mm³ as picking the three chain edges), so NuoCAD's behaviour is the default; tangent_chain: false, setbacks and turn are refused (overlay rejectedModes)"
     },
     {
       "id": "solid.hole",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:67",
+      "source": "crates/engine/src/cmd/features.rs:134",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1555,7 +1595,7 @@
     {
       "id": "solid.loft",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:37",
+      "source": "crates/engine/src/cmd/features.rs:69",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1565,7 +1605,7 @@
     {
       "id": "solid.mirror",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:66",
+      "source": "crates/engine/src/cmd/features.rs:133",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1575,7 +1615,7 @@
     {
       "id": "solid.move",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:127",
+      "source": "crates/engine/src/cmd/features.rs:210",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1585,7 +1625,7 @@
     {
       "id": "solid.offset_face",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:88",
+      "source": "crates/engine/src/cmd/features.rs:161",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1595,7 +1635,7 @@
     {
       "id": "solid.pattern.circular",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:58",
+      "source": "crates/engine/src/cmd/features.rs:123",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1605,7 +1645,7 @@
     {
       "id": "solid.pattern.path",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:62",
+      "source": "crates/engine/src/cmd/features.rs:129",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1615,7 +1655,7 @@
     {
       "id": "solid.pattern.rectangular",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:54",
+      "source": "crates/engine/src/cmd/features.rs:119",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1625,7 +1665,7 @@
     {
       "id": "solid.pipe",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:72",
+      "source": "crates/engine/src/cmd/features.rs:139",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1635,7 +1675,7 @@
     {
       "id": "solid.press_pull",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:122",
+      "source": "crates/engine/src/cmd/features.rs:203",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1645,7 +1685,7 @@
     {
       "id": "solid.remove",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:47",
+      "source": "crates/engine/src/cmd/features_more.rs:76",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1655,7 +1695,7 @@
     {
       "id": "solid.replace_face",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:39",
+      "source": "crates/engine/src/cmd/features_more.rs:64",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1665,7 +1705,7 @@
     {
       "id": "solid.revolve",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:29",
+      "source": "crates/engine/src/cmd/features.rs:57",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1675,7 +1715,7 @@
     {
       "id": "solid.rib",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:27",
+      "source": "crates/engine/src/cmd/features_more.rs:46",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1685,7 +1725,7 @@
     {
       "id": "solid.scale",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:80",
+      "source": "crates/engine/src/cmd/features.rs:151",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1695,7 +1735,7 @@
     {
       "id": "solid.shell",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:96",
+      "source": "crates/engine/src/cmd/features.rs:169",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1705,7 +1745,7 @@
     {
       "id": "solid.sphere",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:45",
+      "source": "crates/engine/src/cmd/features.rs:82",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1715,7 +1755,7 @@
     {
       "id": "solid.split_body",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:118",
+      "source": "crates/engine/src/cmd/features.rs:197",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1725,7 +1765,7 @@
     {
       "id": "solid.split_face",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:112",
+      "source": "crates/engine/src/cmd/features.rs:189",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1735,7 +1775,7 @@
     {
       "id": "solid.sweep",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:33",
+      "source": "crates/engine/src/cmd/features.rs:63",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1745,7 +1785,7 @@
     {
       "id": "solid.thread",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:92",
+      "source": "crates/engine/src/cmd/features.rs:165",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1755,7 +1795,7 @@
     {
       "id": "solid.torus",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features.rs:46",
+      "source": "crates/engine/src/cmd/features.rs:88",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1765,7 +1805,7 @@
     {
       "id": "solid.web",
       "kind": "command",
-      "source": "crates/engine/src/cmd/features_more.rs:31",
+      "source": "crates/engine/src/cmd/features_more.rs:52",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1775,7 +1815,7 @@
     {
       "id": "timeline.compute_all",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:23",
+      "source": "crates/engine/src/cmd/edit.rs:83",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1785,7 +1825,7 @@
     {
       "id": "timeline.delete",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:24",
+      "source": "crates/engine/src/cmd/edit.rs:98",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1795,7 +1835,7 @@
     {
       "id": "timeline.dependents",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:54",
+      "source": "crates/engine/src/cmd/edit.rs:168",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1805,7 +1845,7 @@
     {
       "id": "timeline.edit",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:61",
+      "source": "crates/engine/src/cmd/edit.rs:183",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1815,7 +1855,7 @@
     {
       "id": "timeline.inspect",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:67",
+      "source": "crates/engine/src/cmd/edit.rs:193",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1825,7 +1865,7 @@
     {
       "id": "timeline.redefine",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:52",
+      "source": "crates/engine/src/cmd/edit.rs:163",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1835,7 +1875,7 @@
     {
       "id": "timeline.rename",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:29",
+      "source": "crates/engine/src/cmd/edit.rs:105",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1845,7 +1885,7 @@
     {
       "id": "timeline.reorder",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:47",
+      "source": "crates/engine/src/cmd/edit.rs:151",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1855,7 +1895,7 @@
     {
       "id": "timeline.reorder_many",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:49",
+      "source": "crates/engine/src/cmd/edit.rs:156",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1865,7 +1905,7 @@
     {
       "id": "timeline.roll_to",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:45",
+      "source": "crates/engine/src/cmd/edit.rs:146",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1875,7 +1915,7 @@
     {
       "id": "timeline.rollback",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:44",
+      "source": "crates/engine/src/cmd/edit.rs:141",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1885,7 +1925,7 @@
     {
       "id": "timeline.suppress",
       "kind": "command",
-      "source": "crates/engine/src/cmd/edit.rs:57",
+      "source": "crates/engine/src/cmd/edit.rs:174",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1895,7 +1935,7 @@
     {
       "id": "view.apply",
       "kind": "command",
-      "source": "crates/engine/src/cmd/browser.rs:41",
+      "source": "crates/engine/src/cmd/browser.rs:119",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1905,7 +1945,7 @@
     {
       "id": "view.back",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:29",
+      "source": "crates/engine/src/cmd/view_navigation.rs:172",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1915,7 +1955,7 @@
     {
       "id": "view.bottom",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:33",
+      "source": "crates/engine/src/cmd/view_navigation.rs:176",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1925,7 +1965,7 @@
     {
       "id": "view.front",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:28",
+      "source": "crates/engine/src/cmd/view_navigation.rs:171",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1935,7 +1975,7 @@
     {
       "id": "view.isometric",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:34",
+      "source": "crates/engine/src/cmd/view_navigation.rs:177",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1945,7 +1985,7 @@
     {
       "id": "view.left",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:30",
+      "source": "crates/engine/src/cmd/view_navigation.rs:173",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1955,7 +1995,7 @@
     {
       "id": "view.list",
       "kind": "command",
-      "source": "crates/engine/src/cmd/browser.rs:40",
+      "source": "crates/engine/src/cmd/browser.rs:113",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1965,7 +2005,7 @@
     {
       "id": "view.navigate",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:18",
+      "source": "crates/engine/src/cmd/view_navigation.rs:157",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1975,7 +2015,7 @@
     {
       "id": "view.normal_to",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:23",
+      "source": "crates/engine/src/cmd/view_navigation.rs:164",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1985,7 +2025,7 @@
     {
       "id": "view.right",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:31",
+      "source": "crates/engine/src/cmd/view_navigation.rs:174",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -1995,7 +2035,7 @@
     {
       "id": "view.save",
       "kind": "command",
-      "source": "crates/engine/src/cmd/browser.rs:35",
+      "source": "crates/engine/src/cmd/browser.rs:98",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2005,7 +2045,7 @@
     {
       "id": "view.top",
       "kind": "command",
-      "source": "crates/engine/src/cmd/view_navigation.rs:32",
+      "source": "crates/engine/src/cmd/view_navigation.rs:175",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2015,7 +2055,7 @@
     {
       "id": "BoundaryFill",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2025,7 +2065,7 @@
     {
       "id": "Box",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2035,7 +2075,7 @@
     {
       "id": "Chamfer",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2045,7 +2085,7 @@
     {
       "id": "Coil",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2055,7 +2095,7 @@
     {
       "id": "Combine",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2065,7 +2105,7 @@
     {
       "id": "ConstructionAxis",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2075,7 +2115,7 @@
     {
       "id": "ConstructionPlane",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2085,7 +2125,7 @@
     {
       "id": "ConstructionPoint",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2095,7 +2135,7 @@
     {
       "id": "Cylinder",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2105,7 +2145,7 @@
     {
       "id": "DeleteFace",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2115,7 +2155,7 @@
     {
       "id": "Draft",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2125,27 +2165,27 @@
     {
       "id": "Extrude",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": "src/ops/replay.ts#solid.extrude",
       "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change; symmetric distance is the total (convention total_distance), 2026-10-20; profiles ProfileSel All|Indices|Curves ported 2026-10-20; f79cbc216cf9 (#3902): Feature gains kernel_piece_order (pieces of a split face are numbered by place; designs saved earlier keep the kernel's order through a format step); the ported subset splits no face, no change; 2741cd9a8b0b: no field change (the variant changes are Coil and Hole); the default selection (#5172) is a command change, recorded on solid.extrude"
+      "notes": "pilot subset: Extent distance|symmetric; operation new only; e9b1a077: Extent.distance2 now follows direction (format step two-sided-extrude-direction rewrites old two-sided negative extrudes to positive); outside the pilot subset, no change; symmetric distance is the total (convention total_distance), 2026-10-20; profiles ProfileSel All|Indices|Curves ported 2026-10-20; f79cbc216cf9 (#3902): Feature gains kernel_piece_order (pieces of a split face are numbered by place; designs saved earlier keep the kernel's order through a format step); the ported subset splits no face, no change; 2741cd9a8b0b: no field change (the variant changes are Coil and Hole); the default selection (#5172) is a command change, recorded on solid.extrude; 22aa00d00726: Extent gained second_follows_first (Two Sides as older builds read it) and to_body_apart (a Join To Object keeps the body it runs to apart, format 39 and older); WholeProfileBoundary loops are made canonical on load (#6499); decision: preserve, the ported subset has no Two Sides, To Object or curve-loop records"
     },
     {
       "id": "Fillet",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": "src/ops/replay.ts#solid.fillet",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "pilot subset: constant radius; style/fit/corner fields not ported; e9b1a077: unchanged; 2741cd9a8b0b: no field change; per-body edge lookup (#6378) is evaluation, see solid.fillet"
+      "notes": "pilot subset: constant radius; style/fit/corner fields not ported; e9b1a077: unchanged; 2741cd9a8b0b: no field change; per-body edge lookup (#6378) is evaluation, see solid.fillet; 22aa00d00726: fields setbacks, turn, tangent_chain (default true); decision: preserve, NuoCAD records none of them and OCCT rounds tangent chains, matching the default (solid.fillet)"
     },
     {
       "id": "Hole",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2155,7 +2195,7 @@
     {
       "id": "Import",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2165,7 +2205,7 @@
     {
       "id": "Loft",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2175,7 +2215,7 @@
     {
       "id": "MeshImport",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2185,7 +2225,7 @@
     {
       "id": "Mirror",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2195,7 +2235,7 @@
     {
       "id": "Move",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2205,7 +2245,7 @@
     {
       "id": "OffsetFace",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2215,7 +2255,7 @@
     {
       "id": "Pattern",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2225,7 +2265,7 @@
     {
       "id": "Pipe",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2235,7 +2275,7 @@
     {
       "id": "Remove",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2245,7 +2285,7 @@
     {
       "id": "ReplaceFace",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2255,7 +2295,7 @@
     {
       "id": "Revolve",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2265,7 +2305,7 @@
     {
       "id": "Rib",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2275,7 +2315,7 @@
     {
       "id": "Scale",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2285,7 +2325,7 @@
     {
       "id": "Shell",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2295,17 +2335,17 @@
     {
       "id": "Sketch",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": "src/sketch/model.ts",
       "status": "reconciled",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "points (origin fixed, free p ids, curve-owned <curve>.start|end|center), lines, circles, arcs; constraints k ids: horizontal/vertical (line or points), coincident, point_on_curve, midpoint, parallel, perpendicular, collinear, tangent, equal, concentric, fix; dimensions distance, distance_x/y, point_line_distance, length, line_angle, radius, diameter, angle (driven ones stay out of the solve and follow it); profiles of curves meeting at their ends (holes and islands; crossing curves are not split); e9b1a077: point expressions, line_circle_distance, ellipses, splines, conics, links, patterns, offsets, wires not ported; 2741cd9a8b0b: no field change in the ported subset (links walked after a far move, #6420, are not ported)"
+      "notes": "points (origin fixed, free p ids, curve-owned <curve>.start|end|center), lines, circles, arcs; constraints k ids: horizontal/vertical (line or points), coincident, point_on_curve, midpoint, parallel, perpendicular, collinear, tangent, equal, concentric, fix; dimensions distance, distance_x/y, point_line_distance, length, line_angle, radius, diameter, angle (driven ones stay out of the solve and follow it); profiles of curves meeting at their ends (holes and islands; crossing curves are not split); e9b1a077: point expressions, line_circle_distance, ellipses, splines, conics, links, patterns, offsets, wires not ported; 2741cd9a8b0b: no field change in the ported subset (links walked after a far move, #6420, are not ported); 22aa00d00726: PlaneRef gained Datum, ThroughPoint, AxisPoint, AtAngle line/direction_only/pivot, Tangent reference/angle, and Construction is now by feature id; decision: preserve, NuoCAD's sketch plane is XY, XZ, YZ or an explicit frame"
     },
     {
       "id": "Sphere",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2315,7 +2355,7 @@
     {
       "id": "Split",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2325,7 +2365,7 @@
     {
       "id": "SplitFace",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2335,7 +2375,7 @@
     {
       "id": "Sweep",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2345,7 +2385,7 @@
     {
       "id": "Thread",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2355,7 +2395,7 @@
     {
       "id": "Torus",
       "kind": "featureKind",
-      "source": "crates/doc/src/document.rs:527",
+      "source": "crates/doc/src/document.rs:783",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
@@ -2368,9 +2408,9 @@
       "source": "tests/oracle/01-box/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged"
+      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/02-cylinder",
@@ -2378,9 +2418,9 @@
       "source": "tests/oracle/02-cylinder/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; built with sketch.circle.center; passes to 1e-6"
+      "notes": "analytic values copied as data; built with sketch.circle.center; passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/06-symmetric-extrude",
@@ -2388,9 +2428,9 @@
       "source": "tests/oracle/06-symmetric-extrude/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged; called with distance 30 since 2026-10-20 (the recipe's 15 mm on each side, doubled as upstream's recipe translator does)"
+      "notes": "analytic values copied as data; passes to 1e-6; e9b1a077: unchanged; called with distance 30 since 2026-10-20 (the recipe's 15 mm on each side, doubled as upstream's recipe translator does); 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/07-fillet-all-edges",
@@ -2398,9 +2438,9 @@
       "source": "tests/oracle/07-fillet-all-edges/expected.json",
       "target": "tests/pilot.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged"
+      "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/19-l-bracket-constrained",
@@ -2408,9 +2448,9 @@
       "source": "tests/oracle/19-l-bracket-constrained/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; six chained lines, H/V, coincident and four dimensions; passes to 1e-6"
+      "notes": "analytic values copied as data; six chained lines, H/V, coincident and four dimensions; passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/20-slot-constrained",
@@ -2418,9 +2458,9 @@
       "source": "tests/oracle/20-slot-constrained/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; centre-point arcs, endpoint tangency, equal, radius and a horizontal distance; passes to 1e-6"
+      "notes": "analytic values copied as data; centre-point arcs, endpoint tangency, equal, radius and a horizontal distance; passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
       "id": "tests/oracle/25-sketch-triangle",
@@ -2428,9 +2468,9 @@
       "source": "tests/oracle/25-sketch-triangle/expected.json",
       "target": "tests/sketch.test.ts",
       "status": "ported",
-      "lastReconciled": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+      "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "analytic values copied as data; lengths and the angle at the origin (text_at sector placement not ported: the value picks the reading); passes to 1e-6"
+      "notes": "analytic values copied as data; lengths and the angle at the origin (text_at sector placement not ported: the value picks the reading); passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
     }
   ]
 }

@@ -8,6 +8,9 @@ import { MAX_LIST, MODEL_RANGE_MM, PilotCadOps, type OpResult } from "../src/ops
 import { autoOrientation, holdTries, midpointOrientation, SKETCH_EDIT_KEYS, type SketchEditCommand } from "../src/ops/sketchops.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { addCircle, addLine, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
+import { Replayer } from "../src/ops/replay.js";
+import { DocumentLog } from "../src/log/document.js";
+import type { SketchDecision } from "../src/ops/sketchops.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const ORACLE = {
@@ -114,6 +117,18 @@ describe("oracle cases built from the sketch vocabulary", () => {
 });
 
 describe("drawing", () => {
+  // Value: protects=upstream #11595 (03b5248dc): a line refuses ends closer than the connect distance, where both would be
+  // connected to one point; fails_when=the threshold stays 1e-9 (a 1e-7 mm line at the origin lands with both ends tied
+  // to the origin, a line of length zero); why_new=solidcraft sync to 22aa00d00726 (reproduced before the port);
+  // seam=none; no_claim=the drawing tool's own click distance.
+  it("refuses a line whose ends would connect to one point", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    expect(refused(ops.sketch.line({ points: [[0, 0], [1e-7, 0]] }, meta(ops, "a line too short to have two ends")), "BadParams").what).toContain("zero-length");
+    expect(refused(ops.sketch.line({ points: [[5, 5], [5 + 5e-7, 5], [9, 9]] }, meta(ops, "a polyline with a too-short first segment")), "BadParams").what).toContain("zero-length");
+    must(ops.sketch.line({ points: [[5, 5], [5 + 2e-6, 5]] }, meta(ops, "just past the connect distance")));
+  });
+
   // Value: protects=a chained line shares its points, `infer` adds H/V only where exactly axis-aligned, a point landing
   // on the origin is tied to it, and the closed chain is a profile; fails_when=chained refs make new points, infer adds
   // constraints to slanted lines, or connect stops tying exact landings; why_new=the line tool sends these; seam=none.
@@ -1336,6 +1351,73 @@ describe("constraints and dimensions", () => {
     const s = must(hub.sketch.dimension({ entities: ["l1"], value: 40, scale_sketch: true }, meta(hub, "40 long")));
     expect(scaledBy(hub, s)).toBe(2);
     expectClose((view(hub).curves.find((c) => c.id === "c1") as { r: number }).r, 10, 1e-9);
+  });
+
+  // Value: protects=upstream #11043 (3de9bfefc): the first dimension scales a drawing that nothing ties to the origin about
+  // the middle of its points, so it keeps its place; one tied to the origin, or any with scale_about_origin, scales about
+  // the origin; the step records the pivot and a fresh replay of the log rebuilds the same sketch, while a decision
+  // recorded before the port (no pivot) replays about the origin; and upstream #11438 (21c6faa4e): a lone circle's first
+  // radius or diameter scales nothing, so its centre stays even with scale_about_origin; fails_when=the pivot stays the
+  // origin (the rectangle's middle moves from (35, 25) to (70, 50)), replay drops the recorded pivot (the replayed corners
+  // differ), an old decision replays about the drawing's middle, or the lone circle's centre moves to (60, 0) or reports
+  // `scaled`; why_new=solidcraft sync to 22aa00d00726; seam=a fresh DocumentLog and Replayer over the session's entries.
+  it("scales a free drawing about its middle and one tied to the origin about the origin", () => {
+    const decision = (o: PilotCadOps, stepId: string) =>
+      ([...o.entries()].reverse().map((x) => x.entry).find((x) => x.kind === "op" && x.stepId === stepId) as { decided?: { sketch?: SketchDecision } }).decided?.sketch;
+    const replayed = (o: PilotCadOps) => {
+      const log = new DocumentLog();
+      for (const e of o.entries()) log.append(e.entry);
+      return [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!.model;
+    };
+    const corners = (m: { points: readonly { id: string; pos: readonly [number, number] }[] }, ids: readonly string[]) => ids.flatMap((id) => [...m.points.find((q) => q.id === id)!.pos]);
+
+    const free = new PilotCadOps(kernel, solver);
+    sketchOn(free);
+    const pts = must(free.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(free, "a square away from the origin"))).created!.points;
+    const d = must(free.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(free, "20 wide")));
+    expect(free.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled).toBe(2);
+    expectClose(corners(view(free), pts), [25, 15, 45, 15, 45, 35, 25, 35], 1e-9);
+    expect(decision(free, d.feature)!.scaledAbout).toEqual([35, 25]);
+    expectClose(corners(replayed(free), pts), corners(view(free), pts), 1e-9);
+
+    // The behaviour before #11043, on request.
+    const asked = new PilotCadOps(kernel, solver);
+    sketchOn(asked);
+    must(asked.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(asked, "the same square")));
+    const a = must(asked.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true, scale_about_origin: true }, meta(asked, "20 wide, about the origin")));
+    expectClose(corners(view(asked), pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+    expect(decision(asked, a.feature)!.scaledAbout).toBeUndefined();
+
+    // A decision recorded before the port has no pivot: it replays about the origin, as it was decided.
+    const old = new DocumentLog();
+    for (const e of free.entries()) {
+      const x = e.entry as { kind: string; stepId?: string; decided?: { sketch?: SketchDecision } };
+      if (x.kind !== "op" || x.stepId !== d.feature) old.append(e.entry);
+      else {
+        const { scaledAbout, ...sk } = x.decided!.sketch!;
+        void scaledAbout;
+        old.append({ ...e.entry, decided: { sketch: sk } } as typeof e.entry);
+      }
+    }
+    const oldModel = [...new Replayer(kernel, solver).replay(old.fold()).sketches.values()][0]!.model;
+    expectClose(corners(oldModel, pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+
+    // A rectangle drawn from the origin is tied to it: it grows away from the origin, as before.
+    const tied = new PilotCadOps(kernel, solver);
+    sketchOn(tied);
+    const t = must(tied.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(tied, "a square from the origin"))).created!.points;
+    must(tied.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(tied, "20 wide")));
+    expectClose(corners(view(tied), t.slice(1)), [20, 0, 20, 20, 0, 20], 1e-9);
+
+    // A lone circle's diameter changes only its radius, wherever the origin is and whatever the request.
+    const disc = new PilotCadOps(kernel, solver);
+    sketchOn(disc);
+    must(disc.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(disc, "a circle away from the origin")));
+    const c = must(disc.sketch.dimension({ entities: ["c1"], type: "diameter", value: 20, scale_sketch: true, scale_about_origin: true }, meta(disc, "20 across")));
+    expect(disc.getState().steps.find((x) => x.stepId === c.feature)!.sketch!.scaled).toBeUndefined();
+    const circle = view(disc).curves.find((x) => x.id === "c1") as { r: number; center: string };
+    expectClose(circle.r, 10, 1e-6);
+    expectClose([...pos(disc, circle.center)], [30, 0], 1e-6);
   });
 });
 
