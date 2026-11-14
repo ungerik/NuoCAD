@@ -37,7 +37,9 @@ import {
   radiusOf,
   rectangleTwoPoint,
   resolvePoint,
+  CONNECT_TOL,
   scaledForFirstDimension,
+  sizesLoneCircle,
   type ConstraintKind,
   type Created,
   type DimensionKind,
@@ -63,6 +65,9 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
+  /** "middle" when upstream's #11043 rule picked the point it was scaled about (the middle of a drawing not tied to the
+   *  origin, else the origin); absent when scale_about_origin asked for the origin or the dimension measures from it. */
+  readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
 }
@@ -85,7 +90,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.collinear": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
@@ -151,6 +156,12 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
+  /** "middle" when the rule (scaledForFirstDimension) picked the point it scaled the sketch about (the drawing's middle,
+   *  or the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step
+   *  replays, so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the
+   *  sketch origin: scale_about_origin asked for it, the dimension measures from the origin, or the decision was
+   *  recorded before upstream #11043 was ported, so those replay as decided. */
+  readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
@@ -189,6 +200,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdFirst ? { holdFirst: edit.holdFirst } : {}),
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
+    ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
   };
 }
 
@@ -204,7 +216,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
-  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled) : null;
+  const aboutOrigin = scalesAboutOrigin(d);
+  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, aboutOrigin) : null;
   if (big) {
     m.points = big.points;
     m.curves = big.curves;
@@ -239,7 +252,17 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
+    ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
   };
+}
+
+/** Whether a recorded decision scales about the sketch origin: when it records no pivot; "middle" runs the rule again on
+ *  the sketch as it stands before the step; a log written by hand with anything else fails the step. */
+function scalesAboutOrigin(d: SketchDecision): boolean {
+  const a: unknown = d.scaledAbout;
+  if (a === undefined) return true;
+  if (a !== "middle") throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not "middle"`);
+  return false;
 }
 
 /** A recorded decision of the shape replay and the amend paths read (a log written by hand may carry anything): points,
@@ -271,8 +294,8 @@ function countersOf(d: SketchDecision): [string, number][] {
 
 /** A recorded decision placed driven: the dimension a typed value or if_redundant made a reference, scaling nothing. */
 export function drivenDecision(d: SketchDecision): SketchDecision {
-  const { scaled, ...rest } = d;
-  void scaled;
+  const { scaled, scaledAbout, ...rest } = d;
+  void scaled, void scaledAbout;
   return { ...rest, strict: false, constraints: d.constraints.map((c) => (c.id === d.primary ? { ...c, driven: true } : c)) };
 }
 
@@ -387,12 +410,22 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const n = args.length, segs = closed ? n : n - 1;
       const ids: (string | undefined)[] = args.map((a) => a.ref);
       const curves: string[] = [], cons: string[] = [];
+      // The point an end ends up on: a ref to a point that existed before the command, or else the existing point
+      // connectPoints ties it to (the first within the connect distance), or its own ref (a point this command made: a
+      // polyline's previous end, a mid: or on: snap). Two ends that would both be tied to one point are caught however
+      // far apart they are, on every segment.
+      const old = m.points.slice(0, first);
+      const landsOn = (q: PointArg) =>
+        q.ref !== undefined && old.some((o) => o.id === q.ref) ? q.ref : ((connect ? old.find((o) => dist(o.pos, q.pos) < CONNECT_TOL)?.id : undefined) ?? q.ref);
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % n;
         const a = args[i]!, b = args[j]!;
         const pa: PointArg = ids[i] ? { pos: a.pos, ref: ids[i]! } : { pos: a.pos };
         const pb: PointArg = ids[j] ? { pos: b.pos, ref: ids[j]! } : { pos: b.pos };
-        if (dist(pa.pos, pb.pos) < 1e-9) throw new RangeError("zero-length line");
+        // Ends closer than the connect distance would both be connected to one point (upstream #11595); so would two
+        // ends that each land on the same existing point (a NuoCAD addition: upstream compares the ends only).
+        const on = landsOn(pa);
+        if (dist(pa.pos, pb.pos) < CONNECT_TOL || (on !== undefined && on === landsOn(pb))) throw new RangeError("zero-length line");
         const l = addLineAt(m, pa, pb);
         ids[i] = l.start, ids[j] = l.end;
         if (infer) {
@@ -886,14 +919,22 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
-  // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365).
-  if (p["scale_sketch"] === true && !angle && k.value > 1e-12) {
+  let scaledAbout: "middle" | undefined;
+  // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365), about the origin when the
+  // drawing is tied to it or scale_about_origin asks, else about its own middle (#11043); a lone circle's radius or
+  // diameter scales nothing (#11438). A dimension measured from the origin ties the drawing to it: scaled about its
+  // middle, the drawing would not hold the value, and the solve would distort it.
+  if (p["scale_sketch"] === true && !angle && k.value > 1e-12 && !sizesLoneCircle(m, k)) {
     const factor = value / k.value;
-    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor) : null;
+    const aboutOrigin = p["scale_about_origin"] === true || constraintRefs(k).points.includes(ORIGIN);
+    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor, aboutOrigin) : null;
     if (big) {
       m.points = big.points;
       m.curves = big.curves;
       scaled = factor;
+      // The rule's pick, recorded as the rule so a replay decides it again: a point recorded here would go stale when an
+      // earlier amend moves the drawing (onto or off the origin, or to a middle at the origin).
+      if (!aboutOrigin) scaledAbout = "middle";
     }
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
@@ -903,6 +944,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     constraint: c.id,
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
+    ...(scaledAbout ? { scaledAbout } : {}),
   };
 }
 

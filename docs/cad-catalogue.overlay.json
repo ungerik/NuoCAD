@@ -1,12 +1,26 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+  "pin": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
       "toolName": "body_rename",
       "method": "ops.body.rename",
       "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.axis": {
+      "canonicalId": "construct.axis",
+      "toolName": "construct_axis",
+      "method": "ops.construct.axis",
+      "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
@@ -86,6 +100,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "construct.plane": {
+      "canonicalId": "construct.plane",
+      "toolName": "construct_plane",
+      "method": "ops.construct.plane",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "construct.plane.along_path": {
       "canonicalId": "construct.plane.along_path",
       "toolName": "construct_plane_along_path",
@@ -104,6 +132,20 @@
       "canonicalId": "construct.plane.at_angle",
       "toolName": "construct_plane_at_angle",
       "method": "ops.construct.planeAtAngle",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.plane.axis_point": {
+      "canonicalId": "construct.plane.axis_point",
+      "toolName": "construct_plane_axis_point",
+      "method": "ops.construct.planeAxisPoint",
       "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
@@ -188,6 +230,20 @@
       "canonicalId": "construct.plane.two_edges",
       "toolName": "construct_plane_two_edges",
       "method": "ops.construct.planeTwoEdges",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point": {
+      "canonicalId": "construct.point",
+      "toolName": "construct_point",
+      "method": "ops.construct.point",
       "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
@@ -622,7 +678,8 @@
         "body (one body by name; default all)"
       ],
       "rejectedModes": [
-        "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)"
+        "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
+        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1340,7 +1397,9 @@
         "flip",
         "project_edges",
         "construction plane by name or id (needs construct.* first)",
-        "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)"
+        "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)",
+        "activate_part (activate another component's body to sketch on it; components are not ported)",
+        "plane: a datum, through-point, axis-and-point or turned tangent plane (PlaneRef variants added at 22aa00d00726; construct.* first)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1535,7 +1594,9 @@
       "supportedVariants": [
         "sketch (defaults to the active sketch)"
       ],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "restore_marker (hands sketch.edit's timeline marker to another editor; sketch.edit is not ported)"
+      ],
       "dependencies": [
         "sketch.create"
       ],
@@ -2215,7 +2276,11 @@
         "operation: join|cut|intersect|auto",
         "targets",
         "body_name",
-        "thin / curves / thickness / side / thickness2"
+        "thin / curves / thickness / side / thickness2",
+        "corner: preserve_curvature|tangent|round (how a taper closes corners; taper is not ported)",
+        "exact_regions (each index or point pick is exactly one region)",
+        "fixed (a face start that does not follow the face; face is not ported)",
+        "touching: separate|one_body (what a join makes of pieces touching along an edge; join is not ported)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -2385,7 +2450,11 @@
         "type: curvature|chord|variable|spline",
         "radius2 / start / radii / knots / mid / smooth",
         "corner: g2",
-        "fit: reduce|taper (the pilot is exact: a radius that does not fit is a committed EvaluationFailed)"
+        "fit: reduce|taper (the pilot is exact: a radius that does not fit is a committed EvaluationFailed)",
+        "tangent_chain: false (only the picked edges; OCCT rounds each picked edge's tangent chain, upstream's default true)",
+        "setbacks (corner setbacks)",
+        "turn: mitre|swept",
+        "body (a pick's body; picks are references here)"
       ],
       "dependencies": [
         "solid.extrude"

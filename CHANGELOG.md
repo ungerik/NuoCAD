@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 22aa00d0 (2026-11-14)
+
+**solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (2026-11-14, Cargo version 0.42.0), the new ledger
+pin, 6,600 commits past `2741cd9a`. The roadmap's big move is outside NuoCAD: upstream replaced its kernel, truck, with
+solidcore, its own Rust port of NVIDIA's SMLib (Apache-2.0); NuoCAD keeps OCCT. 186 command ids were added (four in
+scope by prefix: `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point`), none removed.
+All 35 ported units were re-read against it (`lastReconciled` moved); the 24 compatibility events the sync reported
+were all new optional keys, each decided in its row's `notes` and refused through the schema or the overlay's
+`rejectedModes`, so `pending[]` stays empty.
+
+Ported at this commit (ledger status `reconciled`), each with its test:
+
+- `sketch.dimension` (#11043): the first dimension of an unsized sketch scales a drawing that nothing ties to the
+  origin about the middle of its points, so it stays where it was drawn; one tied to the origin (joined to it, or held
+  to it by a driving constraint), one the dimension measures from the origin (a NuoCAD deviation: upstream lets the
+  solve distort that drawing), or any with the new
+  `scale_about_origin: true`, scales about the origin as before. The step records that the rule picked the pivot, and
+  replay runs the rule again, so a drawing an earlier amend moved, onto or off the origin, still scales in place; a
+  step recorded before this change replays about the origin. (#11438): a lone circle's first radius or diameter changes only its
+  radius.
+- `sketch.line` (#11595): ends closer than the connect distance (1e-6 mm) are refused as a zero-length line; a 1e-7 mm
+  line at the origin landed with both ends tied to the origin. NuoCAD also refuses ends that would each be tied to the
+  same existing point, which upstream's end-to-end check misses.
+
+Checked and unchanged: `solid.fillet`'s new default `tangent_chain: true` is what OCCT already does (one pick beside a
+rounded corner rounds the whole chain), so NuoCAD keeps its contract and refuses `tangent_chain: false`, `setbacks` and
+`turn`. The seven oracle cases NuoCAD uses did not change. Seven new analytic workshop-plate cases (84–88, 94, 95) need
+holes, chamfer, delete and parameters: `docs/plans/2026-11-14-workshop-plate-slice.md` plans them. The UI commits of
+this window are not triaged yet; `TODOS.md` ("Upstream changes found at 22aa00d0") lists that and the other findings.
+
 ## Unreleased: UI changes ported from 2741cd9a (2026-10-25)
 
 **solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (the pin). Of the 178 upstream commits under the
