@@ -18,9 +18,9 @@ Ported at this commit (ledger status `reconciled`), each with its test:
 
 - `sketch.dimension` (#11043): the first dimension of an unsized sketch scales a drawing that nothing ties to the
   origin about the middle of its points, so it stays where it was drawn; one tied to the origin, or any with the new
-  `scale_about_origin: true`, scales about the origin as before. The step records that it scaled about the middle,
-  found again on replay, so a drawing an earlier amend moved still scales in place; a step recorded before this change
-  replays about the origin. (#11438): a lone circle's first radius or diameter changes only its
+  `scale_about_origin: true`, scales about the origin as before. The step records that the rule picked the pivot, and
+  replay runs the rule again, so a drawing an earlier amend moved, onto or off the origin, still scales in place; a
+  step recorded before this change replays about the origin. (#11438): a lone circle's first radius or diameter changes only its
   radius.
 - `sketch.line` (#11595): ends closer than the connect distance (1e-6 mm) are refused as a zero-length line; a 1e-7 mm
   line at the origin landed with both ends tied to the origin.

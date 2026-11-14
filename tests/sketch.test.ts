@@ -1355,19 +1355,21 @@ describe("constraints and dimensions", () => {
 
   // Value: protects=upstream #11043 (3de9bfefc): the first dimension scales a drawing that nothing ties to the origin about
   // the middle of its points, so it keeps its place; one tied to the origin, or any with scale_about_origin, scales about
-  // the origin; the step records that it scaled about the middle, which replay finds again from the sketch as it stands
-  // (so a fresh replay rebuilds the same sketch, and a drawing an earlier amend moved still scales in place), while a
-  // decision recorded before the port (no pivot) replays about the origin; and upstream #11438 (21c6faa4e): a lone circle's first
+  // the origin; the step records that the rule picked the pivot, and replay runs the rule again on the sketch as it
+  // stands (so a fresh replay rebuilds the same sketch, and a drawing an earlier amend moved, off the origin or from a
+  // middle at the origin, still scales in place), while a decision recorded before the port (no pivot) replays about
+  // the origin; and upstream #11438 (21c6faa4e): a lone circle's first
   // radius or diameter scales nothing, so its centre stays even with scale_about_origin, while a circle joined to a line
-  // scales with it; a value amend keeps the recorded pivot; a hand-written pivot other than "middle" fails the step; scale_about_origin must be a boolean (upstream sketch_dimension_tests); fails_when=the pivot stays the
+  // scales with it; a value amend keeps the recorded pivot; a hand-written pivot other than "drawing" fails the step; scale_about_origin must be a boolean (upstream sketch_dimension_tests); fails_when=the pivot stays the
   // origin (the rectangle's middle moves from (35, 25) to (70, 50)), replay drops the recorded pivot (the replayed corners
-  // differ), the pivot is recorded as a point (the moved square lands at x ~ 158..188, far from both), an old decision
+  // differ), the pivot is recorded as a point (the moved square lands at x ~ 158..188, far from both) or only when it is
+  // not the origin (a square drawn from the origin or about it, then moved, lands at 200..220), an old decision
   // replays about the drawing's middle, the lone circle's centre moves to (60, 0) or reports
   // `scaled`, the lone-circle skip drops its one-curve or its radius test, the value amend rebuilds the decision without
   // the pivot (the square jumps to x ~ 60..90), a malformed pivot replays unscaled and "ok", or scale_about_origin: 1 lands;
   // why_new=solidcraft sync to 22aa00d00726, the amend, malformed-pivot, flag and lone-circle rows from the /ship
-  // coverage audit (each mutation passed the suite before), the moved-drawing row (the audit found a recorded point
-  // stale); seam=a fresh DocumentLog and Replayer over the session's entries; no_claim=the scale factor after an amend
+  // coverage audit (each mutation passed the suite before), the moved-drawing rows (the audit found a recorded point
+  // stale; /ship review p1's specialist and Red Team the origin-tied and origin-centred cases); seam=a fresh DocumentLog and Replayer over the session's entries; no_claim=the scale factor after an amend
   // resizes the drawing (it stays recorded; the dimension then solves the size).
   it("scales a free drawing about its middle and one tied to the origin about the origin", () => {
     const decision = (o: PilotCadOps, stepId: string) =>
@@ -1386,7 +1388,7 @@ describe("constraints and dimensions", () => {
     const d = must(free.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(free, "20 wide")));
     expect(free.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled).toBe(2);
     expectClose(corners(view(free), pts), [25, 15, 45, 15, 45, 35, 25, 35], 1e-9);
-    expect(decision(free, d.feature)!.scaledAbout).toBe("middle");
+    expect(decision(free, d.feature)!.scaledAbout).toBe("drawing");
     expectClose(corners(replayed(free), pts), corners(view(free), pts), 1e-9);
 
     // The behaviour before #11043, on request.
@@ -1418,9 +1420,9 @@ describe("constraints and dimensions", () => {
     const oldModel = [...withPivot(undefined).sketches.values()][0]!.model;
     expectClose(corners(oldModel, pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
     // A log written by hand with another pivot fails the step instead of replaying it unscaled.
-    for (const bad of [[35, 25], "centre", 1]) {
+    for (const bad of [[35, 25], "middle", 1]) {
       const step = withPivot(bad).steps.find((x) => x.stepId === d.feature)!;
-      expect([step.status, step.error]).toEqual(["failed", `the recorded scale pivot ${JSON.stringify(bad)} is not "middle"`]);
+      expect([step.status, step.error]).toEqual(["failed", `the recorded scale pivot ${JSON.stringify(bad)} is not "drawing"`]);
     }
 
     // An amend that moves the square: its dimension scales the moved square about its own middle, so it stays in place.
@@ -1430,6 +1432,16 @@ describe("constraints and dimensions", () => {
     must(moved.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(moved, "20 wide")));
     must(moved.amend(ms.feature, { p0: [100, 100], p1: [110, 110] }, meta(moved, "the square drawn elsewhere")));
     expectClose(corners(view(moved), ms.created!.points), [95, 95, 115, 95, 115, 115, 95, 115], 1e-9);
+    // So does one drawn from the origin (tied to it when dimensioned) or about it (its middle the origin), then moved.
+    for (const [p0, p1] of [[[0, 0], [10, 10]], [[-5, -5], [5, 5]]] as const) {
+      const o = new PilotCadOps(kernel, solver);
+      sketchOn(o);
+      const r = must(o.sketch.rectangleTwoPoint({ p0: [...p0], p1: [...p1] }, meta(o, "a square at the origin")));
+      const k = must(o.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(o, "20 wide")));
+      expect(decision(o, k.feature)!.scaledAbout).toBe("drawing");
+      must(o.amend(r.feature, { p0: [100, 100], p1: [110, 110] }, meta(o, "the square drawn elsewhere")));
+      expectClose(corners(view(o), r.created!.points), [95, 95, 115, 95, 115, 115, 95, 115], 1e-9);
+    }
 
     // A value amend keeps the recorded pivot: the square stays about its middle (the solver stretches it unevenly, so the
     // middle is held to 5 mm; scaled about the origin it would sit near x = 75).
