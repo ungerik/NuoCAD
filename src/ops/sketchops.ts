@@ -410,10 +410,13 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const n = args.length, segs = closed ? n : n - 1;
       const ids: (string | undefined)[] = args.map((a) => a.ref);
       const curves: string[] = [], cons: string[] = [];
-      // The point an end ends up on: its ref, or the existing point connectPoints ties it to (the first within the
-      // connect distance), so two ends that would both be tied to one point are caught however far apart they are.
+      // The point an end ends up on: a ref to a point that existed before the command, or else the existing point
+      // connectPoints ties it to (the first within the connect distance), or its own ref (a point this command made: a
+      // polyline's previous end, a mid: or on: snap). Two ends that would both be tied to one point are caught however
+      // far apart they are, on every segment.
       const old = m.points.slice(0, first);
-      const landsOn = (q: PointArg) => q.ref ?? (connect ? old.find((o) => dist(o.pos, q.pos) < CONNECT_TOL)?.id : undefined);
+      const landsOn = (q: PointArg) =>
+        q.ref !== undefined && old.some((o) => o.id === q.ref) ? q.ref : ((connect ? old.find((o) => dist(o.pos, q.pos) < CONNECT_TOL)?.id : undefined) ?? q.ref);
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % n;
         const a = args[i]!, b = args[j]!;
