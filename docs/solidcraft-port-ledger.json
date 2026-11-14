@@ -1230,7 +1230,7 @@
       "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
-      "notes": "points [x,y] | point ref | mid:<line> | on:<curve>:x,y, closed, construction, infer (H/V when exactly axis-aligned, tangent/perpendicular to the curve it starts from), connect; ids and expression-placed points ({at, ref}, \"W / 2\") not ported; 22aa00d00726 (#11595, 03b5248dc): ends closer than the connect distance (1e-6 mm) are a zero-length line and refused, where both were tied to one point; decision: adapt, ported (reproduced before the port: a 1e-7 mm line at the origin landed with both ends on it). The reworded doc: a coordinate as text naming no parameter is a number in the design unit; expressions are not ported, no change"
+      "notes": "points [x,y] | point ref | mid:<line> | on:<curve>:x,y, closed, construction, infer (H/V when exactly axis-aligned, tangent/perpendicular to the curve it starts from), connect; ids and expression-placed points ({at, ref}, \"W / 2\") not ported; 22aa00d00726 (#11595, 03b5248dc): ends closer than the connect distance (1e-6 mm) are a zero-length line and refused, where both were tied to one point; decision: adapt, ported (reproduced before the port: a 1e-7 mm line at the origin landed with both ends on it). NuoCAD also refuses ends that would each be tied to the same existing point (ends 1.5e-6 mm apart about the origin), which upstream's end-to-end distance misses. The reworded doc: a coordinate as text naming no parameter is a number in the design unit; expressions are not ported, no change"
     },
     {
       "id": "sketch.line.midpoint",

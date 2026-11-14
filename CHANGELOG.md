@@ -25,7 +25,8 @@ Ported at this commit (ledger status `reconciled`), each with its test:
   step recorded before this change replays about the origin. (#11438): a lone circle's first radius or diameter changes only its
   radius.
 - `sketch.line` (#11595): ends closer than the connect distance (1e-6 mm) are refused as a zero-length line; a 1e-7 mm
-  line at the origin landed with both ends tied to the origin.
+  line at the origin landed with both ends tied to the origin. NuoCAD also refuses ends that would each be tied to the
+  same existing point, which upstream's end-to-end check misses.
 
 Checked and unchanged: `solid.fillet`'s new default `tangent_chain: true` is what OCCT already does (one pick beside a
 rounded corner rounds the whole chain), so NuoCAD keeps its contract and refuses `tangent_chain: false`, `setbacks` and

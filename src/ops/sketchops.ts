@@ -410,13 +410,19 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const n = args.length, segs = closed ? n : n - 1;
       const ids: (string | undefined)[] = args.map((a) => a.ref);
       const curves: string[] = [], cons: string[] = [];
+      // The point an end ends up on: its ref, or the existing point connectPoints ties it to (the first within the
+      // connect distance), so two ends that would both be tied to one point are caught however far apart they are.
+      const old = m.points.slice(0, first);
+      const landsOn = (q: PointArg) => q.ref ?? (connect ? old.find((o) => dist(o.pos, q.pos) < CONNECT_TOL)?.id : undefined);
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % n;
         const a = args[i]!, b = args[j]!;
         const pa: PointArg = ids[i] ? { pos: a.pos, ref: ids[i]! } : { pos: a.pos };
         const pb: PointArg = ids[j] ? { pos: b.pos, ref: ids[j]! } : { pos: b.pos };
-        // Ends closer than the connect distance would both be connected to one point (upstream #11595).
-        if (dist(pa.pos, pb.pos) < CONNECT_TOL) throw new RangeError("zero-length line");
+        // Ends closer than the connect distance would both be connected to one point (upstream #11595); so would two
+        // ends that each land on the same existing point (a NuoCAD addition: upstream compares the ends only).
+        const on = landsOn(pa);
+        if (dist(pa.pos, pb.pos) < CONNECT_TOL || (on !== undefined && on === landsOn(pb))) throw new RangeError("zero-length line");
         const l = addLineAt(m, pa, pb);
         ids[i] = l.start, ids[j] = l.end;
         if (infer) {

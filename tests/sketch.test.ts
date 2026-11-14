@@ -118,8 +118,10 @@ describe("oracle cases built from the sketch vocabulary", () => {
 
 describe("drawing", () => {
   // Value: protects=upstream #11595 (03b5248dc): a line refuses ends closer than the connect distance, where both would be
-  // connected to one point; fails_when=the threshold stays 1e-9 (a 1e-7 mm line at the origin lands with both ends tied
-  // to the origin, a line of length zero); why_new=solidcraft sync to 22aa00d00726 (reproduced before the port);
+  // connected to one point, and ends that would each be tied to the same existing point; fails_when=the threshold stays
+  // 1e-9 (a 1e-7 mm line at the origin lands with both ends tied to the origin, a line of length zero) or only the ends'
+  // distance is compared (ends 1.5e-6 mm apart about the origin both tie to it); why_new=solidcraft sync to 22aa00d00726
+  // (reproduced before the port), the snap-target row from /ship review run 2 (Codex);
   // seam=none; no_claim=the drawing tool's own click distance.
   it("refuses a line whose ends would connect to one point", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -127,6 +129,9 @@ describe("drawing", () => {
     expect(refused(ops.sketch.line({ points: [[0, 0], [1e-7, 0]] }, meta(ops, "a line too short to have two ends")), "BadParams").what).toContain("zero-length");
     expect(refused(ops.sketch.line({ points: [[5, 5], [5 + 5e-7, 5], [9, 9]] }, meta(ops, "a polyline with a too-short first segment")), "BadParams").what).toContain("zero-length");
     must(ops.sketch.line({ points: [[5, 5], [5 + 2e-6, 5]] }, meta(ops, "just past the connect distance")));
+    // Ends 1.5e-6 mm apart that would each be tied to the origin (/ship review, Codex); free ends there are a line.
+    expect(refused(ops.sketch.line({ points: [[-7.5e-7, 0], [7.5e-7, 0]] }, meta(ops, "both ends onto the origin")), "BadParams").what).toContain("zero-length");
+    must(ops.sketch.line({ points: [[-7.5e-7, 0], [7.5e-7, 0]], connect: false }, meta(ops, "the same ends, tied to nothing")));
   });
 
   // Value: protects=a chained line shares its points, `infer` adds H/V only where exactly axis-aligned, a point landing

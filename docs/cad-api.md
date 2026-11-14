@@ -225,7 +225,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   (`scaledAbout: "middle"`), and replay runs the rule again on the sketch as it stands; `scale_about_origin`, a
   dimension from the origin and a step recorded earlier record none and replay about
   the origin, as decided. A lone circle's first radius or diameter scales nothing (#11438). `sketch.line` refuses ends closer than
-  the connect distance (1e-6 mm, was 1e-9) as a zero-length line (#11595).
+  the connect distance (1e-6 mm, was 1e-9) as a zero-length line (#11595), and ends that would each be tied to the same
+  existing point.
 
 - 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
   another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log
