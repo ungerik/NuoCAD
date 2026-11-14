@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 460 commands at the pin)
-filtered by the ledger's `scope` block (178 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 646 commands at the pin)
+filtered by the ledger's `scope` block (182 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -249,7 +249,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (171 of 178; the sketch vocabulary
+Draft until their units are ported: every `paramsSchema: null` entry (175 of 182; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
