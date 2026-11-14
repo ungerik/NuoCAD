@@ -218,8 +218,9 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 
 - 2026-11-14, solidcraft `22aa00d0` (following upstream): the first length dimension of an unsized sketch
   (`sketch.dimension` with `scale_sketch`) scales a drawing that nothing ties to the origin about the middle of its
-  points, so it keeps its place (#11043); a drawing tied to the origin, or `scale_about_origin: true`, still scales
-  about the origin. NuoCAD deviates in one case: a first dimension measured from the origin also scales about the
+  points, so it keeps its place (#11043); a drawing tied to the origin (joined to it by a curve or a driving
+  constraint, or whenever a driving constraint holds any point to the origin, as upstream's `tied_to_axes`), or
+  `scale_about_origin: true`, still scales about the origin. NuoCAD deviates in one case: a first dimension measured from the origin also scales about the
   origin (upstream decides the pivot before the dimension exists, so it scales about the middle, or refuses the scale
   when linked axes check it, and the solve then distorts the drawing). The step records that the rule picked the pivot
   (`scaledAbout: "middle"`), and replay runs the rule again on the sketch as it stands; `scale_about_origin`, a
