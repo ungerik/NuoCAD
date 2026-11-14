@@ -1355,12 +1355,20 @@ describe("constraints and dimensions", () => {
 
   // Value: protects=upstream #11043 (3de9bfefc): the first dimension scales a drawing that nothing ties to the origin about
   // the middle of its points, so it keeps its place; one tied to the origin, or any with scale_about_origin, scales about
-  // the origin; the step records the pivot and a fresh replay of the log rebuilds the same sketch, while a decision
-  // recorded before the port (no pivot) replays about the origin; and upstream #11438 (21c6faa4e): a lone circle's first
-  // radius or diameter scales nothing, so its centre stays even with scale_about_origin; fails_when=the pivot stays the
+  // the origin; the step records that it scaled about the middle, which replay finds again from the sketch as it stands
+  // (so a fresh replay rebuilds the same sketch, and a drawing an earlier amend moved still scales in place), while a
+  // decision recorded before the port (no pivot) replays about the origin; and upstream #11438 (21c6faa4e): a lone circle's first
+  // radius or diameter scales nothing, so its centre stays even with scale_about_origin, while a circle joined to a line
+  // scales with it; a value amend keeps the recorded pivot; a hand-written pivot other than "middle" fails the step; scale_about_origin must be a boolean (upstream sketch_dimension_tests); fails_when=the pivot stays the
   // origin (the rectangle's middle moves from (35, 25) to (70, 50)), replay drops the recorded pivot (the replayed corners
-  // differ), an old decision replays about the drawing's middle, or the lone circle's centre moves to (60, 0) or reports
-  // `scaled`; why_new=solidcraft sync to 22aa00d00726; seam=a fresh DocumentLog and Replayer over the session's entries.
+  // differ), the pivot is recorded as a point (the moved square lands at x ~ 158..188, far from both), an old decision
+  // replays about the drawing's middle, the lone circle's centre moves to (60, 0) or reports
+  // `scaled`, the lone-circle skip drops its one-curve or its radius test, the value amend rebuilds the decision without
+  // the pivot (the square jumps to x ~ 60..90), a malformed pivot replays unscaled and "ok", or scale_about_origin: 1 lands;
+  // why_new=solidcraft sync to 22aa00d00726, the amend, malformed-pivot, flag and lone-circle rows from the /ship
+  // coverage audit (each mutation passed the suite before), the moved-drawing row (the audit found a recorded point
+  // stale); seam=a fresh DocumentLog and Replayer over the session's entries; no_claim=the scale factor after an amend
+  // resizes the drawing (it stays recorded; the dimension then solves the size).
   it("scales a free drawing about its middle and one tied to the origin about the origin", () => {
     const decision = (o: PilotCadOps, stepId: string) =>
       ([...o.entries()].reverse().map((x) => x.entry).find((x) => x.kind === "op" && x.stepId === stepId) as { decided?: { sketch?: SketchDecision } }).decided?.sketch;
@@ -1373,11 +1381,12 @@ describe("constraints and dimensions", () => {
 
     const free = new PilotCadOps(kernel, solver);
     sketchOn(free);
-    const pts = must(free.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(free, "a square away from the origin"))).created!.points;
+    const sq = must(free.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(free, "a square away from the origin")));
+    const pts = sq.created!.points;
     const d = must(free.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(free, "20 wide")));
     expect(free.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled).toBe(2);
     expectClose(corners(view(free), pts), [25, 15, 45, 15, 45, 35, 25, 35], 1e-9);
-    expect(decision(free, d.feature)!.scaledAbout).toEqual([35, 25]);
+    expect(decision(free, d.feature)!.scaledAbout).toBe("middle");
     expectClose(corners(replayed(free), pts), corners(view(free), pts), 1e-9);
 
     // The behaviour before #11043, on request.
@@ -1388,19 +1397,47 @@ describe("constraints and dimensions", () => {
     expectClose(corners(view(asked), pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
     expect(decision(asked, a.feature)!.scaledAbout).toBeUndefined();
 
-    // A decision recorded before the port has no pivot: it replays about the origin, as it was decided.
-    const old = new DocumentLog();
-    for (const e of free.entries()) {
-      const x = e.entry as { kind: string; stepId?: string; decided?: { sketch?: SketchDecision } };
-      if (x.kind !== "op" || x.stepId !== d.feature) old.append(e.entry);
-      else {
-        const { scaledAbout, ...sk } = x.decided!.sketch!;
-        void scaledAbout;
-        old.append({ ...e.entry, decided: { sketch: sk } } as typeof e.entry);
+    // scale_about_origin is a flag (upstream: "`scale_about_origin` must be true or false").
+    expect(refused(asked.execute("sketch.dimension", { entities: ["l1"], value: 20, scale_sketch: true, scale_about_origin: 1 }, meta(asked, "about the origin, as a number")), "BadParams").what).toContain("/scale_about_origin must be true or false");
+
+    // The free square's log with its dimension's recorded pivot rewritten (undefined: removed).
+    const withPivot = (pivot: unknown) => {
+      const log = new DocumentLog();
+      for (const e of free.entries()) {
+        const x = e.entry as { kind: string; stepId?: string; decided?: { sketch?: SketchDecision } };
+        if (x.kind !== "op" || x.stepId !== d.feature) log.append(e.entry);
+        else {
+          const { scaledAbout, ...sk } = x.decided!.sketch!;
+          void scaledAbout;
+          log.append({ ...e.entry, decided: { sketch: pivot === undefined ? sk : { ...sk, scaledAbout: pivot } } } as typeof e.entry);
+        }
       }
-    }
-    const oldModel = [...new Replayer(kernel, solver).replay(old.fold()).sketches.values()][0]!.model;
+      return new Replayer(kernel, solver).replay(log.fold());
+    };
+    // A decision recorded before the port has no pivot: it replays about the origin, as it was decided.
+    const oldModel = [...withPivot(undefined).sketches.values()][0]!.model;
     expectClose(corners(oldModel, pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+    // A log written by hand with another pivot fails the step instead of replaying it unscaled.
+    for (const bad of [[35, 25], "centre", 1]) {
+      const step = withPivot(bad).steps.find((x) => x.stepId === d.feature)!;
+      expect([step.status, step.error]).toEqual(["failed", `the recorded scale pivot ${JSON.stringify(bad)} is not "middle"`]);
+    }
+
+    // An amend that moves the square: its dimension scales the moved square about its own middle, so it stays in place.
+    const moved = new PilotCadOps(kernel, solver);
+    sketchOn(moved);
+    const ms = must(moved.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(moved, "a square away from the origin")));
+    must(moved.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(moved, "20 wide")));
+    must(moved.amend(ms.feature, { p0: [100, 100], p1: [110, 110] }, meta(moved, "the square drawn elsewhere")));
+    expectClose(corners(view(moved), ms.created!.points), [95, 95, 115, 95, 115, 115, 95, 115], 1e-9);
+
+    // A value amend keeps the recorded pivot: the square stays about its middle (the solver stretches it unevenly, so the
+    // middle is held to 5 mm; scaled about the origin it would sit near x = 75).
+    must(free.amend(d.feature, { value: 30 }, meta(free, "30 wide")));
+    const xs = corners(view(free), pts).filter((_, i) => i % 2 === 0);
+    expectClose(Math.max(...xs) - Math.min(...xs), 30, 1e-9);
+    expect(Math.abs((Math.max(...xs) + Math.min(...xs)) / 2 - 35)).toBeLessThan(5);
+    expectClose(corners(view(free), pts).filter((_, i) => i % 2 === 1), [15, 15, 35, 35], 1e-9);
 
     // A rectangle drawn from the origin is tied to it: it grows away from the origin, as before.
     const tied = new PilotCadOps(kernel, solver);
@@ -1418,6 +1455,21 @@ describe("constraints and dimensions", () => {
     const circle = view(disc).curves.find((x) => x.id === "c1") as { r: number; center: string };
     expectClose(circle.r, 10, 1e-6);
     expectClose([...pos(disc, circle.center)], [30, 0], 1e-6);
+    // Its radius too.
+    const rad = new PilotCadOps(kernel, solver);
+    sketchOn(rad);
+    must(rad.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(rad, "a circle away from the origin")));
+    const rr = must(rad.sketch.dimension({ entities: ["c1"], type: "radius", value: 10, scale_sketch: true }, meta(rad, "radius 10")));
+    expect(rad.getState().steps.find((x) => x.stepId === rr.feature)!.sketch!.scaled).toBeUndefined();
+    expectClose([...pos(rad, "c1.center")], [30, 0], 1e-6);
+    // A circle on the end of a line is not alone: its radius scales the drawing, about the middle of its points.
+    const arm = new PilotCadOps(kernel, solver);
+    sketchOn(arm);
+    must(arm.sketch.line({ points: [[40, 0], [60, 0]] }, meta(arm, "an arm away from the origin")));
+    must(arm.sketch.circleCenter({ center: "l1.end", radius: 5 }, meta(arm, "a boss on its end")));
+    const ar = must(arm.sketch.dimension({ entities: ["c1"], type: "radius", value: 10, scale_sketch: true }, meta(arm, "radius 10")));
+    expect(arm.getState().steps.find((x) => x.stepId === ar.feature)!.sketch!.scaled).toBe(2);
+    expectClose([...pos(arm, "l1.start"), ...pos(arm, "l1.end")], [30, 0, 70, 0], 1e-9);
   });
 });
 

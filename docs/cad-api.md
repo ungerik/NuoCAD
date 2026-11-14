@@ -132,13 +132,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-10-25 with `--dry-run`
-(no API key was available in the implementation session): 184 tools (178 catalogue + 6 non-catalogue),
-7 authored params schemas, 171 of 178 fell back to a draft from the params doc (128 params were opaque
-and carry only a description; every draft validates as JSON Schema), 142,962 bytes of serialised tool definitions. The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-14 with `--dry-run`
+at the `22aa00d0` pin (no API key was available in the implementation session): 188 tools (182 catalogue
++ 6 non-catalogue), 7 authored params schemas, 175 of 182 fell back to a draft from the params doc (196
+params were opaque and carry only a description; every draft validates as JSON Schema), 166,095 bytes of
+serialised tool definitions (142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 32,000 input tokens for 143 KB of
+paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 166 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -218,9 +219,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 - 2026-11-14, solidcraft `22aa00d0` (following upstream): the first length dimension of an unsized sketch
   (`sketch.dimension` with `scale_sketch`) scales a drawing that nothing ties to the origin about the middle of its
   points, so it keeps its place (#11043); a drawing tied to the origin, or `scale_about_origin: true`, still scales
-  about the origin. The step records the pivot (`scaledAbout`); a step recorded earlier has none and replays about the
-  origin, as it was decided. A lone circle's first radius or diameter scales nothing (#11438). `sketch.line` refuses
-  ends closer than the connect distance (1e-6 mm, was 1e-9) as a zero-length line (#11595).
+  about the origin. The step records that it scaled about the middle (`scaledAbout: "middle"`), which replay finds
+  again from the sketch as it stands; a step recorded earlier has none and replays about the origin, as it was
+  decided. A lone circle's first radius or diameter scales nothing (#11438). `sketch.line` refuses ends closer than
+  the connect distance (1e-6 mm, was 1e-9) as a zero-length line (#11595).
 
 - 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
   another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log

@@ -66,9 +66,9 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
-  /** The point it was scaled about, when not the sketch origin (upstream #11043: a drawing not tied to the origin scales
-   *  about its own middle). */
-  readonly scaledAbout?: Vec2;
+  /** "middle" when it was scaled about the middle of the drawing, not the sketch origin (upstream #11043: a drawing not
+   *  tied to the origin scales about its own middle). */
+  readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
 }
@@ -157,9 +157,10 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
-  /** The point it scaled the sketch about; absent means the sketch origin, as every decision recorded before upstream
-   *  #11043 was ported, so those replay as they were decided. */
-  readonly scaledAbout?: Vec2;
+  /** "middle" when it scaled the sketch about the middle of the drawing (firstDimensionPivot), found again from the
+   *  sketch as it stands when the step replays, so a drawing an earlier amend moved still scales in place; absent means
+   *  the sketch origin, as every decision recorded before upstream #11043 was ported, so those replay as decided. */
+  readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
@@ -214,7 +215,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
-  const about = scaledAboutOf(d);
+  const about = scaledAboutOf(d, m);
   const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, about) : null;
   if (big) {
     m.points = big.points;
@@ -250,19 +251,17 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
-    ...(big && d.scaledAbout ? { scaledAbout: about } : {}),
+    ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
   };
 }
 
-/** A recorded decision's scale pivot: the sketch origin when it records none; a log written by hand with one that is not
- *  two finite numbers fails the step instead. */
-function scaledAboutOf(d: SketchDecision): Vec2 {
+/** A recorded decision's scale pivot on `m`, the sketch before the step: the sketch origin when it records none, the
+ *  middle of the drawing as it stands now for "middle"; a log written by hand with anything else fails the step. */
+function scaledAboutOf(d: SketchDecision, m: SketchModel): Vec2 {
   const a: unknown = d.scaledAbout;
   if (a === undefined) return [0, 0];
-  if (!Array.isArray(a) || a.length !== 2 || !a.every((x) => typeof x === "number" && Number.isFinite(x))) {
-    throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not two finite numbers`);
-  }
-  return [a[0], a[1]];
+  if (a !== "middle") throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not "middle"`);
+  return firstDimensionPivot(m, false);
 }
 
 /** A recorded decision of the shape replay and the amend paths read (a log written by hand may carry anything): points,
@@ -910,7 +909,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
-  let scaledAbout: Vec2 | undefined;
+  let scaledAbout: "middle" | undefined;
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365), about the origin when the
   // drawing is tied to it or scale_about_origin asks, else about its own middle (#11043); a lone circle's radius or
   // diameter scales nothing (#11438).
@@ -922,7 +921,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       m.points = big.points;
       m.curves = big.curves;
       scaled = factor;
-      if (about[0] !== 0 || about[1] !== 0) scaledAbout = about;
+      if (about[0] !== 0 || about[1] !== 0) scaledAbout = "middle";
     }
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
