@@ -1483,6 +1483,50 @@ describe("constraints and dimensions", () => {
     expect(arm.getState().steps.find((x) => x.stepId === ar.feature)!.sketch!.scaled).toBe(2);
     expectClose([...pos(arm, "l1.start"), ...pos(arm, "l1.end")], [30, 0, 70, 0], 1e-9);
   });
+
+  // Value: protects=a first dimension measured from the origin, and a driving constraint that holds a point to the origin
+  // (upstream tied_to_axes), tie the drawing to the origin, so it scales about the origin (#11043); the dimension from
+  // the origin records no pivot, so a fresh replay scales about the origin too; a driven (reference) dimension from the
+  // origin ties nothing (upstream filters !c.driven); fails_when=the pivot
+  // ignores the dimension being placed (the square scales about its middle to 25..45, then the solve squeezes it to
+  // about 18.7 x 1.3 mm to reach the distance) or a tie to the origin off the drawing (the square scales to 25..45),
+  // the dimension from the origin records "middle" (replay scales about the middle before the dimension is placed, and
+  // the replayed square is squeezed), or a driven dimension counts as a tie (the square scales to 60..80);
+  // why_new=/code-review of the 22aa00d0 port, the record, replay and driven rows from the /ship coverage audit (each
+  // mutation passed the suite before); seam=a fresh DocumentLog and Replayer over the session's entries;
+  // no_claim=dimension text positions (not scaled, TODOS.md); a from-origin step after an amend moves the drawing (the
+  // recorded factor then fights the dimension, as for any amended first dimension).
+  it("scales about the origin when the first dimension or a tie holds the drawing to it", () => {
+    const corners = (o: PilotCadOps, ids: readonly string[]) => ids.flatMap((id) => [...pos(o, id)]);
+    const fromOrigin = new PilotCadOps(kernel, solver);
+    sketchOn(fromOrigin);
+    const sq = must(fromOrigin.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(fromOrigin, "a square away from the origin"))).created!.points;
+    const d = must(fromOrigin.sketch.dimension({ entities: ["origin", sq[0]!], type: "distance", value: 2 * Math.hypot(30, 20), scale_sketch: true }, meta(fromOrigin, "its corner twice as far")));
+    expect(fromOrigin.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled).toBe(2);
+    expectClose(corners(fromOrigin, sq), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+    // It records no pivot, so a fresh replay scales about the origin before the dimension is placed, as it was decided.
+    const recorded = ([...fromOrigin.entries()].reverse().map((x) => x.entry).find((x) => x.kind === "op" && x.stepId === d.feature) as { decided?: { sketch?: SketchDecision } }).decided?.sketch;
+    expect(recorded!.scaledAbout).toBeUndefined();
+    const log = new DocumentLog();
+    for (const e of fromOrigin.entries()) log.append(e.entry);
+    const replayed = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!.model;
+    expectClose(sq.flatMap((id) => [...replayed.points.find((q) => q.id === id)!.pos]), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+
+    const held = new PilotCadOps(kernel, solver);
+    sketchOn(held);
+    must(held.sketch.point({ point: [0, 0] }, meta(held, "a point on the origin")));
+    const hs = must(held.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(held, "a square away from the origin"))).created!.points;
+    must(held.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(held, "20 wide")));
+    expectClose(corners(held, hs), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
+
+    // A reference dimension from the origin holds nothing: the first driving one scales the square about its middle.
+    const ref = new PilotCadOps(kernel, solver);
+    sketchOn(ref);
+    const rs = must(ref.sketch.rectangleTwoPoint({ p0: [30, 20], p1: [40, 30] }, meta(ref, "a square away from the origin"))).created!.points;
+    must(ref.sketch.dimension({ entities: ["origin", rs[0]!], type: "distance", driven: true }, meta(ref, "how far its corner is, for reference")));
+    must(ref.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(ref, "20 wide")));
+    expectClose(corners(ref, rs), [25, 15, 45, 15, 45, 35, 25, 35], 1e-9);
+  });
 });
 
 describe("typed values while drawing", () => {

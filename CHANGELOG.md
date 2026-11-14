@@ -17,7 +17,9 @@ were all new optional keys, each decided in its row's `notes` and refused throug
 Ported at this commit (ledger status `reconciled`), each with its test:
 
 - `sketch.dimension` (#11043): the first dimension of an unsized sketch scales a drawing that nothing ties to the
-  origin about the middle of its points, so it stays where it was drawn; one tied to the origin, or any with the new
+  origin about the middle of its points, so it stays where it was drawn; one tied to the origin (joined to it, or held
+  to it by a driving constraint), one the dimension measures from the origin (a NuoCAD deviation: upstream lets the
+  solve distort that drawing), or any with the new
   `scale_about_origin: true`, scales about the origin as before. The step records that the rule picked the pivot, and
   replay runs the rule again, so a drawing an earlier amend moved, onto or off the origin, still scales in place; a
   step recorded before this change replays about the origin. (#11438): a lone circle's first radius or diameter changes only its

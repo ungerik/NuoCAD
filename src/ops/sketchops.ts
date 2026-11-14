@@ -38,7 +38,6 @@ import {
   rectangleTwoPoint,
   resolvePoint,
   CONNECT_TOL,
-  firstDimensionPivot,
   scaledForFirstDimension,
   sizesLoneCircle,
   type ConstraintKind,
@@ -67,7 +66,7 @@ export interface SketchEdit {
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
   /** "middle" when upstream's #11043 rule picked the point it was scaled about (the middle of a drawing not tied to the
-   *  origin, else the origin); absent when scale_about_origin asked for the origin. */
+   *  origin, else the origin); absent when scale_about_origin asked for the origin or the dimension measures from it. */
   readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
@@ -157,10 +156,11 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
-  /** "middle" when the rule (firstDimensionPivot) picked the point it scaled the sketch about (the drawing's middle, or
-   *  the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step replays,
-   *  so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the sketch origin: scale_about_origin asked for it, or the decision was recorded
-   *  before upstream #11043 was ported, so those replay as decided. */
+  /** "middle" when the rule (scaledForFirstDimension) picked the point it scaled the sketch about (the drawing's middle,
+   *  or the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step
+   *  replays, so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the
+   *  sketch origin: scale_about_origin asked for it, the dimension measures from the origin, or the decision was
+   *  recorded before upstream #11043 was ported, so those replay as decided. */
   readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
@@ -216,8 +216,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
-  const about = scaledAboutOf(d, m);
-  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, about) : null;
+  const aboutOrigin = scalesAboutOrigin(d);
+  const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, aboutOrigin) : null;
   if (big) {
     m.points = big.points;
     m.curves = big.curves;
@@ -256,13 +256,13 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   };
 }
 
-/** A recorded decision's scale pivot on `m`, the sketch before the step: the sketch origin when it records none, the
- *  rule's pick on the sketch as it stands now for "middle"; a log written by hand with anything else fails the step. */
-function scaledAboutOf(d: SketchDecision, m: SketchModel): Vec2 {
+/** Whether a recorded decision scales about the sketch origin: when it records no pivot; "middle" runs the rule again on
+ *  the sketch as it stands before the step; a log written by hand with anything else fails the step. */
+function scalesAboutOrigin(d: SketchDecision): boolean {
   const a: unknown = d.scaledAbout;
-  if (a === undefined) return [0, 0];
+  if (a === undefined) return true;
   if (a !== "middle") throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not "middle"`);
-  return firstDimensionPivot(m, false);
+  return false;
 }
 
 /** A recorded decision of the shape replay and the amend paths read (a log written by hand may carry anything): points,
@@ -913,12 +913,12 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   let scaledAbout: "middle" | undefined;
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365), about the origin when the
   // drawing is tied to it or scale_about_origin asks, else about its own middle (#11043); a lone circle's radius or
-  // diameter scales nothing (#11438).
+  // diameter scales nothing (#11438). A dimension measured from the origin ties the drawing to it: scaled about its
+  // middle, the drawing would not hold the value, and the solve would distort it.
   if (p["scale_sketch"] === true && !angle && k.value > 1e-12 && !sizesLoneCircle(m, k)) {
     const factor = value / k.value;
-    const aboutOrigin = p["scale_about_origin"] === true;
-    const about = firstDimensionPivot(m, aboutOrigin);
-    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor, about) : null;
+    const aboutOrigin = p["scale_about_origin"] === true || constraintRefs(k).points.includes(ORIGIN);
+    const big = Math.abs(factor - 1) > 1e-9 ? scaledForFirstDimension(m, factor, aboutOrigin) : null;
     if (big) {
       m.points = big.points;
       m.curves = big.curves;

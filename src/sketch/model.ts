@@ -547,35 +547,38 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
   return Number.isFinite(ux) && Number.isFinite(uy) && radiusInRange(r) ? { center, r } : null;
 }
 
-/** Upstream scaled_for_first_dimension: the whole sketch scaled by `factor` about `about` (the sketch origin unless
- *  given; firstDimensionPivot picks it as a dimension lands), when nothing in it fixes a size yet (no driving length
- *  dimension, nothing fixed but the origin) and its curves are one drawing (#3786): shapes nothing joins keep their size,
- *  and the dimension sizes only its own. Null when it may not scale, also when a scaled point or radius would leave the
- *  modelling range (upstream in_range and radius_in_range, at NuoCAD's bound). */
-export function scaledForFirstDimension(m: SketchModel, factor: number, about: Vec2 = [0, 0]): SketchModel | null {
+/** Upstream scaled_for_first_dimension: the whole sketch scaled by `factor`, when nothing in it fixes a size yet (no
+ *  driving length dimension, nothing fixed but the origin) and its curves are one drawing (#3786): shapes nothing joins
+ *  keep their size, and the dimension sizes only its own. It scales about the sketch origin when `aboutOrigin` asks (the
+ *  behaviour before #11043) or the drawing is tied to the origin (the origin is one of its points, through a curve or a
+ *  driving constraint, or a driving constraint holds something to the origin; NuoCAD has no projected sketch axes to tie
+ *  it otherwise); else about the middle of the box around the drawing's points, so a shape drawn away from the origin
+ *  keeps its place and only changes size (#11043), and about the origin too when that middle is out of the modelling
+ *  range. Null when it may not scale, also when a scaled point or radius would leave the modelling range (upstream
+ *  in_range and radius_in_range, at NuoCAD's bound). */
+export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOrigin: boolean): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
   const sizes = m.constraints.some((c) => c.kind.kind === "fix" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
-  if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN) || drawingOf(m).roots.size > 1) return null;
+  const { find, roots } = drawingOf(m);
+  if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN) || roots.size > 1) return null;
+  const [root] = roots;
+  const heldToOrigin = () => m.constraints.some((c) => !c.driven && constraintRefs(c.kind).points.includes(ORIGIN));
+  let about: Vec2 = [0, 0];
+  if (!aboutOrigin && root !== undefined && find(ORIGIN) !== root && !heldToOrigin()) {
+    let lo: Vec2 = [Infinity, Infinity], hi: Vec2 = [-Infinity, -Infinity];
+    for (const p of m.points) {
+      if (p.fixed || find(p.id) !== root) continue;
+      lo = [Math.min(lo[0], p.pos[0]), Math.min(lo[1], p.pos[1])];
+      hi = [Math.max(hi[0], p.pos[0]), Math.max(hi[1], p.pos[1])];
+    }
+    const mid: Vec2 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+    if (mid.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) about = mid;
+  }
   const out = structuredClone(m);
   for (const p of out.points) if (!p.fixed) p.pos = [about[0] + (p.pos[0] - about[0]) * factor, about[1] + (p.pos[1] - about[1]) * factor];
   for (const c of out.curves) if (c.type === "circle") c.r *= factor;
   const inRange = out.points.every((p) => p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM));
   return inRange && out.curves.every((c) => c.type !== "circle" || radiusInRange(c.r)) ? out : null;
-}
-
-/** The point a first dimension scales the sketch about (upstream #11043): the sketch origin when `aboutOrigin` asks for
- *  it (the behaviour before #11043) or when the drawing is tied to the origin (the origin is one of its points, through a
- *  curve or a driving constraint; NuoCAD has no projected sketch axes to tie it otherwise); else the middle of the box
- *  around the drawing's points, so a shape drawn away from the origin keeps its place and only changes size. The origin
- *  too when that middle is out of the modelling range. */
-export function firstDimensionPivot(m: SketchModel, aboutOrigin: boolean): Vec2 {
-  const { find, roots } = drawingOf(m);
-  const [root] = roots;
-  if (aboutOrigin || root === undefined || roots.size > 1 || find(ORIGIN) === root) return [0, 0];
-  const xs: number[] = [], ys: number[] = [];
-  for (const p of m.points) if (!p.fixed && find(p.id) === root) xs.push(p.pos[0]), ys.push(p.pos[1]);
-  const mid: Vec2 = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-  return mid.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? mid : [0, 0];
 }
 
 /** Upstream lone_circle_for (#11438): a radius or diameter as the first dimension of a sketch whose only curve is a circle
