@@ -1360,7 +1360,7 @@ describe("constraints and dimensions", () => {
   // middle at the origin, still scales in place), while a decision recorded before the port (no pivot) replays about
   // the origin; and upstream #11438 (21c6faa4e): a lone circle's first
   // radius or diameter scales nothing, so its centre stays even with scale_about_origin, while a circle joined to a line
-  // scales with it; a value amend keeps the recorded pivot; a hand-written pivot other than "drawing" fails the step; scale_about_origin must be a boolean (upstream sketch_dimension_tests); fails_when=the pivot stays the
+  // scales with it; a value amend keeps the recorded pivot; a hand-written pivot other than "middle" fails the step; scale_about_origin must be a boolean (upstream sketch_dimension_tests); fails_when=the pivot stays the
   // origin (the rectangle's middle moves from (35, 25) to (70, 50)), replay drops the recorded pivot (the replayed corners
   // differ), the pivot is recorded as a point (the moved square lands at x ~ 158..188, far from both) or only when it is
   // not the origin (a square drawn from the origin or about it, then moved, lands at 200..220), an old decision
@@ -1388,7 +1388,7 @@ describe("constraints and dimensions", () => {
     const d = must(free.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(free, "20 wide")));
     expect(free.getState().steps.find((x) => x.stepId === d.feature)!.sketch!.scaled).toBe(2);
     expectClose(corners(view(free), pts), [25, 15, 45, 15, 45, 35, 25, 35], 1e-9);
-    expect(decision(free, d.feature)!.scaledAbout).toBe("drawing");
+    expect(decision(free, d.feature)!.scaledAbout).toBe("middle");
     expectClose(corners(replayed(free), pts), corners(view(free), pts), 1e-9);
 
     // The behaviour before #11043, on request.
@@ -1420,9 +1420,9 @@ describe("constraints and dimensions", () => {
     const oldModel = [...withPivot(undefined).sketches.values()][0]!.model;
     expectClose(corners(oldModel, pts), [60, 40, 80, 40, 80, 60, 60, 60], 1e-9);
     // A log written by hand with another pivot fails the step instead of replaying it unscaled.
-    for (const bad of [[35, 25], "middle", 1]) {
+    for (const bad of [[35, 25], "drawing", 1]) {
       const step = withPivot(bad).steps.find((x) => x.stepId === d.feature)!;
-      expect([step.status, step.error]).toEqual(["failed", `the recorded scale pivot ${JSON.stringify(bad)} is not "drawing"`]);
+      expect([step.status, step.error]).toEqual(["failed", `the recorded scale pivot ${JSON.stringify(bad)} is not "middle"`]);
     }
 
     // An amend that moves the square: its dimension scales the moved square about its own middle, so it stays in place.
@@ -1438,7 +1438,7 @@ describe("constraints and dimensions", () => {
       sketchOn(o);
       const r = must(o.sketch.rectangleTwoPoint({ p0: [...p0], p1: [...p1] }, meta(o, "a square at the origin")));
       const k = must(o.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(o, "20 wide")));
-      expect(decision(o, k.feature)!.scaledAbout).toBe("drawing");
+      expect(decision(o, k.feature)!.scaledAbout).toBe("middle");
       must(o.amend(r.feature, { p0: [100, 100], p1: [110, 110] }, meta(o, "the square drawn elsewhere")));
       expectClose(corners(view(o), r.created!.points), [95, 95, 115, 95, 115, 115, 95, 115], 1e-9);
     }

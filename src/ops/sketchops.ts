@@ -66,9 +66,9 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
-  /** "drawing" when upstream's #11043 rule picked the point it was scaled about (the middle of a drawing not tied to the
+  /** "middle" when upstream's #11043 rule picked the point it was scaled about (the middle of a drawing not tied to the
    *  origin, else the origin); absent when scale_about_origin asked for the origin. */
-  readonly scaledAbout?: "drawing";
+  readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
 }
@@ -157,11 +157,11 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
-  /** "drawing" when the rule (firstDimensionPivot) picked the point it scaled the sketch about: the rule runs again on
-   *  the sketch as it stands when the step replays, so a drawing an earlier amend moved, onto or off the origin, still
-   *  scales in place. Absent means the sketch origin: scale_about_origin asked for it, or the decision was recorded
+  /** "middle" when the rule (firstDimensionPivot) picked the point it scaled the sketch about (the drawing's middle, or
+   *  the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step replays,
+   *  so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the sketch origin: scale_about_origin asked for it, or the decision was recorded
    *  before upstream #11043 was ported, so those replay as decided. */
-  readonly scaledAbout?: "drawing";
+  readonly scaledAbout?: "middle";
   /** The ties and inferred constraints among `constraints` (SketchEdit.incidental), which go when what they hold is gone;
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
@@ -257,11 +257,11 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
 }
 
 /** A recorded decision's scale pivot on `m`, the sketch before the step: the sketch origin when it records none, the
- *  rule's pick on the sketch as it stands now for "drawing"; a log written by hand with anything else fails the step. */
+ *  rule's pick on the sketch as it stands now for "middle"; a log written by hand with anything else fails the step. */
 function scaledAboutOf(d: SketchDecision, m: SketchModel): Vec2 {
   const a: unknown = d.scaledAbout;
   if (a === undefined) return [0, 0];
-  if (a !== "drawing") throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not "drawing"`);
+  if (a !== "middle") throw new RangeError(`the recorded scale pivot ${JSON.stringify(a)} is not "middle"`);
   return firstDimensionPivot(m, false);
 }
 
@@ -910,7 +910,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     return { created: created(), strict: false, constraint: c.id };
   }
   let scaled: number | undefined;
-  let scaledAbout: "drawing" | undefined;
+  let scaledAbout: "middle" | undefined;
   // The first length dimension of a sketch with nothing sized yet scales it (upstream #1365), about the origin when the
   // drawing is tied to it or scale_about_origin asks, else about its own middle (#11043); a lone circle's radius or
   // diameter scales nothing (#11438).
@@ -925,7 +925,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       scaled = factor;
       // The rule's pick, recorded as the rule so a replay decides it again: a point recorded here would go stale when an
       // earlier amend moves the drawing (onto or off the origin, or to a middle at the origin).
-      if (!aboutOrigin) scaledAbout = "drawing";
+      if (!aboutOrigin) scaledAbout = "middle";
     }
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
