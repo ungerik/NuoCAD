@@ -84,11 +84,12 @@ export async function dragRelease(): Promise<void> {
   const s = useStore.getState();
   if (!g.last || atPress(g, g.last)) return s.requestPreview(null);
   await s.mutate(dragCall(g, g.last), `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}`);
-  // A drag that started moving while this one landed previews again on the sketch as it now stands; a tool or dialog
-  // opened meanwhile owns the preview, so it is left alone.
+  // A drag that started moving while this one landed previews again on the sketch as it now stands; a dialog opened
+  // meanwhile owns the preview (openDialog cleared it and the dialog sets its own), so it is left alone. Sketch tools
+  // preview through dry runs, not the store's preview, so with a tool out the drag's preview still goes.
   const next = grab as Grab | null; // `grab` changes across the await
   const now = useStore.getState();
-  if (now.tool || now.dialog) return;
+  if (now.dialog) return;
   now.requestPreview(next?.last && !atPress(next, next.last) ? dragCall(next, next.last) : null);
 }
 

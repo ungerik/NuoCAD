@@ -350,6 +350,12 @@ export function Viewport() {
     dragCancel();
   };
 
+  // The browser took the gesture's pointer away without a release reaching the viewport: the gesture ends, as a cancel,
+  // so a pointer that never comes back cannot hold the viewport. After an ordinary release the gesture is already gone.
+  const onLostPointerCapture = (e: React.PointerEvent) => {
+    if (drag.current?.pointerId === e.pointerId) onPointerCancel(e);
+  };
+
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
@@ -489,6 +495,7 @@ export function Viewport() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostPointerCapture}
       onPointerLeave={() => useStore.getState().setHover(null)}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).

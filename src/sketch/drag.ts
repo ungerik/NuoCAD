@@ -134,7 +134,8 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
   // Nothing held, not even a short way: when the sketch does not solve as it is, the move is placed unsolved.
   if (done === 0 && solve(structuredClone(m)).status !== "ok") place(m, path, 1);
   // Geometry the constraints carried along may land outside the range even when the targets do not: undone, and refused.
-  if (!Geometry.take(m).inRange()) {
+  // Only what the drag moved is judged: geometry already outside (constraints can put it there) does not block a drag.
+  if (!Geometry.take(m).movedInRange(found)) {
     found.restore(m);
     throw new RangeError(`the drag would carry ${t.entity}'s sketch outside the modelling range (±${MODEL_RANGE_MM} mm)`);
   }
@@ -344,10 +345,13 @@ class Geometry {
     return false;
   }
 
-  /** Is every point within the modelling range, and every radius one a sketch accepts? */
-  inRange(): boolean {
-    for (const p of this.pos.values()) if (!coordInRange(p)) return false;
-    for (const r of this.radii.values()) if (!radiusInRange(r)) return false;
+  /** Is every point and radius that moved since `before` within the modelling range (a radius one a sketch accepts)? */
+  movedInRange(before: Geometry): boolean {
+    for (const [id, p] of this.pos) {
+      const was = before.pos.get(id);
+      if (!(was && dist(was, p) <= 1e-9) && !coordInRange(p)) return false;
+    }
+    for (const [id, r] of this.radii) if (!(Math.abs(r - before.radii.get(id)!) <= 1e-9) && !radiusInRange(r)) return false;
     return true;
   }
 

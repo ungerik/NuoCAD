@@ -591,21 +591,35 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "undo" }, "not the drag to the right");
     await mutated({ op: "undo" }, "not the other point");
 
-    // A tool opened while a drag lands owns the preview: the landing leaves the tool's preview alone (pre-landing review).
+    // A tool opened while a drag lands: tools preview through dry runs, so the drag's preview still goes and the tool
+    // draws on the committed sketch (pre-landing review: leaving it up hid what the tool drew).
     const mine = screenOf("p1");
     expect(dragPress(mine.x, mine.y)).toBe(true);
     dragMove(near.x, near.y);
-    const landingUnder = dragRelease();
+    await previewed("p1", toSketch(sk, mine.x, mine.y)!, toSketch(sk, near.x, near.y)!);
+    const landingUnderTool = dragRelease();
     startTool("sketch.point");
-    const toolCall: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
-    const asked = previewKey(toolCall, useStore.getState().snapshot?.state.revision); // the revision the tool asked at
-    useStore.getState().requestPreview(toolCall);
-    await landingUnder;
-    for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
-    // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
-    expect(useStore.getState().previewFor).toBe(asked);
-    useStore.getState().requestPreview(null);
+    await landingUnderTool;
+    await useStore.getState().settled();
+    for (let i = 0; i < 50 && useStore.getState().preview !== null; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().preview).toBeNull();
     endTool();
+    await mutated({ op: "undo" }, "not that drag");
+
+    // A dialog opened while a drag lands owns the preview: the landing leaves the dialog's preview alone.
+    const again = screenOf("p1");
+    expect(dragPress(again.x, again.y)).toBe(true);
+    dragMove(near.x, near.y);
+    const landingUnderDialog = dragRelease();
+    useStore.getState().openDialog({ kind: "createSketch" });
+    const dialogCall: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
+    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision); // the revision the dialog asked at
+    useStore.getState().requestPreview(dialogCall);
+    await landingUnderDialog;
+    // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
+    for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().previewFor).toBe(asked);
+    useStore.getState().openDialog(null);
     await mutated({ op: "undo" }, "not that drag either");
 
     // A point the constraints hold: released before its preview answers, the drag still commits nothing.

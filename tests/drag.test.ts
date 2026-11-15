@@ -374,6 +374,19 @@ describe("sketch.drag", () => {
     expectClose(pos(ops, "l1.end"), [999990, -50], 1e-6);
   });
 
+  // Value: protects=the range check judges only what the drag moved: geometry already outside the range (constraints can
+  // put it there) does not block dragging other geometry; fails_when=the check covers the whole sketch (every drag in it
+  // refused); why_new=pre-landing review fix-check; seam=Solve (dragEntity on a model, as replay hands it);
+  // no_claim=how geometry got outside (a solve the range does not bound).
+  it("lets geometry already outside the range stay out of a drag's way", () => {
+    const m = emptySketch();
+    addPoint(m, [1.5e6, 0], "far"); // outside, as a solve may have left it
+    addPoint(m, [5, 5], "p");
+    const r = dragEntity(m, { entity: "p", to: [12, -3] }, (sk, o) => solver.solve(sk, o));
+    expectClose(m.points.find((x) => x.id === "p")!.pos, [12, -3], 1e-9);
+    expect(r.still).toBeUndefined();
+  });
+
   // Value: protects=a circle or arc edge dragged onto its centre is refused with the reason (upstream keeps the radius
   // there), not as a drag to where the grab started; fails_when=the zero-length refusal loses its centre case;
   // why_new=pre-landing review (Codex); seam=none; no_claim=upstream's own reply (it records a no-op drag).
