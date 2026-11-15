@@ -19,9 +19,13 @@ ported (ledger status `ported`), with its test (`tests/drag.test.ts`):
   start, or fling geometry away ends the drag before it. A drag is one log step that records no decision, so replay
   after an earlier amend drags again from the sketch as it then stands, and Undo takes it back.
 - **In the app:** with no tool out, press on a point or curve of the open sketch and drag it. Each move previews the
-  drag without writing anything (design.md "Widget drags"), and the release commits one step. Esc drops the drag. A
-  grabbed entity that is part of the selection takes the rest of the selection along. A drag the constraints hold
-  entirely commits nothing and says why.
+  drag without writing anything (design.md "Widget drags"), and the release commits one step. Esc drops the drag, and a second finger on a touch screen is ignored while one drags. A
+  grabbed entity that is part of the selection takes the rest of the selection along. A tool or dialog opened
+  mid-drag takes the gesture over, and a cancelled pointer drops the drag.
+- **NuoCAD deviation:** `sketch.drag` refuses a drag that moves nothing (geometry its constraints hold) as `BadParams`
+  and lands no step, where upstream records one with `reached` 0. This covers an agent's call and a release made before
+  the preview answered. `at` and `reached` measure the grabbed spot (a line's own frame, upstream `LineGrab`; a round
+  curve's radius), and a solve that throws partway ends the drag at the last step that held. A drag to where the grab starts is refused as nothing to drag, and the app sends none: a press that moves away and comes back to its spot is no drag. Both refusals apply when a drag lands: on replay, a drag that an earlier amend made still is a step that changes nothing. A drag that would put geometry outside the modelling range (±1 km) is refused, as drawing it would be.
 
 Not ported: snapping on release (`sketch.drag_end`'s constraint, `drag_snap.rs`); upstream's material-point grab of a
 line (NuoCAD moves both ends by the drag, as FreeCAD does); holding a tangent line's far end first (a2ae3ffb, #4925);
