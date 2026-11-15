@@ -55,8 +55,8 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 182 of upstream's 646
-command ids at `22aa00d0` (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 23,
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 646
+command ids at `22aa00d0` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 78 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
