@@ -411,7 +411,11 @@ export function lineEnds(m: SketchModel, c: SketchCurve): [Vec2, Vec2] {
 
 /** An arc's start and end angles (radians, end > start, so the arc runs counter-clockwise from start to end). */
 export function arcAngles(m: SketchModel, a: SketchArc): [number, number] {
-  const c = pointById(m, a.center).pos, s = pointById(m, a.start).pos, e = pointById(m, a.end).pos;
+  return arcAnglesAt(pointById(m, a.center).pos, pointById(m, a.start).pos, pointById(m, a.end).pos);
+}
+
+/** arcAngles from the centre, start and end positions. */
+export function arcAnglesAt(c: Vec2, s: Vec2, e: Vec2): [number, number] {
   const a0 = Math.atan2(s[1] - c[1], s[0] - c[0]);
   let a1 = Math.atan2(e[1] - c[1], e[0] - c[0]);
   while (a1 <= a0 + 1e-12) a1 += 2 * Math.PI;
@@ -422,9 +426,8 @@ export function arcAngles(m: SketchModel, a: SketchArc): [number, number] {
 export function projectOnCurve(m: SketchModel, c: SketchCurve, q: Vec2): Vec2 {
   if (c.type === "line") {
     const [a, b] = lineEnds(m, c);
-    const d = sub(b, a), len2 = d[0] * d[0] + d[1] * d[1];
-    const t = len2 > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2)) : 0;
-    return [a[0] + d[0] * t, a[1] + d[1] * t];
+    const t = along(a, b, q, 0);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   }
   const ctr = centerOf(m, c), r = radiusOf(m, c);
   let t = Math.atan2(q[1] - ctr[1], q[0] - ctr[0]);
@@ -653,6 +656,12 @@ export function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-function sub(a: Vec2, b: Vec2): Vec2 {
+export function sub(a: Vec2, b: Vec2): Vec2 {
   return [a[0] - b[0], a[1] - b[1]];
+}
+
+/** Where `q` projects onto the way from `a` to `b`, as a fraction of it clamped to 0..1; `none` when `a` is `b`. */
+export function along(a: Vec2, b: Vec2, q: Vec2, none: number): number {
+  const d = sub(b, a), len2 = d[0] * d[0] + d[1] * d[1];
+  return len2 > 1e-24 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2)) : none;
 }

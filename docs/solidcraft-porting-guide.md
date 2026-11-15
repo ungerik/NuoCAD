@@ -55,8 +55,8 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 182 of upstream's 646
-command ids at `22aa00d0` (sketch 65, solid 34 incl. `face.delete` and `body.rename`, construction 23,
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 646
+command ids at `22aa00d0` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 78 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
@@ -372,7 +372,9 @@ else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; 
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
 supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
-point is measured by holding the point and comparing degrees of freedom. The wrapper is created per solve and
+point is measured by holding the point and comparing degrees of freedom. A drag (`src/sketch/drag.ts`) passes its
+targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
+under the sketch's constraints, so they add no degree of freedom and never conflict. The wrapper is created per solve and
 destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
 
 ## 9. Feature semantics

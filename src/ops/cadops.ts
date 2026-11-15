@@ -10,6 +10,7 @@
 import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
+import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
@@ -33,6 +34,8 @@ export interface OpResult {
   readonly created?: { points: string[]; curves: string[]; constraints: string[]; dimensions: string[] };
   readonly faces?: readonly { index: number; role: string }[];
   readonly edges?: readonly { index: number; role: string }[];
+  /** sketch.drag: the part of the way to `to` the grab followed (0..1), and where it ended up. */
+  readonly dragged?: Dragged;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -117,6 +120,9 @@ export interface SketchEditParams {
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.rectangle.two_point" | "sketch.circle.center" | "sketch.arc.center_point"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
+  /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
+   *  selection, moved with it as one. */
+  "sketch.drag": { entity: string; from?: [number, number]; to: [number, number]; with?: string[]; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -162,6 +168,7 @@ export interface CadOps {
     drawDimensioned: Edit<"sketch.draw.dimensioned">;
     construction: Edit<"sketch.construction">;
     delete: Edit<"sketch.delete">;
+    drag: Edit<"sketch.drag">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
   };
@@ -265,6 +272,7 @@ export class PilotCadOps implements CadOps {
     drawDimensioned: this.editOp("sketch.draw.dimensioned"),
     construction: this.editOp("sketch.construction"),
     delete: this.editOp("sketch.delete"),
+    drag: this.editOp("sketch.drag"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -551,6 +559,9 @@ export class PilotCadOps implements CadOps {
       const cause = e.error?.context["cause"];
       if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
+      // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
+      // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
+      if (r.value.dragged?.still) return { error: sketchRefused(command, r.value.dragged.still) };
       return { decided: this.draft.state.decided.get(stepId) };
     } finally {
       this.draft = outer;
@@ -970,6 +981,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.topology
         ? { faces: step.topology.faces.map((f) => ({ index: f.index, role: f.role })), edges: step.topology.edges.map((e) => ({ index: e.index, role: e.role })) }
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
+      ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1061,6 +1073,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.draw.dimensioned":
     case "sketch.construction":
     case "sketch.delete":
+    case "sketch.drag":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1223,6 +1236,10 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     }
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.delete": return ids("entities");
+    case "sketch.drag":
+      if (!inRangeVec(p["to"], 2)) return badParams(id, "/to", `[x, y] in mm within ±${MODEL_RANGE_MM}`, p["to"]);
+      if (p["from"] !== undefined && !inRangeVec(p["from"], 2)) return badParams(id, "/from", `[x, y] in mm within ±${MODEL_RANGE_MM}, where the entity was grabbed`, p["from"]);
+      return ref("entity") ?? (p["with"] !== undefined ? ids("with") : null);
   }
 }
 

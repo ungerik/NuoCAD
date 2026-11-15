@@ -18,6 +18,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/Sketch
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
+import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
@@ -150,6 +151,8 @@ export function fitView(): void {
 
 interface Drag {
   readonly kind: "orbit" | "pan" | "zoom" | "click";
+  /** The pointer that started the gesture: another one (a second finger) is ignored until it ends. */
+  readonly pointerId: number;
   readonly button: number;
   readonly x0: number;
   readonly y0: number;
@@ -292,6 +295,7 @@ export function Viewport() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -301,14 +305,17 @@ export function Viewport() {
     else if (e.button === 2) kind = "orbit";
     else if (e.button === 0 && mode) kind = mode;
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
-    drag.current = { kind, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
     if (kind === "click" && s.tool) toolPress(x, y);
+    // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
+    else if (kind === "click" && e.button === 0 && !e.shiftKey) dragPress(x, y);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const { x, y } = local(e);
     const d = drag.current;
     const s = useStore.getState();
+    if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
       const dx = x - d.lastX, dy = y - d.lastY;
@@ -318,6 +325,7 @@ export function Viewport() {
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
       else if (d.kind === "click" && s.tool) toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      else if (d.kind === "click" && d.moved) dragMove(x, y);
       return;
     }
     if (s.tool) return toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
@@ -335,15 +343,30 @@ export function Viewport() {
     s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
   };
 
+  // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
+  const onPointerCancel = (e: React.PointerEvent) => {
+    if (drag.current && drag.current.pointerId !== e.pointerId) return;
+    drag.current = null;
+    dragCancel();
+  };
+
+  // The browser took the gesture's pointer away without a release reaching the viewport: the gesture ends, as a cancel,
+  // so a pointer that never comes back cannot hold the viewport. After an ordinary release the gesture is already gone.
+  const onLostPointerCapture = (e: React.PointerEvent) => {
+    if (drag.current?.pointerId === e.pointerId) onPointerCancel(e);
+  };
+
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
     drag.current = null;
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
     if (d.kind === "click" && d.button === 0) {
       if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
-      if (d.moved) return;
+      if (d.moved) return void dragRelease();
+      dragCancel(); // a press that did not move is a click: it selects below
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
@@ -471,6 +494,8 @@ export function Viewport() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostPointerCapture}
       onPointerLeave={() => useStore.getState().setHover(null)}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).

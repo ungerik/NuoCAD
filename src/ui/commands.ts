@@ -48,7 +48,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
 
 /** Labels of core commands newer than the vendored registry (regenerating it waits for the shell redesign, TODOS.md). */
-const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch" };
+const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch", "sketch.drag": "Drag Sketch Geometry" };
 
 export function label(id: string): string {
   return BY_ID.get(id)?.label ?? NEWER_LABELS[id] ?? id;

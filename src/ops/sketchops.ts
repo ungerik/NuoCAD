@@ -9,7 +9,8 @@
 // applied as recorded on later replays.
 
 import type { Vec2 } from "../kernel/types.js";
-import type { SolveReport } from "../sketch/solver.js";
+import { dragEntity, type Dragged } from "../sketch/drag.js";
+import type { Solve } from "../sketch/solver.js";
 import {
   addArc,
   addCircle,
@@ -40,6 +41,7 @@ import {
   CONNECT_TOL,
   scaledForFirstDimension,
   sizesLoneCircle,
+  sub,
   type ConstraintKind,
   type Created,
   type DimensionKind,
@@ -70,6 +72,8 @@ export interface SketchEdit {
   readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
+  /** How far a sketch.drag got toward the cursor, and where its grab ended up. */
+  readonly dragged?: Dragged;
 }
 
 /** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
@@ -94,6 +98,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
+  "sketch.drag": ["entity", "from", "to", "with", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -172,9 +177,9 @@ export interface SketchDecision {
 export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
-/** Whether the edit may mint ids: construction switches, deletes and unfixing act on what their params name. */
+/** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
-  return command !== "sketch.construction" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  return command !== "sketch.construction" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
@@ -380,7 +385,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
  *  not fit the sketch; the caller restores the model then. */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel) => SolveReport): SketchEdit {
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -622,6 +627,17 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
       return { created: created(), strict: false };
     }
+    case "sketch.drag": {
+      // Upstream sketch.drag: positions only, decided again on every replay from the sketch as it stands then (an earlier
+      // amend that moved the geometry moves where the drag starts), so it records no decision. Non-strict: a drag of a
+      // sketch that does not solve leaves it unsolved, as a drawing does.
+      if (!solve) throw new RangeError("sketch.drag needs the solver");
+      const w = p["with"];
+      if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
+      const others = w?.map((id, i) => str(id, `with[${i}]`));
+      const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
+      return { created: created(), strict: false, dragged };
+    }
   }
 }
 
@@ -714,7 +730,7 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
  * driven instead of refused, and one it determines with another value refuses the step. A typed sweep places the
  * arc's end (the sweep dimension itself is not ported).
  */
-function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): readonly string[] {
+function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Solve): readonly string[] {
   const create = p["command"];
   const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
   if (!roles || !isSketchEdit(create as string)) throw new RangeError("command must be sketch.line, sketch.rectangle.two_point, sketch.circle.center or sketch.arc.center_point");
@@ -1108,8 +1124,4 @@ function vec2(v: unknown, what: string): Vec2 {
 function str(v: unknown, what: string): string {
   if (typeof v !== "string" || !v) throw new RangeError(`${what} must be an id`);
   return v;
-}
-
-function sub(a: Vec2, b: Vec2): Vec2 {
-  return [a[0] - b[0], a[1] - b[1]];
 }

@@ -11,6 +11,7 @@ import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape } from "./sketch/tools";
+import { dragCancel } from "./sketch/drag";
 import { useStore } from "./store";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
@@ -101,6 +102,7 @@ export function installKeys(): () => void {
     if (mod || e.altKey) return;
     switch (e.key) {
       case "Escape":
+        if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
