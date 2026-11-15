@@ -2,12 +2,13 @@
 // on a point or curve of the open sketch and move past the click threshold. Each pointer move previews sketch.drag from
 // the committed sketch, never an entry (design.md "Widget drags": the preview is the same replay path, so it cannot drift
 // from what lands), and the release commits that call as one step, which Undo takes back. Esc while dragging drops the
-// drag. A grabbed entity that is part of the selection takes the selection's other points and curves along (`with`).
-// A drag the constraints do not let move at all (the last preview reached none of the way) commits nothing.
+// drag, and so does a tool or dialog opening mid-drag (it takes the gesture over). A grabbed entity that is part of
+// the selection takes the selection's other points and curves along (`with`). A drag the constraints do not let move
+// at all commits nothing: sketch.drag refuses it, whether or not a preview answered before the release.
 
 import type { OpCall } from "../../runtime/protocol";
 import { ORIGIN } from "../../sketch/model";
-import { previewKey, sameSel, useStore } from "../store";
+import { sameSel, useStore } from "../store";
 import { sketchSelAt } from "./SketchOverlay";
 import { activeSketch, toSketch } from "./tools";
 import type { P2 } from "./geom";
@@ -23,6 +24,12 @@ interface Grab {
 }
 
 let grab: Grab | null = null;
+
+// A tool or dialog opening mid-drag takes the gesture over: the grab goes with its preview, so the release and Esc are
+// the tool's. The tool sets its own preview after this.
+useStore.subscribe((s, was) => {
+  if (grab && ((s.tool && !was.tool) || (s.dialog && !was.dialog))) dragCancel();
+});
 
 /** A press with no tool out on a point or curve of the open sketch grabs it; a press on a dimension or constraint glyph,
  *  on the fixed origin or on nothing does not. Returns whether it grabbed. */
@@ -59,24 +66,27 @@ export function dragMove(x: number, y: number): void {
   const to = toSketch(sk, x, y);
   if (!to) return;
   g.last = to;
-  useStore.getState().requestPreview(dragCall(g, to));
+  // Back where it was pressed: nothing is dragged, so the committed sketch shows.
+  useStore.getState().requestPreview(atPress(g, to) ? null : dragCall(g, to));
 }
 
-/** The release of a drag that moved: commits it as one step, then drops the preview. */
+/** Whether the pointer is back exactly where the press was: a drag there asks for no move. */
+function atPress(g: Pick<Grab, "from">, to: P2): boolean {
+  return to[0] === g.from[0] && to[1] === g.from[1];
+}
+
+/** The release of a drag that moved: commits it as one step (sketch.drag refuses one that moves nothing), then drops
+ *  the preview, or renews it for a drag that started meanwhile. */
 export async function dragRelease(): Promise<void> {
   const g = grab;
   grab = null;
   if (!g) return;
   const s = useStore.getState();
-  if (!g.last) return s.requestPreview(null);
-  const call = dragCall(g, g.last);
-  const seen = s.previewFor === previewKey(call, s.snapshot?.state.revision) ? s.preview?.snapshot.result.dragged : undefined;
-  if (seen && seen.reached <= 1e-9) {
-    s.requestPreview(null);
-    return s.say(`${g.entity} cannot move: its constraints hold it where it is`);
-  }
-  await s.mutate(call, `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}`);
-  useStore.getState().requestPreview(null);
+  if (!g.last || atPress(g, g.last)) return s.requestPreview(null);
+  await s.mutate(dragCall(g, g.last), `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}`);
+  // A drag that started moving while this one landed previews again on the sketch as it now stands.
+  const next = grab as Grab | null; // `grab` changes across the await
+  useStore.getState().requestPreview(next?.last ? dragCall(next, next.last) : null);
 }
 
 /** Esc, or the sketch going away: drop the drag and its preview without committing. Returns whether there was one. */

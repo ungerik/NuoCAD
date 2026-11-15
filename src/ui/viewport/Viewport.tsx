@@ -339,6 +339,12 @@ export function Viewport() {
     s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
   };
 
+  // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
+  const onPointerCancel = () => {
+    drag.current = null;
+    dragCancel();
+  };
+
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
@@ -476,6 +482,7 @@ export function Viewport() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onPointerLeave={() => useStore.getState().setHover(null)}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).

@@ -411,7 +411,11 @@ export function lineEnds(m: SketchModel, c: SketchCurve): [Vec2, Vec2] {
 
 /** An arc's start and end angles (radians, end > start, so the arc runs counter-clockwise from start to end). */
 export function arcAngles(m: SketchModel, a: SketchArc): [number, number] {
-  const c = pointById(m, a.center).pos, s = pointById(m, a.start).pos, e = pointById(m, a.end).pos;
+  return arcAnglesAt(pointById(m, a.center).pos, pointById(m, a.start).pos, pointById(m, a.end).pos);
+}
+
+/** arcAngles from the centre, start and end positions. */
+export function arcAnglesAt(c: Vec2, s: Vec2, e: Vec2): [number, number] {
   const a0 = Math.atan2(s[1] - c[1], s[0] - c[0]);
   let a1 = Math.atan2(e[1] - c[1], e[0] - c[0]);
   while (a1 <= a0 + 1e-12) a1 += 2 * Math.PI;
