@@ -151,6 +151,8 @@ export function fitView(): void {
 
 interface Drag {
   readonly kind: "orbit" | "pan" | "zoom" | "click";
+  /** The pointer that started the gesture: another one (a second finger) is ignored until it ends. */
+  readonly pointerId: number;
   readonly button: number;
   readonly x0: number;
   readonly y0: number;
@@ -293,6 +295,7 @@ export function Viewport() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -302,7 +305,7 @@ export function Viewport() {
     else if (e.button === 2) kind = "orbit";
     else if (e.button === 0 && mode) kind = mode;
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
-    drag.current = { kind, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
     else if (kind === "click" && e.button === 0 && !e.shiftKey) dragPress(x, y);
@@ -312,6 +315,7 @@ export function Viewport() {
     const { x, y } = local(e);
     const d = drag.current;
     const s = useStore.getState();
+    if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
       const dx = x - d.lastX, dy = y - d.lastY;
@@ -340,13 +344,15 @@ export function Viewport() {
   };
 
   // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
-  const onPointerCancel = () => {
+  const onPointerCancel = (e: React.PointerEvent) => {
+    if (drag.current && drag.current.pointerId !== e.pointerId) return;
     drag.current = null;
     dragCancel();
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
     drag.current = null;
     if (!d) return;
     const { x, y } = local(e);

@@ -19,7 +19,7 @@
 // than MAX_STEPS quarter-lengths (16 times the smallest moved length or radius) takes longer steps than that.
 
 import type { Vec2 } from "../kernel/types.js";
-import { along, arcAnglesAt, centerOf, curveById, curvePoints, dist, lineEnds, pointById, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { along, arcAnglesAt, centerOf, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
@@ -91,8 +91,14 @@ type Grab =
 export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged {
   const { path, grab, start } = plan(m, t);
   const length = pathLength(path);
-  // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold.
-  if (!(length > 0)) return { ...progress(m, grab, start, t.to), still: `nothing to drag: \`to\` is where the grab of ${t.entity} starts` };
+  // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or
+  // arc grabbed on its edge and dragged onto its centre keeps its radius (upstream), so it asks for none either.
+  if (!(length > 0)) {
+    const onCentre = path.kind !== "slide" && dist(path.center[1], t.to) <= 1e-9;
+    return { ...progress(m, grab, start, t.to), still: onCentre ? `nothing to drag: a cursor on the centre of ${t.entity} leaves its radius as it is` : `nothing to drag: \`to\` is where the grab of ${t.entity} starts` };
+  }
+  // The geometry the drag asks for must lie in the modelling range, as drawn geometry must (sketch/model.ts).
+  if (!inRange(targets(path, 1))) throw new RangeError(`the drag would put ${t.entity} outside the modelling range (coordinates within ±${MODEL_RANGE_MM} mm, radii up to ${MODEL_RANGE_MM} mm)`);
   const n = stepCount(m, path, length);
   const found = Geometry.take(m);
   const reach = FLUNG * Math.max(extent(m) + length, 1);
@@ -127,6 +133,11 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
   }
   // Nothing held, not even a short way: when the sketch does not solve as it is, the move is placed unsolved.
   if (done === 0 && solve(structuredClone(m)).status !== "ok") place(m, path, 1);
+  // Geometry the constraints carried along may land outside the range even when the targets do not: undone, and refused.
+  if (!Geometry.take(m).inRange()) {
+    found.restore(m);
+    throw new RangeError(`the drag would carry ${t.entity}'s sketch outside the modelling range (±${MODEL_RANGE_MM} mm)`);
+  }
   const dragged = progress(m, grab, start, t.to);
   return Geometry.take(m).sameAs(found) ? { ...dragged, still: `${t.entity} cannot move: its constraints hold it where it is` } : dragged;
 }
@@ -158,17 +169,18 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
   const follow = (q: string): Grab => ({ kind: "point", point: q, was: pos(q), from: start });
   if (t.with?.length) {
     const pts = new Set<string>();
-    const radii: [string, number][] = [];
+    // By circle id: a selection that names a circle twice (or the grabbed circle again) holds its radius once.
+    const radii = new Map<string, number>();
     for (const x of [e, ...t.with.map(entity)]) {
       if (typeof x === "string") {
         pts.add(x);
         continue;
       }
       for (const q of curvePoints(x)) pts.add(q);
-      if (x.type === "circle") radii.push([x.id, x.r]);
+      if (x.type === "circle") radii.set(x.id, x.r);
     }
     const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : follow(e.center);
-    return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii }, grab, start };
+    return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii: [...radii] }, grab, start };
   }
   if (typeof e === "string" || e.type === "line") {
     const pts = typeof e === "string" ? [e] : [e.start, e.end];
@@ -332,6 +344,13 @@ class Geometry {
     return false;
   }
 
+  /** Is every point within the modelling range, and every radius one a sketch accepts? */
+  inRange(): boolean {
+    for (const p of this.pos.values()) if (!coordInRange(p)) return false;
+    for (const r of this.radii.values()) if (!radiusInRange(r)) return false;
+    return true;
+  }
+
   /** Is every point and radius where it was in `other` (to 1e-9 mm): did the drag move nothing? */
   sameAs(other: Geometry): boolean {
     for (const [id, p] of this.pos) {
@@ -341,6 +360,15 @@ class Geometry {
     for (const [id, r] of this.radii) if (!(Math.abs(r - other.radii.get(id)!) <= 1e-9)) return false;
     return true;
   }
+}
+
+/** Whether the targets put every point within the modelling range and give every radius one a sketch accepts. */
+function inRange(t: NonNullable<SolveOptions["toward"]>): boolean {
+  return (t.points ?? []).every(([, p]) => coordInRange(p)) && (t.radii ?? []).every(([, r]) => radiusInRange(r));
+}
+
+function coordInRange(p: Vec2): boolean {
+  return Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= MODEL_RANGE_MM && Math.abs(p[1]) <= MODEL_RANGE_MM;
 }
 
 /** Whether an arc's sweep is about 0 or a full turn. */

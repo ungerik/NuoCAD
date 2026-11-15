@@ -352,6 +352,53 @@ describe("sketch.drag", () => {
     expect(byCircle.dragged!.reached).toBeCloseTo(1, 9);
   });
 
+  // Value: protects=a drag never lands geometry outside the modelling range: refused when what it asks for (a radius, a
+  // selection's slide) lies outside, and when the constraints would carry a point outside; fails_when=only `from`/`to` are
+  // range-checked (a circle took a 2.8 km radius in review), or the result check goes; why_new=pre-landing review
+  // (Codex); seam=none; no_claim=other commands' range checks.
+  it("refuses a drag that would put geometry outside the modelling range", () => {
+    const ops = sketch();
+    must(ops.sketch.circleCenter({ center: [-999999, -999999], radius: 1 }, meta(ops, "a circle in a far corner")));
+    must(ops.sketch.point({ point: [999990, 5] }, meta(ops, "a point near the edge")));
+    must(ops.sketch.point({ point: [10, 5] }, meta(ops, "a point")));
+    const before = ops.getState().revision;
+    expect(refused(ops.sketch.drag({ entity: "c1", from: [-999998, -999999], to: [1000000, 1000000] }, meta(ops, "huge")), "BadParams").what).toContain("would put c1 outside the modelling range"); // refused before any solve
+    refused(ops.sketch.drag({ entity: "p2", to: [30, 5], with: ["p1"] }, meta(ops, "slide both")), "BadParams"); // p1 to 1000010
+    expect(ops.getState().revision).toBe(before);
+    expect(radius(ops, "c1")).toBeCloseTo(1, 12);
+
+    // In range as asked, but a 10 mm line carries its far end past the edge.
+    must(ops.sketch.line({ points: [[999980, -50], [999990, -50]], infer: true }, meta(ops, "a short line at the edge")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "10 long")));
+    expect(refused(ops.sketch.drag({ entity: "l1.start", to: [999995, -50] }, meta(ops, "push it out")), "BadParams").what).toContain("modelling range");
+    expectClose(pos(ops, "l1.end"), [999990, -50], 1e-6);
+  });
+
+  // Value: protects=a circle or arc edge dragged onto its centre is refused with the reason (upstream keeps the radius
+  // there), not as a drag to where the grab started; fails_when=the zero-length refusal loses its centre case;
+  // why_new=pre-landing review (Codex); seam=none; no_claim=upstream's own reply (it records a no-op drag).
+  it("says why an edge dragged onto its centre does nothing", () => {
+    const ops = sketch();
+    must(ops.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.drag({ entity: "c1", from: [35, 0], to: [30, 0] }, meta(ops, "onto its centre")), "BadParams").what).toContain("centre of c1");
+  });
+
+  // Value: protects=a selection that names a circle twice (or the grabbed circle again) still drags: its radius is held
+  // once; fails_when=the selection's radii are a list (planegcs refuses the duplicate pin id, every step throws, and the
+  // free circle is refused as held by its constraints); why_new=pre-landing review (adversarial); seam=none; no_claim=the
+  // UI, which sends no duplicates.
+  it("drags a selection that names a circle twice", () => {
+    const ops = sketch();
+    must(ops.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.circleCenter({ center: [50, 0], radius: 3 }, meta(ops, "another")));
+    must(ops.sketch.drag({ entity: "c1", from: [35, 0], to: [35, 4], with: ["c2", "c2"] }, meta(ops, "both, twice")));
+    expectClose(pos(ops, "c1.center"), [30, 4], 1e-9);
+    expectClose(pos(ops, "c2.center"), [50, 4], 1e-9);
+    must(ops.sketch.drag({ entity: "c1", from: [35, 4], to: [35, 8], with: ["c1"] }, meta(ops, "itself again")));
+    expectClose(pos(ops, "c1.center"), [30, 8], 1e-9);
+    expect(radius(ops, "c1")).toBeCloseTo(5, 9);
+  });
+
   // Value: protects=bad params are typed refusals that land nothing; fails_when=the params check misses `to`, `from` or
   // `with`, or an unknown entity lands as a failed step; why_new=sketch.drag is new; seam=none; no_claim=none.
   it("refuses bad params and unknown entities", () => {

@@ -84,9 +84,12 @@ export async function dragRelease(): Promise<void> {
   const s = useStore.getState();
   if (!g.last || atPress(g, g.last)) return s.requestPreview(null);
   await s.mutate(dragCall(g, g.last), `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}`);
-  // A drag that started moving while this one landed previews again on the sketch as it now stands.
+  // A drag that started moving while this one landed previews again on the sketch as it now stands; a tool or dialog
+  // opened meanwhile owns the preview, so it is left alone.
   const next = grab as Grab | null; // `grab` changes across the await
-  useStore.getState().requestPreview(next?.last && !atPress(next, next.last) ? dragCall(next, next.last) : null);
+  const now = useStore.getState();
+  if (now.tool || now.dialog) return;
+  now.requestPreview(next?.last && !atPress(next, next.last) ? dragCall(next, next.last) : null);
 }
 
 /** Esc, or the sketch going away: drop the drag and its preview without committing. Returns whether there was one. */

@@ -591,6 +591,23 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "undo" }, "not the drag to the right");
     await mutated({ op: "undo" }, "not the other point");
 
+    // A tool opened while a drag lands owns the preview: the landing leaves the tool's preview alone (pre-landing review).
+    const mine = screenOf("p1");
+    expect(dragPress(mine.x, mine.y)).toBe(true);
+    dragMove(near.x, near.y);
+    const landingUnder = dragRelease();
+    startTool("sketch.point");
+    const toolCall: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
+    const asked = previewKey(toolCall, useStore.getState().snapshot?.state.revision); // the revision the tool asked at
+    useStore.getState().requestPreview(toolCall);
+    await landingUnder;
+    for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
+    // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
+    expect(useStore.getState().previewFor).toBe(asked);
+    useStore.getState().requestPreview(null);
+    endTool();
+    await mutated({ op: "undo" }, "not that drag either");
+
     // A point the constraints hold: released before its preview answers, the drag still commits nothing.
     await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "p1", fixed: true } }, "pin it");
     const held = screenOf("p1"), there = projector(activeSketch()!)([30, 30])!;
