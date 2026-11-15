@@ -18,6 +18,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/Sketch
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
+import { dragCancel, dragging, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
@@ -303,6 +304,8 @@ export function Viewport() {
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
     drag.current = { kind, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
     if (kind === "click" && s.tool) toolPress(x, y);
+    // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
+    else if (kind === "click" && e.button === 0 && !e.shiftKey) dragPress(x, y);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -318,6 +321,7 @@ export function Viewport() {
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
       else if (d.kind === "click" && s.tool) toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+      else if (d.kind === "click" && d.moved && dragging()) dragMove(x, y);
       return;
     }
     if (s.tool) return toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
@@ -343,6 +347,10 @@ export function Viewport() {
     const s = useStore.getState();
     if (d.kind === "click" && d.button === 0) {
       if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
+      if (dragging()) {
+        if (d.moved) return void dragRelease();
+        dragCancel(); // a press that did not move is a click: it selects below
+      }
       if (d.moved) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.

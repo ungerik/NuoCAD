@@ -37,6 +37,14 @@ export class PlanegcsSolver implements SketchSolver {
       const c = curveById(model, id);
       if (c.type !== "line") extra.push({ id: `#hold.${id}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: id, radius: radiusOf(model, c) });
     }
+    // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
+    for (const [id, [x, y]] of options.toward?.points ?? []) {
+      extra.push({ id: `#drag.${id}.x`, type: "coordinate_x", p_id: id, x, temporary: true }, { id: `#drag.${id}.y`, type: "coordinate_y", p_id: id, y, temporary: true });
+    }
+    for (const [id, radius] of options.toward?.radii ?? []) {
+      const c = curveById(model, id);
+      if (c.type !== "line") extra.push({ id: `#drag.${id}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: id, radius, temporary: true });
+    }
     const s = this.system(model, extra);
     try {
       const status = s.gcs.solve();

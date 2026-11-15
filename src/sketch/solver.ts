@@ -1,6 +1,7 @@
 // The SketchSolver seam (plan §7). The report shape follows upstream's SolveReport (dof, redundant,
 // failing) so a second implementation (the ported LM solver, later) is a drop-in.
 
+import type { Vec2 } from "../kernel/types.js";
 import type { SketchModel } from "./model.js";
 
 export interface SolveReport {
@@ -21,6 +22,10 @@ export interface SolveOptions {
   readonly hold?: readonly string[];
   /** Circles whose radius is held for this solve only. */
   readonly holdRadii?: readonly string[];
+  /** Temporary targets for this solve only (FreeCAD's drag): points pulled toward a position and circles toward a radius,
+   *  met as nearly as the constraints allow. They are never constraints of the sketch: they add no equations to the
+   *  degrees of freedom, and a target the constraints cannot meet is not a conflict. */
+  readonly toward?: { readonly points?: readonly (readonly [string, Vec2])[]; readonly radii?: readonly (readonly [string, number])[] };
 }
 
 /** What the constraints determine: points with no freedom left, and curves whose points (and radius) are all

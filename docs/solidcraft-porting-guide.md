@@ -372,7 +372,9 @@ else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; 
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
 supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
-point is measured by holding the point and comparing degrees of freedom. The wrapper is created per solve and
+point is measured by holding the point and comparing degrees of freedom. A drag (`src/sketch/drag.ts`) passes its
+targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
+under the sketch's constraints, so they add no degree of freedom and never conflict. The wrapper is created per solve and
 destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
 
 ## 9. Feature semantics

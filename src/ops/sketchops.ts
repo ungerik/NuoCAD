@@ -9,7 +9,8 @@
 // applied as recorded on later replays.
 
 import type { Vec2 } from "../kernel/types.js";
-import type { SolveReport } from "../sketch/solver.js";
+import { dragEntity, type Dragged } from "../sketch/drag.js";
+import type { SolveOptions, SolveReport } from "../sketch/solver.js";
 import {
   addArc,
   addCircle,
@@ -70,6 +71,8 @@ export interface SketchEdit {
   readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
+  /** How far a sketch.drag got toward the cursor, and where its grab ended up. */
+  readonly dragged?: Dragged;
 }
 
 /** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
@@ -94,6 +97,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
+  "sketch.drag": ["entity", "from", "to", "with", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -172,9 +176,9 @@ export interface SketchDecision {
 export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
-/** Whether the edit may mint ids: construction switches, deletes and unfixing act on what their params name. */
+/** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
-  return command !== "sketch.construction" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  return command !== "sketch.construction" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
@@ -380,7 +384,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
  *  not fit the sketch; the caller restores the model then. */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel) => SolveReport): SketchEdit {
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel, options?: SolveOptions) => SolveReport): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -621,6 +625,16 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
       return { created: created(), strict: false };
+    }
+    case "sketch.drag": {
+      // Upstream sketch.drag: positions only, decided again on every replay from the sketch as it stands then (an earlier
+      // amend that moved the geometry moves where the drag starts), so it records no decision. Non-strict: a drag of a
+      // sketch that does not solve leaves it unsolved, as a drawing does.
+      if (!solve) throw new RangeError("sketch.drag needs the solver");
+      const w = p["with"];
+      if (w !== undefined && !(Array.isArray(w) && w.every((x) => typeof x === "string"))) throw new RangeError("with must list sketch entity ids");
+      const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(w ? { with: w as string[] } : {}) }, solve);
+      return { created: created(), strict: false, dragged };
     }
   }
 }

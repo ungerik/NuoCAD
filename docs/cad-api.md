@@ -206,7 +206,8 @@ name cannot be removed, and a fillet cannot be amended to build on itself), idem
 before any guard (an `operationId` reused for another request is refused), the open sketch read from
 the path (undo and retract reopen it), `sketch.cancel` taking the open sketch away as one retract of its
 `sketch.create` that undo brings back, the sketch's own steps reported `retracted` with it (2026-10-25,
-`tests/sketch.test.ts`), roles for an extrude's faces and edges, conflicts as entries
+`tests/sketch.test.ts`), `sketch.drag` as one step that records no decision, so replay drags again from the sketch as
+it then stands, its reply naming how far the grab got (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an

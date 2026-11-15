@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch dragging ported from 22aa00d0 (2026-11-15)
+
+**solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (the pin). `sketch.drag` joined the scope and is
+ported (ledger status `ported`), with its test (`tests/drag.test.ts`):
+
+- **`sketch.drag`** (`crates/engine/src/cmd/sketch_drag.rs`): a point moves to the cursor, a line slides by the
+  cursor's move, and a circle or arc grabbed on its edge takes the cursor's distance from its centre as its radius.
+  `with` moves the rest of a selection along as one. The rest of the sketch follows its constraints and moves as little
+  as it can, and the reply says how far the grab got (`dragged: {reached, at}`). The drag is solved on planegcs's
+  temporary constraints (FreeCAD's drag, `SolveOptions.toward`), so a cursor the constraints cannot reach pulls the
+  geometry as near as they allow. As upstream does, a long move is walked in short steps that keep the solution branch
+  (a two-link arm's elbow stays on its side), and a step that would shrink a line to a point, sweep an arc through its
+  start, or fling geometry away ends the drag before it. A drag is one log step that records no decision, so replay
+  after an earlier amend drags again from the sketch as it then stands, and Undo takes it back.
+- **In the app:** with no tool out, press on a point or curve of the open sketch and drag it. Each move previews the
+  drag without writing anything (design.md "Widget drags"), and the release commits one step. Esc drops the drag. A
+  grabbed entity that is part of the selection takes the rest of the selection along. A drag the constraints hold
+  entirely commits nothing and says why.
+
+Not ported: snapping on release (`sketch.drag_end`'s constraint, `drag_snap.rs`); upstream's material-point grab of a
+line (NuoCAD moves both ends by the drag, as FreeCAD does); holding a tangent line's far end first (a2ae3ffb, #4925);
+live-frame budgets (43f21e8f, #6330). `TODOS.md` lists them.
+
 ## Unreleased: pin moved to 22aa00d0 (2026-11-14)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (2026-11-14, Cargo version 0.42.0), the new ledger

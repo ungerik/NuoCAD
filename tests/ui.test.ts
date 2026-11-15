@@ -22,7 +22,8 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { dragCall, dragCancel, dragging, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
@@ -507,6 +508,69 @@ describe("app state and sketch tools", () => {
   // hover does (a corner click names a side, not the corner point); fails_when=a click during an edit builds on the
   // sketch before it, or the click picks the corner point that the hover skipped; why_new=pre-landing review;
   // seam=an in-process transport; no_claim=the hover drawing.
+  // Value: protects=the no-tool drag gesture: a press on a point grabs it, each move previews sketch.drag without an
+  // entry, the release commits one step (Undo takes it back), Esc drops the drag, a press on empty space grabs nothing,
+  // and a drag the constraints hold commits nothing; fails_when=moves write entries, the release commits a call other
+  // than the one previewed, or Esc leaves the preview up; why_new=sketch.drag is new; seam=an in-process transport;
+  // no_claim=the pointer threshold in Viewport.tsx (React) and snapping on release.
+  it("drags sketch geometry with no tool out", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "a point");
+    const rev = () => rt.ops.getState().revision;
+    const start = rev();
+    /** Waits for the preview of the drag to sketch point `to` (the call the move sent, from where the press was). */
+    const previewed = async (entity: string, from: readonly [number, number], to: readonly [number, number]) => {
+      const key = previewKey(dragCall({ entity, from: [from[0], from[1]], with: [], sketch: sk.stepId }, [to[0], to[1]]), rev());
+      for (let i = 0; i < 50 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 2));
+      expect(useStore.getState().previewFor).toBe(key);
+    };
+    const sk = activeSketch()!;
+    const at = screenOf("p1"), to = projector(sk)([12, -3])!;
+    expect(dragPress(at.x, at.y)).toBe(true);
+    dragMove(to.x, to.y);
+    // The preview moved the point; nothing was written.
+    await previewed("p1", toSketch(sk, at.x, at.y)!, toSketch(sk, to.x, to.y)!);
+    const shown = useStore.getState().preview!.snapshot.sketches.find((k) => k.stepId === sk.stepId)!;
+    expectClose(shown.points.find((p) => p.id === "p1")!.pos, [12, -3], 1e-6);
+    expect(rev()).toBe(start);
+    await dragRelease();
+    expect(dragging()).toBe(false);
+    expect(rev()).toBe(start + 1);
+    expectClose(activeSketch()!.points.find((p) => p.id === "p1")!.pos, [12, -3], 1e-6);
+    expect(useStore.getState().preview).toBeNull();
+    expect(rt.ops.foldedSteps().at(-1)!.command).toBe("sketch.drag");
+
+    // Esc drops a drag: the preview goes, nothing lands.
+    const back = screenOf("p1"), away = projector(activeSketch()!)([0, 20])!;
+    expect(dragPress(back.x, back.y)).toBe(true);
+    dragMove(away.x, away.y);
+    await new Promise((r) => setTimeout(r, 10));
+    dragCancel();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(useStore.getState().preview).toBeNull();
+    expect(rev()).toBe(start + 1);
+    // Empty space grabs nothing, nor does the fixed origin.
+    const empty = projector(activeSketch()!)([-15, -15])!;
+    expect(dragPress(empty.x, empty.y)).toBe(false);
+    const origin = screenOf("origin");
+    expect(dragPress(origin.x, origin.y)).toBe(false);
+
+    // A point the constraints hold: the preview reaches none of the way, and the release commits nothing.
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "p1", fixed: true } }, "pin it");
+    const held = screenOf("p1"), there = projector(activeSketch()!)([30, 30])!;
+    expect(dragPress(held.x, held.y)).toBe(true);
+    dragMove(there.x, there.y);
+    await previewed("p1", toSketch(sk, held.x, held.y)!, toSketch(sk, there.x, there.y)!);
+    expect(useStore.getState().preview!.snapshot.result.dragged!.reached).toBeCloseTo(0, 9);
+    const pinned = rev();
+    await dragRelease();
+    expect(rev()).toBe(pinned);
+    await mutated({ op: "undo" }, "unpin");
+    await mutated({ op: "undo" }, "not the drag");
+    expectClose(activeSketch()!.points.find((p) => p.id === "p1")!.pos, [5, 5], 1e-6);
+  });
+
   it("ignores clicks while busy and picks Tangent's curves on click as on hover", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");

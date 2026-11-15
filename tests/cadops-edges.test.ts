@@ -163,7 +163,7 @@ describe("execute as the generic entry", () => {
       "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point", "sketch.point",
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
       "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
-      "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.delete",
+      "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.delete", "sketch.drag",
       "sketch.finish", "sketch.cancel", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });

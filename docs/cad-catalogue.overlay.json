@@ -1514,6 +1514,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.drag": {
+      "canonicalId": "sketch.drag",
+      "toolName": "sketch_drag",
+      "method": "ops.sketch.drag",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.edit": {
       "canonicalId": "sketch.edit",
       "toolName": "sketch_edit",
