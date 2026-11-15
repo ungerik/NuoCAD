@@ -10,6 +10,7 @@
 import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
+import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
@@ -34,7 +35,7 @@ export interface OpResult {
   readonly faces?: readonly { index: number; role: string }[];
   readonly edges?: readonly { index: number; role: string }[];
   /** sketch.drag: the part of the way to `to` the grab followed (0..1), and where it ended up. */
-  readonly dragged?: { readonly reached: number; readonly at: [number, number] };
+  readonly dragged?: Dragged;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -977,7 +978,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.topology
         ? { faces: step.topology.faces.map((f) => ({ index: f.index, role: f.role })), edges: step.topology.edges.map((e) => ({ index: e.index, role: e.role })) }
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
-      ...(step?.sketch?.dragged ? { dragged: { reached: step.sketch.dragged.reached, at: [step.sketch.dragged.at[0], step.sketch.dragged.at[1]] as [number, number] } } : {}),
+      ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,

@@ -10,7 +10,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged } from "../sketch/drag.js";
-import type { SolveOptions, SolveReport } from "../sketch/solver.js";
+import type { Solve } from "../sketch/solver.js";
 import {
   addArc,
   addCircle,
@@ -41,6 +41,7 @@ import {
   CONNECT_TOL,
   scaledForFirstDimension,
   sizesLoneCircle,
+  sub,
   type ConstraintKind,
   type Created,
   type DimensionKind,
@@ -384,7 +385,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
  *  not fit the sketch; the caller restores the model then. */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: (m: SketchModel, options?: SolveOptions) => SolveReport): SketchEdit {
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -632,8 +633,9 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       // sketch that does not solve leaves it unsolved, as a drawing does.
       if (!solve) throw new RangeError("sketch.drag needs the solver");
       const w = p["with"];
-      if (w !== undefined && !(Array.isArray(w) && w.every((x) => typeof x === "string"))) throw new RangeError("with must list sketch entity ids");
-      const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(w ? { with: w as string[] } : {}) }, solve);
+      if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
+      const others = w?.map((id, i) => str(id, `with[${i}]`));
+      const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
       return { created: created(), strict: false, dragged };
     }
   }
@@ -728,7 +730,7 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
  * driven instead of refused, and one it determines with another value refuses the step. A typed sweep places the
  * arc's end (the sweep dimension itself is not ported).
  */
-function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: (m: SketchModel) => SolveReport): readonly string[] {
+function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Solve): readonly string[] {
   const create = p["command"];
   const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
   if (!roles || !isSketchEdit(create as string)) throw new RangeError("command must be sketch.line, sketch.rectangle.two_point, sketch.circle.center or sketch.arc.center_point");
@@ -1122,8 +1124,4 @@ function vec2(v: unknown, what: string): Vec2 {
 function str(v: unknown, what: string): string {
   if (typeof v !== "string" || !v) throw new RangeError(`${what} must be an id`);
   return v;
-}
-
-function sub(a: Vec2, b: Vec2): Vec2 {
-  return [a[0] - b[0], a[1] - b[1]];
 }

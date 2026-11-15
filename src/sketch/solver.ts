@@ -35,6 +35,9 @@ export interface Determination {
   readonly curves: ReadonlySet<string>;
 }
 
+/** A solve as callers hand it on: SketchSolver.solve, bound. */
+export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
+
 export interface SketchSolver {
   /** Solves the model in place (point positions and radii updated on success) and reports. Never throws for a
    *  solvable-or-not sketch; only for a malformed model (unknown ids). */

@@ -24,11 +24,6 @@ interface Grab {
 
 let grab: Grab | null = null;
 
-/** Whether a press grabbed sketch geometry that a move will drag. */
-export function dragging(): boolean {
-  return grab !== null;
-}
-
 /** A press with no tool out on a point or curve of the open sketch grabs it; a press on a dimension or constraint glyph,
  *  on the fixed origin or on nothing does not. Returns whether it grabbed. */
 export function dragPress(x: number, y: number): boolean {
@@ -57,7 +52,10 @@ export function dragMove(x: number, y: number): void {
   const g = grab;
   if (!g) return;
   const sk = activeSketch();
-  if (!sk || sk.stepId !== g.sketch) return dragCancel();
+  if (!sk || sk.stepId !== g.sketch) {
+    dragCancel();
+    return;
+  }
   const to = toSketch(sk, x, y);
   if (!to) return;
   g.last = to;
@@ -81,9 +79,10 @@ export async function dragRelease(): Promise<void> {
   useStore.getState().requestPreview(null);
 }
 
-/** Esc, or the sketch going away: drop the drag and its preview without committing. */
-export function dragCancel(): void {
-  if (!grab) return;
+/** Esc, or the sketch going away: drop the drag and its preview without committing. Returns whether there was one. */
+export function dragCancel(): boolean {
+  if (!grab) return false;
   grab = null;
   useStore.getState().requestPreview(null);
+  return true;
 }

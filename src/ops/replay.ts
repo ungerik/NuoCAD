@@ -13,7 +13,7 @@
 import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
-import type { Determination, SketchSolver, SolveOptions, SolveReport } from "../sketch/solver.js";
+import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -382,7 +382,7 @@ export class Replayer {
     const before = structuredClone(target.model);
     // A solver abort is never cached: once the solver works, the next replay solves the step again.
     let aborted = false;
-    const solve = (m: SketchModel, opts?: SolveOptions): SolveReport => {
+    const solve: Solve = (m, opts) => {
       try {
         return this.solver.solve(m, opts);
       } catch (e) {
@@ -396,7 +396,7 @@ export class Replayer {
       if (d) return applyDecision(command, params, target.model, d);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
-      const e = applySketchEdit(command, params, target.model, (m, o) => solve(m, o));
+      const e = applySketchEdit(command, params, target.model, solve);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
@@ -501,7 +501,7 @@ export class Replayer {
    *  A recorded hold names points and curves as they were when the step landed; an earlier amend may since have started
    *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
    *  as they are now and anything gone is let go. */
-  private solveEdit(model: SketchModel, edit: SketchEdit, solve: (m: SketchModel, opts?: SolveOptions) => SolveReport): SolveReport {
+  private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve): SolveReport {
     const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
     const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
     let plain: SolveReport | null = null;

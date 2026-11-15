@@ -422,9 +422,8 @@ export function arcAngles(m: SketchModel, a: SketchArc): [number, number] {
 export function projectOnCurve(m: SketchModel, c: SketchCurve, q: Vec2): Vec2 {
   if (c.type === "line") {
     const [a, b] = lineEnds(m, c);
-    const d = sub(b, a), len2 = d[0] * d[0] + d[1] * d[1];
-    const t = len2 > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2)) : 0;
-    return [a[0] + d[0] * t, a[1] + d[1] * t];
+    const t = along(a, b, q, 0);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   }
   const ctr = centerOf(m, c), r = radiusOf(m, c);
   let t = Math.atan2(q[1] - ctr[1], q[0] - ctr[0]);
@@ -653,6 +652,12 @@ export function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-function sub(a: Vec2, b: Vec2): Vec2 {
+export function sub(a: Vec2, b: Vec2): Vec2 {
   return [a[0] - b[0], a[1] - b[1]];
+}
+
+/** Where `q` projects onto the way from `a` to `b`, as a fraction of it clamped to 0..1; `none` when `a` is `b`. */
+export function along(a: Vec2, b: Vec2, q: Vec2, none: number): number {
+  const d = sub(b, a), len2 = d[0] * d[0] + d[1] * d[1];
+  return len2 > 1e-24 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2)) : none;
 }

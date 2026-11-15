@@ -23,7 +23,7 @@ import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis,
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
-import { dragCall, dragCancel, dragging, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
+import { dragCall, dragCancel, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
@@ -535,7 +535,7 @@ describe("app state and sketch tools", () => {
     expectClose(shown.points.find((p) => p.id === "p1")!.pos, [12, -3], 1e-6);
     expect(rev()).toBe(start);
     await dragRelease();
-    expect(dragging()).toBe(false);
+    expect(dragCancel()).toBe(false); // the release let go of the grab
     expect(rev()).toBe(start + 1);
     expectClose(activeSketch()!.points.find((p) => p.id === "p1")!.pos, [12, -3], 1e-6);
     expect(useStore.getState().preview).toBeNull();

@@ -4,11 +4,25 @@
 // constraints that express it; a constraint that needs several (collinear, fix) gets `<id>#<n>` tags, and
 // the report names the constraint itself.
 
+import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
+
+/** Pins point `id` at `[x, y]` (`<tag>.x`, `<tag>.y`); a `temporary` pin is a drag target, met as nearly as the
+ *  constraints allow. */
+function pinPoint(tag: string, id: string, [x, y]: Vec2, temporary = false): Primitive[] {
+  const t = temporary ? { temporary } : {};
+  return [{ id: `${tag}.x`, type: "coordinate_x", p_id: id, x, ...t }, { id: `${tag}.y`, type: "coordinate_y", p_id: id, y, ...t }];
+}
+
+/** Pins a circle's or arc's radius (`<tag>.r`); none for a line. */
+function pinRadius(tag: string, c: SketchCurve, radius: number, temporary = false): Primitive[] {
+  if (c.type === "line") return [];
+  return [{ id: `${tag}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: c.id, radius, ...(temporary ? { temporary } : {}) }];
+}
 
 let modulePromise: Promise<unknown> | null = null;
 
@@ -29,22 +43,14 @@ export class PlanegcsSolver implements SketchSolver {
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     const extra: Primitive[] = [];
-    for (const id of options.hold ?? []) {
-      const p = pointById(model, id);
-      extra.push({ id: `#hold.${id}.x`, type: "coordinate_x", p_id: id, x: p.pos[0] }, { id: `#hold.${id}.y`, type: "coordinate_y", p_id: id, y: p.pos[1] });
-    }
+    for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
       const c = curveById(model, id);
-      if (c.type !== "line") extra.push({ id: `#hold.${id}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: id, radius: radiusOf(model, c) });
+      extra.push(...pinRadius(`#hold.${id}`, c, radiusOf(model, c)));
     }
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
-    for (const [id, [x, y]] of options.toward?.points ?? []) {
-      extra.push({ id: `#drag.${id}.x`, type: "coordinate_x", p_id: id, x, temporary: true }, { id: `#drag.${id}.y`, type: "coordinate_y", p_id: id, y, temporary: true });
-    }
-    for (const [id, radius] of options.toward?.radii ?? []) {
-      const c = curveById(model, id);
-      if (c.type !== "line") extra.push({ id: `#drag.${id}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: id, radius, temporary: true });
-    }
+    for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));
+    for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
     const s = this.system(model, extra);
     try {
       const status = s.gcs.solve();
@@ -92,14 +98,14 @@ export class PlanegcsSolver implements SketchSolver {
         points.add(p.id);
         continue;
       }
-      const d = dofWith([{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: p.pos[0] }, { id: "#probe.y", type: "coordinate_y", p_id: p.id, y: p.pos[1] }]);
+      const d = dofWith(pinPoint("#probe", p.id, p.pos));
       if (d === base) points.add(p.id);
     }
     const curves = new Set<string>();
     for (const c of model.curves) {
       const own = c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
       if (!own.every((p) => points.has(p))) continue;
-      if (c.type === "circle" && base !== 0 && dofWith([{ id: "#probe.r", type: "circle_radius", c_id: c.id, radius: c.r }]) !== base) continue;
+      if (c.type === "circle" && base !== 0 && dofWith(pinRadius("#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
     }
     return { points, curves };
