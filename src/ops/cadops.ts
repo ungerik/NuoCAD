@@ -559,6 +559,9 @@ export class PilotCadOps implements CadOps {
       const cause = e.error?.context["cause"];
       if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
+      // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
+      // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
+      if (r.value.dragged?.still) return { error: sketchRefused(command, r.value.dragged.still) };
       return { decided: this.draft.state.decided.get(stepId) };
     } finally {
       this.draft = outer;

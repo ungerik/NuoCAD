@@ -244,6 +244,30 @@ describe("sketch.drag", () => {
     expect(r.reached).toBeLessThan(0.3); // ended before the flung step (at 3 mm of 10)
   });
 
+  // Value: protects=a drag an earlier amend made still replays as an ordinary step that changes nothing (refused only as
+  // it lands), so the timeline shows no failed step and results carry no warning; fails_when=the no-move refusal moves
+  // back into dragEntity (a throw fails the step on every replay); why_new=pre-landing review fix-check; seam=none;
+  // no_claim=amending the drag itself.
+  it("replays a drag an earlier amend made still as a step that changes nothing", () => {
+    const ops = sketch();
+    const line = must(ops.sketch.line({ points: [[0, 0], [10, 0]], infer: false }, meta(ops, "a line")));
+    const drag = must(ops.sketch.drag({ entity: "l1.end", to: [20, 0] }, meta(ops, "longer")));
+    const amended = must(ops.amend(line.feature, { points: [[0, 0], [20, 0]] }, meta(ops, "draw it that long")));
+    expect(amended.warnings).toEqual([]);
+    expect(ops.getState().steps.find((x) => x.stepId === drag.feature)?.status).toBe("ok");
+    expectClose(pos(ops, "l1.end"), [20, 0], 1e-9);
+
+    // An earlier amend that pins the dragged point: the drag replays still too.
+    const ops2 = sketch();
+    must(ops2.sketch.line({ points: [[0, 0], [10, 0]], infer: false }, meta(ops2, "a line")));
+    const pin = must(ops2.sketch.constraintFix({ entity: "l1.end", fixed: false }, meta(ops2, "not pinned yet")));
+    const drag2 = must(ops2.sketch.drag({ entity: "l1.end", to: [10, 5] }, meta(ops2, "lift it")));
+    const pinned = must(ops2.amend(pin.feature, { fixed: true }, meta(ops2, "pin it after all")));
+    expect(pinned.warnings).toEqual([]);
+    expect(ops2.getState().steps.find((x) => x.stepId === drag2.feature)?.status).toBe("ok");
+    expectClose(ops2.sketches().at(-1)!.points.find((p) => p.id === "l1.end")!.pos, [10, 0], 1e-9);
+  });
+
   // Value: protects=a drag to where the grab starts asks for no move and is refused as such, not as geometry its
   // constraints hold (a press released on its own spot); fails_when=the zero-length check goes, so the refusal names the
   // constraints for a free line; why_new=pre-landing review (red team); seam=none; no_claim=the UI, which sends no such

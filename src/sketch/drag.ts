@@ -56,6 +56,10 @@ export interface Dragged {
   readonly reached: number;
   /** Where the grab ended up (upstream `at`). */
   readonly at: Vec2;
+  /** Set when the drag moved nothing, saying why: a drag to where the grab starts, or geometry its constraints hold.
+   *  sketch.drag refuses such a drag when it lands; replay keeps one an earlier amend made still, as a step that
+   *  changes nothing (upstream records it with reached 0). */
+  readonly still?: string;
 }
 
 /** What a drag moves from where it is (t = 0) to where the cursor puts it (t = 1) (upstream Path). */
@@ -81,15 +85,14 @@ type Grab =
  * each solved from the last with the moved geometry as temporary targets. A step that fails or trips a guard is
  * approached by halving, and the drag ends at the last step that held; a step whose solve throws counts as one that
  * failed. A sketch whose constraints do not solve at all takes the move unsolved, as upstream leaves a step placed for
- * the edit's ordinary solve to judge. Throws RangeError for an entity the sketch does not have, and for a drag that
- * moves nothing (its constraints hold it where it is): such a drag is refused rather than logged as a step that
- * changes nothing, where upstream records it.
+ * the edit's ordinary solve to judge. Throws RangeError for an entity the sketch does not have. A drag that moves
+ * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`.
  */
 export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged {
   const { path, grab, start } = plan(m, t);
   const length = pathLength(path);
-  // A drag to where the grab starts asks for no move: refused as such, not as geometry its constraints hold.
-  if (!(length > 0)) throw new RangeError(`nothing to drag: \`to\` is where the grab of ${t.entity} starts`);
+  // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold.
+  if (!(length > 0)) return { ...progress(m, grab, start, t.to), still: `nothing to drag: \`to\` is where the grab of ${t.entity} starts` };
   const n = stepCount(m, path, length);
   const found = Geometry.take(m);
   const reach = FLUNG * Math.max(extent(m) + length, 1);
@@ -124,8 +127,8 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
   }
   // Nothing held, not even a short way: when the sketch does not solve as it is, the move is placed unsolved.
   if (done === 0 && solve(structuredClone(m)).status !== "ok") place(m, path, 1);
-  if (Geometry.take(m).sameAs(found)) throw new RangeError(`${t.entity} cannot move: its constraints hold it where it is`);
-  return progress(m, grab, start, t.to);
+  const dragged = progress(m, grab, start, t.to);
+  return Geometry.take(m).sameAs(found) ? { ...dragged, still: `${t.entity} cannot move: its constraints hold it where it is` } : dragged;
 }
 
 /** Whether the sketch solves with the path's geometry at `s` as temporary targets. A solve that throws (a solver
