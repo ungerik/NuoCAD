@@ -203,7 +203,8 @@ from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 
   instead of one per unit (22 copies of the same `sketch.rs` commits before). `--no-catalogue` stops there.
   Build inputs list every crate version and source that changed: a second version beside an old one, or the
   same version from a git fork, is shown with its source. A run with nothing else to report still prints the
-  UI section while UI commits wait for triage, or when `ui.baseline` is not on head's history.
+  UI section while UI commits wait for triage, or when `ui.baseline` is not on head's history; the stderr
+  summary line ends with the UI commit count (`, U ui commits`, or `ui baseline unusable`).
 - **One build per pin move.** `solidcraft-sync.sh --keep <dir>` keeps the head snapshot, the events and the
   UI commit list. A later run at the same head reuses the snapshot, and `solidcraft-extract.sh --publish
   --from <dir>/head` publishes it; the manifest records whether a cargo build or a stub made it (extractor

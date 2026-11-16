@@ -30,10 +30,11 @@ USAGE='usage: scripts/solidcraft-sync.sh --repo <path> [--since <rev>] [--head <
   --verbose        show the extractor and cargo output
 
 stdout: paste-ready markdown; the git-only sections come before the build starts. stderr: one summary line
-`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending`
-(with --no-catalogue: `X changed, catalogue not diffed, Z skipped, P pending`) plus diagnostics. Exit 0 run
-completed (changes or not: the markdown is the signal), 1 check failed (zero units checked), 2 usage,
-3 environment.'
+`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending, U ui commits`
+(with --no-catalogue: `X changed, catalogue not diffed, Z skipped, P pending, U ui commits`; `ui baseline unusable`
+in place of `U ui commits` when ui.baseline is not in the checkout or not an ancestor of head) plus
+diagnostics. Exit 0 run completed (changes or not: the markdown is the signal), 1 check failed (zero units
+checked), 2 usage, 3 environment.'
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)

@@ -7,8 +7,9 @@ Prints paste-ready markdown on stdout, in report order: the header, commits per 
 (toolchain, build scripts, external crates: what the extractor's cargo fetch and build will run), the design
 file format, oracle cases, UI commits since the ledger's `ui.baseline`, and each ported|reconciled unit's
 source file against the unit's own lastReconciled, grouped by file. Prints a one-line JSON summary on stderr:
-  {"window": N, "checked": N, "changed": N, "skipped": N}
-`checked` and `changed` count units; a unit whose source path is missing at head, or whose lastReconciled
+  {"window": N, "ui": N, "checked": N, "changed": N, "skipped": N}
+`ui` counts the UI commits since `ui.baseline` (-1 when the baseline is not in the checkout or not an ancestor
+of head, 0 without a `ui` block); `checked` and `changed` count units; a unit whose source path is missing at head, or whose lastReconciled
 head does not descend from, counts as changed. --ui-out receives every UI commit (`%h %ad %s`), oldest
 first. Reads the repo only; never fetches.
 """
