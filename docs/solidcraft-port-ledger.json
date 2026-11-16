@@ -3,6 +3,14 @@
   "pin": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
   "pinDate": "2026-11-14",
   "pinVersion": "0.42.0",
+  "ui": {
+    "baseline": "2741cd9a8b0b84b7d33001d8f9473198b5d53f73",
+    "paths": [
+      "crates/ui-egui/src",
+      "assets/styles/ui",
+      "assets/icons/ui/design"
+    ]
+  },
   "upstream": "https://github.com/bherbruck/solidcraft",
   "scope": {
     "note": "Membership for D4 row generation, D10 id checks and D12 token counts. An id is in scope when it is listed in `ids` or starts with one of `prefixes`, and is not in `exclude`. `excludePrefixes` documents what is out of scope by design (plan §4); `featureKinds` names the FeatureKind variants whose semantics the guide covers (§6.9).",
@@ -678,7 +686,7 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:49",
       "target": "src/ops/cadops.ts#inspect.measure",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "pilot: volume_mm3, area_mm2, center_of_mass, bbox, face and edge counts per body; e9b1a077: unchanged (the one inspect.rs commit adds sheet_face to model.faces); 2741cd9a8b0b: re-read; items now take a face or edge by body and point alone (#4099, the catalogue's +edge), obtuse corner angles (#4625), bodies measured once while unchanged (#6412) and the density rule of physical materials (#4783); decision: preserve, NuoCAD measures whole bodies (items stay in rejectedModes); 22aa00d00726: names_only? (#10402) lists world bodies unmeasured; volume and mass only for closed bodies (open_bodies_skipped); face perimeters (#12048), exact face and edge distances (#15809, #16300, #11833), sphere and torus radii (#7159), datums (#10157), index picks without a point (#14011) all concern items, which NuoCAD does not measure; decision: preserve, names_only is refused as an unknown key (overlay rejectedModes), NuoCAD bodies are always closed solids"
@@ -848,7 +856,7 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:189",
       "target": "src/ops/sketchops.ts#sketch.arc.center_point",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "center, start, end (counter-clockwise) | sweep (signed degrees, a clockwise arc stored reversed with <id>.start at its start); id param not ported; 2741cd9a8b0b (#5352): construction? is documented and honoured upstream; NuoCAD already marked every drawn curve construction; decision: preserve, no change; 22aa00d00726: clockwise?: bool draws from start to end clockwise; decision: preserve, refused as an unknown key (overlay rejectedModes); a clockwise arc is still drawn with a negative sweep"
@@ -898,7 +906,7 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:114",
       "target": "src/ops/cadops.ts#sketch.cancel",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "2741cd9a8b0b (#3838): leaves the open sketch without keeping it, as one entry Undo brings back: a retract of its sketch.create (as Delete in the timeline), so a new sketch is removed and its own steps go with it (status retracted, no warning; an extrude of it still fails); refused (Disabled, naming edit.undo) when it was finished before (a finish undone or retracted reopened it) or an entry since its creation concerns anything outside it, as upstream refuses once the undo history no longer leads back to where the sketch was opened; NuoCAD opens a sketch only by creating it (sketch.edit not ported); reply: the OpResult of that entry (upstream answers {sketch, removed}); UI: right-click menu (the ribbon button waits for the re-vendored icons); 22aa00d00726: restore_marker?: bool (default true; false hands the timeline marker to another editor, for sketch.edit); decision: preserve, sketch.edit and the timeline marker are not ported, refused as an unknown key"
@@ -1198,7 +1206,7 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:110",
       "target": "src/ops/cadops.ts#sketch.finish",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "pilot: closes the sketch and solves it through SketchSolver; e9b1a077: unchanged; every sketch edit now solves (the finish solves again and closes); 2741cd9a8b0b: re-read; finishing clears upstream's Cancel Sketch entry point (#3838), which NuoCAD reads from the log instead; no change; 22aa00d00726: restore_marker?: bool (sketch.edit's timeline marker); decision: preserve, refused as an unknown key"
@@ -1388,7 +1396,7 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:133",
       "target": "src/ops/sketchops.ts#sketch.rectangle.two_point",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "four points, four lines, horizontal/vertical constraints, construction, connect (a corner landing on an existing point, the origin included, is tied to it; an implied axis constraint is dropped, upstream drop_implied_axes); corners kept in the order given (upstream normalises to bottom-left first, so side and corner names are not returned); e9b1a077: unchanged; 22aa00d00726 (#10251): corners take parameter expressions; decision: preserve, expressions are not ported"
@@ -2188,7 +2196,7 @@
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:783",
       "target": "src/ops/replay.ts#solid.fillet",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
       "workflowTag": "unresolved",
       "notes": "pilot subset: constant radius; style/fit/corner fields not ported; e9b1a077: unchanged; 2741cd9a8b0b: no field change; per-body edge lookup (#6378) is evaluation, see solid.fillet; 22aa00d00726: fields setbacks, turn, tangent_chain (default true); decision: preserve, NuoCAD records none of them and OCCT rounds tangent chains, matching the default (solid.fillet)"

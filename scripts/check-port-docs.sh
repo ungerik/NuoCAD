@@ -11,7 +11,8 @@
 # tool table) is fresh; the ledger validates (schema + discipline); the §9 companion table's keys equal
 # the ledger's featureKinds; the overlay's keys equal the scope and every canonicalId is in the
 # generated union and toolNames are unique; the manifest sha equals the ledger pin; every E_* code
-# in errors.sh has an anchor in the guide and the TypeScript mirror agrees; the example batch validates.
+# in errors.sh has an anchor in the guide and the TypeScript mirror agrees; the example batch validates; the
+# pin-dependent counts the docs quote (FACTS) agree with the snapshot, ledger and overlay.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -190,7 +191,53 @@ fi
 MSHA=$(jq -r '.sha // empty' "$GEN/manifest.json"); PIN=$(jq -r '.pin // empty' "$LEDGER")
 if [ "$MSHA" != "$PIN" ]; then bad "generated manifest ${MSHA:-none} does not match ledger pin ${PIN:-none} [E_MANIFEST]"; note "fix: the move-the-pin runbook (guide §13.4)"; else note "manifest: ok"; fi
 
-# ---- 8. error codes: every code used by a script has an anchor; the TypeScript mirror agrees ------
+# ---- 8. pin facts: counts the docs quote at the pin agree with the snapshot, ledger and overlay ----------
+TOOLS=$(cd "$ROOT" && bun scripts/count-tool-tokens.ts --dry-run 2>/dev/null | jq -r '.toolCount' 2>/dev/null || true)
+python3 -I - "$ROOT" "${TOOLS:-}" <<'PY' > "$TMP/facts" 2> "$TMP/facts.err" || true
+import json, os, re, sys
+root, tools = sys.argv[1], sys.argv[2]
+load = lambda p: json.load(open(os.path.join(root, p), encoding="utf-8"))
+manifest, ledger = load("docs/generated/manifest.json"), load("docs/solidcraft-port-ledger.json")
+commands, features = load("docs/generated/solidcraft-commands.json")["commands"], load("docs/generated/solidcraft-features.json")
+want = {"pin": ledger["pin"][:8], "pinfull": ledger["pin"], "cmds": str(manifest["commandCount"]),
+        "scope": str(len(load("docs/cad-catalogue.overlay.json")["entries"])), "kinds": str(len(ledger["scope"]["featureKinds"])),
+        "variants": str(manifest["featureCount"]), "types": str(len(features.get("types", {}))),
+        "disabled": str(sum(1 for c in commands if c.get("enabled") is False)), "tools": tools}
+# (file, pattern, check every match or the first): each named group must equal want[group].
+FACTS = [
+    ("docs/solidcraft-porting-guide.md", r"(?P<scope>\d+) of upstream's (?P<cmds>\d+)\s+command ids at `(?P<pin>[0-9a-f]{8})`", False),
+    ("docs/solidcraft-porting-guide.md", r"and (?P<kinds>\d+) of its (?P<variants>\d+) `FeatureKind`\s+variants", False),
+    ("docs/solidcraft-porting-guide.md", r"command specs at the first pin, (?P<cmds>\d+) at (?P<pin>[0-9a-f]{8})\)", False),
+    ("docs/solidcraft-porting-guide.md", r"(?P<disabled>\d+) of (?P<cmds>\d+) false at `(?P<pin>[0-9a-f]{8})`", False),
+    ("docs/solidcraft-porting-guide.md", r"(?P<variants>\d+) variants and (?P<types>\d+) same-file types at `(?P<pin>[0-9a-f]{8})`", False),
+    ("docs/solidcraft-porting-guide.md", r"\((?P<cmds>\d+) rows at `(?P<pin>[0-9a-f]{8})`", False),
+    ("docs/cad-api.md", r"(?P<cmds>\d+) commands at the pin\)", False),
+    ("docs/cad-api.md", r"filtered by the ledger's `scope` block \((?P<scope>\d+) ids\)", False),
+    ("docs/cad-api.md", r"at the `(?P<pin>[0-9a-f]{8})` pin[^:]*: (?P<tools>\d+) tools \((?P<scope>\d+) catalogue", False),
+    ("ATTRIBUTION.md", r"^\| `docs/generated/[^\n]*?\| `(?P<pinfull>[0-9a-f]{40})`", True),
+]
+bad = 0
+for doc, pattern, every in FACTS:
+    text = open(os.path.join(root, doc), encoding="utf-8").read()
+    matches = list(re.finditer(pattern, text, re.M))
+    if not matches:
+        print(f"{doc}: pin fact not found (/{pattern}/): the sentence changed; update it or FACTS in scripts/check-port-docs.sh [E_STALE_PIN_FACT]"); bad += 1
+        continue
+    for m in matches if every else matches[:1]:
+        line = text.count("\n", 0, m.start()) + 1
+        for name, got in m.groupdict().items():
+            if want[name] and got != want[name]:
+                print(f"{doc}:{line}: says {name} {got}, the pin's snapshot, ledger or overlay say {want[name]} [E_STALE_PIN_FACT]"); bad += 1
+sys.exit(1 if bad else 0)
+PY
+if [ -s "$TMP/facts.err" ]; then cat "$TMP/facts.err" >&2; bad "the pin facts check crashed (traceback above) [E_PREREQ]"; fi
+if [ -s "$TMP/facts" ]; then
+  while IFS= read -r l; do bad "$l"; done < "$TMP/facts"
+  note "fix: update the sentence to the pin's numbers (guide §13.4 step 7)"
+else
+  note "pin facts: ok"
+fi
+# ---- 9. error codes: every code used by a script has an anchor; the TypeScript mirror agrees ------
 F0=$FAILS
 error_codes | sort > "$TMP/codes"
 for code in $(cat "$TMP/codes"); do

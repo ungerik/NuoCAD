@@ -11,6 +11,16 @@
     "pin": { "type": "string", "pattern": "^[0-9a-f]{40}$", "description": "Full SHA of the upstream commit the committed docs/generated/ snapshot was extracted from (docs/generated/manifest.json must agree: E_MANIFEST)." },
     "pinDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
     "pinVersion": { "type": "string" },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline", "paths"],
+      "description": "The UI triage's own baseline: the upstream commit whose UI changes under `paths` were last triaged (guide §13.3 step 8). scripts/solidcraft-sync.sh lists the commits since it.",
+      "properties": {
+        "baseline": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true }
+      }
+    },
     "upstream": { "type": "string", "pattern": "^https://" },
     "scope": {
       "type": "object",
@@ -33,7 +43,7 @@
     },
     "pending": {
       "type": "array",
-      "description": "Unresolved compatibility events from scripts/solidcraft-sync.sh; cleared only by a recorded compatibility decision.",
+      "description": "Unresolved compatibility events from scripts/solidcraft-sync.sh (`bun scripts/ledger.ts pending add`); cleared only by a recorded compatibility decision (`bun scripts/ledger.ts pending clear`).",
       "items": {
         "type": "object",
         "additionalProperties": false,
