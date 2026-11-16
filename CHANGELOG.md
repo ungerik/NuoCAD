@@ -15,12 +15,17 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   sketch, and fillets on their bodies follow.
 - **Cancel Sketch** during an edit takes the session back. It retracts the step that opened the session, and the
   session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished.
-- **Extrudes made from now on** keep upstream's default when the sketch changes: a circle drawn inside an extruded plate
-  becomes a hole. When nothing was nested as an extrude landed, it now records `"nested"` and applies the rule again on
-  each replay. Extrudes that recorded their regions keep them, and a log without a record still takes every profile.
+- **Extrudes made from now on** keep upstream's default when the sketch changes: an extrude that names no profiles
+  records `"nested"`, the default rule, and applies it again on each replay, so a circle drawn inside an extruded plate
+  becomes a hole, and a plate with a hole keeps its body when Edit Sketch rounds a corner of its outline. Extrudes that
+  recorded their regions keep them, and a log without a record still takes every profile. NuoCAD deviation: upstream
+  records the regions an extrude took (#5172), so a separate loop Edit Sketch adds is not extruded there; NuoCAD's
+  default extrudes it too.
 
 **In the app:** double-click a sketch in the browser or the timeline, choose Edit Sketch in the timeline's right-click
-menu, or run Edit Sketch from the S box on the selected sketch. Another open sketch is finished first.
+menu, or run Edit Sketch from the S box on the selected sketch. Another open sketch is finished first. The Extrude
+dialog sends a selection equal to the default's regions (a plate picked by hand, its holes left out) as the default, and
+Edit Extrude keeps it the default, so an extrude made by hand follows Edit Sketch too.
 
 **NuoCAD deviation:** upstream rolls the timeline back to the sketch while it is edited, hiding the later features until
 Finish. NuoCAD's log has no timeline marker, so the later features keep showing what they last built until the finish.
@@ -138,7 +143,7 @@ expressions, #15857, wait for them). A typed overall-slot length dimensions the 
 width, where upstream places an `overall_length` dimension between the caps: the two agree until the width changes.
 Replies list the created ids, not upstream's named sides, corners, support circle, centre line and middle.
 
-Not ported yet: `sketch.rectangle.rounded`, which waits for `sketch.fillet`.
+`sketch.rectangle.rounded` waited for `sketch.fillet`; the Fillet entry above ports both.
 
 ## Unreleased: pin moved to 122f1135 (2026-11-16)
 

@@ -124,7 +124,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Edit Feature keeps whole-body and whole-sketch selections
 
-- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are omitted or `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection.
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
 - **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
 - **Pros:** Edit Feature round-trips every selection form the API accepts.
 - **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
