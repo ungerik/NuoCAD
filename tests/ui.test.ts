@@ -1276,11 +1276,11 @@ describe("app state and sketch tools", () => {
     const before = errors();
     await editFeature(open.feature);
     expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().dialog, errors()]).toEqual([open.feature, null, before]);
-    // Another sketch's item: Edit Sketch is not ported, said before anything lands, so the open sketch stays open.
+    // Another sketch's item: the open sketch is finished, and Edit Sketch opens that one.
     const first = useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
-    const rev = useStore.getState().snapshot!.state.revision;
     await editFeature(first);
-    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.state.revision, useStore.getState().status?.error]).toEqual([open.feature, rev, true]);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(first);
+    expect(useStore.getState().snapshot!.steps.filter((x) => x.command === "sketch.finish" && x.params["sketch"] === open.feature)).toHaveLength(1);
     await editFeature(e.feature);
     expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
@@ -2903,5 +2903,30 @@ describe("Mirror and Move in the app", () => {
     await toolClick(line.x, line.y, false);
     expect(activeSketch()!.curves).toHaveLength(3);
     expect(activeSketch()!.constraints.some((c) => c.kind.kind === "symmetric")).toBe(true);
+  });
+});
+
+describe("Edit Sketch in the app", () => {
+  // Value: protects=double-clicking a finished sketch (browser row, timeline item, Enter) opens it with sketch.edit, the
+  // body built on it rebuilds when it is finished, and Edit Sketch from the command model opens the selected sketch;
+  // fails_when=Edit Feature on a sketch still says "not ported", sends an amend, or opens the wrong sketch; why_new=Edit
+  // Sketch is new; seam=an in-process runtime; no_claim=the timeline's rendering.
+  it("opens a finished sketch from Edit Feature, and rebuilds the body at Finish", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 10 } }, "10 mm");
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3).toBeCloseTo(12000 - Math.PI * 250, 4);
+    useStore.getState().select({ kind: "sketch", step: sketch });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    expect(IMPLEMENTED.has("sketch.edit")).toBe(true);
   });
 });

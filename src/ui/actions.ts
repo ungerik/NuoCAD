@@ -65,6 +65,8 @@ export function disabledReason(id: string): string | null {
       return sketching ? null : "no sketch is being edited";
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
+    case "sketch.edit":
+      return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
     case "solid.fillet":
       return state.bodies.length ? null : "no body to fillet yet";
     case "inspect.measure":
@@ -111,6 +113,16 @@ export async function start(id: string): Promise<void> {
       const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
       if (!curves.length) return s.say("Normal/Construction: select sketch curves first (the construction drawing mode is not ported yet)", true);
       await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
+      return;
+    }
+    case "sketch.edit": {
+      // The selected sketch (its browser row or its timeline item), else the last one, opens again (upstream edit_sketch).
+      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      const sketches = s.snapshot!.sketches;
+      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : sketches.at(-1)?.stepId;
+      if (!target) return s.say("Edit Sketch: there is no sketch to edit", true);
+      const { editFeature } = await import("./shell/Browser");
+      await editFeature(target);
       return;
     }
     case "sketch.create":

@@ -9,6 +9,8 @@ import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { featureFolder } from "./features";
+import { defaultProfileDecision } from "../../ops/replay";
+import { asModel } from "../sketch/geom";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -187,7 +189,7 @@ export function Browser() {
               editing={editing}
               selected={editing || isSel(sel)}
               onClick={click(sel)}
-              onDoubleClick={() => (editing ? undefined : s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true))}
+              onDoubleClick={() => (editing ? undefined : void editFeature(k.stepId))}
             />,
           );
         });
@@ -219,7 +221,6 @@ export async function editFeature(step: string): Promise<void> {
   if (step === open) return;
   const found = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!found) return;
-  if (found.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
   if (open !== null) {
     await finishSketch();
     s = useStore.getState();
@@ -227,13 +228,20 @@ export async function editFeature(step: string): Promise<void> {
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;
+  // Edit Sketch (upstream edit_sketch): the finished sketch opens again; Finish Sketch rebuilds what is built on it.
+  if (params.command === "sketch.create") {
+    await s.mutate({ op: "execute", id: "sketch.edit", params: { sketch: step } }, `edit ${step}`);
+    return;
+  }
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
     // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, or (a log written
     // before defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for
     // a step that recorded none.
-    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+    // A default that recorded nothing nested runs the default rule on the sketch as it stands: loops inside are holes.
+    const nested = !params.picks && p["profiles"] === undefined && sketch ? defaultProfileDecision(asModel(sketch)) : undefined;
+    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : (nested ?? null);
     const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
       typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
     );

@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Edit Sketch ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). `sketch.edit` is ported (ledger status
+`ported`), with its test (`tests/sketch-edit.test.ts`, the app's in `tests/ui.test.ts`):
+
+- **`sketch.edit`** opens a finished sketch again, as one step that Undo takes back. It takes the sketch's
+  `sketch.create` step id or its name. The sketch's edits land after that step, and its next Finish Sketch closes it.
+  The extrudes built on the sketch wait for that finish when the document replays, so they rebuild from the edited
+  sketch, and fillets on their bodies follow.
+- **Cancel Sketch** during an edit takes the session back. It retracts the step that opened the session, and the
+  session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished.
+- **Extrudes made from now on** keep upstream's default when the sketch changes: a circle drawn inside an extruded plate
+  becomes a hole. When nothing was nested as an extrude landed, it now records `"nested"` and applies the rule again on
+  each replay. Extrudes that recorded their regions keep them, and a log without a record still takes every profile.
+
+**In the app:** double-click a sketch in the browser or the timeline, choose Edit Sketch in the timeline's right-click
+menu, or run Edit Sketch from the S box on the selected sketch. Another open sketch is finished first.
+
+**NuoCAD deviation:** upstream rolls the timeline back to the sketch while it is edited, hiding the later features until
+Finish. NuoCAD's log has no timeline marker, so the later features keep showing what they last built until the finish.
+
 ## Unreleased: sketch Mirror and Move/Copy ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with

@@ -13,7 +13,7 @@ import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type Sketc
 import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { canonical, defaultProfileDecision, NESTED, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS } from "../sketch/modify.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
@@ -250,6 +250,7 @@ export interface CadOps {
     move: Edit<"sketch.move">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
+    edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
   };
   readonly solid: {
     extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string }, meta: Meta): Result<OpResult>;
@@ -276,6 +277,7 @@ const KEYS = {
   ...SKETCH_EDIT_KEYS,
   "sketch.finish": ["sketch"],
   "sketch.cancel": [],
+  "sketch.edit": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
   "solid.fillet": ["edges", "radius"],
   "inspect.measure": ["body"],
@@ -397,9 +399,30 @@ export class PilotCadOps implements CadOps {
         if (bad) return fail(bad);
         const open = this.state.openSketch;
         if (!open) return fail(disabled("sketch.cancel", "no sketch is being edited", "sketch.create"));
-        const why = this.cancelBlocker(open);
+        // An Edit Sketch session is taken back by retracting the step that opened it: its edits and finish go with it.
+        const opener = this.openerOf(open);
+        const why = this.cancelBlocker(open, opener);
         if (why) return fail(disabled("sketch.cancel", `${why}, so the undo history no longer leads back to where it was opened`, "edit.undo"));
-        return this.appendEntry({ kind: "retract", stepId: open, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, open);
+        return this.appendEntry({ kind: "retract", stepId: opener, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, open);
+      }),
+    /**
+     * Upstream sketch.edit: opens a finished sketch for editing again, as one step (Undo takes it back). The sketch's
+     * edits land after it, and its next sketch.finish closes it; the features built on the sketch rebuild from it then.
+     * Until that finish they keep showing what they built (upstream rolls the timeline back to the sketch while it is
+     * edited; NuoCAD's log has no marker). `sketch` is the sketch.create step id or the sketch's name. Refused while a
+     * sketch is open, and for a sketch that is not finished.
+     */
+    edit: (params: { sketch: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.edit", params, meta, () => {
+        const bad = paramsError("sketch.edit", params);
+        if (bad) return fail(bad);
+        const open = this.state.openSketch;
+        if (open) return fail(disabled("sketch.edit", `sketch ${open} is being edited`, "sketch.finish"));
+        const id = this.sketchByKey(params.sketch);
+        if (!id) return fail(badParams("sketch.edit", "/sketch", "a sketch on the path: its sketch.create step id or its name", params.sketch));
+        const sk = this.state.sketches.get(id);
+        if (!sk?.closed) return fail(disabled("sketch.edit", `sketch ${id} did not build or is not finished`, "sketch.finish"));
+        return this.appendOp("sketch.edit", { sketch: id }, meta);
       }),
   };
 
@@ -462,6 +485,7 @@ export class PilotCadOps implements CadOps {
       case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
       case "sketch.finish": return this.sketch.finish(params as { sketch?: string }, meta);
       case "sketch.cancel": return this.sketch.cancel(params as Record<string, never>, meta);
+      case "sketch.edit": return this.sketch.edit(params as { sketch: string }, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "edit.undo":
@@ -714,18 +738,33 @@ export class PilotCadOps implements CadOps {
   private editedSketch(id: string, named: string | undefined): Result<string> {
     const open = this.state.openSketch;
     if (!open) return fail(disabled(id, "no sketch is being edited", "sketch.create"));
-    if (named !== undefined && named !== open) return fail(badParams(id, "/sketch", `the open sketch ${open} (a finished sketch cannot be edited yet)`, named));
+    if (named !== undefined && named !== open) return fail(badParams(id, "/sketch", `the open sketch ${open} (sketch.edit opens a finished one)`, named));
     return ok(open);
   }
 
-  /** Why sketch.cancel may not take the open sketch away, or null: it was finished before (a sketch.finish for it anywhere
-   *  in the log, on the path or undone), or an entry since its sketch.create concerns something outside it. */
-  private cancelBlocker(sketch: string): string | null {
+  /** The step that opened the open sketch's session: its sketch.create, or the last sketch.edit on the path. */
+  private openerOf(sketch: string): string {
+    const edit = this.folded.steps.filter((s) => s.command === "sketch.edit" && s.params["sketch"] === sketch && !this.folded.retracted.has(s.stepId)).at(-1);
+    return edit?.stepId ?? sketch;
+  }
+
+  /** A sketch by its sketch.create step id or its name, among the sketches on the path. */
+  private sketchByKey(key: string): string | null {
+    if (this.state.sketches.has(key)) return key;
+    const named = this.folded.steps.filter((s) => s.command === "sketch.create" && s.params["name"] === key && this.state.sketches.has(s.stepId));
+    return named.length === 1 ? named[0]!.stepId : null;
+  }
+
+  /** Why sketch.cancel may not take the open sketch's session away, or null: the session was finished before (a
+   *  sketch.finish for it anywhere in the log after its opener, on the path or undone), or an entry since its opener
+   *  concerns something outside the sketch. */
+  private cancelBlocker(sketch: string, opener: string): string | null {
     const all = this.log.all();
-    if (all.some((e) => e.entry.kind === "op" && e.entry.command === "sketch.finish" && e.entry.params["sketch"] === sketch)) return "the sketch was finished before";
+    const from = all.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener);
+    if (all.slice(from + 1).some((e) => e.entry.kind === "op" && e.entry.command === "sketch.finish" && e.entry.params["sketch"] === sketch)) return opener === sketch ? "the sketch was finished before" : "the sketch was finished since Edit Sketch opened it";
     const own = new Set([sketch, ...this.folded.steps.filter((s) => s.params["sketch"] === sketch).map((s) => s.stepId)]);
     const path = this.log.path();
-    const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === sketch) + 1);
+    const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
     const outside = since.find((e) => !("stepId" in e.entry) || !own.has(e.entry.stepId));
     return outside ? "something outside the sketch changed since it was created" : null;
   }
@@ -827,10 +866,11 @@ export class PilotCadOps implements CadOps {
   }
 
   /** What an extrude's index picks mean now (replay.ts profileDecision), or the regions its default takes when it names
-   *  none (defaultProfileDecision: nested loops are holes), for its entry. */
+   *  none (defaultProfileDecision: nested loops are holes), for its entry; with nothing nested, NESTED: replay runs the
+   *  default rule again on the sketch as it then stands, so a loop Edit Sketch draws inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
-    const profiles = sketch ? (params["profiles"] === undefined ? defaultProfileDecision(sketch.model) : profileDecision(sketch.model, params["profiles"])) : undefined;
+    const profiles = sketch ? (params["profiles"] === undefined ? (defaultProfileDecision(sketch.model) ?? NESTED) : profileDecision(sketch.model, params["profiles"])) : undefined;
     return profiles ? { profiles } : undefined;
   }
 
@@ -879,6 +919,7 @@ export class PilotCadOps implements CadOps {
     const shape = shapeError("amend", params);
     if (shape) return shape;
     if (!(command in KEYS)) return badParams("amend", "/stepId", "a step of a command this pilot implements", command);
+    if (command === "sketch.edit") return badParams("amend", "/stepId", "a step with something to change: an Edit Sketch step only opens its sketch (undo or retract it instead)", stepId);
     // The keys as sent: a null removes a key below, so an unknown key set to null must be refused here.
     const allowed: readonly string[] = KEYS[command as KeyedCommand];
     for (const [k, v] of Object.entries(params)) if (!allowed.includes(k)) return badParams("amend", `/${brief(k)}`, `absent: ${command} takes ${allowed.join(", ")}`, v);
@@ -1207,6 +1248,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return optionalString(id, p, "sketch");
     case "sketch.cancel":
       return null;
+    case "sketch.edit":
+      return typeof p["sketch"] === "string" && p["sketch"].length > 0 && p["sketch"].length <= MAX_ID_CHARS ? null : badParams(id, "/sketch", "a sketch: its sketch.create step id or its name", p["sketch"]);
     case "solid.extrude":
       return (
         optionalString(id, p, "sketch") ??

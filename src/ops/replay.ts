@@ -184,12 +184,14 @@ export class Replayer {
     if (isSketchEdit(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
     switch (step.command) {
       case "sketch.finish":
+      case "sketch.edit":
         return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
       case "solid.extrude": {
-        // The sketch and its last finish on the path: a sketch finished again after its finish was retracted
-        // must close before the extrude reads it.
+        // The sketch and its last finish on the path: a sketch finished again after its finish was retracted, or after
+        // Edit Sketch opened it again, must close before the extrude reads it, so the extrude builds from the sketch as
+        // the last edit left it (a session Cancel Sketch took back does not count).
         if (typeof p["sketch"] !== "string") return [];
-        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId)).at(-1);
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
         return finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
       }
       case "solid.fillet":
@@ -218,8 +220,25 @@ export class Replayer {
         ? { result: { ...base, status: "skipped", error: `sketch ${id} did not build`, memoHit: false } }
         : { result: { ...base, status: "failed", error: `sketch ${id} is not on the path`, memoHit: false } };
     };
+    // A step of an Edit Sketch session whose opening was taken back (Cancel Sketch, Delete in the timeline) goes with it,
+    // as the steps of a retracted sketch.create do.
+    if ((isSketchEdit(step.command) || step.command === "sketch.finish") && sessionRetracted(folded, step)) {
+      ctx.onPath.delete(step.stepId);
+      return { result: { ...base, status: "retracted", memoHit: false } };
+    }
     if (isSketchEdit(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     switch (step.command) {
+      case "sketch.edit": {
+        // Upstream edit_sketch: a finished sketch opens again for editing. Its consumers wait for its next finish
+        // (producersOf), so they rebuild from the sketch as the session leaves it.
+        const target = ctx.sketches.get(String(p["sketch"]));
+        if (!target) return noSketch();
+        if (!target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is open already`, memoHit: false } };
+        if (ctx.openSketch && ctx.openSketch !== target) return { result: { ...base, status: "failed", error: `sketch ${ctx.openSketch.stepId} is being edited`, memoHit: false } };
+        target.closed = false;
+        target.finished = false;
+        return { result: { ...base, status: "ok", memoHit: false }, openSketch: target };
+      }
       case "sketch.create": {
         const frame = resolveFrame(p["plane"]);
         if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
@@ -280,7 +299,10 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         // Index picks build the regions they named when the step landed (profileDecision).
-        const picks = step.decided?.["profiles"] ?? p["profiles"];
+        // "nested": nothing was nested when it landed, so the default rule runs on the sketch as it stands (a loop Edit
+        // Sketch draws inside a region is its hole).
+        const recorded = step.decided?.["profiles"] ?? p["profiles"];
+        const picks = recorded === NESTED ? (defaultProfileDecision(target.model) ?? "all") : recorded;
         const key = hash([step.stepId, extent, picks ?? "all", ctx.stepHash.get(target.stepId) ?? ""]);
         return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, picks), target.frame, extent));
       }
@@ -644,6 +666,24 @@ export class Replayer {
 }
 
 /** The steps on the effective path that are not retracted by an entry. */
+/** The step that opened the session a sketch step belongs to: the last sketch.create or sketch.edit of its sketch before
+ *  it in the log, retracted or not. */
+export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | undefined {
+  const sketch = step.params["sketch"];
+  let opener: FoldedStep | undefined;
+  for (const s of folded.steps) {
+    if (s.stepId === step.stepId) break;
+    if ((s.command === "sketch.create" && s.stepId === sketch) || (s.command === "sketch.edit" && s.params["sketch"] === sketch)) opener = s;
+  }
+  return opener;
+}
+
+/** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
+export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
+  const opener = sessionOpener(folded, step);
+  return opener?.command === "sketch.edit" && folded.retracted.has(opener.stepId);
+}
+
 export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
 }
@@ -731,6 +771,9 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
  * the picks would not find the same regions again (two regions bounded by the same curves): it takes them all then too,
  * as upstream. A step that recorded none (a log from before) keeps taking them all.
  */
+/** An extrude's recorded default when nothing was nested as it landed: the default rule runs again on each replay. */
+export const NESTED = "nested";
+
 export function defaultProfileDecision(model: SketchModel): { curves: string[] }[] | undefined {
   const material = nestedMaterial(findProfiles(model).profiles);
   if (!material) return undefined;

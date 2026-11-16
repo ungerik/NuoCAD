@@ -207,7 +207,10 @@ before any guard (an `operationId` reused for another request is refused), the o
 the path (undo and retract reopen it), `sketch.cancel` taking the open sketch away as one retract of its
 `sketch.create` that undo brings back, the sketch's own steps reported `retracted` with it (2026-10-25,
 `tests/sketch.test.ts`), `sketch.drag` as one step that records no decision, so replay drags again from the sketch as
-it then stands, its reply naming how far the grab got (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`), roles for an extrude's faces and edges, conflicts as entries
+it then stands, its reply naming how far the grab got (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`),
+`sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
+(2026-11-16, `tests/sketch-edit.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
