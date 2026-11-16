@@ -340,7 +340,7 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 12 constraint kinds and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); crossing curves are not split (named instead), loose-end warnings not ported |
@@ -364,7 +364,7 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 {p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
 horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
 `p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
-`p2p_symmetric_ppp`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
+`p2p_symmetric_ppp`; symmetry about a line → `p2p_symmetric_ppl`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
 `point_on_line_pl`; equal → `equal_length`/`equal_radius_*`; tangent → `angle_via_point` at 0 or π where the
 curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line),
 else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
@@ -505,7 +505,8 @@ default layout only.
 - **Timeline editing.** The bar at the bottom lists features in order with the rollback marker,
   errors and warnings (`timeline.rs:1`); double-click edits, dragging the marker rolls back,
   dragging a feature reorders; the left panel adds names, folders and drag-and-drop
-  (`timeline_left.rs:1`). NuoCAD: double-click → `amend`; drag to reorder → `timeline.reorder`
+  (`timeline_left.rs:1`). NuoCAD: double-click → `amend` (on a sketch, `sketch.edit`, which opens it again;
+  2026-11-16); drag to reorder → `timeline.reorder`
   (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
   decides); errors and conflicts come from `get_state`.
 - **The browser.** The design as a tree (document, named views, origin, bodies, sketches,
