@@ -96,6 +96,8 @@ trap 'exit 143' INT TERM
 if [ -n "$KEEP" ]; then
   mkdir -p "$KEEP"
   KEEP=$(cd "$KEEP" && pwd)
+  # This run's files only: an earlier run's events or UI list must not pass for this head's (pending add reads them).
+  rm -f "$KEEP/events.json" "$KEEP/ui-commits.txt"
 fi
 
 # Git-only sections first: they need no build, and a pin move's first build takes minutes.
@@ -108,11 +110,12 @@ WINDOW=$(jq -r '.window' "$TMP/git.json")
 CHECKED=$(jq -r '.checked' "$TMP/git.json")
 CHANGED=$(jq -r '.changed' "$TMP/git.json")
 SKIPPED=$(jq -r '.skipped' "$TMP/git.json")
+UI=$(jq -r '.ui' "$TMP/git.json")
 PENDING=$(jq -r '.pending | length' "$LEDGER")
-# Nothing to report needs an empty window and no changed unit; when either is not empty the git-only
-# sections go out now, before the build.
+# Nothing to report needs an empty window, no changed unit and no UI commit to triage (UI -1: the baseline is
+# missing or off head's history); otherwise the git-only sections go out now, before the build.
 EARLY=no
-if [ "$WINDOW" -gt 0 ] || [ "$CHANGED" -gt 0 ]; then
+if [ "$WINDOW" -gt 0 ] || [ "$CHANGED" -gt 0 ] || [ "$UI" -ne 0 ]; then
   cat "$TMP/git.md"
   EARLY=yes
 fi
@@ -155,7 +158,7 @@ if [ "$CATALOGUE" = yes ]; then
 fi
 
 NOTHING=no
-if [ "$WINDOW" -eq 0 ] && [ "$CHANGED" -eq 0 ] && [ "$NEW_EVENTS" -eq 0 ] && [ "$PENDING" -eq 0 ] \
+if [ "$WINDOW" -eq 0 ] && [ "$CHANGED" -eq 0 ] && [ "$UI" -eq 0 ] && [ "$NEW_EVENTS" -eq 0 ] && [ "$PENDING" -eq 0 ] \
   && { [ "$CATALOGUE" = no ] || [ "$(jq -r '[.ids_added, .ids_removed, .renamed, .params_changed, .wording_only, .variants_added, .variants_removed, .fields_changed, (.types_changed // 0)] | add' "$TMP/diff.json")" -eq 0 ]; }; then
   NOTHING=yes
 fi
@@ -178,8 +181,8 @@ fi
 
 [ "$CHECKED" -gt 0 ] || { printf 'checked 0 units at %s..%s: nothing to compare (no ported or reconciled unit has a source)\n' "${PIN:0:12}" "${HEAD_SHA:0:12}" >&2; exit 1; }
 if [ "$CATALOGUE" = yes ]; then
-  printf 'checked %s units at %s..%s: %s changed, %s params-changed, %s wording-only, %s skipped, %s pending\n' "$CHECKED" "${PIN:0:12}" "${HEAD_SHA:0:12}" "$CHANGED" "$PARAMS" "$WORDING" "$SKIPPED" "$((PENDING + NEW_EVENTS))" >&2
+  printf 'checked %s units at %s..%s: %s changed, %s params-changed, %s wording-only, %s skipped, %s pending, %s\n' "$CHECKED" "${PIN:0:12}" "${HEAD_SHA:0:12}" "$CHANGED" "$PARAMS" "$WORDING" "$SKIPPED" "$((PENDING + NEW_EVENTS))" "$([ "$UI" -lt 0 ] && printf 'ui baseline unusable' || printf '%s ui commits' "$UI")" >&2
 else
-  printf 'checked %s units at %s..%s: %s changed, catalogue not diffed, %s skipped, %s pending\n' "$CHECKED" "${PIN:0:12}" "${HEAD_SHA:0:12}" "$CHANGED" "$SKIPPED" "$PENDING" >&2
+  printf 'checked %s units at %s..%s: %s changed, catalogue not diffed, %s skipped, %s pending, %s\n' "$CHECKED" "${PIN:0:12}" "${HEAD_SHA:0:12}" "$CHANGED" "$SKIPPED" "$PENDING" "$([ "$UI" -lt 0 ] && printf 'ui baseline unusable' || printf '%s ui commits' "$UI")" >&2
 fi
 exit 0

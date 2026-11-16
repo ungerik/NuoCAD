@@ -93,6 +93,9 @@ if [ -n "$FROM" ]; then
   [ "$M_VER" = "$EXTRACTOR_VERSION" ] || fail E_PREREQ "extract again: the snapshot comes from extractor version ${M_VER:-unknown}" "a snapshot from extractor version $EXTRACTOR_VERSION"
   [ "$M_CLI" = "cargo build" ] || fail E_PREREQ "extract again without --cli-bin or NUOCAD_FAKE_CLI" "a snapshot from a cargo build (this one used ${M_CLI:-an unknown CLI})"
   case "$M_SHA" in "$REV"*) ;; *) fail E_PIN_MISSING "pass the --rev the snapshot was extracted at, or extract that rev" "snapshot at ${M_SHA:-unknown} is not --rev $REV" ;; esac
+  for f in solidcraft-commands.json solidcraft-features.json; do
+    [ "$(jq -r '.sha // empty' "$FROM/$f")" = "$M_SHA" ] || fail E_PREREQ "extract again: $f is not from the manifest's extraction" "$FROM/$f at ${M_SHA:0:12}"
+  done
   mkdir -p "$GEN"
   for f in $PUBLISHED; do cp "$FROM/$f" "$GEN/$f"; done
   printf 'published %s (extracted at %s) to docs/generated/\n' "$FROM" "${M_SHA:0:12}" >&2
@@ -268,7 +271,11 @@ if [ -n "$EXPECT_FEATS" ] && [ "$EXPECT_FEATS" != "$FEAT_COUNT" ]; then
   fail E_COUNT_MISMATCH "upstream changed FeatureKind: run scripts/solidcraft-sync.sh, then update the expectation" "features" "$EXPECT_FEATS" "$FEAT_COUNT"
 fi
 
-# Manifest: what was read, hashed, so a later run can tell whether the inputs changed.
+render_command_map "$OUT/solidcraft-commands.json" "$OUT/solidcraft-command-map.md"
+render_features "$OUT/solidcraft-features.json" "$OUT/solidcraft-features.md"
+
+# Manifest: what was read, hashed, so a later run can tell whether the inputs changed. Written last: a
+# snapshot with a manifest is complete (sync --keep reuses it, --publish --from publishes it).
 sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
 jq -n --arg sha "$SHA" --arg rev "$REV" --arg ver "$EXTRACTOR_VERSION" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg pkg "$CLI_PKG" --arg cli "$([ -n "$CLI_BIN" ] && printf stub || printf 'cargo build')" --arg rustv "$REQ" --arg ff "$FEATURES_FILE" --arg fmd "$FEATURES_MD" \
@@ -281,8 +288,6 @@ jq -n --arg sha "$SHA" --arg rev "$REV" --arg ver "$EXTRACTOR_VERSION" --arg at 
    sources: {($ff): $h_ff, "Cargo.toml": $h_cargo, "Cargo.lock": $h_lock, "solidcraft-cli commands": $h_raw}}
 ' > "$OUT/manifest.json"
 
-render_command_map "$OUT/solidcraft-commands.json" "$OUT/solidcraft-command-map.md"
-render_features "$OUT/solidcraft-features.json" "$OUT/solidcraft-features.md"
 
 if [ "$PUBLISH" = yes ]; then
   mkdir -p "$GEN"

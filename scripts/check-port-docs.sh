@@ -189,10 +189,17 @@ fi
 
 # ---- 7. manifest ↔ pin ------------------------------------------------------------------------------
 MSHA=$(jq -r '.sha // empty' "$GEN/manifest.json"); PIN=$(jq -r '.pin // empty' "$LEDGER")
-if [ "$MSHA" != "$PIN" ]; then bad "generated manifest ${MSHA:-none} does not match ledger pin ${PIN:-none} [E_MANIFEST]"; note "fix: the move-the-pin runbook (guide §13.4)"; else note "manifest: ok"; fi
+F0=$FAILS
+if [ "$MSHA" != "$PIN" ]; then bad "generated manifest ${MSHA:-none} does not match ledger pin ${PIN:-none} [E_MANIFEST]"; fi
+for f in solidcraft-commands.json solidcraft-features.json; do
+  JSHA=$(jq -r '.sha // empty' "$GEN/$f")
+  [ "$JSHA" = "$MSHA" ] || bad "docs/generated/$f is at ${JSHA:-none}, its manifest at ${MSHA:-none}: a mixed snapshot [E_MANIFEST]"
+done
+if [ "$FAILS" -gt "$F0" ]; then note "fix: the move-the-pin runbook (guide §13.4)"; else note "manifest: ok"; fi
 
 # ---- 8. pin facts: counts the docs quote at the pin agree with the snapshot, ledger and overlay ----------
 TOOLS=$(cd "$ROOT" && bun scripts/count-tool-tokens.ts --dry-run 2>/dev/null | jq -r '.toolCount' 2>/dev/null || true)
+case "$TOOLS" in ''|*[!0-9]*) bad "bun scripts/count-tool-tokens.ts --dry-run gave no tool count, so the docs' tools facts went unchecked [E_STALE_PIN_FACT]"; note "fix: run bun scripts/count-tool-tokens.ts --dry-run and fix what it reports"; TOOLS="" ;; esac
 python3 -I - "$ROOT" "${TOOLS:-}" <<'PY' > "$TMP/facts" 2> "$TMP/facts.err" || true
 import json, os, re, sys
 root, tools = sys.argv[1], sys.argv[2]

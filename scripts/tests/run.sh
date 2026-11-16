@@ -370,7 +370,7 @@ expect "count-tool-tokens: --dry-run JSON survives a pipe, with enum, alternativ
 # no extraction ran); no_claim=a real checkout at the real pin (scripts/test.sh --integration covers that).
 D=$(scratch atpin)
 "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$HEAD3" --cli-bin "$CLI" --out "$D/docs/generated" >/dev/null 2>&1
-jq --arg pin "$HEAD3" '.pin = $pin | .renames = {} | .pending = [] | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"reconciled at the pin"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
+jq --arg pin "$HEAD3" '.pin = $pin | .renames = {} | .pending = [] | .ui = {"baseline": $pin, "paths": ["crates/engine/src/cmd"]} | .units = [{"id":"solid.extrude","kind":"command","source":"crates/engine/src/cmd/features.rs:3","target":"docs/cad-api.md","status":"ported","lastReconciled":$pin,"workflowTag":"unresolved","notes":"reconciled at the pin"}]' "$ROOT/docs/solidcraft-port-ledger.json" > "$D/docs/solidcraft-port-ledger.json"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/failing-cli"; chmod +x "$TMP/failing-cli"
 expect "sync: at the pin nothing is extracted, with a zero summary" 0 "checked 1 units at ${HEAD3:0:12}..${HEAD3:0:12}: 0 changed, 0 params-changed, 0 wording-only, 0 skipped, 0 pending" -- env NUOCAD_FAKE_CLI="$TMP/failing-cli" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD3' > '$TMP/sync-pin.md'"
 expect "sync: at the pin stdout is empty" 0 "" -- test ! -s "$TMP/sync-pin.md"
@@ -465,7 +465,7 @@ expect "parse_feature_kinds: a body after a where clause → E_ENUM_PARSE" 1 "do
 # changed params doc gets a word diff; out-of-scope ids collapse to one line; a ported command whose ledger source
 # names another file than the registry is flagged; fails_when=keys() goes back to every `word:` (143 false
 # params-changed at 22aa00d0), the word diff or the source check is dropped; why_new=the sync runs of 2026-10-25 and
-# 2026-11-14 hand-diffed params docs and chased prose keys; seam=none; no_claim=keys nested inside objects.
+# 2026-11-14 hand-diffed params docs and chased prose keys; seam=none; no_claim=a reply field after a sentence's ". " that reads like a key (sketch.edit's "false:").
 q="$CD/prose"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
 jq '.commands |= map(if .id == "solid.extrude" then .params = "distance: expr (negative: inward); sketch?: id" else . end)' "$CD/base/solidcraft-commands.json" > "$q/b.json"
 jq '.commands |= map(if .id == "solid.extrude" then .params = "distance: expr (positive: outward); sketch?: id" else . end)' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
@@ -487,6 +487,7 @@ expect "catalogue_diff: a ledger source in another file than the registry's is f
 # why_new=the 0.42 sync's new keys would have read as wording-only; seam=none; no_claim=prose `word:` after a sentence.
 for c in "distance: expr; sketch?: id. Refused when empty. flip?: bool@@flip?" \
          "distance: expr (inward; flip?: bool); sketch?: id@@flip?" \
+         "distance: expr; sketch?: id; or {model_edge: [x,y,z]}@@model_edge" \
          "Extrude a profile. distance: expr; sketch?: id@@none"; do
   params=${c%@@*} want=${c#*@@}; q="$CD/key-$want"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
   jq --arg p "$params" '.commands |= map(if .id == "solid.extrude" then .params = $p else . end)' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
@@ -538,6 +539,28 @@ expect "sync: the design format is the last v<N> folder plus pending changes" 0 
 expect "sync: oracle cases with their ops and NuoCAD's use" 0 "" -- sh -c "grep -q '^| \`01-box\` | added | sketch, extrude | \*\*yes\*\* |$' '$TMP/v2.md' && grep -q '^| \`02-new\` | added | fillet | no |$' '$TMP/v2.md'"
 expect "sync: UI commits since ui.baseline" 0 "" -- grep -q 'commits touch .* files under `crates/engine/src/cmd` since `ui.baseline`' "$TMP/v2.md"
 expect "sync: --no-catalogue builds nothing" 0 "catalogue not diffed" -- env NUOCAD_FAKE_CLI="$TMP/failing-cli" sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$HEAD4' --no-catalogue > /dev/null"
+# Value: protects=a sync with no window, no changed unit and no event still reports the UI section when ui.baseline is
+# off head's history, and --keep drops an earlier run's events.json; fails_when=the nothing-to-report test ignores the UI
+# count again, or the keep directory keeps stale files; why_new=at the 0.42 pin the sync printed nothing over 1185
+# untriaged UI commits; seam=none; no_claim=a positive UI count at head == pin (the fake repo has no commit before it).
+cp "$D/docs/solidcraft-port-ledger.json" "$TMP/v2-ledger.saved"
+UIOFF=$(git -C "$FAKE" commit-tree "$SHA^{tree}" -m "fixture: a UI baseline off head's history")
+jq --arg b "$UIOFF" '.ui.baseline = $b' "$TMP/v2-ledger.saved" > "$D/docs/solidcraft-port-ledger.json"
+mkdir -p "$TMP/keep-stale"; printf '[{"unit": "command:solid.extrude", "what": "stale", "seenAt": "%s"}]\n' "$SHA" > "$TMP/keep-stale/events.json"
+expect "sync: an off-history ui.baseline is reported although nothing else moved" 0 "ui baseline unusable" -- sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$FAKE' --head '$SHA' --no-catalogue --keep '$TMP/keep-stale' > '$TMP/uioff.md' && grep -q 'is not an ancestor of' '$TMP/uioff.md'"
+expect "sync: --keep drops an earlier run's events.json" 0 "" -- test ! -e "$TMP/keep-stale/events.json"
+cp "$TMP/v2-ledger.saved" "$D/docs/solidcraft-port-ledger.json"
+# Value: protects=build inputs show a second version beside an existing crate and a same-version switch from crates.io to
+# a git source with its URL; fails_when=crates are grouped by name again (a second version vanished, a source switch
+# read "1.0.1 → 1.0.1"); why_new=the v2 case only adds a new crate; seam=none; no_claim=.cargo/config and [patch] entries.
+git -C "$FAKE" worktree add -q -b crates "$TMP/fake-crates" "$HEAD4"
+printf '# lock\n[[package]]\nname = "nuocad-fixture"\nversion = "0.0.1"\n\n[[package]]\nname = "serde"\nversion = "1.0.1"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n\n[[package]]\nname = "serde"\nversion = "2.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' > "$TMP/fake-crates/Cargo.lock"
+git -C "$TMP/fake-crates" commit -q -am "fixture: a second serde version"; CR1=$(git -C "$TMP/fake-crates" rev-parse HEAD)
+printf '# lock\n[[package]]\nname = "nuocad-fixture"\nversion = "0.0.1"\n\n[[package]]\nname = "serde"\nversion = "1.0.1"\nsource = "git+https://example.invalid/serde#abc123"\n' > "$TMP/fake-crates/Cargo.lock"
+git -C "$TMP/fake-crates" commit -q -am "fixture: serde from a git fork"; CR2=$(git -C "$TMP/fake-crates" rev-parse HEAD)
+git -C "$FAKE" worktree remove --force "$TMP/fake-crates"
+expect "sync: build inputs show a second version of a crate" 0 "" -- sh -c "python3 -I '$S/lib/sync_git_sections.py' --repo '$FAKE' --ledger '$D/docs/solidcraft-port-ledger.json' --since '$HEAD4' --head '$CR1' 2>/dev/null | grep -qF -- '- \`serde\` adds 2.0.0 (registry) beside its other versions'"
+expect "sync: build inputs show a crate moving to a git source" 0 "" -- sh -c "python3 -I '$S/lib/sync_git_sections.py' --repo '$FAKE' --ledger '$D/docs/solidcraft-port-ledger.json' --since '$HEAD4' --head '$CR2' 2>/dev/null | grep -qF -- '- \`serde\` 1.0.1 (registry) → 1.0.1 (git+https://example.invalid/serde#abc123)'"
 git clone -q "$FAKE" "$TMP/behind" && git -C "$TMP/behind" reset -q --hard HEAD~1
 expect "sync: a checkout behind its upstream branch gets a note" 0 "is 1 commits behind" -- sh -c "cd '$D' && scripts/solidcraft-sync.sh --repo '$TMP/behind' --no-catalogue > /dev/null"
 # Value: protects=a crash of sync_git_sections.py stops the sync with E_PREREQ (exit 3) naming the git-only sections, the
@@ -558,6 +581,11 @@ cp -R "$TMP/keep/head" "$TMP/built"; jq '.cli = "cargo build"' "$TMP/keep/head/m
 expect "extract: --publish --from refuses a snapshot of another rev" 2 "E_PIN_MISSING" -- env -u NUOCAD_FAKE_CLI "$D/scripts/solidcraft-extract.sh" --publish --from "$TMP/built" --rev "$SHA"
 jq '.extractorVersion = 1' "$TMP/built/manifest.json" > "$TMP/old-manifest.json"; cp -R "$TMP/built" "$TMP/old"; mv "$TMP/old-manifest.json" "$TMP/old/manifest.json"
 expect "extract: --publish --from refuses an older extractor's snapshot" 3 "extractor version" -- env -u NUOCAD_FAKE_CLI "$D/scripts/solidcraft-extract.sh" --publish --from "$TMP/old" --rev "$HEAD4"
+# Value: protects=--publish --from refuses a snapshot whose JSON is from another extraction than its manifest; fails_when=the
+# per-file sha check is dropped; why_new=the guards above read the manifest only; seam=none; no_claim=a run interrupted
+# mid-copy (the manifest is copied last, and check-port-docs compares the published SHAs).
+cp -R "$TMP/built" "$TMP/mixed"; jq '.sha = "0000000000000000000000000000000000000000"' "$TMP/built/solidcraft-features.json" > "$TMP/mixed/solidcraft-features.json"
+expect "extract: --publish --from refuses JSON from another extraction" 3 "solidcraft-features.json is not from the manifest's extraction" -- env -u NUOCAD_FAKE_CLI "$D/scripts/solidcraft-extract.sh" --publish --from "$TMP/mixed" --rev "$HEAD4"
 # Value: protects=--publish --from checks every published file before copying any, so an incomplete snapshot leaves
 # docs/generated/ untouched; fails_when=the presence check moves into the copy loop or is dropped (cp fails midway and
 # publishes the first three files); why_new=the guards above all reject a complete snapshot; seam=none; no_claim=a
@@ -579,7 +607,7 @@ expect "extract: the published manifest is the snapshot's" 0 "" -- sh -c "test \
 # edited the ledger with throwaway Python; seam=none; no_claim=none beyond protects.
 L="bun $D/scripts/ledger.ts"
 expect "ledger: status lists the pin and the ported rows" 0 "" -- sh -c "$L status | grep -q '^pin $SHA' && $L status | grep -q 'command:sketch.finish'"
-expect "ledger: reconcile needs a note" 2 "--note is required" -- $L reconcile solid.extrude --head "$HEAD4"
+expect "ledger: reconcile needs a note" 2 "--note is required" -- $L reconcile solid.extrude --head "$HEAD4" --repo "$FAKE"
 expect "ledger: a short SHA is refused" 2 "full 40-character SHA" -- $L reconcile solid.extrude --head "${HEAD4:0:12}" --note x
 expect "ledger: advance refuses a unit whose source changed" 1 "1 commits touch crates/engine/src/cmd/features.rs" -- $L advance solid.extrude sketch.finish --head "$HEAD4" --repo "$FAKE"
 cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.saved"
@@ -592,11 +620,18 @@ cp "$TMP/ledger.saved" "$D/docs/solidcraft-port-ledger.json"
 SIDE=$(git -C "$FAKE" commit-tree "$HEAD4^{tree}" -p "$SHA" -m "fixture: a side-branch baseline")
 jq --arg s "$SIDE" '(.units[] | select(.id == "sketch.finish")).lastReconciled = $s' "$TMP/ledger.saved" > "$D/docs/solidcraft-port-ledger.json"
 cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.side"
-expect "ledger: advance refuses a baseline that is not an ancestor of head, nothing written" 1 "is not an ancestor of ${HEAD4:0:12}" -- sh -c "$L advance sketch.finish --head '$HEAD4' --repo '$FAKE'; rc=\$?; cmp -s '$TMP/ledger.side' '$D/docs/solidcraft-port-ledger.json' && exit \$rc"
+expect "ledger: advance refuses a baseline that is not an ancestor of head, nothing written" 1 "is not an ancestor of ${HEAD4:0:12}" -- sh -c "$L advance sketch.finish --head '$HEAD4' --repo '$FAKE'; rc=\$?; cmp -s '$TMP/ledger.side' '$D/docs/solidcraft-port-ledger.json' || exit 99; exit \$rc"
 cp "$TMP/ledger.saved" "$D/docs/solidcraft-port-ledger.json"
 expect "ledger: advance moves a unit whose source did not change" 0 "advanced 1 rows" -- $L advance sketch.finish --head "$HEAD4" --repo "$FAKE"
-expect "ledger: reconcile records the decision, once for a row named twice" 0 "reconciled command:solid.extrude at" -- $L reconcile command:solid.extrude solid.extrude --head "$HEAD4" --note "decision: preserve"
+expect "ledger: reconcile records the decision, once for a row named twice" 0 "reconciled command:solid.extrude at" -- $L reconcile command:solid.extrude solid.extrude --head "$HEAD4" --repo "$FAKE" --note "decision: preserve"
 expect "ledger: the row and the render carry it" 0 "" -- sh -c "jq -e --arg h '$HEAD4' '.units[] | select(.id == \"solid.extrude\") | .status == \"reconciled\" and .lastReconciled == \$h and (.notes | endswith(\"; ${HEAD4:0:12}: decision: preserve\")) and ([.notes | scan(\"decision: preserve\")] | length == 1)' '$D/docs/solidcraft-port-ledger.json' >/dev/null && grep -q '\`solid.extrude\` | command .* | reconciled | \`${HEAD4:0:12}\`' '$D/docs/solidcraft-port-ledger.md'"
+# Value: protects=reconcile needs --repo and a --head that is a commit there, descending from the row's lastReconciled; a
+# whitespace-only note is refused; fails_when=the head is written unchecked (a typo makes later syncs skip the row);
+# why_new=reconcile took any 40-hex string; seam=none; no_claim=port's own head check (same helper).
+expect "ledger: reconcile needs --repo" 2 "--repo is required" -- $L reconcile solid.extrude --head "$HEAD4" --note x
+expect "ledger: a --head that is not a commit in --repo is refused" 1 "is not a commit in" -- $L reconcile solid.extrude --head 1234567890123456789012345678901234567890 --repo "$FAKE" --note x
+expect "ledger: a --head off the row's history is refused" 1 "does not descend from its lastReconciled" -- $L reconcile solid.extrude --head "$SIDE" --repo "$FAKE" --note x
+expect "ledger: a whitespace-only note is refused" 2 "--note is required" -- $L reconcile solid.extrude --head "$HEAD4" --repo "$FAKE" --note "   "
 expect "ledger: pending add skips duplicates" 0 "added 0 pending events (1 already there)" -- sh -c "$L pending add '$TMP/keep/events.json' 2>/dev/null; $L pending add '$TMP/keep/events.json'"
 # Value: protects=pending clear --match drops only the unit's events whose `what` contains the text; fails_when=the
 # --match branch of the filter is lost and a narrow clear drops every pending event of the unit; why_new=the clear
@@ -604,7 +639,21 @@ expect "ledger: pending add skips duplicates" 0 "added 0 pending events (1 alrea
 printf '[{"unit": "command:solid.extrude", "what": "zz-match-me: a second event", "seenAt": "%s"}]\n' "$HEAD4" > "$TMP/second-event.json"
 expect "ledger: pending clear --match drops only the matching event" 0 "cleared 1 pending events of command:solid.extrude" -- sh -c "$L pending add '$TMP/second-event.json' 2>/dev/null && $L pending clear solid.extrude --match zz-match && jq -e '[.pending[] | select(.unit == \"command:solid.extrude\")] | length == 1 and all(.what | contains(\"zz-match\") | not)' '$D/docs/solidcraft-port-ledger.json' >/dev/null"
 expect "ledger: pending clear drops a unit's events" 0 "cleared 1 pending events of command:solid.extrude" -- $L pending clear solid.extrude
-expect "ledger: port refuses a row that is already ported" 1 "is ported" -- $L port sketch.finish --head "$HEAD4" --target docs/cad-api.md --note x
+# Value: protects=--match "" is refused (it matched every event), pending add refuses events for units the ledger has no
+# row for and adds a duplicate within one file once, and a write waits for no one but refuses while another ledger.ts
+# holds the lock, taking over a lock whose process is gone; fails_when=one of these guards is dropped; why_new=the
+# adversarial review found each; seam=none; no_claim=the compare-before-rename check (no race is forced here).
+expect "ledger: pending clear --match \"\" is refused" 2 "--match needs a non-empty text" -- $L pending clear solid.extrude --match ""
+printf '[{"unit": "command:solid.nope", "what": "x", "seenAt": "%s"}]\n' "$HEAD4" > "$TMP/unknown-unit.json"
+expect "ledger: pending add refuses an event for a unit with no row" 1 "names units the ledger has no row for: command:solid.nope" -- $L pending add "$TMP/unknown-unit.json"
+printf '[{"unit": "command:sketch.finish", "what": "twice", "seenAt": "%s"}, {"unit": "command:sketch.finish", "what": "twice", "seenAt": "%s"}]\n' "$HEAD4" "$HEAD4" > "$TMP/twice.json"
+expect "ledger: a duplicate within one events file is added once" 0 "added 1 pending events" -- $L pending add "$TMP/twice.json"
+expect "ledger: ...and cleared" 0 "cleared 1 pending events of command:sketch.finish" -- $L pending clear sketch.finish
+printf '%s' "$$" > "$D/docs/.solidcraft-port-ledger.lock"
+expect "ledger: a write refuses while another ledger.ts holds the lock" 1 "is writing the ledger" -- $L set-ui-baseline "$HEAD4"
+printf '%s' "$(sh -c 'echo $$')" > "$D/docs/.solidcraft-port-ledger.lock"
+expect "ledger: a lock whose process is gone is taken over and released" 0 "ui.baseline set to" -- sh -c "$L set-ui-baseline '$HEAD4' && test ! -e '$D/docs/.solidcraft-port-ledger.lock'"
+expect "ledger: port refuses a row that is already ported" 1 "is ported" -- $L port sketch.finish --head "$HEAD4" --repo "$FAKE" --target docs/cad-api.md --note x
 expect "ledger: set-ui-baseline" 0 "ui.baseline set to ${HEAD4:0:12}" -- $L set-ui-baseline "$HEAD4"
 printf '[{"unit": "command:solid.extrude", "what": "x", "seenAt": "%s", "since": "not-a-sha"}]\n' "$HEAD4" > "$TMP/bad-events.json"
 cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.before"; cp "$D/docs/solidcraft-port-ledger.md" "$TMP/ledger-md.before"
@@ -625,8 +674,8 @@ done
 # target-exists guard (validate-ledger refuses that write too).
 jq '.units += [{"id":"sketch.cancel","kind":"command","source":"crates/engine/src/cmd/sketch.rs:5","target":"docs/cad-api.md","status":"not_started","lastReconciled":null,"workflowTag":"unresolved","notes":""},
   {"id":"sketch.create","kind":"command","source":"crates/engine/src/cmd/sketch.rs:2","target":null,"status":"not_started","lastReconciled":null,"workflowTag":"unresolved","notes":""}]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "ledger: reconcile refuses a not_started row that already has a target" 1 "command:sketch.cancel is not_started" -- $L reconcile sketch.cancel --head "$HEAD4" --note x
-expect "ledger: port makes a not_started row ported with target, head and note" 0 "ported command:sketch.create at ${HEAD4:0:12}" -- sh -c "$L port sketch.create --head '$HEAD4' --target 'docs/cad-api.md#sketch' --note 'first port' && jq -e --arg h '$HEAD4' '.units[] | select(.id == \"sketch.create\") | .status == \"ported\" and .target == \"docs/cad-api.md#sketch\" and .lastReconciled == \$h and .notes == \"${HEAD4:0:12}: first port\"' '$D/docs/solidcraft-port-ledger.json' >/dev/null"
+expect "ledger: reconcile refuses a not_started row that already has a target" 1 "command:sketch.cancel is not_started" -- $L reconcile sketch.cancel --head "$HEAD4" --repo "$FAKE" --note x
+expect "ledger: port makes a not_started row ported with target, head and note" 0 "ported command:sketch.create at ${HEAD4:0:12}" -- sh -c "$L port sketch.create --head '$HEAD4' --repo '$FAKE' --target 'docs/cad-api.md#sketch' --note 'first port' && jq -e --arg h '$HEAD4' '.units[] | select(.id == \"sketch.create\") | .status == \"ported\" and .target == \"docs/cad-api.md#sketch\" and .lastReconciled == \$h and .notes == \"${HEAD4:0:12}: first port\"' '$D/docs/solidcraft-port-ledger.json' >/dev/null"
 expect "ledger: set-pin writes pin, date and version, and re-renders" 0 "pin set to ${HEAD4:0:12} (0.99.0, 2026-11-16)" -- sh -c "$L set-pin '$HEAD4' --date 2026-11-16 --version 0.99.0 && jq -e --arg h '$HEAD4' '.pin == \$h and .pinDate == \"2026-11-16\" and .pinVersion == \"0.99.0\"' '$D/docs/solidcraft-port-ledger.json' >/dev/null && grep -q \"^Pin: \\\`$HEAD4\\\` (2026-11-16)\" '$D/docs/solidcraft-port-ledger.md'"
 # Value: protects=a unit spec naming no row, or a bare id two rows of different kinds share, is refused (fix: kind:id)
 # and nothing is written; fails_when=find() drops either refusal (an unknown id then crashes, a shared id edits the first
@@ -635,8 +684,8 @@ cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.find"
 jq --arg h "$HEAD4" '.units += [{"id":"sketch.finish","kind":"fixture","source":"tests/oracle/01-box/recipe.json","target":"docs/cad-api.md","status":"ported","lastReconciled":$h,"workflowTag":"unresolved","notes":"fixture: shares an id"}]' "$TMP/ledger.find" > "$D/docs/solidcraft-port-ledger.json"
 cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.find.before"; cp "$D/docs/solidcraft-port-ledger.md" "$TMP/ledger-md.find.before"
 unchanged="cmp -s '$TMP/ledger.find.before' '$D/docs/solidcraft-port-ledger.json' && cmp -s '$TMP/ledger-md.find.before' '$D/docs/solidcraft-port-ledger.md'"
-expect "ledger: a unit that names no row is refused, nothing written" 1 "no ledger row solid.nope" -- sh -c "$L reconcile solid.nope --head '$HEAD4' --note x; rc=\$?; $unchanged || exit 99; exit \$rc"
-expect "ledger: a bare id two rows share is refused with kind:id as the fix, nothing written" 1 "sketch.finish names 2 rows (command:sketch.finish, fixture:sketch.finish)" -- sh -c "$L reconcile sketch.finish --head '$HEAD4' --note x 2>'$TMP/find.err'; rc=\$?; cat '$TMP/find.err' >&2; grep -q '^fix: name the row as kind:id\$' '$TMP/find.err' && $unchanged || exit 99; exit \$rc"
+expect "ledger: a unit that names no row is refused, nothing written" 1 "no ledger row solid.nope" -- sh -c "$L reconcile solid.nope --head '$HEAD4' --repo '$FAKE' --note x; rc=\$?; $unchanged || exit 99; exit \$rc"
+expect "ledger: a bare id two rows share is refused with kind:id as the fix, nothing written" 1 "sketch.finish names 2 rows (command:sketch.finish, fixture:sketch.finish)" -- sh -c "$L reconcile sketch.finish --head '$HEAD4' --repo '$FAKE' --note x 2>'$TMP/find.err'; rc=\$?; cat '$TMP/find.err' >&2; grep -q '^fix: name the row as kind:id\$' '$TMP/find.err' && $unchanged || exit 99; exit \$rc"
 cp "$TMP/ledger.find" "$D/docs/solidcraft-port-ledger.json"
 
 # Value: protects=the counts the docs quote at the pin (upstream commands, scope, variants, types, disabled, tools, the
@@ -648,6 +697,13 @@ expect "check-port-docs: a stale count → E_STALE_PIN_FACT" 1 "says cmds 645" -
 D=$(scratch pinrepeat); printf '\nA repeated fact (645 rows at `%s`).\n' "$(jq -r '.pin[:8]' "$ROOT/docs/solidcraft-port-ledger.json")" >> "$D/docs/solidcraft-porting-guide.md"
 expect "check-port-docs: a stale repeat of a correct count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
 expect "check-port-docs: --help prints the whole header" 0 "pin-dependent counts the docs quote" -- "$S/check-port-docs.sh" --help
+# Value: protects=check-port-docs refuses published JSON at another SHA than its manifest, and a run where count-tool-tokens
+# gives no tool count; fails_when=the per-file SHA compare or the empty-TOOLS check is dropped (the tools facts were
+# skipped silently); why_new=the adversarial review found both; seam=none; no_claim=which count-tool-tokens failures occur.
+D=$(scratch pinmixed); jq '.sha = "0000000000000000000000000000000000000000"' "$D/docs/generated/solidcraft-features.json" > "$D/f.json" && mv "$D/f.json" "$D/docs/generated/solidcraft-features.json"
+expect "check-port-docs: JSON at another SHA than the manifest → E_MANIFEST" 1 "a mixed snapshot" -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch notools); printf 'process.exit(1);\n' > "$D/scripts/count-tool-tokens.ts"
+expect "check-port-docs: no tool count from count-tool-tokens → E_STALE_PIN_FACT" 1 "gave no tool count" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pinattr); sed -i.bak '/^| `docs\/generated\/solidcraft-features.json`/s/22aa00d0072686af2faf1a1f310e9ee6a73ad2a8/2741cd9a8b0b84b7d33001d8f9473198b5d53f73/' "$D/ATTRIBUTION.md" && rm -f "$D/ATTRIBUTION.md.bak"
 expect "check-port-docs: an ATTRIBUTION row at an old pin → E_STALE_PIN_FACT" 1 "says pinfull 2741cd9a" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pingone); sed -i.bak 's/same-file types at/same-file types as of/' "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"

@@ -587,7 +587,10 @@ paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose
 compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`, `set-pin`,
 `set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
 appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
-for rows whose source file has no commit since, and refuses the others.
+for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
+take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for a row already
+reconciled, not a descendant of its `lastReconciled`). A write is validated and rendered under a lock and
+refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.
 
 One unit, one row:
 
@@ -626,8 +629,8 @@ is compared against the unit's **own** `lastReconciled`, so advancing the global
 outstanding change to that file (a change elsewhere, say in `eval.rs`, shows only in the watched-area
 table); a `source` path that does not exist at head, or a `lastReconciled` head does not descend from,
 is reported as changed rather than counted as zero commits. Params keys are every `name?:`, and a
-`name:` that starts a clause at bracket depth 0 (after `,` `;` `|` or a sentence's `. `), so prose such
-as `(positive: outward)` is wording; lists put
+`name:` that starts a clause outside `(...)` and `[...]` (after `,` `;` `|`, a sentence's `. `, or a
+`{`, so an object's keys count), so prose such as `(positive: outward)` is wording; lists put
 ported ids first with a word diff of their params doc, and flag a ported command whose ledger `source`
 names another file than the registry. The git-only sections come first and print before any build:
 watched areas, **build inputs** (`rust-version`, toolchain file, `build.rs` files, external crates in
@@ -676,8 +679,8 @@ or the script by hand, and for every reported item:
 7. A ported unit's row is updated **in the same commit** as its code. **Status:** a row is
    `ported` until an upstream change to it after the port has been read; once one has, and its
    decision is in `notes` (preserve, adapt or a breaking change, "no change" included), it is
-   `reconciled` (`bun scripts/ledger.ts reconcile`). A row whose source file had no commit is
-   moved with `advance`, status unchanged.
+   `reconciled` (`bun scripts/ledger.ts reconcile <unit> --head <sha> --repo <checkout> --note
+   "<decision>"`). A row whose source file had no commit is moved with `advance`, status unchanged.
 8. **UI commits since `ui.baseline`?** The report lists them (all of them in `<keep>/ui-commits.txt`).
    Sort each into: ports a change to UI NuoCAD has; waits for a feature NuoCAD has not ported (a
    `TODOS.md` item); irrelevant. Port the first kind, list the second, then move `ui.baseline` to the

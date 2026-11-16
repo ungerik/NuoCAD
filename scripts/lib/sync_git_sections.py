@@ -92,6 +92,14 @@ def rust_version(text):
     return m.group(1) if m else None
 
 
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def source_label(src):
+    """crates.io as `registry`; any other source in full (a git URL with its revision is what the build fetches)."""
+    return "registry" if src == CRATES_IO else src
+
+
 def build_inputs(g, since, head):
     out = ["### Build inputs\n", "What the head-side extraction runs with your rights (`cargo fetch --locked`, `cargo build`): read it before the build.\n"]
     rv_a, rv_b = rust_version(g.show(since, "Cargo.toml")), rust_version(g.show(head, "Cargo.toml"))
@@ -101,22 +109,34 @@ def build_inputs(g, since, head):
     builds = g.lines("diff", "--name-status", since, head, "--", ":(glob)**/build.rs", "build.rs")
     out.append("- `build.rs` files: " + (", ".join("`" + l.replace("\t", " ") + "`" for l in builds) if builds else "unchanged"))
     a, b = cargo_packages(g.show(since, "Cargo.lock")), cargo_packages(g.show(head, "Cargo.lock"))
-    added, removed = sorted(b - a), sorted(a - b)
+    added, removed = b - a, a - b
     names_a = {n for n, _, _ in a}
     names_b = {n for n, _, _ in b}
-    upgraded = sorted({n for n, _, _ in added} & {n for n, _, _ in removed})
-    new = [p for p in added if p[0] not in names_a]
-    gone = [p for p in removed if p[0] not in names_b]
+
+    def pkgs(ps):
+        # Every (version, source) of a crate: a second version beside the old one, or the same version from
+        # another source (crates.io → a git fork), is a change the build runs.
+        return ", ".join(f"{v} ({source_label(src)})" for _, v, src in sorted(ps))
+
+    new, gone, changed = [], [], []
+    for n in sorted({n for n, _, _ in added | removed}):
+        plus, minus = {p for p in added if p[0] == n}, {p for p in removed if p[0] == n}
+        if n not in names_a:
+            new.append(f"  - new `{n}` {pkgs(plus)}")
+        elif n not in names_b:
+            gone.append(f"  - gone `{n}` {pkgs(minus)}")
+        else:
+            if not minus:
+                changed.append(f"  - `{n}` adds {pkgs(plus)} beside its other versions")
+            elif not plus:
+                changed.append(f"  - `{n}` drops {pkgs(minus)}, other versions stay")
+            else:
+                changed.append(f"  - `{n}` {pkgs(minus)} → {pkgs(plus)}")
     if not (added or removed):
         out.append("- external crates in `Cargo.lock`: unchanged")
     else:
-        out.append(f"- external crates in `Cargo.lock`: {len(new)} new, {len(gone)} gone, {len(upgraded)} with another version")
-        lines = [f"  - new `{n}` {v} ({s.split('+')[0]})" for n, v, s in new]
-        lines += [f"  - gone `{n}` {v}" for n, v, _ in gone]
-        for n in upgraded:
-            va = ", ".join(sorted(v for m, v, _ in removed if m == n))
-            vb = ", ".join(sorted(v for m, v, _ in added if m == n))
-            lines.append(f"  - `{n}` {va} → {vb}")
+        out.append(f"- external crates in `Cargo.lock`: {len(new)} new, {len(gone)} gone, {len(changed)} with another version or source")
+        lines = new + gone + changed
         out += lines[:MAX_LIST]
         if len(lines) > MAX_LIST:
             out.append(f"  - … {len(lines) - MAX_LIST} more: `git -C <repo> diff {short(since)} {short(head)} -- Cargo.lock`")
@@ -187,13 +207,17 @@ def oracle_cases(g, ledger, since, head):
 
 
 def ui_commits(g, ledger, head, ui_out):
+    """The section's lines and its UI commit count (-1: the baseline is missing or not an ancestor of head)."""
     ui = ledger.get("ui")
     if not ui:
-        return []
+        return [], 0
     base, paths = ui["baseline"], ui["paths"]
     out = ["### UI commits since the last UI triage\n"]
     if not g.has_commit(base):
-        return out + [f"_`ui.baseline` `{short(base)}` is not in the checkout: fetch it._", ""]
+        return out + [f"_`ui.baseline` `{short(base)}` is not in the checkout: fetch it._", ""], -1
+    if not g.is_ancestor(base, head):
+        return out + [f"**`ui.baseline` `{short(base)}` is not an ancestor of `{short(head)}`**: `{short(base)}..{short(head)}` would miss the commits on the baseline's side. "
+                      f"Compare by hand (`git -C <repo> diff {short(base)} {short(head)} -- {' '.join(paths)}`), then set a baseline on head's history.", ""], -1
     log = g.lines("log", "--reverse", "--format=%h %ad %s", "--date=short", f"{base}..{head}", "--", *paths)
     files = len(g.lines("diff", "--name-only", base, head, "--", *paths))
     if ui_out:
@@ -206,7 +230,7 @@ def ui_commits(g, ledger, head, ui_out):
         out += [f"- {l}" for l in log[-MAX_UI_SUBJECTS:]]
         if len(log) > MAX_UI_SUBJECTS:
             out.insert(len(out) - MAX_UI_SUBJECTS, f"- … {len(log) - MAX_UI_SUBJECTS} older commits not shown here")
-    return out + [""]
+    return out + [""], len(log)
 
 
 def units(g, ledger, pin, head):
@@ -288,11 +312,12 @@ def main():
     out += build_inputs(g, a.since, a.head)
     out += file_format(g, a.since, a.head)
     out += oracle_cases(g, ledger, a.since, a.head)
-    out += ui_commits(g, ledger, a.head, a.ui_out)
+    ui_lines, ui_count = ui_commits(g, ledger, a.head, a.ui_out)
+    out += ui_lines
     unit_lines, counts = units(g, ledger, ledger["pin"], a.head)
     out += unit_lines
     sys.stdout.write("\n".join(out) + "\n")
-    sys.stderr.write(json.dumps({"window": window, **counts}) + "\n")
+    sys.stderr.write(json.dumps({"window": window, "ui": ui_count, **counts}) + "\n")
 
 
 if __name__ == "__main__":

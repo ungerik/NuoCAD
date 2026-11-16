@@ -11,8 +11,9 @@ A rename is reported only when the ledger's `renames` map names it (upstream kee
 table); otherwise a removed id plus an added id. A params-doc change is type-level when the set of
 `name:` / `name?:` keys differs (the `?` counts: a param turning required or optional is type-level),
 wording-only otherwise. A `name?:` is a key wherever it stands (prose never writes `word?:`); a `name:` is
-a key when it starts a clause at bracket depth 0 (the doc's start, or after `,` `;` `|` or a sentence's `. `,
-optionally after "or "): a plain `word:` inside parentheses or mid-sentence is prose, not a key. Lists put ported
+a key when it starts a clause outside parentheses and square brackets (the doc's start, after `,` `;` `|`
+or a sentence's `. `, or right after a `{`, optionally after "or "): a `{...}` is an object whose keys are keys
+too (`{edge: [x,y,z], body?}`), while a plain `word:` inside `(...)` or mid-sentence is prose, not a key. Lists put ported
 ids first, then in-scope ones, then out-of-scope ones on one line; each ported id with a changed params doc
 gets a word diff, and a ported command whose ledger `source` names another file than the registry at head
 is flagged. A wording-only change on a ported|reconciled unit is still an event: the prose
@@ -41,15 +42,20 @@ def load(d, name):
 
 
 def keys(doc):
-    """The params doc's keys: any `name?:`, and a `name:` that starts a clause at bracket depth 0."""
+    """The params doc's keys: any `name?:`, and a `name:` that starts a clause outside `(...)` and `[...]`."""
     doc = doc or ""
-    starts, depth = [0], 0
+    starts, stack = [0], []
     for i, ch in enumerate(doc):
         if ch in "([{":
-            depth += 1
+            stack.append(ch)
+            if ch == "{" and "(" not in stack[:-1] and "[" not in stack[:-1]:
+                starts.append(i + 1)
         elif ch in ")]}":
-            depth = max(depth - 1, 0)
-        elif depth == 0 and (ch in ",;|" or (ch == "." and doc[i + 1:i + 2] == " ")):
+            if stack:
+                stack.pop()
+        elif "(" in stack or "[" in stack:
+            continue
+        elif ch in ",;|" or (not stack and ch == "." and doc[i + 1:i + 2] == " "):
             starts.append(i + 1)
     clause_keys = {m.group(1) for s in starts for m in [CLAUSE_KEY_RE.match(doc, s)] if m}
     return clause_keys | set(OPTIONAL_KEY_RE.findall(doc))

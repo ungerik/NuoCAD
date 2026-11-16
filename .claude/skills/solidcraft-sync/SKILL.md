@@ -40,9 +40,9 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
    below, then check two of its PORT verdicts against the upstream diff. Done when every commit sits in one
    bucket.
 5. **Record** (sync). Through `bun scripts/ledger.ts`: `pending add $K/events.json`, then `pending clear` each
-   event a decision settled; `reconcile <units> --head <sha> --note "<decision>"` for every unit whose change
-   you read; `advance <units> --head <sha> --repo ~/Projects/solidcraft` for the ported units the report did
-   not list; `set-ui-baseline <sha>` after the UI ports. Done when `ledger.ts status` shows every ported row
+   event a decision settled; `reconcile <units> --head <sha> --repo ~/Projects/solidcraft --note "<decision>"`
+   for every unit whose change you read; `advance <units> --head <sha> --repo ~/Projects/solidcraft` for the
+   ported units the report did not list; `set-ui-baseline <sha>` after the UI ports. Done when `ledger.ts status` shows every ported row
    at the head and `pending` holds only open questions.
 6. **Pin** (sync). Follow §13.4 exactly: it publishes `$K/head` with `--from` (no second build), sets the pin,
    updates the pin facts and adds the `CHANGELOG.md` entry with the full SHA. Ports of upstream changes

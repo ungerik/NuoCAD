@@ -189,27 +189,38 @@ So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits 
 **solidcraft commit:** none ported; the pin stays `122f1135701134e609d6a87ed8f47fd69d85ec53`. The changes come
 from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 sync runs:
 
-- **Fewer false params changes.** A plain `name:` is a params key only where it starts a clause at bracket
-  depth 0 (after `,` `;` `|` or a sentence's `. `); a `name?:` is a key wherever it stands. Prose such as
-  `(positive: outward)` counted as a key before: at the 0.42 pin move, 143 type-level changes drop to 104, and
-  every event names real parameters (a clause-start-only rule gave 98, but read six real new optional keys, such
-  as `sketch.cancel`'s `restore_marker?`, as wording). Each ported id with a changed params doc gets a word diff, ported ids come
+- **Fewer false params changes.** A plain `name:` is a params key only where it starts a clause outside
+  `(...)` and `[...]` (after `,` `;` `|`, a sentence's `. `, or a `{`: an object's keys such as `{edge: ...}` are
+  keys); a `name?:` is a key wherever it stands. Prose such as `(positive: outward)` counted as a key before: at
+  the 0.42 pin move, 143 type-level changes drop to 118, and every event names real parameters (a rule that only
+  counted clause starts at bracket depth 0 gave 98, but read twenty real changes as wording, among them
+  `sketch.cancel`'s new `restore_marker?` and the `{edge:, vertex:}` model refs the sketch constraints gained). Each ported id with a changed params doc gets a word diff, ported ids come
   first, and out-of-scope ids share one line.
 - **The report needs no build to start.** The git-only sections print in seconds, before the head-side
   build. They are watched areas; build inputs (`rust-version`, `build.rs` files, external crates the
   extractor's cargo run fetches); the design file format; oracle cases with their ops and NuoCAD's fixtures;
   UI commits since the new ledger field `ui.baseline`; and the ported units, one entry per source file
   instead of one per unit (22 copies of the same `sketch.rs` commits before). `--no-catalogue` stops there.
+  Build inputs list every crate version and source that changed: a second version beside an old one, or the
+  same version from a git fork, is shown with its source. A run with nothing else to report still prints the
+  UI section while UI commits wait for triage, or when `ui.baseline` is not on head's history.
 - **One build per pin move.** `solidcraft-sync.sh --keep <dir>` keeps the head snapshot, the events and the
   UI commit list. A later run at the same head reuses the snapshot, and `solidcraft-extract.sh --publish
   --from <dir>/head` publishes it; the manifest records whether a cargo build or a stub made it (extractor
-  version 3), and a stub snapshot is refused.
+  version 3), and a stub snapshot is refused. The manifest is written last, so a snapshot with one is
+  complete; `--publish --from` checks that both JSON files are from the manifest's extraction, and
+  `check-port-docs.sh` that the published ones are (`E_MANIFEST`). `--keep` drops an earlier run's
+  `events.json` and UI list.
 - **`scripts/ledger.ts`** replaces the hand edits of the ledger: `status`, `set-pin`, `set-ui-baseline`,
   `reconcile` (a decision note is required), `advance` (only for rows whose source had no commit, checked in
-  git), `port`, `pending add|clear`.
+  git), `port`, `pending add|clear`. `reconcile`, `advance` and `port` take `--repo` and refuse a `--head` that
+  is not a commit there or, for a reconciled row, not a descendant of its `lastReconciled`. A write validates
+  the result and renders it into temp files under a lock, and refuses when another run changed the ledger
+  meanwhile: a refused or failed write changes nothing.
 - **Pin facts.** `check-port-docs.sh` compares the pin-dependent counts the guide and `docs/cad-api.md` quote,
-  and `ATTRIBUTION.md`'s `docs/generated/` rows, with the snapshot (`E_STALE_PIN_FACT`). Both earlier pin
-  moves left some of these stale.
+  and `ATTRIBUTION.md`'s `docs/generated/` rows, with the snapshot (`E_STALE_PIN_FACT`), every occurrence of
+  each; a missing tool count from `count-tool-tokens --dry-run` fails the check instead of skipping it. Both
+  earlier pin moves left some of these stale.
 - **Ledger.** `ui.baseline` is `2741cd9a`, the last UI triage. Six rows with a recorded decision on a later
   upstream change are now `reconciled`, the status §13.3 step 7 defines: `inspect.measure`,
   `sketch.arc.center_point`, `sketch.cancel`, `sketch.finish`, `sketch.rectangle.two_point` and `Fillet`.
