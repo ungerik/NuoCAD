@@ -580,7 +580,8 @@ what to do after each. The skill files are NuoCAD's, with no upstream text copie
 `docs/solidcraft-port-ledger.json` is the source of truth (schema
 `docs/solidcraft-port-ledger.schema.json`, validated by `scripts/check-port-docs.sh`);
 `docs/solidcraft-port-ledger.md` is rendered from it by `scripts/solidcraft-sync.sh --render` and
-is stale if edited by hand. Top level: `pin` (full SHA), `pinDate`, `scope` (§1), `watch` (upstream
+is stale if edited by hand. Top level: `schemaVersion`, `pin` (full SHA), `pinDate`, `pinVersion`
+(the Cargo version of that commit, set with it by `ledger.ts set-pin`), `upstream` (the repository URL), `scope` (§1), `watch` (upstream
 paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose UI changes under
 `paths` were last triaged; the UI moves on its own clock, since a pin move may leave its UI commits for later),
 `renames` (old id → new id, hand-maintained: upstream keeps no alias table), `pending[]` (unresolved
