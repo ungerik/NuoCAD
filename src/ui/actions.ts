@@ -1,6 +1,8 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
+import { defaultProfileDecision } from "../ops/replay";
+import { asModel } from "./sketch/geom";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
@@ -44,6 +46,14 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   const used = new Set(snap.steps.filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"])));
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId);
   return free.at(-1)?.stepId ?? null;
+}
+
+/** The regions an extrude without profiles takes on the sketch, by their outer curves: every profile, except that a loop
+ *  inside another is its hole (replay.ts defaultProfileDecision). */
+export function defaultRegions(snap: Snapshot, sketch: string | null): string[][] {
+  const sk = snap.sketches.find((k) => k.stepId === sketch);
+  if (!sk) return [];
+  return defaultProfileDecision(asModel(sk))?.map((p) => p.curves) ?? sk.profiles.map((p) => [...p.curves]);
 }
 
 /** The profiles an extrude starts with: the sketch's only profile, else none until picked (dialogs.rs default_profiles). */
@@ -136,7 +146,7 @@ export async function start(id: string): Promise<void> {
       if (sketching) await finishSketch();
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap);
-      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
+      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
       return;
     }
     case "solid.fillet": {

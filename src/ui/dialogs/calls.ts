@@ -15,12 +15,22 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   else if (reverse) params["direction"] = "negative";
   if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
   const profiles = d.profiles.map((curves) => ({ curves: [...curves] }));
+  // The selection the default takes goes as the default (no profiles), so the step records the rule and keeps following
+  // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
+  const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   if (d.editing) {
     // Editing amends the step: keys that go away are set to null (DocumentLog.fold removes them).
-    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null, profiles };
+    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null, profiles: asDefault ? null : profiles };
     return { op: "amend", stepId: d.editing, params: amend };
   }
-  return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), profiles } };
+  return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
+}
+
+/** Whether two region selections name the same regions (each by its outer curves), in any order. */
+function sameRegions(a: readonly (readonly string[])[], b: readonly (readonly string[])[]): boolean {
+  const key = (r: readonly string[]) => [...r].sort().join(",");
+  const ka = a.map(key).sort(), kb = b.map(key).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }
 
 export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {

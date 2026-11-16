@@ -299,8 +299,8 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         // Index picks build the regions they named when the step landed (profileDecision).
-        // "nested": nothing was nested when it landed, so the default rule runs on the sketch as it stands (a loop Edit
-        // Sketch draws inside a region is its hole).
+        // "nested": the default rule runs on the sketch as it stands (a loop Edit Sketch draws inside a region is its hole,
+        // and an outline it rounds keeps its body).
         const recorded = step.decided?.["profiles"] ?? p["profiles"];
         const picks = recorded === NESTED ? (defaultProfileDecision(target.model) ?? "all") : recorded;
         const key = hash([step.stepId, extent, picks ?? "all", ctx.stepHash.get(target.stepId) ?? ""]);
@@ -665,7 +665,6 @@ export class Replayer {
   }
 }
 
-/** The steps on the effective path that are not retracted by an entry. */
 /** Each step's session opener, worked out once per fold (one pass over the log): replay asks for every sketch step and
  *  again while steps wait for their producers. */
 const OPENERS = new WeakMap<Folded, Map<string, FoldedStep>>();
@@ -697,6 +696,7 @@ export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
   return opener?.command === "sketch.edit" && folded.retracted.has(opener.stepId);
 }
 
+/** The steps on the effective path that are not retracted by an entry. */
 export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
 }
@@ -777,16 +777,18 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   return picked;
 }
 
-/**
- * The regions an extrude without `profiles` takes (upstream default_extrude_profiles, #5172), as `{curves}` picks for the
- * step to record: every profile, except that a loop inside another is its hole and a loop inside that hole is material
- * again, so circles drawn in a plate are its holes. Undefined when nothing is nested (the step takes them all), or when
- * the picks would not find the same regions again (two regions bounded by the same curves): it takes them all then too,
- * as upstream. A step that recorded none (a log from before) keeps taking them all.
- */
-/** An extrude's recorded default when nothing was nested as it landed: the default rule runs again on each replay. */
+/** What an extrude that names no profiles records: the default rule, which replay runs again on the sketch as it then
+ *  stands, so a loop Edit Sketch draws inside a region becomes its hole and an outline it rounds keeps its body. */
 export const NESTED = "nested";
 
+/**
+ * The regions an extrude without `profiles` takes (upstream default_extrude_profiles, #5172), as `{curves}` picks: every
+ * profile, except that a loop inside another is its hole and a loop inside that hole is material
+ * again, so circles drawn in a plate are its holes. Undefined when nothing is nested (every profile is taken), or when
+ * the picks would not find the same regions again (two regions bounded by the same curves): every profile then too, as
+ * upstream. A step records NESTED rather than these picks, and replay runs this on the sketch as it stands; a step that
+ * recorded {curves} picks (a log from before) keeps them, and one that recorded nothing keeps taking every profile.
+ */
 export function defaultProfileDecision(model: SketchModel): { curves: string[] }[] | undefined {
   const material = nestedMaterial(findProfiles(model).profiles);
   if (!material) return undefined;

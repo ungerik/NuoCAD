@@ -2930,3 +2930,39 @@ describe("Edit Sketch in the app", () => {
     expect(IMPLEMENTED.has("sketch.edit")).toBe(true);
   });
 });
+
+describe("the Extrude dialog sends the default as the default", () => {
+  // Value: protects=a selection equal to the default regions goes without profiles (a new extrude) or with profiles: null
+  // (Edit Extrude), so the step records the rule and a plate with a hole keeps its body through Edit Sketch; fails_when=
+  // the dialog sends {curves} picks for the default again (the extrude then fails "no profile is bounded by exactly …"
+  // once the outline is rounded); why_new=/ship p2 red team found the app path never reached the "nested" rule;
+  // seam=none; no_claim=the dialog's rendering.
+  it("keeps a plate with a hole through Edit Extrude and Edit Sketch", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    await start("solid.extrude");
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.defaults).toEqual([["l1", "l2", "l3", "l4"]]);
+    const call = extrudeCall({ ...d, profiles: [["l4", "l3", "l2", "l1"]] }) as { op: string; params: Record<string, unknown> };
+    expect(call.params["profiles"]).toBeUndefined(); // the plate region, picked by hand, is the default
+    expect((extrudeCall({ ...d, profiles: [["c1"]] }) as { params: Record<string, unknown> }).params["profiles"]).toEqual([{ curves: ["c1"] }]);
+    const made = await mutated(call as OpCall, "the plate");
+    useStore.getState().openDialog(null);
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
+    expect(amend.params["profiles"]).toBeNull();
+    await mutated(amend as OpCall, "thicker");
+    useStore.getState().openDialog(null);
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.fillet", params: { point: "p3", radius: 4 } }, "round a corner");
+    await finishSketch();
+    const st = useStore.getState().snapshot!.state;
+    expect(st.steps.find((s) => s.command === "solid.extrude")!.status).toBe("ok");
+    expect(st.bodies[0]!.measures.volume_mm3).toBeCloseTo((1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 12, 4);
+  });
+});

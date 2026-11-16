@@ -4,7 +4,7 @@
 // ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
 
 import { useState, type ReactNode } from "react";
-import { createSketchOn, finishSketch, start } from "../actions";
+import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
@@ -239,7 +239,7 @@ export async function editFeature(step: string): Promise<void> {
     // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, or (a log written
     // before defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for
     // a step that recorded none.
-    // A default that recorded nothing nested runs the default rule on the sketch as it stands: loops inside are holes.
+    // A default records its rule ("nested"), which runs on the sketch as it stands: loops inside are holes.
     const nested = !params.picks && p["profiles"] === undefined && sketch ? defaultProfileDecision(asModel(sketch)) : undefined;
     const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : (nested ?? null);
     const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
@@ -253,6 +253,7 @@ export async function editFeature(step: string): Promise<void> {
       direction: p["extent"] === "symmetric" ? "symmetric" : "one",
       reverse: p["direction"] === "negative",
       editing: step,
+      ...(s.snapshot ? { defaults: defaultRegions(s.snapshot, String(p["sketch"])) } : {}),
     });
     return;
   }
