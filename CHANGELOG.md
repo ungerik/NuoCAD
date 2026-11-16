@@ -4,6 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: grabbing a sketch line by the spot you pressed, ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`LineGrab` in `sketch_drag.rs`
+and `move_line_towards` in `cursor.rs`), with its tests in `tests/drag.test.ts`:
+
+- **A line grabbed alone keeps the spot you pressed under the cursor.** `sketch.drag` of a line first slides both of
+  its ends by the cursor's move, as before. Where that leaves the grabbed spot short of the cursor, because the
+  constraints hold an end, the spot moves on toward the cursor. A line held at one end now turns until the spot you
+  pressed is under the cursor: a 10 mm arm from the origin grabbed at its middle and dragged to (0, 5) stands up with
+  its end at (0, 10), where before its end only moved by the cursor's move. A spot pressed beside the line keeps its
+  offset as the line turns. A cursor the spot cannot reach leaves it as near as the line allows, and `reached` says
+  how much of the way it got.
+
+**In the app:** drag a line that is tied at one end by its middle: it swings to follow the pointer.
+
+**NuoCAD deviation:** upstream moves the spot through its solver's null space. NuoCAD reaches the same pose through
+planegcs targets: each round splits the spot's remaining way between the line's ends and solves toward them, stopping
+when the spot gets no nearer (at most 64 rounds).
+
 ## Unreleased: snapping a sketch drag ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported, with tests in `tests/drag.test.ts`

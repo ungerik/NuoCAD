@@ -61,7 +61,7 @@ describe("sketch.drag", () => {
   // Value: protects=a line held at the origin with a 10 mm length turns toward the cursor and its end lands on the circle
   // it can reach, nearest the cursor, the length kept; fails_when=temporaries are added as ordinary constraints (the
   // solve would conflict) or continuation jumps branch; why_new=sketch.drag is new; seam=planegcs temporary subsystem;
-  // no_claim=upstream's material-point grab of a line (LineGrab).
+  // no_claim=a line grabbed by a spot along it (LineGrab, tested below).
   it("swings a line pinned at the origin toward the cursor, keeping its length", () => {
     const ops = sketch();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
@@ -127,6 +127,48 @@ describe("sketch.drag", () => {
     expect(ops.getState().revision).toBe(before);
     expectClose(pos(ops, "l1.end"), [10, 0], 1e-9);
     expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=upstream LineGrab: a line held at one end turns until the spot it was grabbed at is under the cursor,
+  // where sliding both ends left that spot short (a 10 mm arm grabbed at its middle and dragged to (0, 5) stands up, its
+  // end at (0, 10)); fails_when=the cursor correction is not run, stops after one round, or splits the move between the
+  // ends by the wrong weights; why_new=LineGrab is new (it was a noted deviation); seam=SolveOptions.toward;
+  // no_claim=upstream's null-space solver (NuoCAD reaches the same pose through planegcs targets).
+  it("turns a line held at one end until the grabbed spot is under the cursor", () => {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "10 long")));
+    const r = must(ops.sketch.drag({ entity: "l1", from: [5, 0], to: [0, 5] }, meta(ops, "stand it up by its middle")));
+    expectClose(pos(ops, "l1.start"), [0, 0], 1e-9);
+    expectClose(pos(ops, "l1.end"), [0, 10], 1e-5);
+    expectClose(r.dragged!.at, [0, 5], 1e-5);
+    expect(r.dragged!.reached).toBeCloseTo(1, 5);
+
+    // Free to stretch, the end goes as far as the grabbed middle needs: twice the cursor's way.
+    const free = sketch();
+    must(free.sketch.line({ points: [[0, 0], [10, 0]] }, meta(free, "a stretchy arm")));
+    must(free.sketch.drag({ entity: "l1", from: [5, 0], to: [5, 5] }, meta(free, "lift its middle")));
+    expectClose(pos(free, "l1.end"), [10, 10], 1e-5);
+  });
+
+  // Value: protects=a spot grabbed beside a held line keeps its offset across the line as the line turns, and a cursor
+  // the spot cannot reach leaves it as near as the line allows, reporting partial progress; fails_when=the perpendicular
+  // weight is dropped (the spot drifts onto the line) or the correction runs past what the constraints hold;
+  // why_new=LineGrab is new; seam=SolveOptions.toward; no_claim=none.
+  it("keeps a spot grabbed beside a held line beside it, and stops where the line cannot reach", () => {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "10 long")));
+    // Grabbed 1 mm above its middle and dragged a quarter turn: the spot lands at (-1, 5), the end at (0, 10).
+    const r = must(ops.sketch.drag({ entity: "l1", from: [5, 1], to: [-1, 5] }, meta(ops, "turn it by a spot beside it")));
+    expectClose(pos(ops, "l1.end"), [0, 10], 1e-5);
+    expectClose(r.dragged!.at, [-1, 5], 1e-5);
+    // The spot cannot leave its circle of radius √26 about the origin: dragged to (-1, 8) it stops where that circle is
+    // nearest, (-1, 8)·√26/√65.
+    const far = must(ops.sketch.drag({ entity: "l1", from: [-1, 5], to: [-1, 8] }, meta(ops, "pull past its reach")));
+    const k = Math.sqrt(26 / 65);
+    expectClose(far.dragged!.at, [-k, 8 * k], 1e-4);
+    expect(far.dragged!.reached).toBeLessThan(0.05);
   });
 
   // Value: protects=`at` and `reached` measure the grabbed spot (upstream LineGrab, Dragged::at): a line pressed beside
