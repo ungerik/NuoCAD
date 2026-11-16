@@ -184,6 +184,38 @@ Checked and unchanged:
 Three upstream fixes to profile finding need checking against `src/sketch/profiles.ts`, and `TODOS.md` lists them.
 So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits with the previous pin's.
 
+## Unreleased: sync tooling from the last runs' transcripts (2026-11-16)
+
+**solidcraft commit:** none ported; the pin stays `122f1135701134e609d6a87ed8f47fd69d85ec53`. The changes come
+from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 sync runs:
+
+- **Fewer false params changes.** A params key now starts a clause at bracket depth 0. Prose such as
+  `(positive: outward)` counted as a key before: at the 0.42 pin move, 143 type-level changes drop to 98, and
+  every event names real parameters. Each ported id with a changed params doc gets a word diff, ported ids come
+  first, and out-of-scope ids share one line.
+- **The report needs no build to start.** The git-only sections print in seconds, before the head-side
+  build. They are watched areas; build inputs (`rust-version`, `build.rs` files, external crates the
+  extractor's cargo run fetches); the design file format; oracle cases with their ops and NuoCAD's fixtures;
+  UI commits since the new ledger field `ui.baseline`; and the ported units, one entry per source file
+  instead of one per unit (22 copies of the same `sketch.rs` commits before). `--no-catalogue` stops there.
+- **One build per pin move.** `solidcraft-sync.sh --keep <dir>` keeps the head snapshot, the events and the
+  UI commit list. A later run at the same head reuses the snapshot, and `solidcraft-extract.sh --publish
+  --from <dir>/head` publishes it; the manifest records whether a cargo build or a stub made it (extractor
+  version 3), and a stub snapshot is refused.
+- **`scripts/ledger.ts`** replaces the hand edits of the ledger: `status`, `set-pin`, `set-ui-baseline`,
+  `reconcile` (a decision note is required), `advance` (only for rows whose source had no commit, checked in
+  git), `port`, `pending add|clear`.
+- **Pin facts.** `check-port-docs.sh` compares the pin-dependent counts the guide and `docs/cad-api.md` quote,
+  and `ATTRIBUTION.md`'s `docs/generated/` rows, with the snapshot (`E_STALE_PIN_FACT`). Both earlier pin
+  moves left some of these stale.
+- **Ledger.** `ui.baseline` is `2741cd9a`, the last UI triage. Six rows with a recorded decision on a later
+  upstream change are now `reconciled`, the status §13.3 step 7 defines: `inspect.measure`,
+  `sketch.arc.center_point`, `sketch.cancel`, `sketch.finish`, `sketch.rectangle.two_point` and `Fillet`.
+- **The skill and the guide.** There are two kinds of run, triage (writes nothing) and sync, each step with
+  its done criterion. The final report has a fixed shape. The UI triage gets a fixed subagent prompt. The
+  §13.4 runbook builds once and updates the pin facts. Guide §10 asks for amend-and-replay tests when a port
+  changes what a step records.
+
 ## Unreleased: sketch dragging ported from 22aa00d0 (2026-11-15)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (the pin). `sketch.drag` joined the scope and is

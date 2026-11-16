@@ -10,7 +10,11 @@ paste-ready markdown on stdout and a one-line JSON summary on stderr:
 A rename is reported only when the ledger's `renames` map names it (upstream keeps no alias
 table); otherwise a removed id plus an added id. A params-doc change is type-level when the set of
 `name:` / `name?:` keys differs (the `?` counts: a param turning required or optional is type-level),
-wording-only otherwise. A wording-only change on a ported|reconciled unit is still an event: the prose
+wording-only otherwise. A key starts a clause at bracket depth 0 (the doc's start, or after `,` `;` `|`,
+optionally after "or "): a `word:` inside parentheses or mid-sentence is prose, not a key. Lists put ported
+ids first, then in-scope ones, then out-of-scope ones on one line; each ported id with a changed params doc
+gets a word diff, and a ported command whose ledger `source` names another file than the registry at head
+is flagged. A wording-only change on a ported|reconciled unit is still an event: the prose
 carries units, types and conventions the key set cannot show. A variant's fields compare by type, serde
 default and attributes, and so do the same-file types reachable from it (`Extent`, `PlaneRef`, ...): a
 changed convention inside a referenced type is a change of every variant that uses it. Events (type-level changes and feature
@@ -20,11 +24,12 @@ in-scope FeatureKind variants) are written as JSON to
 into the ledger.
 """
 import argparse
+import difflib
 import json
 import re
 import sys
 
-KEY_RE = re.compile(r"\b([a-z][a-z0-9_]*\??):")
+CLAUSE_KEY_RE = re.compile(r"\s*(?:or\s+)?([a-z][a-z0-9_]*\??):(?!:)")
 TYPE_NAME_RE = re.compile(r"\b([A-Z]\w*)\b")
 
 
@@ -34,7 +39,33 @@ def load(d, name):
 
 
 def keys(doc):
-    return set(KEY_RE.findall(doc or ""))
+    """The params doc's keys: a `name:` or `name?:` that starts a clause at bracket depth 0."""
+    doc = doc or ""
+    starts, depth = [0], 0
+    for i, ch in enumerate(doc):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and ch in ",;|":
+            starts.append(i + 1)
+    return {m.group(1) for s in starts for m in [CLAUSE_KEY_RE.match(doc, s)] if m}
+
+
+def word_diff(a, b, context=6, limit=1500):
+    """The changed words of b against a, `[-old-]{+new+}` with a few words of context; hunks joined by …."""
+    ta, tb = (a or "").split(), (b or "").split()
+    hunks = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        before = " ".join(ta[max(i1 - context, 0):i1])
+        after = " ".join(ta[i2:i2 + context])
+        old = f"[-{' '.join(ta[i1:i2])}-]" if i2 > i1 else ""
+        new = f"{{+{' '.join(tb[j1:j2])}+}}" if j2 > j1 else ""
+        hunks.append(" ".join(x for x in (before, old + new, after) if x))
+    text = " … ".join(hunks)
+    return text if len(text) <= limit else text[:limit] + " … (truncated)"
 
 
 def field_sig(f):
@@ -150,24 +181,55 @@ def main():
         if ("featureKind", v) in tracked and v not in v_removed:
             events.append({"unit": f"featureKind:{v}", "what": f"referenced types changed: {sorted(set(names))}"})
 
+    def tier(i):
+        return 0 if ("command", i) in tracked else 1 if in_scope(scope, i) else 2
+
+    def tiered(ids, render):
+        """Ported, then in-scope ids, one per line; out-of-scope ids on one line."""
+        lines = [render(i) for i in sorted(ids, key=lambda i: (tier(i), i)) if tier(i) < 2]
+        rest = sorted(i for i in ids if tier(i) == 2)
+        if rest:
+            lines.append(f"- out of scope ({len(rest)}): " + ", ".join(f"`{i}`" for i in rest))
+        return lines
+
+    moved_source = []
+    for (kind, i), u in sorted(tracked.items()):
+        if kind != "command" or i not in hc or not u.get("source") or not hc[i].get("source"):
+            continue
+        if u["source"].split(":")[0] != hc[i]["source"].split(":")[0]:
+            moved_source.append((i, u["source"], hc[i]["source"]))
+
     out = []
     out.append(f"### Catalogue diff\n")
     out.append(f"| What | Count |\n|---|---|\n| ids added | {len(added)} |\n| ids removed | {len(removed)} |\n| renamed (per `renames`) | {len(renamed)} |\n| params changed, type-level | {len(type_level)} |\n| params changed, wording only | {len(wording)} |\n| label/tab/panel changed | {len(meta_changed)} |\n| variants added | {len(v_added)} |\n| variants removed | {len(v_removed)} |\n| variants with field changes | {len(fields_changed)} |\n| referenced types changed | {len(changed_types)} |\n")
     if added:
-        out.append("**Added ids:** " + ", ".join(f"`{i}`" + (" (in scope)" if in_scope(scope, i) else "") for i in added) + "\n")
+        out.append("**Added ids:**\n")
+        out += tiered(added, lambda i: f"- `{i}` (in scope)")
+        out.append("")
     if removed:
         out.append("**Removed ids:** " + ", ".join(f"`{i}`" + (" **(in scope)**" if in_scope(scope, i) else "") for i in removed) + "\n")
     if renamed:
         out.append("**Renamed:** " + ", ".join(f"`{o}` → `{n}`" + (" (params keys changed)" if (o, n) in renamed_params else "") for o, n in renamed) + "\n")
     if type_level:
         out.append("**Type-level params changes:**\n")
-        for i in type_level:
+        def type_line(i):
             kb, kh = keys(bc[i]["params"]), keys(hc[i]["params"])
-            tag = " **(ported)**" if ("command", i) in tracked else (" (in scope)" if in_scope(scope, i) else "")
-            out.append(f"- `{i}`{tag}: +{sorted(kh - kb)} −{sorted(kb - kh)}")
+            tag = " **(ported)**" if tier(i) == 0 else " (in scope)"
+            line = f"- `{i}`{tag}: +{sorted(kh - kb)} −{sorted(kb - kh)}"
+            return line + (f"\n  - words: {word_diff(bc[i]['params'], hc[i]['params'])}" if tier(i) == 0 else "")
+        out += tiered(type_level, type_line)
         out.append("")
     if wording:
-        out.append("**Wording-only params changes:** " + ", ".join(f"`{i}`" for i in wording) + "\n")
+        out.append("**Wording-only params changes:**\n")
+        out += tiered(wording, lambda i: f"- `{i}`" + (f" **(ported)**\n  - words: {word_diff(bc[i]['params'], hc[i]['params'])}" if tier(i) == 0 else " (in scope)"))
+        out.append("")
+    for o, n in renamed:
+        if (("command", o) in tracked or ("command", n) in tracked) and bc[o]["params"] != hc[n]["params"]:
+            out.append(f"**Renamed ported id `{o}` → `{n}`, params words:** {word_diff(bc[o]['params'], hc[n]['params'])}\n")
+    if moved_source:
+        out.append("**Ledger source differs from the registry at head** (fix the row's `source`, or note why it points elsewhere):\n")
+        out += [f"- `{i}`: ledger `{a}`, registry `{b}`" for i, a, b in moved_source]
+        out.append("")
     if v_added:
         out.append("**Variants added:** " + ", ".join(f"`{v}`" for v in v_added) + "\n")
     if v_removed:

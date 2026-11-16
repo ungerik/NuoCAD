@@ -11,6 +11,7 @@ set -eu
 USAGE='usage: scripts/solidcraft-extract.sh --repo <path> [--rev <sha>] [--out <dir>] [--publish]
                                       [--cli-package <name>] [--features-file <path>] [--features-md <path>]
                                       [--expect-commands N] [--expect-features N] [--verbose]
+       scripts/solidcraft-extract.sh --publish --from <snapshot dir> [--rev <sha>]
        scripts/solidcraft-extract.sh --render
        scripts/solidcraft-extract.sh --help
 
@@ -19,6 +20,9 @@ USAGE='usage: scripts/solidcraft-extract.sh --repo <path> [--rev <sha>] [--out <
   --rev <sha>            revision to extract (default: the pin in docs/solidcraft-port-ledger.json)
   --out <dir>            snapshot directory (default: a new temp dir; its path is printed on stdout)
   --publish              copy the snapshot over docs/generated/ (the only mode that writes into the checkout)
+  --from <dir>           with --publish: publish this snapshot (solidcraft-sync.sh --keep <dir> leaves one in
+                         <dir>/head) instead of building again; it must come from a cargo build by this extractor
+                         version, and from --rev when given (a full SHA, or a prefix of the snapshot'"'"'s)
   --cli-package <name>   cargo package of the CLI (default solidcraft-cli; v0.1.x used solvecraft-cli)
   --features-file <path> file that defines `pub enum FeatureKind` (default crates/doc/src/document.rs)
   --features-md <path>   upstream features page whose rows are counted for the manifest (default docs/features.md)
@@ -33,7 +37,8 @@ Environment: CARGO_TARGET_DIR (default ~/.cache/nuocad/solidcraft-target, shared
 Exit codes: 0 ok · 1 check failed · 2 usage · 3 environment. stdout: the snapshot path (extract) or nothing
 (--render). stderr: one summary line plus diagnostics; failures end with `fix: …`.'
 
-EXTRACTOR_VERSION=2
+# 3: the manifest records `cli` ("cargo build" or "stub"), so --publish --from can refuse a stub snapshot.
+EXTRACTOR_VERSION=3
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
@@ -44,7 +49,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 GEN="$ROOT/docs/generated"
 LEDGER="$ROOT/docs/solidcraft-port-ledger.json"
 REPO="" REV="" OUT="" PUBLISH=no CLI_PKG=solidcraft-cli FEATURES_FILE=crates/doc/src/document.rs
-FEATURES_MD=docs/features.md EXPECT_CMDS="" EXPECT_FEATS="" RENDER=no VERBOSE=no
+FEATURES_MD=docs/features.md EXPECT_CMDS="" EXPECT_FEATS="" RENDER=no VERBOSE=no FROM=""
 # NUOCAD_FAKE_CLI is the fixtures' stub hook (scripts/tests/run.sh); --cli-bin overrides it, and --publish refuses it.
 CLI_BIN="${NUOCAD_FAKE_CLI:-}"
 CLI_FROM_ENV=$([ -n "$CLI_BIN" ] && printf yes || printf no)
@@ -55,6 +60,7 @@ while [ $# -gt 0 ]; do
     --rev) [ $# -ge 2 ] || usage_fail "$USAGE" "--rev needs a revision"; REV=$2; shift 2 ;;
     --out) [ $# -ge 2 ] || usage_fail "$USAGE" "--out needs a directory"; OUT=$2; shift 2 ;;
     --publish) PUBLISH=yes; shift ;;
+    --from) [ $# -ge 2 ] || usage_fail "$USAGE" "--from needs a snapshot directory"; FROM=$2; shift 2 ;;
     --cli-package) [ $# -ge 2 ] || usage_fail "$USAGE"; CLI_PKG=$2; shift 2 ;;
     --features-file) [ $# -ge 2 ] || usage_fail "$USAGE"; FEATURES_FILE=$2; shift 2 ;;
     --features-md) [ $# -ge 2 ] || usage_fail "$USAGE"; FEATURES_MD=$2; shift 2 ;;
@@ -71,6 +77,26 @@ done
 need_tool jq "brew install jq (≥ 1.7)"
 if [ "$PUBLISH" = yes ] && [ "$CLI_FROM_ENV" = yes ]; then
   fail E_PREREQ "unset NUOCAD_FAKE_CLI (a test hook), or pass --cli-bin explicitly" "a real CLI build for --publish (NUOCAD_FAKE_CLI is set)"
+fi
+
+PUBLISHED="solidcraft-commands.json solidcraft-features.json solidcraft-command-map.md solidcraft-features.md manifest.json"
+if [ -n "$FROM" ]; then
+  # Publish a kept snapshot: no checkout and no build, so the SHA comes from its manifest.
+  [ "$PUBLISH" = yes ] || usage_fail "$USAGE" "--from works with --publish only"
+  [ -z "$REPO" ] || usage_fail "$USAGE" "--from takes no --repo: the snapshot is already extracted"
+  for f in $PUBLISHED; do
+    [ -f "$FROM/$f" ] || fail E_PREREQ "run scripts/solidcraft-sync.sh --keep <dir> (or solidcraft-extract.sh --out <dir>) first" "$FROM/$f"
+  done
+  M_SHA=$(jq -r '.sha // empty' "$FROM/manifest.json")
+  M_VER=$(jq -r '.extractorVersion // empty' "$FROM/manifest.json")
+  M_CLI=$(jq -r '.cli // empty' "$FROM/manifest.json")
+  [ "$M_VER" = "$EXTRACTOR_VERSION" ] || fail E_PREREQ "extract again: the snapshot comes from extractor version ${M_VER:-unknown}" "a snapshot from extractor version $EXTRACTOR_VERSION"
+  [ "$M_CLI" = "cargo build" ] || fail E_PREREQ "extract again without --cli-bin or NUOCAD_FAKE_CLI" "a snapshot from a cargo build (this one used ${M_CLI:-an unknown CLI})"
+  case "$M_SHA" in "$REV"*) ;; *) fail E_PIN_MISSING "pass the --rev the snapshot was extracted at, or extract that rev" "snapshot at ${M_SHA:-unknown} is not --rev $REV" ;; esac
+  mkdir -p "$GEN"
+  for f in $PUBLISHED; do cp "$FROM/$f" "$GEN/$f"; done
+  printf 'published %s (extracted at %s) to docs/generated/\n' "$FROM" "${M_SHA:0:12}" >&2
+  exit 0
 fi
 
 if [ "$RENDER" = yes ]; then
@@ -245,11 +271,11 @@ fi
 # Manifest: what was read, hashed, so a later run can tell whether the inputs changed.
 sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
 jq -n --arg sha "$SHA" --arg rev "$REV" --arg ver "$EXTRACTOR_VERSION" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  --arg pkg "$CLI_PKG" --arg rustv "$REQ" --arg ff "$FEATURES_FILE" --arg fmd "$FEATURES_MD" \
+  --arg pkg "$CLI_PKG" --arg cli "$([ -n "$CLI_BIN" ] && printf stub || printf 'cargo build')" --arg rustv "$REQ" --arg ff "$FEATURES_FILE" --arg fmd "$FEATURES_MD" \
   --argjson cmds "$CMD_COUNT" --argjson planned "$PLANNED" --argjson nosrc "$NO_SOURCE" --argjson feats "$FEAT_COUNT" --argjson mdrows "$MD_ROWS" \
   --arg h_ff "$(sha256 "$SRC/$FEATURES_FILE")" --arg h_cargo "$(sha256 "$SRC/Cargo.toml")" --arg h_lock "$(sha256 "$SRC/Cargo.lock")" \
   --arg h_raw "$(sha256 "$TMP/raw.json")" '
-  {sha: $sha, rev: $rev, extractorVersion: ($ver | tonumber), extractedAt: $at, cliPackage: $pkg, rustVersion: $rustv,
+  {sha: $sha, rev: $rev, extractorVersion: ($ver | tonumber), extractedAt: $at, cliPackage: $pkg, cli: $cli, rustVersion: $rustv,
    commandCount: $cmds, plannedCount: $planned, sourceNullCount: $nosrc, featureCount: $feats,
    featuresFile: $ff, featuresMd: $fmd, featuresMdRows: $mdrows,
    sources: {($ff): $h_ff, "Cargo.toml": $h_cargo, "Cargo.lock": $h_lock, "solidcraft-cli commands": $h_raw}}
@@ -260,7 +286,7 @@ render_features "$OUT/solidcraft-features.json" "$OUT/solidcraft-features.md"
 
 if [ "$PUBLISH" = yes ]; then
   mkdir -p "$GEN"
-  for f in solidcraft-commands.json solidcraft-features.json solidcraft-command-map.md solidcraft-features.md manifest.json; do
+  for f in $PUBLISHED; do
     cp "$OUT/$f" "$GEN/$f"
   done
   printf 'published to docs/generated/\n' >&2
