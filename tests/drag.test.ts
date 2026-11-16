@@ -591,6 +591,40 @@ describe("sketch.drag with the constraint of a snap", () => {
     expect(r.created!.constraints).toEqual(snap.constraints);
   });
 
+  // Value: protects=amending the drag step itself keeps the snap's recorded id in the reply as in the sketch, so an agent
+  // can delete what `dragged.snap` names; fails_when=adoptIds renames the model and `created` but not `dragged.snap`
+  // (the reply names the re-minted k3 while the sketch holds k1); why_new=/ship fix-check note; seam=none;
+  // no_claim=amends of other steps (the id test above).
+  it("names the recorded id in the reply when the drag step itself is amended", () => {
+    const ops = twoLines();
+    const step = must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "onto l1's end")));
+    must(ops.sketch.constraintHorizontalVertical({ line: "l1" }, meta(ops, "l1 level")));
+    const r = must(ops.amend(step.feature, { entity: "l2.start", from: [40, 5], to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "from where it was grabbed")));
+    const snap = r.dragged!.snap!;
+    expect(snap.constraint).toBe(step.dragged!.snap!.constraint);
+    expect(view(ops).constraints.find((c) => c.id === snap.constraint)?.kind.kind).toBe("coincident");
+    expect(snap.constraints).toEqual(r.created!.constraints);
+  });
+
+  // Value: protects=a snap costs one solve more than the same drag without one (the snap's solve stands for the step's
+  // own, which replay would otherwise run again), so each snapped preview frame is not three solves dearer; fails_when=
+  // replay solves a model the snap already solved, or snapOnRelease drops its report; why_new=/ship review note (the
+  // preview cost); seam=a counting solver; no_claim=wall-clock time on large sketches.
+  it("solves a snapped drag once more than the same drag without a snap", () => {
+    const solves = (snap: boolean): number => {
+      let n = 0;
+      const counting = { ...solver, solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (n++, solver.solve(m, o)) };
+      const ops = new PilotCadOps(kernel, counting);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "l1")));
+      must(ops.sketch.line({ points: [[40, 5], [50, 15]] }, meta(ops, "l2")));
+      n = 0;
+      must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], ...(snap ? { constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } } : {}) }, meta(ops, "drag")));
+      return n;
+    };
+    expect(solves(true) - solves(false)).toBe(1);
+  });
+
   // Value: protects=a `constraint` that is not a sketch.constraint.* call with that command's params is refused before
   // anything lands (the hostile-params rule for the new key); fails_when=any sketch edit could ride a drag, or the nested
   // params skip their command's checks; why_new=drag snapping is new; seam=cadops param checks; no_claim=none.

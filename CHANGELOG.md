@@ -38,8 +38,8 @@ together after later drags, and Undo takes back the drag and the tie at once.
   drag that stopped short of the snap the tie may also move what the point was let go on.
 - A drag with a snap records only its snap's constraints. The drag itself runs again on each replay from the sketch as
   it then stands, and the recorded constraints are placed after it under the same checks.
-- Ends tied to a moving point by a Coincident move with it and are no snap targets, because NuoCAD ties drawn ends where
-  upstream shares the point.
+- Ends tied by a Coincident to a moving point, or to a corner of a curve that moves, are no snap targets, nor are the
+  curves on them, because NuoCAD ties drawn ends where upstream shares the point.
 - The preview carries the constraint, so it shows what the release lands.
 - The suppress keys are read when the pointer moves, not when they are pressed.
 

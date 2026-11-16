@@ -525,6 +525,8 @@ export class Replayer {
    *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
    *  as they are now and anything gone is let go. */
   private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve): SolveReport {
+    // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
+    if (edit.solved) return edit.solved;
     const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
     const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
     let plain: SolveReport | null = null;

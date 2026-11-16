@@ -14,7 +14,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { breakCurve, chamferCorner, cornerOf, extendLine, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
-import type { Solve } from "../sketch/solver.js";
+import type { Solve, SolveReport } from "../sketch/solver.js";
 import {
   addArc,
   addCircle,
@@ -83,6 +83,9 @@ export interface SketchEdit {
   readonly incidental?: readonly string[];
   /** How far a sketch.drag got toward the cursor, and where its grab ended up. */
   readonly dragged?: Dragged;
+  /** The solve of the sketch as the edit left it, when the edit already ran one (a drag's snap): replay reuses it rather
+   *  than solving the same model again. */
+  readonly solved?: SolveReport;
 }
 
 /** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
@@ -425,6 +428,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(edit.incidental ? { incidental: edit.incidental.map(id) } : {}),
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
+    ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
 }
 
@@ -913,8 +917,9 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
-  const kept = add ? { ...dragged, snap: snapOnRelease(m, add, solve) } : dragged;
-  return { created: createdBetween(before, m), strict: false, dragged: kept };
+  if (!add) return { created: createdBetween(before, m), strict: false, dragged };
+  const { snap: kept, solved } = snapOnRelease(m, add, solve);
+  return { created: createdBetween(before, m), strict: false, dragged: { ...dragged, snap: kept }, ...(solved ? { solved } : {}) };
 }
 
 /** A drag's `constraint` (upstream drag_end's): a sketch.constraint.* command and its params, the open sketch's. */
@@ -935,28 +940,32 @@ function snapCall(v: unknown): { command: SketchEditCommand; params: Record<stri
  * without the holds the constraint's own command tries in turn (apply_in_order), as the snap already put the point where
  * the constraint holds it.
  */
-function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Solve): DragSnap {
-  const before = structuredClone(m);
-  const undo = (why: unknown): DragSnap => {
-    Object.assign(m, before);
-    return { error: why instanceof Error ? why.message : String(why) };
+function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Solve): { snap: DragSnap; solved?: SolveReport } {
+  let before: SketchModel | null = null;
+  let was: SolveReport | null = null;
+  /** Back to the sketch as the drag left it, whose solve (`was`) the edit hands on, so replay need not solve it again. */
+  const restore = (snap: DragSnap) => {
+    if (before) Object.assign(m, before);
+    return { snap, ...(was ? { solved: was } : {}) };
   };
+  const undo = (why: unknown) => restore({ error: why instanceof Error ? why.message : String(why) });
   try {
-    const was = solve(m);
+    was = solve(m);
+    // Taken after that solve, so the sketch restored on a refusal is the one `was` describes.
+    before = structuredClone(m);
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
     if (report.status !== "ok") return undo(conflictsWith(report.conflicting, main));
     if (collapsed(before, m)) return undo(COLLAPSES);
-    if (report.dof >= was.dof) {
-      Object.assign(m, before);
-      return {};
-    }
+    if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
     const constraints = m.constraints.filter((k) => !old.has(k.id)).map((k) => k.id);
     const first = main ?? constraints[0];
-    return constraints.length ? { ...(first ? { constraint: first } : {}), constraints } : {};
+    return { snap: constraints.length ? { ...(first ? { constraint: first } : {}), constraints } : {}, solved: report };
   } catch (e) {
+    // A solve that threw leaves no report to hand on: replay solves the sketch itself.
+    was = null;
     return undo(e);
   }
 }
