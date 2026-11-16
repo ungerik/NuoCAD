@@ -692,7 +692,9 @@ cp "$TMP/ledger.find" "$D/docs/solidcraft-port-ledger.json"
 # pin, ATTRIBUTION's generated rows) are checked against the snapshot, and a reworded sentence is reported, not
 # skipped; fails_when=a fact or the not-found branch is dropped; why_new=two pin moves left stale counts that only a
 # /ship docs audit caught; seam=none; no_claim=counts outside FACTS (the per-namespace scope breakdown).
-D=$(scratch pinfact); sed -i.bak 's/(646 rows at/(645 rows at/' "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"
+# The pin's facts come from the committed snapshot and ledger, so these cases survive a pin move.
+CMDS=$(jq -r '.commandCount' "$ROOT/docs/generated/manifest.json"); PINFULL=$(jq -r '.pin' "$ROOT/docs/solidcraft-port-ledger.json")
+D=$(scratch pinfact); sed -i.bak "s/($CMDS rows at/(645 rows at/" "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"
 expect "check-port-docs: a stale count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pinrepeat); printf '\nA repeated fact (645 rows at `%s`).\n' "$(jq -r '.pin[:8]' "$ROOT/docs/solidcraft-port-ledger.json")" >> "$D/docs/solidcraft-porting-guide.md"
 expect "check-port-docs: a stale repeat of a correct count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
@@ -704,7 +706,7 @@ D=$(scratch pinmixed); jq '.sha = "0000000000000000000000000000000000000000"' "$
 expect "check-port-docs: JSON at another SHA than the manifest → E_MANIFEST" 1 "a mixed snapshot" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch notools); printf 'process.exit(1);\n' > "$D/scripts/count-tool-tokens.ts"
 expect "check-port-docs: no tool count from count-tool-tokens → E_STALE_PIN_FACT" 1 "gave no tool count" -- "$S/check-port-docs.sh" --root "$D" --quiet
-D=$(scratch pinattr); sed -i.bak '/^| `docs\/generated\/solidcraft-features.json`/s/22aa00d0072686af2faf1a1f310e9ee6a73ad2a8/2741cd9a8b0b84b7d33001d8f9473198b5d53f73/' "$D/ATTRIBUTION.md" && rm -f "$D/ATTRIBUTION.md.bak"
+D=$(scratch pinattr); sed -i.bak "/^| \`docs\/generated\/solidcraft-features.json\`/s/$PINFULL/2741cd9a8b0b84b7d33001d8f9473198b5d53f73/" "$D/ATTRIBUTION.md" && rm -f "$D/ATTRIBUTION.md.bak"
 expect "check-port-docs: an ATTRIBUTION row at an old pin → E_STALE_PIN_FACT" 1 "says pinfull 2741cd9a" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pingone); sed -i.bak 's/same-file types at/same-file types as of/' "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"
 expect "check-port-docs: a reworded fact sentence is reported" 1 "pin fact not found" -- "$S/check-port-docs.sh" --root "$D" --quiet
