@@ -98,6 +98,7 @@ render_ledger() {
       def esc: (. // "" | tostring | gsub("\\|"; "\\|") | gsub("\n"; " "));
       "Pin: `" + .pin + "` (" + (.pinDate // "date unknown") + "). Units: " + (.units | length | tostring)
       + " (" + ([.units[] | .status] | group_by(.) | map(.[0] + " " + (length | tostring)) | join(", ")) + "). Pending events: " + ((.pending // []) | length | tostring) + ".\n"
+      + (if .ui then "\nUI baseline: `" + .ui.baseline + "` (the last UI triage; paths " + (.ui.paths | map("`" + . + "`") | join(", ")) + ").\n" else "" end)
       + "\n## Scope\n\nIncluded ids: " + ((.scope.ids // []) | length | tostring) + "; prefix rules: " + ((.scope.prefixes // []) | map("`" + . + "`") | join(", ")) + "; exclusions: " + ((.scope.exclude // []) | length | tostring) + "; feature kinds: " + ((.scope.featureKinds // []) | length | tostring) + ".\n"
       + "\n## Watch\n\n" + ((.watch // []) | map("- `" + . + "`") | join("\n")) + "\n"
       + "\n## Renames\n\n" + (if ((.renames // {}) | length) == 0 then "_none_" else ((.renames | to_entries | map("- `" + .key + "` → `" + .value + "`") | join("\n"))) end) + "\n"

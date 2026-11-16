@@ -6,3 +6,4 @@ engine.batch # upstream control-channel method (batch fast path)
 ui.render # upstream control-channel method behind the screenshot tool
 document.inspect # in the registry; listed so the prose form `document.inspect` passes when the pin moves
 view.screenshot # NuoCAD canonical id for upstream's screenshot tool (no upstream command)
+ui.baseline # a ledger field (docs/solidcraft-port-ledger.json), not a command id

@@ -460,6 +460,10 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
   log itself: a failing session's entry stream is the regression test, no separate design file.
 - **A test before a port.** No unit's ledger row moves to `ported` without a vitest case that
   pins its behaviour against an oracle value or an upstream test's expectation (§14).
+- **Amend and replay when a port changes what a step records.** A port that changes a step's params or
+  its reply is tested twice more: the step amended (an earlier step changed under it), and the log
+  replayed fresh. The 0.42 catch-up's review found a pivot that went stale after an amend, which neither
+  the live path nor its own test reached.
 
 ## 11. UX command map
 
@@ -576,9 +580,18 @@ what to do after each. The skill files are NuoCAD's, with no upstream text copie
 `docs/solidcraft-port-ledger.json` is the source of truth (schema
 `docs/solidcraft-port-ledger.schema.json`, validated by `scripts/check-port-docs.sh`);
 `docs/solidcraft-port-ledger.md` is rendered from it by `scripts/solidcraft-sync.sh --render` and
-is stale if edited by hand. Top level: `pin` (full SHA), `pinDate`, `scope` (§1), `watch` (upstream
-paths the sync reports commits for), `renames` (old id → new id, hand-maintained: upstream keeps no
-alias table), `pending[]` (unresolved compatibility events), `units[]`.
+is stale if edited by hand. Top level: `schemaVersion`, `pin` (full SHA), `pinDate`, `pinVersion`
+(the Cargo version of that commit, set with it by `ledger.ts set-pin`), `upstream` (the repository URL), `scope` (§1), `watch` (upstream
+paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose UI changes under
+`paths` were last triaged; the UI moves on its own clock, since a pin move may leave its UI commits for later),
+`renames` (old id → new id, hand-maintained: upstream keeps no alias table), `pending[]` (unresolved
+compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`, `set-pin`,
+`set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
+appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
+for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
+take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for `reconcile` and
+`advance`, not a descendant of the row's `lastReconciled`). A write is validated and rendered under a lock and
+refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.
 
 One unit, one row:
 
@@ -606,9 +619,9 @@ pin's file follows the pin; a source pointed at another file is left alone).
 
 The pin is the upstream commit the committed `docs/generated/` snapshot was extracted from;
 `docs/generated/manifest.json` must agree (`E_MANIFEST`). `scripts/solidcraft-sync.sh --repo <path>
-[--since <rev>] [--head <rev>] [--verbose]` (or `--render` alone, which takes no `--repo`) lists upstream commits and files per watched area from
+[--since <rev>] [--head <rev>] [--keep <dir>] [--no-catalogue] [--verbose]` (or `--render` alone, which takes no `--repo`) lists upstream commits and files per watched area from
 `--since` (default the pin) to `--head` (default the checkout's HEAD), flags units whose `source`
-path changed, diffs the catalogue between the pin's committed JSON and a head-side extraction into
+path changed (one entry per source file and baseline, with every unit under it), diffs the catalogue between the pin's committed JSON and a head-side extraction into
 a temp dir (ids and feature fields added or removed; a rename only when `renames` names it, else
 remove plus add), and compares `params` docs tokenised (`name:` and `name?:` keys, the `?` included: a
 type-level change) apart from wording; a wording-only change on a `ported | reconciled` unit is still an
@@ -616,14 +629,29 @@ event, because the prose carries units and conventions. Each `ported | reconcile
 is compared against the unit's **own** `lastReconciled`, so advancing the global pin never hides an
 outstanding change to that file (a change elsewhere, say in `eval.rs`, shows only in the watched-area
 table); a `source` path that does not exist at head, or a `lastReconciled` head does not descend from,
-is reported as changed rather than counted as zero commits. Unresolved events are persisted in
+is reported as changed rather than counted as zero commits. Params keys are every `name?:`, and a
+`name:` that starts a clause outside `(...)` and `[...]` (after `,` `;` `|`, a sentence's `. `, or a
+`{`, so an object's keys count), so prose such as `(positive: outward)` is wording; lists put
+ported ids first with a word diff of their params doc, and flag a ported command whose ledger `source`
+names another file than the registry. The git-only sections come first and print before any build:
+watched areas, **build inputs** (`rust-version`, toolchain file, `build.rs` files, external crates in
+`Cargo.lock`: what the extractor's `cargo fetch` and build will run with your rights), the **design file
+format** (the last `crates/doc/src/format/v<N>/` folder, plus one while `pending/` holds changes),
+**oracle cases** added, changed or removed (with their recipe ops and whether NuoCAD has the fixture),
+**UI commits** since `ui.baseline`, and the ported units. `--no-catalogue` stops there, in seconds.
+`--keep <dir>` keeps `head/` (the head-side snapshot, reused by a later run at the same head and
+published by `solidcraft-extract.sh --publish --from <dir>/head`, so a pin move builds upstream once),
+`events.json` (for `bun scripts/ledger.ts pending add`) and `ui-commits.txt`. A checkout behind its
+upstream branch (as last fetched) gets a note on stderr. Unresolved events are persisted in
 `pending[]` until a compatibility decision clears them. The head-side build removes the CLI binary a
 previous revision left in the shared `CARGO_TARGET_DIR` and requires cargo's exit status, so a failed
 build never runs a stale binary; `NUOCAD_FAKE_CLI` (the fixtures' stub hook) is refused with
 `--publish`.
 
 Output contract: stdout carries only the paste-ready markdown; stderr always one summary line
-`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending`
+`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending, U ui commits`
+(`X changed, catalogue not diffed, Z skipped, P pending, U ui commits` with `--no-catalogue`; `ui baseline
+unusable` in place of `U ui commits` when `ui.baseline` is not in the checkout or not an ancestor of head)
 plus diagnostics; exit 0 when the run completed (changes or not), 1 check failure, 2 usage, 3
 environment; zero units checked is exit 1; "no structural difference detected" is never reported as
 "reconciled". `--render` is the only mode that writes (the ledger markdown).
@@ -651,7 +679,16 @@ or the script by hand, and for every reported item:
    in `notes`.
 6. **Format bump that changes semantics?** Upstream's `FORMAT` moves often (28 at the pin); only a
    change that alters what a feature *means* matters; note it against the affected variants.
-7. A ported unit's row is updated **in the same commit** as its code.
+7. A ported unit's row is updated **in the same commit** as its code. **Status:** a row is
+   `ported` until an upstream change to it after the port has been read; once one has, and its
+   decision is in `notes` (preserve, adapt or a breaking change, "no change" included), it is
+   `reconciled` (`bun scripts/ledger.ts reconcile <unit> --head <sha> --repo <checkout> --note
+   "<decision>"`). A row whose source file had no commit is moved with `advance`, status unchanged.
+8. **UI commits since `ui.baseline`?** The report lists them (all of them in `<keep>/ui-commits.txt`).
+   Sort each into: ports a change to UI NuoCAD has; waits for a feature NuoCAD has not ported (a
+   `TODOS.md` item); irrelevant. Port the first kind, list the second, then move `ui.baseline` to the
+   head the triage read (`bun scripts/ledger.ts set-ui-baseline <sha>`). The skill's UI step has the
+   read-only subagent prompt for this.
 
 Two things no script enforces, so the reviewer checks them in the ledger diff: a row never goes back
 from `ported|reconciled` to `not_started` (drop it instead), and a `dropped` row is never revived (add a
@@ -662,19 +699,27 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 ### 13.4 Move-the-pin runbook
 
 1. Read upstream's `ROADMAP.md` diff between the pin and the new rev first (the milestones that
-   moved, §13.3), then skim its `Cargo.lock` and `build.rs` diff (toolchain, `rust-version`, new
-   build steps that the extractor must know about).
-2. `scripts/solidcraft-extract.sh --repo <path> --rev <new>` into a temp dir (no `--publish`).
-3. `scripts/solidcraft-sync.sh --repo <path> --head <new>`; read the markdown.
-4. For each changed parameter on a ported id: a recorded compatibility decision (13.3 step 2).
-5. Unresolved events stay in `pending[]`; the pin can still move.
-6. `scripts/solidcraft-extract.sh --repo <path> --rev <new> --publish`; set `pin`, `pinDate`,
-   `pinVersion` in the ledger; `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`;
-   `scripts/solidcraft-sync.sh --render`.
-7. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema).
-8. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
+   moved, §13.3).
+2. `scripts/solidcraft-sync.sh --repo <path> --head <new> --keep .context/sync-<new12>`; read its
+   build inputs section **before** the build starts (toolchain, `rust-version`, `build.rs` files, new
+   external crates: the extractor runs them), then the rest of the markdown.
+3. For each changed parameter on a ported id: a recorded compatibility decision (13.3 step 2).
+4. Unresolved events stay in `pending[]` (`bun scripts/ledger.ts pending add .context/sync-<new12>/events.json`,
+   then `pending clear` the ones a decision settled); the pin can still move.
+5. `scripts/solidcraft-extract.sh --publish --from .context/sync-<new12>/head --rev <new>` (no second
+   build); `bun scripts/ledger.ts set-pin <new> --date <its date> --version <its Cargo version>`;
+   `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`.
+6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
+   report did not list (13.3 step 7).
+7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
+   quotes a pin-dependent count (the guide's §1 scope sentence and generated-table counts,
+   `docs/cad-api.md`'s registry, scope and token-budget figures) and every `ATTRIBUTION.md` row for
+   `docs/generated/`; re-run `bun scripts/count-tool-tokens.ts --dry-run` for the token figures.
+8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
+9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
-9. Commit pin, snapshot, catalogue, ledger, changelog and any affected examples **together**.
+10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, and
+   any affected examples **together**; ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference
 
@@ -730,13 +775,16 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 **What:** the overlay's keys do not equal the scope, a `canonicalId` is not in the generated union, a `toolName` is duplicated, or a batch example fails validation. **Fix:** `bun scripts/gen-catalogue.ts`, or correct the authored entry or the batch. Exit 1.
 
 #### E_MANIFEST
-**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`. **Fix:** the move-the-pin runbook (13.4), steps 6–9. Exit 1.
+**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`, or `solidcraft-commands.json` or `solidcraft-features.json` there carries another `sha` than the manifest (a mixed snapshot). **Fix:** the move-the-pin runbook (13.4), steps 5–10. Exit 1.
 
 #### E_LEDGER_DISCIPLINE
 **What:** a `ported | reconciled` row lacks `lastReconciled` or an existing `target`, or a `dropped` row has no note. **Fix:** complete the row in the same commit as the code. Exit 1.
 
 #### E_CODE_UNANCHORED
 **What:** a script uses an `E_*` code that has no heading in this section, or the TypeScript mirror disagrees with `errors.sh`. **Fix:** add the heading or regenerate the mirror. Exit 1.
+
+#### E_STALE_PIN_FACT
+**What:** a sentence in the docs that quotes a pin-dependent count (upstream's command count, the scope size, feature variants and same-file types, disabled commands, the tool count, the pin itself, and the pin in `ATTRIBUTION.md`'s `docs/generated/` rows) disagrees with the snapshot, ledger or overlay; or the sentence is gone. The checked sentences are the `FACTS` list in `scripts/check-port-docs.sh`. **Fix:** update the sentence (a pin move changes them all: §13.4 step 7); a reworded sentence needs its pattern in `FACTS` updated too. Exit 1.
 
 #### E_ASSET_MISSING
 **What:** an import op's asset (by content hash) is not in the log's container. **Fix:** restore the container; never re-read the original path silently. Exit 1.
