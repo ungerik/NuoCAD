@@ -588,8 +588,8 @@ compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`
 `set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
 appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
 for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
-take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for a row already
-reconciled, not a descendant of its `lastReconciled`). A write is validated and rendered under a lock and
+take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for `reconcile` and
+`advance`, not a descendant of the row's `lastReconciled`). A write is validated and rendered under a lock and
 refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.
 
 One unit, one row:
@@ -648,8 +648,10 @@ build never runs a stale binary; `NUOCAD_FAKE_CLI` (the fixtures' stub hook) is 
 `--publish`.
 
 Output contract: stdout carries only the paste-ready markdown; stderr always one summary line
-`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending`
-(`X changed, catalogue not diffed, Z skipped, P pending` with `--no-catalogue`) plus diagnostics; exit 0 when the run completed (changes or not), 1 check failure, 2 usage, 3
+`checked N units at <pin>..<head>: X changed, Y params-changed, W wording-only, Z skipped, P pending, U ui commits`
+(`X changed, catalogue not diffed, Z skipped, P pending, U ui commits` with `--no-catalogue`; `ui baseline
+unusable` in place of `U ui commits` when `ui.baseline` is not in the checkout or not an ancestor of head)
+plus diagnostics; exit 0 when the run completed (changes or not), 1 check failure, 2 usage, 3
 environment; zero units checked is exit 1; "no structural difference detected" is never reported as
 "reconciled". `--render` is the only mode that writes (the ledger markdown).
 
@@ -772,7 +774,7 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 **What:** the overlay's keys do not equal the scope, a `canonicalId` is not in the generated union, a `toolName` is duplicated, or a batch example fails validation. **Fix:** `bun scripts/gen-catalogue.ts`, or correct the authored entry or the batch. Exit 1.
 
 #### E_MANIFEST
-**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`. **Fix:** the move-the-pin runbook (13.4), steps 5–10. Exit 1.
+**What:** `docs/generated/manifest.json`'s `sha` is not the ledger's `pin`, or `solidcraft-commands.json` or `solidcraft-features.json` there carries another `sha` than the manifest (a mixed snapshot). **Fix:** the move-the-pin runbook (13.4), steps 5–10. Exit 1.
 
 #### E_LEDGER_DISCIPLINE
 **What:** a `ported | reconciled` row lacks `lastReconciled` or an existing `target`, or a `dropped` row has no note. **Fix:** complete the row in the same commit as the code. Exit 1.
