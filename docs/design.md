@@ -1194,7 +1194,9 @@ The rules that follow:
   fields fail shows nothing.
 - A recorded entity on something that is gone: a curve on a gone point, the constraint a
   constraint or dimension step exists for, or a constraint the step made from what the user
-  picked (an alignment's midpoint, an on-curve snap) fails the step loudly; a tie or inferred
+  picked (an alignment's midpoint, an on-curve snap) fails the step loudly, except the constraint a drag let go
+  on (sketch.drag `constraint`): it is dropped and the drag kept, the reason in `dragged.snap.error`, as upstream's
+  drag_end drops a snap constraint the sketch cannot take; a tie or inferred
   constraint on a gone entity (`incidental` in the record) goes with it, as upstream's delete takes
   the constraints on what it removes; an index pick whose region or edge is gone fails or conflicts
   as a role would.

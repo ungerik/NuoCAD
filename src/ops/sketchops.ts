@@ -11,7 +11,7 @@
 // applied as recorded on later replays.
 
 import type { Vec2 } from "../kernel/types.js";
-import { dragEntity, type Dragged } from "../sketch/drag.js";
+import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { breakCurve, chamferCorner, cornerOf, extendLine, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
 import type { Solve } from "../sketch/solver.js";
@@ -121,7 +121,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "sketch"],
   "sketch.delete": ["entities", "sketch"],
-  "sketch.drag": ["entity", "from", "to", "with", "sketch"],
+  "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
   "sketch.trim": ["curve", "at", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
   "sketch.extend": ["curve", "at", "sketch"],
@@ -213,18 +213,23 @@ export const MIN_TYPED_LENGTH = 1e-9;
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.move") return p["copy"] === true;
-  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  // A drag mints only the constraint of the snap it let go on.
+  if (command === "sketch.drag") return p["constraint"] !== undefined && p["constraint"] !== null;
+  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
-/** The edits that change and remove what is there, so record no decision (decides). */
-const CUTS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded"]);
+/** The edits that change, move and remove what is there, so record no decision (decides). */
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
  *  decision only adds): they cut again on every replay, from the sketch as it then stands, minting their ids past every
- *  id the steps before them recorded. */
+ *  id the steps before them recorded. A drag moves again from where things stand on every replay; one with a snap
+ *  records the constraints its snap added (applyDrag), so they keep their ids when an earlier step is amended and a later
+ *  step that names one (a delete) still finds it. */
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
-  if (CUTS.has(command)) return false;
+  if (command === "sketch.drag") return mints(command, p);
+  if (RERUNS.has(command)) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -885,17 +890,96 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false };
     }
     case "sketch.drag": {
-      // Upstream sketch.drag: positions only, decided again on every replay from the sketch as it stands then (an earlier
-      // amend that moved the geometry moves where the drag starts), so it records no decision. Non-strict: a drag of a
-      // sketch that does not solve leaves it unsolved, as a drawing does.
       if (!solve) throw new RangeError("sketch.drag needs the solver");
-      const w = p["with"];
-      if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
-      const others = w?.map((id, i) => str(id, `with[${i}]`));
-      const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
-      return { created: created(), strict: false, dragged };
+      return applyDrag(p, m, solve);
     }
   }
+}
+
+/**
+ * Upstream sketch.drag: positions only, run again on every replay from the sketch as it stands then (an earlier amend that
+ * moved the geometry moves where the drag starts). Non-strict: a drag of a sketch that does not solve leaves it unsolved,
+ * as a drawing does. With `constraint`, the snap it let go on is added after it (snapOnRelease); replayed from its record
+ * (`recorded`), the snap's constraints are placed under the ids it recorded, under the same checks, instead of being
+ * minted again.
+ */
+export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision): SketchEdit {
+  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const w = p["with"];
+  if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
+  const others = w?.map((id, i) => str(id, `with[${i}]`));
+  const snap = p["constraint"] === undefined || p["constraint"] === null ? null : snapCall(p["constraint"]);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
+  if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
+  const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
+  const kept = add ? { ...dragged, snap: snapOnRelease(m, add, solve) } : dragged;
+  return { created: createdBetween(before, m), strict: false, dragged: kept };
+}
+
+/** A drag's `constraint` (upstream drag_end's): a sketch.constraint.* command and its params, the open sketch's. */
+function snapCall(v: unknown): { command: SketchEditCommand; params: Record<string, unknown> } {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new RangeError("constraint must be {command, params}");
+  const { command, params } = v as { command?: unknown; params?: unknown };
+  if (typeof command !== "string" || !command.startsWith("sketch.constraint.") || !isSketchEdit(command)) throw new RangeError("constraint.command must be a sketch.constraint.* command");
+  if (params === null || typeof params !== "object" || Array.isArray(params)) throw new RangeError("constraint.params must be an object");
+  return { command, params: params as Record<string, unknown> };
+}
+
+/**
+ * Upstream drag_end: the constraint of the snap a drag let go on (a point on a point, on a line's middle or on a curve),
+ * added after the drag and solved with the sketch. One the sketch cannot take (it conflicts, or holds only by shrinking a
+ * curve to nothing) is not kept, nor one that names what is not there, nor any on a sketch that does not solve before it:
+ * the drag stays and the reply says why. One that removes no degree of freedom (the point is already held there: a point
+ * slid along the line it is on) adds nothing, as upstream's coincident finds the tie already made. Solved as it stands,
+ * without the holds the constraint's own command tries in turn (apply_in_order), as the snap already put the point where
+ * the constraint holds it.
+ */
+function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Solve): DragSnap {
+  const before = structuredClone(m);
+  const undo = (why: unknown): DragSnap => {
+    Object.assign(m, before);
+    return { error: why instanceof Error ? why.message : String(why) };
+  };
+  try {
+    const was = solve(m);
+    if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
+    const main = add();
+    const report = solve(m);
+    if (report.status !== "ok") return undo(conflictsWith(report.conflicting, main));
+    if (collapsed(before, m)) return undo(COLLAPSES);
+    if (report.dof >= was.dof) {
+      Object.assign(m, before);
+      return {};
+    }
+    const old = new Set(before.constraints.map((k) => k.id));
+    const constraints = m.constraints.filter((k) => !old.has(k.id)).map((k) => k.id);
+    const first = main ?? constraints[0];
+    return constraints.length ? { ...(first ? { constraint: first } : {}), constraints } : {};
+  } catch (e) {
+    return undo(e);
+  }
+}
+
+/** Why a constraint is refused for over-constraining the sketch: what it conflicts with, `added` (itself) left out. */
+export function conflictsWith(conflicting: readonly string[], added: string | undefined): string {
+  const others = conflicting.filter((c) => c !== added);
+  return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
+}
+
+/** Why a constraint that holds only by shrinking a curve to nothing (collapsed) is refused. */
+export const COLLAPSES = "that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)";
+
+/** Upstream `collapsed`: did a solve shrink a line or an arc to nothing (a degenerate way to satisfy tangency)? */
+export function collapsed(before: SketchModel, after: SketchModel): boolean {
+  const size = (m: SketchModel, id: string): number | null => {
+    const c = m.curves.find((x) => x.id === id);
+    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+  };
+  return before.curves.some((c) => {
+    const b = size(before, c.id), a = size(after, c.id);
+    return b !== null && a !== null && b > 1e-6 && a < b * 1e-3;
+  });
 }
 
 /**

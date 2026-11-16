@@ -60,7 +60,16 @@ export interface Dragged {
    *  sketch.drag refuses such a drag when it lands; replay keeps one an earlier amend made still, as a step that
    *  changes nothing (upstream records it with reached 0). */
   readonly still?: string;
+  /** The constraint of the snap the drag let go on (sketch.drag `constraint`, upstream drag_end's): what it added, or why
+   *  it was not kept. */
+  readonly snap?: DragSnap;
 }
+
+/** What the snap's constraint command added on release: its main constraint and every constraint it added (a Fix of
+ *  several points adds one each); `{}` when it added nothing (the point was already held there); or why it was not kept. */
+export type DragSnap =
+  | { readonly constraint?: string; readonly constraints?: readonly string[]; readonly error?: never }
+  | { readonly error: string; readonly constraint?: never; readonly constraints?: never };
 
 /** What a drag moves from where it is (t = 0) to where the cursor puts it (t = 1) (upstream Path). */
 type Path =

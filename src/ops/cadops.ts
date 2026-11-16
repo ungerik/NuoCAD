@@ -35,7 +35,7 @@ export interface OpResult {
   readonly created?: { points: string[]; curves: string[]; constraints: string[]; dimensions: string[] };
   readonly faces?: readonly { index: number; role: string }[];
   readonly edges?: readonly { index: number; role: string }[];
-  /** sketch.drag: the part of the way to `to` the grab followed (0..1), and where it ended up. */
+  /** sketch.drag: the part of the way to `to` the grab followed (0..1), where it ended up, and its snap constraint. */
   readonly dragged?: Dragged;
   readonly evaluation: {
     readonly status: StepResult["status"];
@@ -156,8 +156,10 @@ export interface SketchEditParams {
   "sketch.toggle_driven": { constraint: string; driven?: boolean; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
-   *  selection, moved with it as one. */
-  "sketch.drag": { entity: string; from?: [number, number]; to: [number, number]; with?: string[]; sketch?: string };
+   *  selection, moved with it as one; `constraint`: the snap it let go on (upstream drag_end's), a sketch.constraint.*
+   *  command and its params (both required), added after the drag in the same step, or dropped (the reply's
+   *  `dragged.snap.error`) when the sketch cannot take it; `dragged.snap.constraints` lists what it added. */
+  "sketch.drag": { entity: string; from?: [number, number]; to: [number, number]; with?: string[]; constraint?: { command: string; params: Record<string, unknown> } | null; sketch?: string };
   /** `at`: a place on the piece of `curve` to remove (between the nearest crossings around it). */
   "sketch.trim": { curve: string; at: [number, number]; sketch?: string };
   /** `at`: break at the crossings around it; or `points` projected onto the curve. */
@@ -1433,11 +1435,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const inner = p["params"], dims = p["dimensions"];
       if (inner === null || typeof inner !== "object" || Array.isArray(inner)) return badParams(id, "/params", `the params of ${create}`, inner);
       if (dims === null || typeof dims !== "object" || Array.isArray(dims) || !Object.values(dims).every((v) => typeof v === "number")) return badParams(id, "/dimensions", `{role: number} with roles from ${DIMENSIONED_ROLES[create]!.join(", ")}`, dims);
-      const allowed: readonly string[] = SKETCH_EDIT_KEYS[create as SketchEditCommand];
-      const extra = Object.keys(inner).find((k) => !allowed.includes(k) || k === "sketch");
-      if (extra) return badParams(id, `/params/${brief(extra)}`, `absent: ${create} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, (inner as Record<string, unknown>)[extra]);
-      const nested = editParamsError(create as SketchEditCommand, inner as Record<string, unknown>);
-      return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
+      return nestedEditError(id, "/params", create as SketchEditCommand, inner as Record<string, unknown>);
     }
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
@@ -1468,8 +1466,28 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.drag":
       if (!inRangeVec(p["to"], 2)) return badParams(id, "/to", `[x, y] in mm within ±${MODEL_RANGE_MM}`, p["to"]);
       if (p["from"] !== undefined && !inRangeVec(p["from"], 2)) return badParams(id, "/from", `[x, y] in mm within ±${MODEL_RANGE_MM}, where the entity was grabbed`, p["from"]);
-      return ref("entity") ?? (p["with"] !== undefined ? ids("with") : null);
+      return ref("entity") ?? (p["with"] !== undefined ? ids("with") : null) ?? dragConstraintError(id, p["constraint"]);
   }
+}
+
+/** sketch.drag's `constraint`: absent or null, or a sketch.constraint.* command with params that command takes. */
+function dragConstraintError(id: string, c: unknown): ErrorBase | null {
+  if (c === undefined || c === null) return null;
+  if (typeof c !== "object" || Array.isArray(c) || Object.keys(c).some((k) => k !== "command" && k !== "params")) return badParams(id, "/constraint", "{command, params}: the snap constraint to add on release", c);
+  const { command, params } = c as { command?: unknown; params?: unknown };
+  if (typeof command !== "string" || !command.startsWith("sketch.constraint.") || !isSketchEdit(command)) return badParams(id, "/constraint/command", "a sketch.constraint.* command", command);
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return badParams(id, "/constraint/params", `the params of ${command}`, params);
+  return nestedEditError(id, "/constraint/params", command, params as Record<string, unknown>);
+}
+
+/** The params at `path` of a sketch edit run within `id`: only the keys `command` takes (`sketch` is the outer one's),
+ *  checked as that command checks them. */
+function nestedEditError(id: string, path: string, command: SketchEditCommand, params: Record<string, unknown>): ErrorBase | null {
+  const allowed: readonly string[] = SKETCH_EDIT_KEYS[command];
+  const extra = Object.keys(params).find((k) => !allowed.includes(k) || k === "sketch");
+  if (extra) return badParams(id, `${path}/${brief(extra)}`, `absent: ${command} takes ${allowed.filter((k) => k !== "sketch").join(", ")}`, params[extra]);
+  const nested = editParamsError(command, params);
+  return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
 }
 
 function isAlignPoint(v: unknown): boolean {
