@@ -143,6 +143,13 @@ export async function deleteSketchSelection(): Promise<void> {
   await s.mutate({ op: "sketch.edit", command: "sketch.delete", params: { entities: ids } }, `delete ${ids.join(", ")}`);
 }
 
+/** Upstream sketch.toggle_driven from the right-click menu: a dimension becomes a reference, or drives again. */
+export async function toggleDrivenDimension(id: string): Promise<void> {
+  const c = activeSketch()?.constraints.find((k) => k.id === id);
+  if (!c) return;
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id } }, c.driven ? `make ${id} driving` : `make ${id} a reference`);
+}
+
 export function fitView(): void {
   const b = sceneBounds();
   const c = camera.get();
@@ -413,7 +420,7 @@ export function Viewport() {
       items = [
         ...(ids.length
           ? ([
-              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
+              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }, { label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
               { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
               "sep",

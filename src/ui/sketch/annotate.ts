@@ -50,6 +50,7 @@ const ICONS: Record<string, string> = {
   tangent: "c_tangent",
   equal: "c_equal",
   concentric: "c_concentric",
+  symmetric: "c_symmetry",
   fix: "c_fix",
 };
 
@@ -160,6 +161,8 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
       case "point_on_curve":
       case "midpoint":
       case "fix": put(c, pointAnchor(k.point), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
+      // On both mirrored points, as upstream draws one glyph per point of the pair.
+      case "symmetric": for (const id of [k.a, k.b]) put(c, pointAnchor(id), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name); break;
       case "concentric": {
         for (const id of [k.a, k.b]) {
           const cu = sk.curves.find((x) => x.id === id);

@@ -10,7 +10,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
-import { BY_ID, COMMAND_HELP, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
+import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
@@ -22,7 +22,9 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
+import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
@@ -1274,11 +1276,11 @@ describe("app state and sketch tools", () => {
     const before = errors();
     await editFeature(open.feature);
     expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().dialog, errors()]).toEqual([open.feature, null, before]);
-    // Another sketch's item: Edit Sketch is not ported, said before anything lands, so the open sketch stays open.
+    // Another sketch's item: the open sketch is finished, and Edit Sketch opens that one.
     const first = useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
-    const rev = useStore.getState().snapshot!.state.revision;
     await editFeature(first);
-    expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.state.revision, useStore.getState().status?.error]).toEqual([open.feature, rev, true]);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(first);
+    expect(useStore.getState().snapshot!.steps.filter((x) => x.command === "sketch.finish" && x.params["sketch"] === open.feature)).toHaveLength(1);
     await editFeature(e.feature);
     expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
@@ -2625,4 +2627,417 @@ describe("sketch tool states", () => {
   // placed as the measured value); why_new=pre-landing review pass 2 (state machines: untested cells), the typed-value
   // row from the /ship coverage audit; seam=an in-process transport; no_claim=hover drawing and value boxes (other tests).
   for (const [name, row] of rows) it(name, row);
+});
+
+describe("the CREATE tools ported from 122f1135", () => {
+  /** The calls the tool sends while `run` drives it, each landing in the runtime. */
+  async function recorded(run: () => Promise<void>): Promise<OpCall[]> {
+    const real = useStore.getState().mutate;
+    const calls: OpCall[] = [];
+    useStore.setState({ mutate: (call, intent) => (calls.push(call), real(call, intent)) });
+    try {
+      await run();
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    return calls;
+  }
+  const open = async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  };
+
+  // Value: protects=each new shape tool sends its command with upstream's params (tools.rs run_shape) after the right
+  // number of clicks and stays on with its points cleared; fails_when=a tool sends a shape after too few clicks, maps a
+  // click to the wrong key, or ends after one shape; why_new=the tools are new; seam=an in-process runtime;
+  // no_claim=snapping of each click (the shared snap path is tested above).
+  it("sends each new shape after its clicks, with upstream's params", async () => {
+    await open();
+    const cases: [string, [number, number][], Record<string, unknown>][] = [
+      ["sketch.rectangle.center", [[0, 0], [10, 5]], { center: [0, 0], corner: [10, 5] }],
+      ["sketch.rectangle.three_point", [[20, 0], [30, 0], [30, 4]], { p0: [20, 0], p1: [30, 0], p2: [30, 4] }],
+      ["sketch.circle.two_point", [[40, 0], [50, 0]], { p0: [40, 0], p1: [50, 0] }],
+      ["sketch.circle.three_point", [[60, 0], [70, 0], [65, 5]], { p0: [60, 0], p1: [70, 0], p2: [65, 5] }],
+      ["sketch.polygon.edge", [[0, 30], [10, 30]], { p0: [0, 30], p1: [10, 30], sides: 6 }],
+      ["sketch.slot.center_to_center", [[20, 30], [40, 30], [40, 33]], { p0: [20, 30], p1: [40, 30], width: 6 }],
+      ["sketch.line.midpoint", [[60, 30], [65, 30]], { mid: [60, 30], end: [65, 30] }],
+    ];
+    for (const [cmd, clicks, params] of cases) {
+      startTool(cmd);
+      const calls = await recorded(async () => {
+        for (const c of clicks) await place({ pos: c });
+      });
+      expect(calls, cmd).toHaveLength(1);
+      const sent = calls[0] as { command: string; params: Record<string, unknown> };
+      expect(sent.command, cmd).toBe(cmd);
+      for (const [k, v] of Object.entries(params)) {
+        if (typeof v === "number") expect(sent.params[k] as number, `${cmd} ${k}`).toBeCloseTo(v, 9);
+        else expect(sent.params[k], `${cmd} ${k}`).toEqual(v);
+      }
+      expect([useStore.getState().tool, useTool.getState().pts]).toEqual([cmd, []]);
+    }
+    // Every shape landed: 4 + 4 (and 2 diagonals) + 1 + 1 + 6 (and a support circle) + 4 (and an axis) + 1 curves.
+    expect(activeSketch()!.curves).toHaveLength(4 + 6 + 1 + 1 + 7 + 5 + 1);
+  });
+
+  // Value: protects=the polygon's Sides box is a count that shapes the polygon and never becomes a dimension, and a
+  // typed radius does (sketch_dims.rs is_dimension); fails_when=Sides goes to sketch.draw.dimensioned as a role (the
+  // core refuses it) or is ignored; why_new=the count box is new; seam=an in-process runtime; no_claim=the box's place.
+  it("takes a polygon's typed sides as a count and its typed radius as a dimension", async () => {
+    await open();
+    startTool("sketch.polygon.inscribed");
+    await place({ pos: [0, 0] });
+    expect(useTool.getState().boxes.map((b) => [b.label, b.kind])).toEqual([["Radius", "length"], ["Sides", "count"]]);
+    setBox(1, "8");
+    setBox(0, "12");
+    const calls = await recorded(() => place({ pos: [0, 9] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.polygon.inscribed", params: { sides: 8 }, dimensions: { radius: 12 } } });
+    expect(activeSketch()!.curves.filter((c) => c.type === "line")).toHaveLength(8);
+    expect(validateBoxes([{ label: "Sides", kind: "count", text: "2", locked: true }])).toContain("whole number from 3");
+    expect(validateBoxes([{ label: "Sides", kind: "count", text: "5.5", locked: true }])).toContain("whole number from 3");
+  });
+
+  // Value: protects=a slot's length typed at the second click survives into the third stage and lands with the width
+  // (the centre arc's history rule, extended to slots); fails_when=the stage change drops the length; why_new=slots are
+  // new; seam=an in-process runtime; no_claim=the boxes' placement.
+  it("commits a slot's typed length and width with the slot", async () => {
+    await open();
+    startTool("sketch.slot.center_to_center");
+    await place({ pos: [0, 0] });
+    setBox(0, "30");
+    await place({ pos: [30, 0] });
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Width"]);
+    setBox(0, "8");
+    const calls = await recorded(() => place({ pos: [15, 4] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.slot.center_to_center", params: { width: 8 }, dimensions: { length: 30, width: 8 } } });
+  });
+
+  // Value: protects=the tangent arc tool takes only the end of a drawn line or arc as its start (upstream #10653) and
+  // sends that point's id; fails_when=a click elsewhere starts it (the core refuses on the second click) or the start
+  // goes as coordinates (the arc is not held tangent); why_new=the tool is new; seam=an in-process runtime;
+  // no_claim=the preview's look.
+  it("starts a tangent arc only at the end of a line or arc", async () => {
+    await open();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]] } }, "a line");
+    startTool("sketch.arc.tangent");
+    const end = screenOf("l1.end");
+    toolMove(end.x + 200, end.y - 150, { ctrl: false, alt: false, shift: false });
+    await toolClick(end.x + 200, end.y - 150, false);
+    expect(useTool.getState().pts).toEqual([]);
+    toolMove(end.x, end.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(end.x, end.y, false);
+    expect(useTool.getState().pts).toMatchObject([{ pos: [20, 0], ref: "l1.end" }]);
+    const calls = await recorded(() => place({ pos: [20, 20] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.arc.tangent", params: { start: "l1.end", end: [20, 20] } });
+    expect(activeSketch()!.constraints.some((c) => c.kind.kind === "tangent")).toBe(true);
+  });
+
+  // Value: protects=the previews draw what the commands will (tools.rs polygon_outline, preview_sketch); fails_when=a
+  // preview's orientation or size differs from the shape that lands; why_new=the outlines are new; seam=none;
+  // no_claim=how the scene draws them.
+  it("previews the shapes the commands draw", () => {
+    const hex = polygonOutline("sketch.polygon.inscribed", [0, 0], [0, 10], 6)!;
+    expect(hex).toHaveLength(7);
+    expectClose(hex[0]!, [0, 10]);
+    const square = polygonOutline("sketch.polygon.edge", [0, 0], [10, 0], 4)!;
+    expectClose(square[2]!, [10, 10]);
+    expect(polygonOutline("sketch.polygon.edge", [0, 0], [0, 0], 4)).toBeNull();
+    expect(slotCentres("sketch.slot.overall", [0, 0], [40, 0], 10)).toEqual([[5, 0], [35, 0]]);
+    expect(slotCentres("sketch.slot.overall", [0, 0], [8, 0], 10)).toBeNull();
+    expect(slotCentres("sketch.slot.center_point", [10, 0], [25, 0], 4)).toEqual([[-5, 0], [25, 0]]);
+    expect(slotWidthAt([0, 0], [10, 0], [5, 3])).toBeCloseTo(6, 9);
+    const slot = slotOutline([0, 0], [10, 0], 4)!;
+    expect(Math.max(...slot.map((q) => q[0]))).toBeCloseTo(12, 6);
+    expect(Math.max(...slot.map((q) => q[1]))).toBeCloseTo(2, 6);
+    expectClose(rectangle3Outline([0, 0], [10, 0], [3, 4])![2]!, [10, 4]);
+    expect(rectangle3Outline([0, 0], [10, 0], [3, 0])).toBeNull();
+    expect(circle3Outline([0, 0], [1, 1], [2, 2])).toBeNull();
+    const m = { points: [{ id: "origin", pos: [0, 0] as [number, number], fixed: true }, { id: "l1.start", pos: [0, 0] as [number, number], fixed: false }, { id: "l1.end", pos: [20, 0] as [number, number], fixed: false }], curves: [{ id: "l1", type: "line" as const, start: "l1.start", end: "l1.end", construction: false }], constraints: [], counters: {} };
+    expect(tangentArcStartsAt(m, "l1.end")).toBe(true);
+    expect(tangentArcStartsAt(m, "origin")).toBe(true); // l1.start sits on the origin: the line's start leaves from there too
+    expect(tangentArcStartsAt(m, "mid:l1")).toBe(false);
+    const arc = tangentArcOutline(m, "l1.end", [20, 20])!;
+    expectClose(arc[0]!, [20, 0]);
+    expectClose(arc.at(-1)!, [20, 20]);
+    expect(Math.max(...arc.map((q) => q[0]))).toBeCloseTo(30, 3); // round the centre (20, 10), out to the right
+    expect(previewPolylines("sketch.slot.center_point", [[10, 0]], [25, 0])).toEqual([[[-5, 0], [25, 0]]]);
+  });
+
+  it("offers each new tool in the command model as implemented", () => {
+    for (const id of ["sketch.rectangle.center", "sketch.rectangle.three_point", "sketch.circle.two_point", "sketch.circle.three_point", "sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge", "sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.line.midpoint", "sketch.arc.tangent"]) {
+      expect(IMPLEMENTED.has(id), id).toBe(true);
+      expect(hint(id), id).not.toBe("Click in the sketch");
+    }
+  });
+});
+
+describe("Symmetry and Toggle Driven in the app", () => {
+  // Value: protects=the Symmetry tool takes three picks in order and sends them as a, b and line (tools.rs Pick(3)),
+  // and a three-entity preselection applies at once; fails_when=it runs after two picks or sends the picks in the wrong
+  // keys; why_new=the tool is new; seam=an in-process runtime; no_claim=picking itself (tested above).
+  it("sends Symmetry's three picks as a, b and the line", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [0, 10]] } }, "a mirror line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 3] } }, "a");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [-7, 1] } }, "b");
+    startTool("sketch.constraint.symmetry");
+    const at = (id: string) => screenOf(id);
+    const mid = projector(activeSketch()!)([0, 5])!;
+    for (const [x, y] of [[at("p1").x, at("p1").y], [at("p2").x, at("p2").y]]) await toolClick(x!, y!, false);
+    expect(useTool.getState().picks).toEqual(["p1", "p2"]);
+    await toolClick(mid.x, mid.y, false);
+    const k = activeSketch()!.constraints.find((c) => c.kind.kind === "symmetric");
+    expect(k?.kind).toEqual({ kind: "symmetric", a: "p1", b: "p2", curve: "l1" });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skpoint", id: "p1" }, { kind: "skpoint", id: "p2" }, { kind: "skcurve", id: "l1" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.symmetry", params: { a: "p1", b: "p2", line: "l1" } });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skpoint", id: "p1" }, { kind: "skpoint", id: "p2" }])).toBeNull();
+  });
+
+  // Value: protects=the right-click menu's Toggle Driven Dimension sends sketch.toggle_driven for the dimension and the
+  // dimension turns driven, then driving; fails_when=the action sends the wrong id or no step; why_new=the action is
+  // new; seam=an in-process runtime; no_claim=the menu's rendering.
+  it("toggles a dimension driven and back from the menu action", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 0]] } }, "a line");
+    const d = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 30 } }, "30 long");
+    const id = d.created!.dimensions[0]!;
+    const { toggleDrivenDimension } = await import("../src/ui/viewport/Viewport.js");
+    await toggleDrivenDimension(id);
+    expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(true);
+    await toggleDrivenDimension(id);
+    expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(false);
+  });
+});
+
+describe("the MODIFY tools Trim, Extend and Break", () => {
+  // Value: protects=a click on a curve sends sketch.trim, .extend or .break with the curve and where the click landed
+  // (tools.rs), points are not picked by these tools, and the tool stays on; fails_when=the click picks a point, sends
+  // screen coordinates, or ends the tool; why_new=the tools are new; seam=an in-process runtime; no_claim=the trim
+  // preview's colour.
+  it("sends the curve under the click and where it landed", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]] } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, -5], [10, 5]] } }, "a cutter");
+    startTool("sketch.trim");
+    const sk = activeSketch()!;
+    const at = projector(sk)([16, 0])!;
+    toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false });
+    expect(useTool.getState().hoverHit).toMatchObject({ kind: "curve", id: "l1" });
+    await toolClick(at.x, at.y, false);
+    const l1 = activeSketch()!.curves.find((c) => c.id === "l1") as { end: string };
+    expect(activeSketch()!.points.find((p) => p.id === l1.end)!.pos[0]).toBeCloseTo(10, 6);
+    expect(useStore.getState().tool).toBe("sketch.trim");
+    expect(IMPLEMENTED.has("sketch.extend") && IMPLEMENTED.has("sketch.break")).toBe(true);
+  });
+});
+
+describe("the corner tools and the rounded rectangle", () => {
+  // Value: protects=Fillet and the chamfers pick a corner point, then show their value boxes beside it, and Enter sends
+  // the corner with the typed values; the rounded rectangle sends a typed radius as its own parameter, never as a
+  // dimension role (the core refuses one); fails_when=a corner tool runs on the click with no value, sends the box text
+  // unparsed, or the rounded radius goes to sketch.draw.dimensioned; why_new=the tools are new; seam=an in-process
+  // runtime; no_claim=the boxes' screen placement.
+  it("fillets a picked corner with the typed radius, and draws a rounded rectangle", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [30, 20] } }, "a plate");
+    startTool("sketch.fillet");
+    const corner = screenOf("p3");
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().boxes.map((b) => [b.label, b.text])).toEqual([["Radius", "2"]]);
+    setBox(0, "4");
+    await enterBoxes();
+    const arc = activeSketch()!.curves.find((c) => c.type === "arc");
+    expect(arc).toBeDefined();
+    expect(activeSketch()!.constraints.find((c) => c.kind.kind === "radius")!.kind).toMatchObject({ value: 4 });
+    expect(useTool.getState().pts).toEqual([]);
+    startTool("sketch.chamfer.distance_angle");
+    const other = screenOf("p1");
+    await toolClick(other.x, other.y, false);
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Distance", "Angle"]);
+    await enterBoxes(); // the defaults: 2 mm at 45°
+    expect(activeSketch()!.curves.filter((c) => c.type === "line")).toHaveLength(5);
+
+    startTool("sketch.rectangle.rounded");
+    await place({ pos: [50, 0] });
+    expect(useTool.getState().boxes.map((b) => [b.label, b.kind])).toEqual([["Radius", "param"]]);
+    setBox(0, "3");
+    const real = useStore.getState().mutate;
+    const calls: OpCall[] = [];
+    useStore.setState({ mutate: (call, intent) => (calls.push(call), real(call, intent)) });
+    try {
+      await place({ pos: [80, 20] });
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    expect(calls[0]).toMatchObject({ command: "sketch.rectangle.rounded", params: { p0: [50, 0], p1: [80, 20], radius: 3 } });
+    expect(roundedOutline([0, 0], [10, 10], 5)).toBeNull();
+    expect(roundedOutline([0, 0], [10, 10], 2)!.length).toBeGreaterThan(8);
+  });
+});
+
+describe("Mirror and Move in the app", () => {
+  // Value: protects=Mirror sends the selection with the line clicked, and Move sends the selection with the move between
+  // its two clicks; both refuse with a message when nothing is selected; fails_when=the tool sends the line among the
+  // entities, an empty selection, or the wrong translation; why_new=the tools are new; seam=an in-process runtime;
+  // no_claim=selecting by box.
+  it("mirrors the selection about the clicked line and moves it between two clicks", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [0, 10]] } }, "a mirror line");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [8, 0], radius: 2 } }, "a hole");
+    startTool("sketch.move");
+    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
+    await place({ pos: [8, 0] });
+    await place({ pos: [8, 6] });
+    const c1 = activeSketch()!.curves.find((c) => c.id === "c1") as { center: string };
+    expect(activeSketch()!.points.find((p) => p.id === c1.center)!.pos[1]).toBeCloseTo(6, 6);
+    startTool("sketch.mirror");
+    useStore.getState().select(null);
+    const line = projector(activeSketch()!)([0, 3])!;
+    await toolClick(line.x, line.y, false);
+    expect(activeSketch()!.curves).toHaveLength(2); // nothing selected: refused with a message
+    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
+    await toolClick(line.x, line.y, false);
+    expect(activeSketch()!.curves).toHaveLength(3);
+    expect(activeSketch()!.constraints.some((c) => c.kind.kind === "symmetric")).toBe(true);
+  });
+});
+
+describe("Edit Sketch in the app", () => {
+  // Value: protects=double-clicking a finished sketch (browser row, timeline item, Enter) opens it with sketch.edit, the
+  // body built on it rebuilds when it is finished, and Edit Sketch from the command model opens the selected sketch;
+  // fails_when=Edit Feature on a sketch still says "not ported", sends an amend, or opens the wrong sketch; why_new=Edit
+  // Sketch is new; seam=an in-process runtime; no_claim=the timeline's rendering.
+  it("opens a finished sketch from Edit Feature, and rebuilds the body at Finish", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 10 } }, "10 mm");
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3).toBeCloseTo(12000 - Math.PI * 250, 4);
+    useStore.getState().select({ kind: "sketch", step: sketch });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    expect(IMPLEMENTED.has("sketch.edit")).toBe(true);
+  });
+
+  // Value: protects=Edit Sketch with a feature selected opens the sketch that feature was built from, and refuses a
+  // feature built from no sketch rather than opening another; fails_when=a selected extrude falls back to the last
+  // sketch; why_new=/code-review found the fallback; seam=an in-process runtime; no_claim=fillets traced to their
+  // extrude's sketch.
+  it("opens the sketch a selected extrude was built from, not the last sketch", async () => {
+    await connected();
+    const first = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "Sketch1");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "Extrude1");
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "Sketch2");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    await finishSketch();
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(first.feature);
+    await finishSketch();
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 1 } }, "a corner");
+    useStore.getState().select({ kind: "feature", step: f.feature });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(useStore.getState().messages.at(-1)).toMatchObject({ error: true });
+    expect(useStore.getState().messages.at(-1)!.text).toContain("not built from a sketch");
+  });
+});
+
+describe("the Extrude dialog sends the default as the default", () => {
+  // Value: protects=a selection equal to the default regions goes without profiles (a new extrude) or with profiles: null
+  // (Edit Extrude), so the step records the rule and a plate with a hole keeps its body through Edit Sketch; fails_when=
+  // the dialog sends {curves} picks for the default again (the extrude then fails "no profile is bounded by exactly …"
+  // once the outline is rounded); why_new=/ship p2 red team found the app path never reached the "nested" rule;
+  // seam=none; no_claim=the dialog's rendering.
+  it("keeps a plate with a hole through Edit Extrude and Edit Sketch", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    await start("solid.extrude");
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.defaults).toEqual([["l1", "l2", "l3", "l4"]]);
+    const call = extrudeCall({ ...d, profiles: [["l4", "l3", "l2", "l1"]] }) as { op: string; params: Record<string, unknown> };
+    expect(call.params["profiles"]).toBeUndefined(); // the plate region, picked by hand, is the default
+    expect((extrudeCall({ ...d, profiles: [["c1"]] }) as { params: Record<string, unknown> }).params["profiles"]).toEqual([{ curves: ["c1"] }]);
+    const made = await mutated(call as OpCall, "the plate");
+    useStore.getState().openDialog(null);
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.profiles).toEqual([["l1", "l2", "l3", "l4"]]); // the recorded "nested" rule: the hole is not selected
+    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
+    expect(amend.params["profiles"]).toBeNull();
+    await mutated(amend as OpCall, "thicker");
+    useStore.getState().openDialog(null);
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.fillet", params: { point: "p3", radius: 4 } }, "round a corner");
+    await finishSketch();
+    const st = useStore.getState().snapshot!.state;
+    expect(st.steps.find((s) => s.command === "solid.extrude")!.status).toBe("ok");
+    expect(st.bodies[0]!.measures.volume_mm3).toBeCloseTo((1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 12, 4);
+  });
+});
+
+describe("Edit Extrude of an older extrude that recorded no default", () => {
+  // Value: protects=Edit Extrude shows what replay builds: an extrude that names no profiles and recorded nothing (a log
+  // from before defaults recorded) builds every profile, so the dialog selects every profile, the hole too; fails_when=
+  // the dialog runs the "nested" rule for every step naming no profiles and contradicts the body; why_new=/code-review
+  // found the dialog and the body disagreeing; seam=the snapshot's step without its `nested` flag stands in for an
+  // older log; no_claim=reading an older log file.
+  it("selects every profile, as replay builds it", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    const made = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "the default");
+    const snap = useStore.getState().snapshot!;
+    expect(snap.steps.find((x) => x.stepId === made.feature)!.nested).toBe(true);
+    const older = snap.steps.map((x) => {
+      if (x.stepId !== made.feature) return x;
+      const { nested: _, ...rest } = x;
+      return rest;
+    });
+    useStore.setState({ snapshot: { ...snap, steps: older } });
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => [...p.curves]));
+    expect(e.profiles).toHaveLength(2);
+    useStore.getState().openDialog(null);
+  });
+});
+
+describe("Edit Extrude keeps a selection that is not the default", () => {
+  // Value: protects=Edit Extrude of an extrude made with profiles: "all" (or explicit picks) sends its selection back as
+  // picks, never as the default, so a distance edit does not switch it to the "nested" rule; fails_when=the dialog offers
+  // defaults for a step that named its profiles (a loop drawn inside later is then cut as a hole instead of filled);
+  // why_new=/ship Codex outside review found the conversion; seam=none; no_claim=the dialog's rendering.
+  it("sends an 'all' extrude's regions back as picks after a distance edit", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const made = await mutated({ op: "solid.extrude", params: { distance: 10, profiles: "all" } }, "every profile");
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.defaults).toBeUndefined();
+    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
+    expect(amend.params["profiles"]).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    useStore.getState().openDialog(null);
+  });
 });

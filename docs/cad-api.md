@@ -10,7 +10,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 646 commands at the pin)
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 659 commands at the pin)
 filtered by the ledger's `scope` block (183 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
@@ -102,7 +102,10 @@ fallback. An index is read when its step lands and recorded as what it named (an
 profile's bounding curves; a rebind by index likewise), and a sketch edit records the ids it minted
 (`p1`, `l1`, `k1`, never minted again) and the ties and constraints it inferred: a replay after an
 earlier amend or retract applies the record instead of deciding again, so later steps keep what they
-named. The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
+named. Trim, Break, Extend, the sketch fillet and chamfers and the rounded rectangle are the exception
+(2026-11-16): they change and remove what is there, so they record no decision and cut again on every
+replay from the sketch as it then stands, minting their ids past every id the steps before them recorded.
+The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
 
@@ -132,14 +135,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-15 with `--dry-run`
-at the `22aa00d0` pin (no API key was available in the implementation session): 189 tools (183 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (196
-params were opaque and carry only a description; every draft validates as JSON Schema), 166,991 bytes of
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-16 with `--dry-run`
+at the `122f1135` pin (no API key was available in the implementation session): 189 tools (183 catalogue
++ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (198
+params were opaque and carry only a description; every draft validates as JSON Schema), 167,868 bytes of
 serialised tool definitions (142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 167 KB of
+paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 168 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -207,7 +210,10 @@ before any guard (an `operationId` reused for another request is refused), the o
 the path (undo and retract reopen it), `sketch.cancel` taking the open sketch away as one retract of its
 `sketch.create` that undo brings back, the sketch's own steps reported `retracted` with it (2026-10-25,
 `tests/sketch.test.ts`), `sketch.drag` as one step that records no decision, so replay drags again from the sketch as
-it then stands, its reply naming how far the grab got (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`), roles for an extrude's faces and edges, conflicts as entries
+it then stands, its reply naming how far the grab got (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`),
+`sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
+(2026-11-16, `tests/sketch-edit.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
@@ -231,8 +237,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   existing point.
 
 - 2026-10-25, solidcraft `2741cd9a` (following upstream): `solid.extrude` without `profiles` treats a loop inside
-  another as its hole and a loop inside that hole as material again (#5172), and records the regions it took; a log
-  written earlier recorded none, so its steps keep taking every profile. A repeated profile index, more picks than
+  another as its hole and a loop inside that hole as material again (#5172), and records the regions it took (since
+  2026-11-16 it records `"nested"`, the rule itself, which replay runs again on the sketch as it stands, so it follows
+  Edit Sketch; a step that recorded regions keeps them); a log written earlier recorded none, so its steps keep taking
+  every profile. A repeated profile index, more picks than
   the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
   refused (`BadParams`, nothing lands; #5023) where the step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
   middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.

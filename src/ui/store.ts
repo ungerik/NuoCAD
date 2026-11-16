@@ -64,6 +64,9 @@ export type Dialog =
       readonly profiles: readonly (readonly string[])[];
       /** The extrude step being edited (timeline double-click), else a new extrude. */
       readonly editing?: string;
+      /** The regions the default takes on the sketch (loops inside a region are its holes): a selection equal to them is
+       *  sent as the default, so the step records the rule and follows Edit Sketch (calls.ts extrudeCall). */
+      readonly defaults?: readonly (readonly string[])[];
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] };

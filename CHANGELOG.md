@@ -4,6 +4,186 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Edit Sketch ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). `sketch.edit` is ported (ledger status
+`ported`), with its test (`tests/sketch-edit.test.ts`, the app's in `tests/ui.test.ts`):
+
+- **`sketch.edit`** opens a finished sketch again, as one step that Undo takes back. It takes the sketch's
+  `sketch.create` step id or its name. The sketch's edits land after that step, and its next Finish Sketch closes it.
+  The extrudes built on the sketch wait for that finish when the document replays, so they rebuild from the edited
+  sketch, and fillets on their bodies follow.
+- **Cancel Sketch** during an edit takes the session back. It retracts the step that opened the session, and the
+  session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished, or
+  once something outside the session changed: an extrude built on the sketch, or a sketch step from before the session
+  that an agent amended during it.
+- **Extrudes made from now on** keep upstream's default when the sketch changes: an extrude that names no profiles
+  records `"nested"`, the default rule, and applies it again on each replay, so a circle drawn inside an extruded plate
+  becomes a hole, and a plate with a hole keeps its body when Edit Sketch rounds a corner of its outline. Extrudes that
+  recorded their regions keep them, and a log without a record still takes every profile. NuoCAD deviation: upstream
+  records the regions an extrude took (#5172), so a separate loop Edit Sketch adds is not extruded there; NuoCAD's
+  default extrudes it too.
+
+**In the app:** double-click a sketch in the browser or the timeline, choose Edit Sketch in the timeline's right-click
+menu, or run Edit Sketch from the S box on the selected sketch. Another open sketch is finished first. The Extrude
+dialog sends a selection equal to the default's regions (a plate picked by hand, its holes left out) as the default, and
+Edit Extrude keeps it the default, so an extrude made by hand follows Edit Sketch too. Edit Extrude selects the
+regions the extrude builds: the default's for one that recorded it, every profile for an older one that recorded
+nothing. Edit Sketch with an extrude selected opens the sketch it was built from.
+
+**NuoCAD deviation:** upstream rolls the timeline back to the sketch while it is edited, hiding the later features until
+Finish. NuoCAD's log has no timeline marker, so the later features keep showing what they last built until the finish.
+
+## Unreleased: sketch Mirror and Move/Copy ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.mirror`** copies curves and points across a line. Each copied point is held symmetric to its original, so
+  the copy follows when the original changes. A point on the line is shared and kept on it, and a copied circle stays
+  equal to its original.
+- **`sketch.move`** turns entities about a centre and moves them, or adds turned and moved copies with `copy: true`.
+  The sketch solves after the move. A fixed point refuses it, and a point the origin held is let go (#5034). At quarter
+  turns, horizontal and vertical relations swap or stay; at other angles they go (`rotate_constraints`).
+
+**In the app:** Mirror mirrors the selection about the line you click. Move moves the selection from your first click
+to your second.
+
+**NuoCAD deviations:** a move without `copy` records no decision and runs again on replay, as a drag does. The sketch
+axes and origin axes are not mirror lines yet. Copies keep none of their originals' constraints.
+
+## Unreleased: sketch Fillet, Chamfers and the Rounded Rectangle ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.fillet`** rounds the corner of two lines with an arc tangent to both, and cuts the lines back to it. Several
+  corners are rounded alike: the first arc carries the radius dimension, and the rest are equal to it. A corner is a
+  point two lines end at, or the two lines. Lines drawn apart and held together by a coincident constraint are welded
+  onto one point first, and what else held the second line's end, such as a dimension to the corner, holds the corner
+  instead (#7507).
+- **`sketch.chamfer.equal_distance`**, **`.two_distance`** and **`.distance_angle`** cut the corner with a line.
+- **`sketch.rectangle.rounded`** draws a 2-point rectangle with its four corners filleted alike. Its centre is held at
+  the middle of a construction diagonal.
+
+**What happens to the corner:** it stays as a virtual corner, held on both lines, when something measures to it or
+places it. A line's length then becomes the distance from the far end to the corner, so the part keeps its size.
+Otherwise the corner goes. Equal lengths and midpoints on a side move to a construction line over the whole side.
+
+**In the app:** Fillet and the chamfers pick a corner point and show their values beside it (2 mm, and 45° for the
+angle). Enter applies them. The Rounded Rectangle tool's Radius box starts at a fifth of the shorter side.
+
+**NuoCAD deviations:** like Trim, these steps record no decision and cut again on replay. Not ported yet: lines that
+share no end (upstream first brings them to meet), a radius that uses up a whole line (#2500), corners with an arc,
+and dimensioning a rounded rectangle while drawing it (its width and height are distances between opposite sides,
+which `sketch.dimension` does not measure yet).
+
+## Unreleased: Trim, Break and Extend ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.trim`** removes the piece of a line, circle or arc between the nearest crossings around the click, or the
+  whole curve when nothing crosses it. Each new end is held where it was cut: coincident with the cutting curve's end
+  there, else on that curve (#8612). The curve keeps its id and its constraints. A length on it becomes the distance
+  between its old ends, and an equal length or midpoint on it goes. Tangencies at its ends follow the piece that keeps
+  that end, and the pieces kept stay one curve.
+- **`sketch.break`** splits a curve at the crossings around the click, or at given points, into pieces held together
+  as one curve. After a trim or break, a curve's own point name such as `l1.end` still names that curve's end: a point
+  of that name the split hands to another piece is renamed `pN`.
+- **`sketch.extend`** runs a line's nearer end on along the line to the next curve, and holds it there. An end that
+  something holds is refused: another curve's end, a constraint on it (coincident, fix, point on a curve, midpoint,
+  symmetry, horizontal or vertical points), or a circle or arc it lies on. So is an end the sketch's constraints would
+  not let move, such as one fixed by the line's own length; upstream tries the move with every other point held.
+
+**In the app:** Trim, Extend and Break take a click on a curve. Trim shows in red the piece a click would remove.
+
+**NuoCAD deviations:** a trim, break or extend records no decision, because it changes and removes geometry and a
+decision can only add. It cuts again on every replay from the sketch as it then stands, as a drag drags again.
+Extend is for lines only, and only to a curve ahead; arcs, the two-curve form and extending into empty space wait.
+Where upstream adds a new line from an end that is held, NuoCAD refuses the extend.
+Breaking at an end another curve shares (#7410) is not ported. Offsets, free-form curves and midpoint welds wait for
+their entities. `sketch.trim.path` is not ported yet.
+
+## Unreleased: Symmetry and Toggle Driven ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-create.test.ts`, the app's in `tests/ui.test.ts`):
+
+- **`sketch.constraint.symmetry`:** two points or two curves mirrored about a line, or about a point. Two lines pair each
+  end with the other line's end nearest its mirror image (#2961, #2940). Two circles or arcs mirror their centres and
+  take equal radii. About a point, each pair is joined by a construction line that the point is the middle of. The
+  first pick and the line stay, and the second moves. The sketch gains a `symmetric` constraint (planegcs
+  `p2p_symmetric_ppl`), drawn with the `c_symmetry` glyph on both points. In the app the Symmetry tool takes three
+  picks, and three selected entities apply at once.
+- **`sketch.toggle_driven`:** a dimension becomes a reference, or drives again at the value it measures then. Driving
+  one that the sketch already determines is refused. The step records the value it set, as the construction switch
+  does. In the app it is the right-click menu's Toggle Driven Dimension.
+
+**NuoCAD deviation:** the sketch axes (`line: "x" | "y"`) are not constraint targets yet and are refused. Draw a line on
+the axis and pick that instead.
+
+## Unreleased: the sketch CREATE shapes ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Twelve CREATE commands are ported (ledger
+status `ported`), each with its test (`tests/sketch-create.test.ts`, and the tools in `tests/ui.test.ts`):
+
+- **Rectangles:** `sketch.rectangle.center` (a centre and a corner; construction diagonals hold the centre) and
+  `sketch.rectangle.three_point` (one side, then the opposite side; the sides stay square to each other, not to the
+  sketch axes).
+- **Circles:** `sketch.circle.two_point` (the ends of a diameter) and `sketch.circle.three_point` (a click on a point or
+  curve keeps the circle on it).
+- **Polygons:** `sketch.polygon.inscribed`, `.circumscribed` and `.edge`, regular with 3 to 200 sides (6 by default):
+  equal sides tied to a construction circle, with a second one keeping a circumscribed polygon regular (#7395).
+- **Slots:** `sketch.slot.center_to_center`, `.overall` and `.center_point`: two lines and two equal caps held
+  tangent, with a construction axis and its middle point.
+- **`sketch.line.midpoint`** (a line about its middle) and **`sketch.arc.tangent`** (an arc leaving the end of a line
+  or arc along it, clockwise or counter-clockwise as its end lies, and held tangent).
+
+`sketch.draw.dimensioned` takes each of them with upstream's roles: width and height, diameter or radius, a polygon's
+radius (or an edge polygon's side length), a slot's length and width, and a midpoint line's length and angle.
+
+**In the app:** all twelve tools are on in the CREATE panel. Each previews the shape it will draw. Their value boxes
+follow `sketch_dims.rs`. A polygon's Sides box is a count sent with the shape, not a dimension. A slot's length typed
+before its second click lands with the width typed before its third. The tangent arc starts only at the end of a drawn
+line or arc.
+
+**NuoCAD deviations:** sizes and coordinates are numbers in mm, because expressions are not ported (slot widths as
+expressions, #15857, wait for them). A typed overall-slot length dimensions the straight side to the length less the
+width, where upstream places an `overall_length` dimension between the caps: the two agree until the width changes.
+Replies list the created ids, not upstream's named sides, corners, support circle, centre line and middle.
+
+`sketch.rectangle.rounded` waited for `sketch.fillet`; the Fillet entry above ports both.
+
+## Unreleased: pin moved to 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (2026-11-16, Cargo version 0.43.0), the new ledger
+pin, 401 commits past `22aa00d0`. The roadmap changed by one line: projecting a sketch onto a cylinder now also covers
+bores, which NuoCAD does not port. 13 command ids were added. One is under an in-scope prefix,
+`sketch.constraint.along_axis`, but it holds 3D sketch lines and NuoCAD has no 3D sketches, so it is excluded
+(`scope.exclude`). None were removed. All 36 ported units were re-read against the commits that touch their sources
+(`lastReconciled` moved), and each of the four compatibility events the sync reported has a decision in its row's
+`notes`, so `pending[]` stays empty:
+
+- `sketch.constraint.coincident`, `sketch.constraint.fix`: 3D sketch points and lines (#10613), and unfixing a point
+  placed by expressions (#16557). Preserved: neither 3D sketches nor parameter expressions are ported.
+- `sketch.create`: an explicit plane's origin may be length expressions (#16205). Preserved: the origin stays three
+  numbers.
+- `Extrude`: `Extent.picked_placements`, where other components stood when To / From Object was picked (#16761).
+  Preserved: NuoCAD has neither components nor To / From Object extents.
+
+Checked and unchanged:
+- `sketch.dimension`: an axis distance driven to zero and back keeps its point on the side it was drawn on (#15766).
+  NuoCAD already does this, because replay solves from the drawn positions, and `tests/sketch.test.ts` now pins it.
+  Upstream's negative distance value, which flips the free point to the other side (#17503), is not ported: NuoCAD
+  refuses a negative length, and `TODOS.md` lists the port.
+- The commits under `features.rs`, `inspect.rs` and `document.rs` concern 3D sketches, assemblies, holes, threads,
+  cell grids and bounding solids; none changes the ported extrude, fillet or measure.
+- The one oracle change adds a parameter sweep to `24-user-parameters`, which NuoCAD does not use.
+
+Three upstream fixes to profile finding need checking against `src/sketch/profiles.ts`, and `TODOS.md` lists them.
+So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits with the previous pin's.
+
 ## Unreleased: sketch dragging ported from 22aa00d0 (2026-11-15)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (the pin). `sketch.drag` joined the scope and is

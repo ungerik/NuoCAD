@@ -1,6 +1,8 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
+import { defaultProfileDecision } from "../ops/replay";
+import { asModel } from "./sketch/geom";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
@@ -46,6 +48,14 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
+/** The regions an extrude without profiles takes on the sketch, by their outer curves: every profile, except that a loop
+ *  inside another is its hole (replay.ts defaultProfileDecision). */
+export function defaultRegions(snap: Snapshot, sketch: string | null): string[][] {
+  const sk = snap.sketches.find((k) => k.stepId === sketch);
+  if (!sk) return [];
+  return defaultProfileDecision(asModel(sk))?.map((p) => p.curves) ?? sk.profiles.map((p) => [...p.curves]);
+}
+
 /** The profiles an extrude starts with: the sketch's only profile, else none until picked (dialogs.rs default_profiles). */
 export function defaultProfiles(snap: Snapshot, sketch: string | null): string[][] {
   const sk = snap.sketches.find((k) => k.stepId === sketch);
@@ -65,6 +75,8 @@ export function disabledReason(id: string): string | null {
       return sketching ? null : "no sketch is being edited";
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
+    case "sketch.edit":
+      return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
     case "solid.fillet":
       return state.bodies.length ? null : "no body to fillet yet";
     case "inspect.measure":
@@ -113,6 +125,24 @@ export async function start(id: string): Promise<void> {
       await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
       return;
     }
+    case "sketch.edit": {
+      // The selected sketch (its browser row or its timeline item), or the sketch a selected extrude was built from, else
+      // the last one, opens again (upstream edit_sketch). A selected feature built from no sketch is refused rather than
+      // opening some other sketch.
+      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      const sketches = s.snapshot!.sketches;
+      const isSketch = (id: unknown): id is string => typeof id === "string" && sketches.some((k) => k.stepId === id);
+      let target = sketches.at(-1)?.stepId;
+      if (sel?.step) {
+        const from = isSketch(sel.step) ? sel.step : s.snapshot!.steps.find((x) => x.stepId === sel.step)?.params["sketch"];
+        if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
+        target = from;
+      }
+      if (!target) return s.say("Edit Sketch: there is no sketch to edit", true);
+      const { editFeature } = await import("./shell/Browser");
+      await editFeature(target);
+      return;
+    }
     case "sketch.create":
       if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
       s.openDialog({ kind: "createSketch" });
@@ -124,7 +154,7 @@ export async function start(id: string): Promise<void> {
       if (sketching) await finishSketch();
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap);
-      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
+      s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
       return;
     }
     case "solid.fillet": {

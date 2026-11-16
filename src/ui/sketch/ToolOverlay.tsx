@@ -13,18 +13,55 @@ import { camera, halfHeight } from "../viewport/camera";
 import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
 import { view } from "../viewport/view";
-import { axisAligned, live, valueBoxAt } from "./dims";
-import { arcPoints, arcThrough, type P2 } from "./geom";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
+import type { SketchModel } from "../../sketch/model";
+import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
+import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
+import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
+import { trimPiece } from "../../sketch/modify";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool } from "./tools";
+
+/** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
+ *  start curve) and the first click's snap. */
+export interface PreviewContext {
+  readonly sides: number;
+  readonly width: number | null;
+  readonly sketch: SketchModel | null;
+  readonly startRef?: string;
+  /** A rounded rectangle's typed radius. */
+  readonly radius?: number | null;
+}
 
 /** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
-function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null): P2[][] {
+export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, ctx: PreviewContext = { sides: 6, width: null, sketch: null }): P2[][] {
   if (!e || !pts.length) return [];
   const a = pts.at(-1)!;
+  const some = (x: P2[] | null): P2[][] => (x ? [x] : []);
   switch (cmd) {
     case "sketch.line": return [[a, e]];
     case "sketch.rectangle.two_point": return [[a, [e[0], a[1]], e, [a[0], e[1]], a]];
+    case "sketch.rectangle.rounded": return some(roundedOutline(a, e, ctx.radius ?? roundedRadius(a, e)));
+    case "sketch.rectangle.center": {
+      const hx = Math.abs(e[0] - a[0]), hy = Math.abs(e[1] - a[1]);
+      return [[[a[0] - hx, a[1] - hy], [a[0] + hx, a[1] - hy], [a[0] + hx, a[1] + hy], [a[0] - hx, a[1] + hy], [a[0] - hx, a[1] - hy]]];
+    }
+    case "sketch.rectangle.three_point": return pts.length === 1 ? [[a, e]] : some(rectangle3Outline(pts[0]!, pts[1]!, e));
     case "sketch.circle.center": return [arcPoints(a, Math.hypot(e[0] - a[0], e[1] - a[1]), 0, 2 * Math.PI)];
+    case "sketch.circle.two_point": return [arcPoints([(a[0] + e[0]) / 2, (a[1] + e[1]) / 2], Math.hypot(e[0] - a[0], e[1] - a[1]) / 2, 0, 2 * Math.PI)];
+    case "sketch.circle.three_point": return pts.length === 1 ? [[a, e]] : some(circle3Outline(pts[0]!, pts[1]!, e));
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed":
+    case "sketch.polygon.edge": return some(polygonOutline(cmd, a, e, ctx.sides));
+    case "sketch.slot.center_to_center":
+    case "sketch.slot.overall":
+    case "sketch.slot.center_point": {
+      if (pts.length === 1) return cmd === "sketch.slot.center_point" ? [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]] : [[a, e]];
+      const w = ctx.width ?? slotWidthAt(pts[0]!, pts[1]!, e);
+      const c = slotCentres(cmd, pts[0]!, pts[1]!, w);
+      return c ? some(slotOutline(c[0], c[1], w)) : [];
+    }
+    case "sketch.move": return [[a, e]];
+    case "sketch.line.midpoint": return [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]];
+    case "sketch.arc.tangent": return ctx.sketch && ctx.startRef ? some(tangentArcOutline(ctx.sketch, ctx.startRef, e)) : [];
     case "sketch.arc.three_point": {
       if (pts.length === 1) return [[a, e]];
       return [arcThrough(pts[0]!, pts[1]!, e) ?? [pts[0]!, pts[1]!]];
@@ -48,6 +85,9 @@ export function ToolPreview() {
   const st = useTool();
   const invalidate = useThree((s) => s.invalidate);
   const sk = activeSketch();
+  // Only the tangent arc's preview and Trim's removed piece read the sketch as a model: built once per sketch, not on
+  // every pointer move, and not at all for the other tools.
+  const model = useMemo(() => (sk && (cmd === "sketch.arc.tangent" || cmd === "sketch.trim") ? asModel(sk) : null), [sk, cmd]);
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
     const e = shownPoint(cmd, st);
@@ -56,7 +96,19 @@ export function ToolPreview() {
       const a = toWorld(sk.frame, poly[i]!), b = toWorld(sk.frame, p);
       return [a.x, a.y, a.z, b.x, b.y, b.z];
     });
-    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e).flatMap(segs);
+    const boxes = [...st.history, ...st.boxes];
+    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
+    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
+    // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
+    const at = cmd === "sketch.trim" && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
+    if (at && st.hoverHit && model) {
+      try {
+        const piece = trimPiece(model, st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));
+        if (piece.length) out.push(lineSegments(piece, { color: THEMES[theme].error, width: 3, depthTest: false }));
+      } catch {
+        // A curve the last edit removed: nothing to show until the next move.
+      }
+    }
     if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;
@@ -66,7 +118,7 @@ export function ToolPreview() {
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, cmd, st, theme]);
+  }, [sk, model, cmd, st, theme]);
   useEffect(() => {
     invalidate();
     return () => lines.forEach(disposeLine);
@@ -140,8 +192,12 @@ export function ToolOverlay() {
     }
   }
   let boxes: React.ReactNode = null;
-  if (drawing && e && st.pts.length) {
-    const values = livePositions(cmd, st, e);
+  const corner = TOOLS[cmd]?.kind === "corner";
+  if ((drawing && e && st.pts.length) || (corner && st.pts.length)) {
+    const px = (2 * halfHeight(camera.get())) / Math.max(1, view.height);
+    const c = st.pts[0]!.pos;
+    // A corner tool's boxes stack beside the corner it picked.
+    const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
     boxes = st.boxes.map((b, i) => {
       const p = values[i];
       if (!p) return null;

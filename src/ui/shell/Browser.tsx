@@ -4,7 +4,7 @@
 // ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
 
 import { useState, type ReactNode } from "react";
-import { createSketchOn, finishSketch, start } from "../actions";
+import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
@@ -187,7 +187,7 @@ export function Browser() {
               editing={editing}
               selected={editing || isSel(sel)}
               onClick={click(sel)}
-              onDoubleClick={() => (editing ? undefined : s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true))}
+              onDoubleClick={() => (editing ? undefined : void editFeature(k.stepId))}
             />,
           );
         });
@@ -219,7 +219,6 @@ export async function editFeature(step: string): Promise<void> {
   if (step === open) return;
   const found = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!found) return;
-  if (found.command === "sketch.create") return s.say("Edit Sketch: editing a finished sketch is not ported to NuoCAD yet", true);
   if (open !== null) {
     await finishSketch();
     s = useStore.getState();
@@ -227,16 +226,24 @@ export async function editFeature(step: string): Promise<void> {
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;
+  // Edit Sketch (upstream edit_sketch): the finished sketch opens again; Finish Sketch rebuilds what is built on it.
+  if (params.command === "sketch.create") {
+    await s.mutate({ op: "execute", id: "sketch.edit", params: { sketch: step } }, `edit ${step}`);
+    return;
+  }
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, or (a log written
-    // before defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for
-    // a step that recorded none.
+    // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, the default rule's
+    // regions on the sketch as it stands (a step that recorded "nested": loops inside are holes), or (a log written before
+    // defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for a step
+    // that recorded none.
     const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
-    const profiles = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
+    const listed = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
       typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
     );
+    const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
+    const profiles = !named && params.nested && defaults ? defaults : listed;
     s.openDialog({
       kind: "extrude",
       sketch: String(p["sketch"]),
@@ -245,6 +252,9 @@ export async function editFeature(step: string): Promise<void> {
       direction: p["extent"] === "symmetric" ? "symmetric" : "one",
       reverse: p["direction"] === "negative",
       editing: step,
+      // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
+      // as they are, so a distance edit never turns them into the default rule.
+      ...(defaults ? { defaults } : {}),
     });
     return;
   }

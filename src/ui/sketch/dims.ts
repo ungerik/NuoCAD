@@ -1,17 +1,20 @@
 // Inline dimensions while drawing, ported from ui-egui sketch_dims.rs: once a shape's first point is down, value boxes
-// (line Length and Angle, rectangle Width and Height, circle Diameter, centre-arc Radius then Sweep) sit next to what
-// they measure and follow the cursor. A typed box is locked: its value stops following and decides where the next
+// (line and midpoint-line Length and Angle, rectangle Width and Height, circle Diameter, centre-arc Radius then Sweep,
+// polygon Radius or side Length and Sides, slot Length then Width) sit next to what they measure and follow the cursor.
+// Sides is a count, sent with the shape, not a dimension. A typed box is locked: its value stops following and decides where the next
 // point goes; on the shape's last point the locked values become driving dimensions (sketch.draw.dimensioned). Values
 // are numbers in mm and degrees (expressions are not ported yet).
 
 import { MODEL_RANGE_MM } from "../../ops/cadops";
-import { MIN_TYPED_LENGTH } from "../../ops/sketchops";
+import { MAX_POLYGON_SIDES, MIN_TYPED_LENGTH } from "../../ops/sketchops";
 import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
 export interface DimBox {
-  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep";
-  readonly kind: "length" | "angle";
+  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides" | "Distance" | "Distance 2";
+  /** `count`: a polygon's sides; `param`: a length sent with the shape (a rounded rectangle's radius, a corner tool's
+   *  value); neither becomes one of the shape's dimensions (sketch_dims.rs is_dimension). */
+  readonly kind: "length" | "angle" | "count" | "param";
   /** What the box shows: the live value while not locked. */
   readonly text: string;
   /** Typed by the user: the value no longer follows the cursor. */
@@ -22,19 +25,44 @@ const box = (label: DimBox["label"], kind: DimBox["kind"]): DimBox => ({ label, 
 
 /** The boxes a tool shows after `n` points (sketch_dims.rs boxes_for). */
 export function boxesFor(cmd: string, n: number): DimBox[] {
-  if (cmd === "sketch.line" && n >= 1) return [box("Length", "length"), box("Angle", "angle")];
-  if (cmd === "sketch.rectangle.two_point" && n === 1) return [box("Width", "length"), box("Height", "length")];
-  if (cmd === "sketch.circle.center" && n === 1) return [box("Diameter", "length")];
+  if ((cmd === "sketch.line" || cmd === "sketch.line.midpoint") && n >= 1) return [box("Length", "length"), box("Angle", "angle")];
+  if ((cmd === "sketch.rectangle.two_point" || cmd === "sketch.rectangle.center") && n === 1) return [box("Width", "length"), box("Height", "length")];
+  // Its radius goes with the shape (upstream sends it as the creator's own parameter, not a dimension role).
+  if (cmd === "sketch.rectangle.rounded" && n === 1) return [box("Radius", "param")];
+  // The two points of a 2-point circle are a diameter's ends (upstream #3278).
+  if ((cmd === "sketch.circle.center" || cmd === "sketch.circle.two_point") && n === 1) return [box("Diameter", "length")];
+  if ((cmd === "sketch.polygon.inscribed" || cmd === "sketch.polygon.circumscribed") && n === 1) return [box("Radius", "length"), box("Sides", "count")];
+  // By side: the side from the first click to the second (upstream #11271).
+  if (cmd === "sketch.polygon.edge" && n === 1) return [box("Length", "length"), box("Sides", "count")];
+  if (isSlot(cmd) && n === 1) return [box("Length", "length")];
+  if (isSlot(cmd) && n === 2) return [box("Width", "length")];
   if (cmd === "sketch.arc.center_point" && n === 1) return [box("Radius", "length")];
   if (cmd === "sketch.arc.center_point" && n === 2) return [box("Sweep", "angle")];
   return [];
 }
 
-/** A locked box's value: mm, or radians for an angle. */
+const isSlot = (cmd: string) => cmd === "sketch.slot.center_to_center" || cmd === "sketch.slot.overall" || cmd === "sketch.slot.center_point";
+
+/** The sides a polygon tool draws: the Sides box's whole number from 3 to 200, else 6 (upstream's default). */
+export function polygonSides(boxes: readonly DimBox[]): number {
+  const n = lockedValue(boxes, "Sides");
+  return n !== null && Number.isInteger(n) && n >= 3 && n <= MAX_POLYGON_SIDES ? n : 6;
+}
+
+/** A box's typed value as a number: mm, degrees or a count. */
+function boxNumber(b: DimBox): number | null {
+  if (b.kind === "count") {
+    const t = b.text.trim();
+    return /^[+-]?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+  }
+  return b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
+}
+
+/** A locked box's value: mm, radians for an angle, or a count. */
 export function lockedValue(boxes: readonly DimBox[], label: DimBox["label"]): number | null {
   const b = boxes.find((x) => x.label === label && x.locked);
   if (!b) return null;
-  const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
+  const v = boxNumber(b);
   return v === null ? null : b.kind === "angle" ? (v * Math.PI) / 180 : v;
 }
 
@@ -71,14 +99,54 @@ export function effective(cmd: string, pts: readonly P2[], boxes: readonly DimBo
     const ang = lk("Angle") ?? snapAxis(Math.atan2(v[1], v[0]));
     return [a[0] + Math.cos(ang) * len, a[1] + Math.sin(ang) * len];
   }
-  if (cmd === "sketch.rectangle.two_point" && pts.length === 1) {
+  if ((cmd === "sketch.slot.center_to_center" || cmd === "sketch.slot.overall") && pts.length === 1) {
+    const len = lk("Length") ?? Math.hypot(v[0], v[1]);
+    const ang = snapAxis(Math.atan2(v[1], v[0]));
+    return [a[0] + Math.cos(ang) * len, a[1] + Math.sin(ang) * len];
+  }
+  // A midpoint line runs from the end's mirror image through the midpoint, so a typed length is half on each side.
+  if (cmd === "sketch.line.midpoint" && pts.length === 1) {
+    const half = lk("Length") === null ? Math.hypot(v[0], v[1]) : lk("Length")! / 2;
+    const ang = lk("Angle") ?? Math.atan2(v[1], v[0]);
+    return [a[0] + Math.cos(ang) * half, a[1] + Math.sin(ang) * half];
+  }
+  if ((cmd === "sketch.rectangle.two_point" || cmd === "sketch.rectangle.rounded") && pts.length === 1) {
     const w = lk("Width"), hh = lk("Height");
     return [a[0] + (w === null ? v[0] : w * sign(v[0])), a[1] + (hh === null ? v[1] : hh * sign(v[1]))];
+  }
+  if (cmd === "sketch.rectangle.center" && pts.length === 1) {
+    const w = lk("Width"), hh = lk("Height");
+    return [a[0] + (w === null ? v[0] : (w / 2) * sign(v[0])), a[1] + (hh === null ? v[1] : (hh / 2) * sign(v[1]))];
   }
   if (cmd === "sketch.circle.center" && pts.length === 1) {
     const d = dirOrX(v), dia = lk("Diameter");
     const r = dia === null ? Math.hypot(v[0], v[1]) : dia / 2;
     return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  if (cmd === "sketch.circle.two_point" && pts.length === 1) {
+    const d = dirOrX(v), r = lk("Diameter") ?? Math.hypot(v[0], v[1]);
+    return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  if (cmd === "sketch.slot.center_point" && pts.length === 1) {
+    const d = dirOrX(v), l = lk("Length");
+    const r = l === null ? Math.hypot(v[0], v[1]) : l / 2;
+    return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  if ((cmd === "sketch.polygon.inscribed" || cmd === "sketch.polygon.circumscribed") && pts.length === 1) {
+    const d = dirOrX(v), r = lk("Radius") ?? Math.hypot(v[0], v[1]);
+    return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  if (cmd === "sketch.polygon.edge" && pts.length === 1) {
+    const d = dirOrX(v), r = lk("Length") ?? Math.hypot(v[0], v[1]);
+    return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  // A typed width puts the third click at half the width from the slot's centre line, on the cursor's side.
+  if (isSlot(cmd) && pts.length === 2) {
+    const w = lk("Width");
+    if (w === null) return h;
+    const c0 = pts[0]!, d = dirOrX([a[0] - c0[0], a[1] - c0[1]]), n: P2 = [-d[1], d[0]];
+    const side = sign(n[0] * (h[0] - c0[0]) + n[1] * (h[1] - c0[1]));
+    return [(c0[0] + a[0]) / 2 + n[0] * (w / 2) * side, (c0[1] + a[1]) / 2 + n[1] * (w / 2) * side];
   }
   if (cmd === "sketch.arc.center_point" && pts.length === 1) {
     const d = dirOrX(v), r = lk("Radius") ?? Math.hypot(v[0], v[1]);
@@ -116,6 +184,51 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
       { value: Math.atan2(v[1], v[0]), at: [a[0] + d[0] * back - n[0] * off, a[1] + d[1] * back - n[1] * off] },
     ];
   }
+  if ((cmd === "sketch.slot.center_to_center" || cmd === "sketch.slot.overall") && pts.length === 1) {
+    const v: P2 = [e[0] - a[0], e[1] - a[1]], d = dirOrX(v);
+    return [{ value: Math.hypot(v[0], v[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
+  }
+  if (cmd === "sketch.line.midpoint" && pts.length === 1) {
+    const s: P2 = [2 * a[0] - e[0], 2 * a[1] - e[1]];
+    const v: P2 = [e[0] - s[0], e[1] - s[1]], len = Math.hypot(v[0], v[1]);
+    const d = dirOrX(v), n: P2 = [-d[1], d[0]];
+    const back = Math.min(len * 0.3, 60 * px);
+    return [
+      { value: len, at: [a[0] + n[0] * off, a[1] + n[1] * off] },
+      { value: Math.atan2(v[1], v[0]), at: [s[0] + d[0] * back - n[0] * off, s[1] + d[1] * back - n[1] * off] },
+    ];
+  }
+  if (cmd === "sketch.slot.center_point" && pts.length === 1) {
+    const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
+    return [{ value: 2 * Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
+  }
+  // Outside the first corner, away from the cursor (a box there would take the click).
+  if (cmd === "sketch.rectangle.rounded" && pts.length === 1) return [{ value: roundedRadius(a, e), at: [a[0] - sign(e[0] - a[0]) * 2 * off, a[1] - sign(e[1] - a[1]) * off] }];
+  if (cmd === "sketch.rectangle.center" && pts.length === 1) {
+    const dx = e[0] - a[0], dy = e[1] - a[1];
+    return [
+      { value: 2 * Math.abs(dx), at: [a[0], a[1] - dy - sign(dy) * off] },
+      { value: 2 * Math.abs(dy), at: [a[0] + dx + sign(dx) * 2 * off, a[1]] },
+    ];
+  }
+  if (cmd === "sketch.circle.two_point" && pts.length === 1) {
+    const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
+    return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
+  }
+  if (cmd.startsWith("sketch.polygon.") && pts.length === 1) {
+    const v: P2 = [e[0] - a[0], e[1] - a[1]];
+    return [
+      { value: Math.hypot(v[0], v[1]), at: [(a[0] + e[0]) / 2, (a[1] + e[1]) / 2] },
+      { value: 6, at: [a[0] + v[0] * 0.5 - v[1] * 0.3, a[1] + v[1] * 0.5 + v[0] * 0.3] },
+    ];
+  }
+  // Beyond the cursor, away from the centre line, as for the arc (#2201).
+  if (isSlot(cmd) && pts.length === 2) {
+    const d = dirOrX([a[0] - first[0], a[1] - first[1]]);
+    const cross = d[0] * (e[1] - first[1]) - d[1] * (e[0] - first[0]);
+    const side = cross < 0 ? -1 : 1;
+    return [{ value: 2 * Math.abs(cross), at: [e[0] - d[1] * side * 2.5 * off, e[1] + d[0] * side * 2.5 * off] }];
+  }
   if (cmd === "sketch.rectangle.two_point" && pts.length === 1) {
     const sx = sign(e[0] - a[0]), sy = sign(e[1] - a[1]);
     return [
@@ -136,6 +249,11 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
     return [{ value: sweep, at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
   }
   return [];
+}
+
+/** A rounded rectangle's radius until one is typed: a fifth of the shorter side (upstream rounded_radius). */
+export function roundedRadius(a: P2, e: P2): number {
+  return Math.min(Math.abs(e[0] - a[0]), Math.abs(e[1] - a[1])) / 5;
 }
 
 /** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
@@ -167,6 +285,7 @@ export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: 
 
 /** A box's live text for a value (mm, or radians for an angle). */
 export function formatBox(b: DimBox, v: number): string {
+  if (b.kind === "count") return String(Math.round(v));
   return b.kind === "angle" ? formatAngle((v * 180) / Math.PI) : formatBare(v);
 }
 
@@ -174,7 +293,7 @@ export function formatBox(b: DimBox, v: number): string {
 export function dimensionsOf(boxes: readonly DimBox[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const b of boxes) {
-    if (!b.locked) continue;
+    if (!b.locked || b.kind === "count" || b.kind === "param") continue;
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
     if (v !== null) out[b.label.toLowerCase()] = v;
   }
@@ -185,6 +304,11 @@ export function dimensionsOf(boxes: readonly DimBox[]): Record<string, number> {
 export function validateBoxes(boxes: readonly DimBox[]): string | null {
   for (const b of boxes) {
     if (!b.locked) continue;
+    if (b.kind === "count") {
+      const n = boxNumber(b);
+      if (n === null || !Number.isInteger(n) || n < 3 || n > MAX_POLYGON_SIDES) return `Sides: type a whole number from 3 to ${MAX_POLYGON_SIDES}`;
+      continue;
+    }
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
     if (v === null) return `${b.label}: type a ${b.kind === "angle" ? "number of degrees such as 30" : "length such as 20 or 20 mm"} (expressions are not ported yet)`;
     if (Math.abs(v) > MODEL_RANGE_MM) return `${b.label} must lie within the model's size limits (±${MODEL_RANGE_MM} mm)`;

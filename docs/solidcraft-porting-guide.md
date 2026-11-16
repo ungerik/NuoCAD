@@ -55,8 +55,8 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 646
-command ids at `22aa00d0` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 659
+command ids at `122f1135` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 78 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
@@ -176,7 +176,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
-| `engine/cmd/*` (396 command specs at the first pin, 646 at 22aa00d0) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 659 at 122f1135) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
@@ -210,7 +210,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 131 of 646 false at `22aa00d0`)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 132 of 659 false at `122f1135`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -340,7 +340,7 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 12 constraint kinds and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); crossing curves are not split (named instead), loose-end warnings not ported |
@@ -364,7 +364,7 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 {p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
 horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
 `p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
-`p2p_symmetric_ppp`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
+`p2p_symmetric_ppp`; symmetry about a line → `p2p_symmetric_ppl`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
 `point_on_line_pl`; equal → `equal_length`/`equal_radius_*`; tangent → `angle_via_point` at 0 or π where the
 curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line),
 else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
@@ -380,7 +380,7 @@ destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 78 variants and 45 same-file types at `22aa00d0`);
+the generated table** `generated/solidcraft-features.md` (D8; 78 variants and 46 same-file types at `122f1135`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -465,7 +465,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (646 rows at `22aa00d0`; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (659 rows at `122f1135`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;
@@ -505,7 +505,8 @@ default layout only.
 - **Timeline editing.** The bar at the bottom lists features in order with the rollback marker,
   errors and warnings (`timeline.rs:1`); double-click edits, dragging the marker rolls back,
   dragging a feature reorders; the left panel adds names, folders and drag-and-drop
-  (`timeline_left.rs:1`). NuoCAD: double-click → `amend`; drag to reorder → `timeline.reorder`
+  (`timeline_left.rs:1`). NuoCAD: double-click → `amend` (on a sketch, `sketch.edit`, which opens it again;
+  2026-11-16); drag to reorder → `timeline.reorder`
   (an entry); the marker → the session-level evaluation cutoff of §0 (not an entry until §15
   decides); errors and conflicts come from `get_state`.
 - **The browser.** The design as a tree (document, named views, origin, bodies, sketches,

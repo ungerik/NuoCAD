@@ -477,7 +477,8 @@ describe("drawing", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     const plate = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "the plate")));
     expectClose(body(ops, "Plate").volume_mm3, (60 * 40 - 25 * Math.PI - 100 * Math.PI + 16 * Math.PI) * 5, 1e-6);
-    expect(ops.foldedSteps().find((x) => x.stepId === plate.feature)!.picks).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }, { curves: ["c3"] }]);
+    // The default records its rule ("nested"), not the regions, so it runs again on the sketch as it stands (Edit Sketch).
+    expect(ops.foldedSteps().find((x) => x.stepId === plate.feature)!.picks).toBeUndefined();
     const all = must(ops.solid.extrude({ distance: 5, profiles: "all", name: "Solid" }, meta(ops, "every profile, holes filled")));
     expectClose(body(ops, "Solid").volume_mm3, 60 * 40 * 5, 1e-6);
     expect(ops.foldedSteps().find((x) => x.stepId === all.feature)!.picks).toBeUndefined();
@@ -2185,5 +2186,21 @@ describe("hostile params", () => {
       }
     }
     expect(view(ops).report.status).toBe("ok"); // nothing hostile landed in a way that broke the sketch
+  });
+});
+
+describe("an axis distance driven to zero and back (upstream #15766)", () => {
+  it("keeps its point on the side it was drawn on", () => {
+    // Upstream stored the solved sketch, so a vertical distance at zero forgot which side the point was on and the next
+    // value opened it on the mirrored side. NuoCAD replays every amend from the drawn positions, so the side is kept.
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.point({ point: [-10, -5] }, meta(ops, "a pin")));
+    must(ops.sketch.dimension({ entities: ["origin", "p1"], type: "horizontal", value: 10 }, meta(ops, "10 to the left")));
+    const dy = must(ops.sketch.dimension({ entities: ["origin", "p1"], type: "vertical", value: 5 }, meta(ops, "5 below")));
+    must(ops.amend(dy.feature!, { entities: ["origin", "p1"], type: "vertical", value: 0 }, meta(ops, "level with the origin")));
+    expectClose(pos(ops, "p1"), [-10, 0], 1e-6);
+    must(ops.amend(dy.feature!, { entities: ["origin", "p1"], type: "vertical", value: 5 }, meta(ops, "5 again")));
+    expectClose(pos(ops, "p1"), [-10, -5], 1e-6);
   });
 });

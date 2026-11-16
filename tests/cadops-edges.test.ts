@@ -160,11 +160,14 @@ describe("execute as the generic entry", () => {
     const commands = new PilotCadOps(kernel, solver).listCommands();
     const listed = commands.map((c) => c.id);
     expect(listed).toEqual([
-      "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point", "sketch.point",
+      "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point",
+      "sketch.rectangle.center", "sketch.rectangle.three_point", "sketch.circle.two_point", "sketch.circle.three_point",
+      "sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge",
+      "sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.line.midpoint", "sketch.arc.tangent", "sketch.point",
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
       "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
-      "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.delete", "sketch.drag",
-      "sketch.finish", "sketch.cancel", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo",
+      "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.constraint.symmetry", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.drag", "sketch.trim", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.mirror", "sketch.move",
+      "sketch.finish", "sketch.cancel", "sketch.edit", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
@@ -353,7 +356,7 @@ describe("the open sketch follows the path", () => {
     const first = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const second = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a second sketch")));
     refused(ops.sketch.create({ plane: "XY" }, meta(ops, "a third while the second is open")), "Disabled");
-    expect(refused(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5], sketch: first.sketch.feature }, meta(ops, "into the finished first sketch")), "BadParams").what).toContain("cannot be edited yet");
+    expect(refused(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5], sketch: first.sketch.feature }, meta(ops, "into the finished first sketch")), "BadParams").what).toContain("sketch.edit opens a finished one");
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "the small outline")));
     const finish = must(ops.sketch.finish({}, meta(ops, "done")));
     expect(ops.getState().activeSketch).toBeNull();

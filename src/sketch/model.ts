@@ -67,6 +67,8 @@ export type ConstraintKind =
   | { readonly kind: "tangent"; readonly a: string; readonly b: string }
   | { readonly kind: "equal"; readonly a: string; readonly b: string }
   | { readonly kind: "concentric"; readonly a: string; readonly b: string }
+  /** Points `a` and `b` mirror images of each other about line `curve` (upstream Symmetric). */
+  | { readonly kind: "symmetric"; readonly a: string; readonly b: string; readonly curve: string }
   | { readonly kind: "fix"; readonly point: string; readonly at: Vec2 }
   | { readonly kind: "distance"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_x"; readonly a: string; readonly b: string; readonly value: number }
@@ -141,6 +143,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "tangent": return "Tangent";
     case "equal": return "Equal";
     case "concentric": return "Concentric";
+    case "symmetric": return "Symmetry";
     case "fix": return "Fix";
     case "distance": return "Distance";
     case "distance_x": return "Horizontal Distance";
@@ -301,6 +304,7 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "equal":
     case "concentric":
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
+    case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
     default:
       // A recorded constraint from a log written by hand may name any kind.
@@ -334,6 +338,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "length":
     case "line_angle": line(k.curve, "curve"); break;
     case "midpoint": line(k.curve, "curve"); break;
+    case "symmetric": line(k.curve, "line"); if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
     case "point_line_distance": line(k.curve, "curve"); break;
     case "parallel":
     case "perpendicular":
@@ -376,13 +381,15 @@ export function resolvePoint(m: SketchModel, ref: string): string | null {
   const dot = ref.lastIndexOf(".");
   if (dot < 0) return null;
   const c = m.curves.find((x) => x.id === ref.slice(0, dot));
-  if (!c) return null;
-  let role = ref.slice(dot + 1);
+  return c ? (curveRolePoint(c, ref.slice(dot + 1)) ?? null) : null;
+}
+
+/** The point curve `c`'s role names (`start`, `end`, `center`; a reversed arc swaps start and end), by the role alone. */
+export function curveRolePoint(c: SketchCurve, role: string): string | undefined {
   if (c.type === "arc" && c.reversed) role = role === "start" ? "end" : role === "end" ? "start" : role;
-  if (role === "center" && c.type !== "line") return c.center;
-  if (role === "start" && c.type !== "circle") return c.start;
-  if (role === "end" && c.type !== "circle") return c.end;
-  return null;
+  if (role === "center") return c.type === "line" ? undefined : c.center;
+  if (c.type === "circle") return undefined;
+  return role === "start" ? c.start : role === "end" ? c.end : undefined;
 }
 
 /** A point argument as drawing commands take it: a new point at `pos`, or the existing point `ref` (at `pos`). */
@@ -650,6 +657,14 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
 /** Driven (reference) dimensions show what the geometry measures: their values follow each solve. */
 export function refreshDriven(m: SketchModel): void {
   m.constraints = m.constraints.map((c) => (c.driven && isDimension(c.kind) ? { ...c, kind: { ...c.kind, value: measureDimension(m, c.kind) } } : c));
+}
+
+/** `q` mirrored across the line through `a` and `b`; `q` itself for a line of no length. */
+export function reflect(a: Vec2, b: Vec2, q: Vec2): Vec2 {
+  const d = sub(b, a), len2 = d[0] ** 2 + d[1] ** 2;
+  if (len2 < 1e-18) return [q[0], q[1]];
+  const t = ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / len2;
+  return [2 * (a[0] + d[0] * t) - q[0], 2 * (a[1] + d[1] * t) - q[1]];
 }
 
 export function dist(a: Vec2, b: Vec2): number {

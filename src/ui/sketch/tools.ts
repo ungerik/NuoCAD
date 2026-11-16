@@ -17,17 +17,30 @@ import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
-import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, validateBoxes, type DimBox } from "./dims";
+import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
+import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
-export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" };
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
 
 /** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
 export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.line": { kind: "draw", n: 0 },
   "sketch.rectangle.two_point": { kind: "draw", n: 2 },
+  "sketch.rectangle.center": { kind: "draw", n: 2 },
+  "sketch.rectangle.three_point": { kind: "draw", n: 3 },
   "sketch.circle.center": { kind: "draw", n: 2 },
+  "sketch.circle.two_point": { kind: "draw", n: 2 },
+  "sketch.circle.three_point": { kind: "draw", n: 3 },
+  "sketch.polygon.inscribed": { kind: "draw", n: 2 },
+  "sketch.polygon.circumscribed": { kind: "draw", n: 2 },
+  "sketch.polygon.edge": { kind: "draw", n: 2 },
+  "sketch.slot.center_to_center": { kind: "draw", n: 3 },
+  "sketch.slot.overall": { kind: "draw", n: 3 },
+  "sketch.slot.center_point": { kind: "draw", n: 3 },
+  "sketch.line.midpoint": { kind: "draw", n: 2 },
+  "sketch.arc.tangent": { kind: "draw", n: 2 },
   "sketch.arc.three_point": { kind: "draw", n: 3 },
   "sketch.arc.center_point": { kind: "draw", n: 3 },
   "sketch.point": { kind: "draw", n: 1 },
@@ -42,13 +55,56 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.concentric": { kind: "pick", n: 2 },
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
+  "sketch.constraint.symmetry": { kind: "pick", n: 3 },
+  // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
+  "sketch.trim": { kind: "at" },
+  "sketch.extend": { kind: "at" },
+  "sketch.break": { kind: "at" },
+  // A corner point, then its value (tools.rs: Fillet and the chamfers pick the corner, the values follow).
+  "sketch.fillet": { kind: "corner" },
+  "sketch.chamfer.equal_distance": { kind: "corner" },
+  "sketch.chamfer.two_distance": { kind: "corner" },
+  "sketch.chamfer.distance_angle": { kind: "corner" },
+  "sketch.rectangle.rounded": { kind: "draw", n: 2 },
+  // The selection, mirrored about the line clicked; moved from the first click to the second.
+  "sketch.mirror": { kind: "at" },
+  "sketch.move": { kind: "draw", n: 2 },
 };
+
+/** The open sketch's selected curves and points, as Mirror and Move take them. */
+function selectedEntities(): string[] {
+  return useStore.getState().selection.flatMap((q) => ((q.kind === "skcurve" || q.kind === "skpoint") && "id" in q && q.id !== "origin" ? [q.id as string] : []));
+}
+
+/** The values a corner tool asks for once its corner is picked, and what each starts at. */
+export function cornerBoxes(cmd: string): DimBox[] {
+  const b = (label: DimBox["label"], kind: DimBox["kind"], text: string): DimBox => ({ label, kind, text, locked: false });
+  switch (cmd) {
+    case "sketch.fillet": return [b("Radius", "param", "2")];
+    case "sketch.chamfer.equal_distance": return [b("Distance", "param", "2")];
+    case "sketch.chamfer.two_distance": return [b("Distance", "param", "2"), b("Distance 2", "param", "2")];
+    case "sketch.chamfer.distance_angle": return [b("Distance", "param", "2"), b("Angle", "angle", "45")];
+    default: return [];
+  }
+}
 
 /** The status-bar hint while a tool is active (tools.rs hint). */
 export function hint(id: string): string {
   switch (id) {
     case "sketch.line": return "Line: click points; right-click or Esc to finish";
     case "sketch.rectangle.two_point": return "Rectangle: click two opposite corners";
+    case "sketch.rectangle.center": return "Center rectangle: click the centre, then a corner";
+    case "sketch.rectangle.three_point": return "3-point rectangle: click the ends of one side, then the opposite side";
+    case "sketch.circle.two_point": return "2-point circle: click the ends of a diameter";
+    case "sketch.circle.three_point": return "3-point circle: click three points on the circle";
+    case "sketch.polygon.inscribed": return "Inscribed polygon: click the centre, then a corner; type the sides in the Sides box";
+    case "sketch.polygon.circumscribed": return "Circumscribed polygon: click the centre, then the middle of a side; type the sides in the Sides box";
+    case "sketch.polygon.edge": return "Edge polygon: click the ends of one side; type the sides in the Sides box";
+    case "sketch.slot.center_to_center": return "Slot: click both arc centres, then the width";
+    case "sketch.slot.overall": return "Overall slot: click both ends, then the width";
+    case "sketch.slot.center_point": return "Slot: click the centre, an arc centre, then the width";
+    case "sketch.line.midpoint": return "Midpoint line: click the middle, then an end";
+    case "sketch.arc.tangent": return "Tangent arc: click the end of a line or arc, then the arc's end";
     case "sketch.circle.center": return "Circle: click the centre, then a point on the circle";
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
@@ -56,6 +112,17 @@ export function hint(id: string): string {
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
+    case "sketch.trim": return "Trim: click the piece of a curve to remove";
+    case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
+    case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
+    case "sketch.fillet": return "Fillet: click a corner where two lines meet, type the radius, Enter";
+    case "sketch.chamfer.equal_distance":
+    case "sketch.chamfer.two_distance":
+    case "sketch.chamfer.distance_angle": return "Chamfer: click a corner where two lines meet, type the values, Enter";
+    case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
+    case "sketch.extend": return "Extend: click a line near the end to run on to the next curve";
+    case "sketch.break": return "Break: click a curve where it crosses another to split it there";
+    case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -250,16 +317,16 @@ function alignArg(pick: string): string | { midpoint: string } {
   return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
 }
 
-/** What the tool picks: Tangent takes two curves, so its hover and its click both skip points. */
+/** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" };
+  return { points: cmd !== "sketch.constraint.tangent" && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
 function sync(cmd: string, st: ToolState): Partial<ToolState> {
   if (st.stage === st.pts.length) return {};
   let history = st.history;
-  if (st.stage === 1 && st.pts.length === 2 && cmd === "sketch.arc.center_point") history = [...history, ...st.boxes.filter((b) => b.locked)];
+  if (st.stage === 1 && st.pts.length === 2 && (cmd === "sketch.arc.center_point" || cmd.startsWith("sketch.slot."))) history = [...history, ...st.boxes.filter((b) => b.locked)];
   else if (st.pts.length <= st.stage || cmd === "sketch.line") history = [];
   const boxes = boxesFor(cmd, st.pts.length);
   return { boxes, history, stage: st.pts.length, focus: boxes.length ? 0 : null };
@@ -333,6 +400,8 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
   if (kind.kind === "draw") {
     if (!st.hover) return;
+    // A tangent arc starts only at the end of a drawn line or arc (upstream #10653): another first click is refused.
+    if (cmd === "sketch.arc.tangent" && !st.pts.length && !tangentArcStartsAt(asModel(sk), st.hover.pointId ?? st.hover.ref)) return useStore.getState().say("Tangent arc: click the end of a line or arc", true);
     const p = placed(cmd, st.pts.map((q) => q.pos), [...st.history, ...st.boxes], st.hover);
     // A repeated first point supplies no extent: keep waiting rather than try a degenerate shape (tools.rs:198).
     const first = st.pts[0];
@@ -340,6 +409,26 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return place(p);
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+  if (kind.kind === "corner") {
+    // A corner point: the values to apply appear beside it, and Enter (enterBoxes) applies them.
+    if (hit?.kind !== "point") return;
+    useTool.setState({ pts: [{ pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }], boxes: cornerBoxes(cmd), focus: 0 });
+    return;
+  }
+  if (kind.kind === "at") {
+    const at = toSketch(sk, x, y);
+    if (!hit || hit.kind !== "curve" || !at) return;
+    if (cmd === "sketch.mirror") {
+      const entities = selectedEntities().filter((id) => id !== hit.id);
+      if (!entities.length) return useStore.getState().say("Mirror: select the entities to mirror first", true);
+      await edit({ op: "sketch.edit", command: "sketch.mirror", params: { entities, line: hit.id } }, `mirror ${entities.join(", ")} about ${hit.id}`);
+      return;
+    }
+    const verb = cmd === "sketch.trim" ? "trim" : cmd === "sketch.extend" ? "extend" : "break";
+    await edit({ op: "sketch.edit", command: cmd as "sketch.trim", params: { curve: hit.id, at: [at[0], at[1]] } }, `${verb} ${hit.id}`);
+    useTool.setState({ hoverHit: null });
+    return;
+  }
   if (kind.kind === "pick") {
     if (!hit || st.picks.includes(hit.id)) return;
     const picks = [...st.picks, hit.id];
@@ -455,6 +544,70 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       params = { p0: xy(p[0]!), p1: xy(p[1]!) };
       intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
       break;
+    case "sketch.move": {
+      const entities = selectedEntities();
+      if (!entities.length) {
+        useStore.getState().say("Move: select the entities to move first", true);
+        return false;
+      }
+      params = { entities, translate: [p[1]!.pos[0] - p[0]!.pos[0], p[1]!.pos[1] - p[0]!.pos[1]] };
+      intent = `move ${entities.join(", ")} by ${formatLength(d(0, 1))}`;
+      break;
+    }
+    case "sketch.rectangle.rounded": {
+      const radius = lockedValue(boxes, "Radius") ?? roundedRadius(p[0]!.pos, p[1]!.pos);
+      params = { p0: xy(p[0]!), p1: xy(p[1]!), radius };
+      intent = `a rounded rectangle with ${formatLength(radius)} corners`;
+      break;
+    }
+    case "sketch.rectangle.center":
+      params = { center: xy(p[0]!), corner: xy(p[1]!) };
+      intent = `a ${formatLength(2 * Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(2 * Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle about its centre`;
+      break;
+    case "sketch.rectangle.three_point":
+      params = { p0: xy(p[0]!), p1: xy(p[1]!), p2: xy(p[2]!) };
+      intent = "a three-point rectangle";
+      break;
+    case "sketch.circle.two_point":
+      params = { p0: xy(p[0]!), p1: xy(p[1]!) };
+      intent = `a circle of diameter ${formatLength(d(0, 1))}`;
+      break;
+    case "sketch.circle.three_point":
+      // Each click goes as its snap, so a click snapped to a point or curve keeps the circle on it (upstream #9858).
+      params = { p0: arg(p[0]!), p1: arg(p[1]!), p2: arg(p[2]!) };
+      intent = "a three-point circle";
+      break;
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed": {
+      const sides = polygonSides(boxes);
+      const angle = (Math.atan2(p[1]!.pos[1] - p[0]!.pos[1], p[1]!.pos[0] - p[0]!.pos[0]) * 180) / Math.PI;
+      params = { center: xy(p[0]!), radius: d(0, 1), sides, angle };
+      intent = `a ${sides}-sided polygon`;
+      break;
+    }
+    case "sketch.polygon.edge": {
+      const sides = polygonSides(boxes);
+      params = { p0: xy(p[0]!), p1: xy(p[1]!), sides };
+      intent = `a ${sides}-sided polygon on a ${formatLength(d(0, 1))} side`;
+      break;
+    }
+    case "sketch.slot.center_to_center":
+    case "sketch.slot.overall":
+    case "sketch.slot.center_point": {
+      // A typed width seeds the creator too: an overall slot places its cap centres from it (tools.rs run_shape).
+      const width = lockedValue(boxes, "Width") ?? slotWidthAt(p[0]!.pos, p[1]!.pos, p[2]!.pos);
+      params = cmd === "sketch.slot.center_point" ? { center: xy(p[0]!), end: xy(p[1]!), width } : { p0: xy(p[0]!), p1: xy(p[1]!), width };
+      intent = `a slot ${formatLength(width)} wide`;
+      break;
+    }
+    case "sketch.line.midpoint":
+      params = { mid: arg(p[0]!), end: xy(p[1]!) };
+      intent = `a line ${formatLength(2 * d(0, 1))} long about its middle`;
+      break;
+    case "sketch.arc.tangent":
+      params = { start: p[0]!.ref!, end: p[1]!.ref && !p[1]!.ref.includes(":") ? p[1]!.ref : xy(p[1]!) };
+      intent = `a tangent arc from ${p[0]!.ref}`;
+      break;
     case "sketch.circle.center":
       // A second click snapped to a point keeps the circle on that point (upstream #3099).
       params = { center: arg(p[0]!), radius: d(0, 1), ...(p[1]!.ref ? { through: p[1]!.ref } : {}) };
@@ -484,7 +637,7 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
 }
 
@@ -501,6 +654,8 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
+    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
     // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.
     case "sketch.constraint.equal": return ids.length >= 3 && ids.length <= MAX_EQUAL_CURVES && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { curves: ids as string[] } } : null;
     case "sketch.constraint.midpoint":
@@ -627,10 +782,28 @@ export function cycleBox(backwards: boolean): void {
   useTool.setState({ focus: (f + (backwards ? st.boxes.length - 1 : 1)) % st.boxes.length });
 }
 
+/** A corner tool's Enter: the corner picked, cut with the values in its boxes. */
+async function applyCorner(cmd: string, st: ToolState): Promise<void> {
+  const corner = st.pts[0]?.ref;
+  if (!corner || useStore.getState().busy) return;
+  const values = st.boxes.map((b) => (b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text)));
+  if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values (expressions are not ported yet)`, true);
+  const [v0, v1] = values as number[];
+  const params: Record<string, unknown> =
+    cmd === "sketch.fillet" ? { point: corner, radius: v0 }
+    : cmd === "sketch.chamfer.two_distance" ? { point: corner, distance: v0, distance2: v1 }
+    : cmd === "sketch.chamfer.distance_angle" ? { point: corner, distance: v0, angle: v1 }
+    : { point: corner, distance: v0 };
+  const mine = session;
+  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${corner}`);
+  if (r && mine === session) useTool.setState({ pts: [], boxes: [], focus: null });
+}
+
 /** Enter in a value box places the point the boxes describe (sketch_dims.rs show). */
 export async function enterBoxes(): Promise<void> {
   const cmd = useStore.getState().tool;
   const st = useTool.getState();
+  if (cmd && TOOLS[cmd]?.kind === "corner") return applyCorner(cmd, st);
   if (!cmd || !st.hover || useStore.getState().busy) return;
   const e = shownPoint(cmd, st);
   if (e) await place({ pos: e });
