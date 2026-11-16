@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Symmetry and Toggle Driven ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-create.test.ts`, the app's in `tests/ui.test.ts`):
+
+- **`sketch.constraint.symmetry`:** two points or two curves mirrored about a line, or about a point. Two lines pair each
+  end with the other line's end nearest its mirror image (#2961, #2940). Two circles or arcs mirror their centres and
+  take equal radii. About a point, each pair is joined by a construction line that the point is the middle of. The
+  first pick and the line stay, and the second moves. The sketch gains a `symmetric` constraint (planegcs
+  `p2p_symmetric_ppl`), drawn with the `c_symmetry` glyph on both points. In the app the Symmetry tool takes three
+  picks, and three selected entities apply at once.
+- **`sketch.toggle_driven`:** a dimension becomes a reference, or drives again at the value it measures then. Driving
+  one that the sketch already determines is refused. The step records the value it set, as the construction switch
+  does. In the app it is the right-click menu's Toggle Driven Dimension.
+
+**NuoCAD deviation:** the sketch axes (`line: "x" | "y"`) are not constraint targets yet and are refused. Draw a line on
+the axis and pick that instead.
+
 ## Unreleased: the sketch CREATE shapes ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Twelve CREATE commands are ported (ledger

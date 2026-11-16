@@ -31,7 +31,9 @@ import {
   dist,
   dropImpliedAxes,
   fresh,
+  isDimension,
   lineEnds,
+  measureDimension,
   mapConstraintRefs,
   ORIGIN,
   placeConstraint,
@@ -109,9 +111,11 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.collinear": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
+  "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
+  "sketch.toggle_driven": ["constraint", "driven", "sketch"],
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "sketch"],
 } as const;
@@ -194,7 +198,7 @@ export const MIN_TYPED_LENGTH = 1e-9;
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
-  return command !== "sketch.construction" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
@@ -704,6 +708,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (m.constraints.some((c) => c.kind.kind === "midpoint" && c.kind.point === q && c.kind.curve === l && !c.driven)) throw new RangeError("these lines already share their midpoint");
       return constrain(m, created, { kind: "midpoint", point: q, curve: l }, [a], b);
     }
+    case "sketch.constraint.symmetry":
+      return symmetry(m, p, created);
     case "sketch.constraint.fix": {
       const pts = fixTargets(m, p);
       const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
@@ -728,6 +734,21 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       for (const c of cs) c.construction = to;
       return { created: created(), strict: false };
     }
+    case "sketch.toggle_driven": {
+      // Upstream toggle_driven: a dimension becomes a reference (driven) or drives again at the value it measures now. A
+      // driving one the sketch already determines is refused (strict, the replay's redundancy check); one that is
+      // already as asked changes nothing.
+      const id = str(p["constraint"], "constraint");
+      const i = m.constraints.findIndex((c) => c.id === id);
+      if (i < 0) throw new RangeError(`no constraint ${id}`);
+      const c = m.constraints[i]!;
+      if (!isDimension(c.kind)) throw new RangeError(`${id} is not a dimension`);
+      const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
+      if (want === c.driven) return { created: created(), strict: false };
+      const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
+      m.constraints[i] = { ...c, kind, driven: want };
+      return want ? { created: created(), strict: false } : { created: created(), strict: true, constraint: id };
+    }
     case "sketch.delete": {
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
@@ -746,6 +767,67 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false, dragged };
     }
   }
+}
+
+/**
+ * Upstream c_symmetry: `a` and `b`, two points or two curves, mirror images of each other about `line`, or about `point`
+ * (also a point id given as `line`, "origin" too). Two lines mirror their ends, each paired with the other line's end
+ * nearest its mirror image (#2961, #2940); two circles or arcs mirror their centres and take equal radii. About a point,
+ * each pair is joined by a construction line the point is the midpoint of. The first entity and the line or point stay,
+ * the second mirrors onto them (apply_in_order). NuoCAD has no sketch axes as constraint targets yet, so `line` must
+ * name a line ("x" and "y" are refused unless a curve has that id).
+ */
+function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
+  const ra = str(p["a"], "a"), rb = str(p["b"], "b");
+  const ent = (r: string): Ent => {
+    const q = resolvePoint(m, r);
+    if (q) return { point: q };
+    return { curve: curveById(m, r).id };
+  };
+  const ea = ent(ra), eb = ent(rb);
+  const lineRef = p["line"];
+  const centre = p["point"] !== undefined ? pointRef(m, p["point"], "point") : typeof lineRef === "string" && !m.curves.some((c) => c.id === lineRef) ? resolvePoint(m, lineRef) : null;
+  if (centre === null && lineRef === undefined) throw new RangeError("give the symmetry line, or a point to be symmetric about");
+  if (centre === null && (lineRef === "x" || lineRef === "y")) throw new RangeError("the sketch axes are not constraint targets yet: draw a line on the axis and name it");
+  const l = centre === null ? curveRef(m, lineRef, "line") : null;
+  if (l !== null && curveById(m, l).type !== "line") throw new RangeError(`the symmetry line ${l} must be a line`);
+  const pos = (q: string) => pointById(m, q).pos;
+  // The point pairs to mirror, and an Equal for two round curves.
+  let pairs: [string, string][];
+  let equal: [string, string] | null = null;
+  if ("point" in ea && "point" in eb) pairs = [[ea.point, eb.point]];
+  else if ("curve" in ea && "curve" in eb) {
+    const ca = curveById(m, ea.curve), cb = curveById(m, eb.curve);
+    if (ca.id === cb.id) throw new RangeError("choose two distinct curves");
+    if (ca.type === "line" && cb.type === "line") {
+      const mirror = (q: string): Vec2 => {
+        if (centre !== null) return [2 * pos(centre)[0] - pos(q)[0], 2 * pos(centre)[1] - pos(q)[1]];
+        const [o, e] = lineEnds(m, curveById(m, l!));
+        const d = sub(e, o), len2 = d[0] ** 2 + d[1] ** 2;
+        if (len2 < 1e-18) return pos(q);
+        const v = sub(pos(q), o), t = (v[0] * d[0] + v[1] * d[1]) / len2;
+        return [2 * (o[0] + d[0] * t) - pos(q)[0], 2 * (o[1] + d[1] * t) - pos(q)[1]];
+      };
+      const near = (i: string, j: string) => dist(mirror(i), pos(j));
+      const crossed = near(ca.start, cb.end) + near(ca.end, cb.start) < near(ca.start, cb.start) + near(ca.end, cb.end);
+      pairs = crossed ? [[ca.start, cb.end], [ca.end, cb.start]] : [[ca.start, cb.start], [ca.end, cb.end]];
+    } else if (ca.type !== "line" && cb.type !== "line") {
+      pairs = [[ca.center, cb.center]];
+      equal = [ca.id, cb.id];
+    } else throw new RangeError("symmetry needs two lines or two circles/arcs");
+  } else throw new RangeError("symmetry needs two points or two curves");
+  const ids: string[] = [];
+  for (const [a, b] of pairs) {
+    if (a === b) throw new RangeError("choose two distinct points");
+    if (centre !== null) {
+      if (a === centre || b === centre) throw new RangeError("symmetry about a point needs two other points");
+      const join = addLine(m, a, b, true);
+      ids.push(addConstraint(m, { kind: "midpoint", point: centre, curve: join.id }).id);
+    } else ids.push(addConstraint(m, { kind: "symmetric", a, b, curve: l! }).id);
+  }
+  if (equal) ids.push(addConstraint(m, { kind: "equal", a: equal[0], b: equal[1] }).id);
+  const pivot: Ent = centre !== null ? { point: centre } : { curve: l! };
+  return { created: created(), strict: true, constraint: ids[0]!, holdFirst: holdWhile(m, [ea, pivot], [eb]), holdSecond: holdWhile(m, [eb, pivot], [ea]) };
 }
 
 /** The most curves one Equal over a list takes (upstream equal_curves). */
@@ -803,6 +885,10 @@ export function frozenToggle(command: SketchEditCommand, p: Record<string, unkno
     if (command === "sketch.constraint.fix" && typeof p["fixed"] !== "boolean") {
       const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
       return { ...p, fixed: ![...fixTargets(m, p)].every(has) };
+    }
+    if (command === "sketch.toggle_driven" && typeof p["driven"] !== "boolean" && typeof p["constraint"] === "string") {
+      const c = m.constraints.find((k) => k.id === p["constraint"]);
+      if (c) return { ...p, driven: !c.driven };
     }
     if (command === "sketch.construction" && typeof p["value"] !== "boolean" && Array.isArray(p["curves"]) && p["curves"].length) {
       const cs = p["curves"].map((id, i) => curveById(m, str(id, `curves[${i}]`)));

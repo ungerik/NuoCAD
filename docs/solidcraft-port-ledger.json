@@ -1079,11 +1079,11 @@
       "id": "sketch.constraint.symmetry",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:313",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#symmetry",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (c_symmetry, symmetry_about_point, mirror_pairing_is_crossed): a, b (two points or two curves), line (a line id) or point (also a point id as line, origin too); two lines mirror end to the nearest mirrored end (#2961, #2940), two circles or arcs mirror their centres and take equal radii; about a point each pair is joined by a construction line the point is the midpoint of; the first entity and the line or point stay (apply_in_order). New constraint kind symmetric (planegcs p2p_symmetric_ppl), glyph c_symmetry on both points. The sketch axes (line: x | y, a linked construction line upstream) are not constraint targets in NuoCAD yet and are refused; model operands (projection) are not ported; decision: adapt, ported"
     },
     {
       "id": "sketch.constraint.tangent",
@@ -1479,11 +1479,11 @@
       "id": "sketch.toggle_driven",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:75",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (toggle_driven): constraint (a dimension id), driven? (default: the other one); a driving dimension becomes a reference, a reference drives again at the value it measures, refused when the sketch already determines it. The step records the value it set (frozenToggle), as the construction switch does, and records no decision. Upstream gives a dimension made driving a parameter; parameters are not ported, so its value lives in the step; decision: adapt, ported"
     },
     {
       "id": "sketch.trim",

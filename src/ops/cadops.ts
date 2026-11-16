@@ -137,9 +137,14 @@ export interface SketchEditParams {
   "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
   "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
+  /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
+  "sketch.constraint.symmetry": { a: string; b: string; line?: string; point?: string; sketch?: string };
   "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
+  /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
+   *  measures now (default: the other one). */
+  "sketch.toggle_driven": { constraint: string; driven?: boolean; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
    *  selection, moved with it as one. */
@@ -197,9 +202,11 @@ export interface CadOps {
     constraintCollinear: Edit<"sketch.constraint.collinear">;
     constraintMidpoint: Edit<"sketch.constraint.midpoint">;
     constraintFix: Edit<"sketch.constraint.fix">;
+    constraintSymmetry: Edit<"sketch.constraint.symmetry">;
     dimension: Edit<"sketch.dimension">;
     drawDimensioned: Edit<"sketch.draw.dimensioned">;
     construction: Edit<"sketch.construction">;
+    toggleDriven: Edit<"sketch.toggle_driven">;
     delete: Edit<"sketch.delete">;
     drag: Edit<"sketch.drag">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
@@ -313,9 +320,11 @@ export class PilotCadOps implements CadOps {
     constraintCollinear: this.editOp("sketch.constraint.collinear"),
     constraintMidpoint: this.editOp("sketch.constraint.midpoint"),
     constraintFix: this.editOp("sketch.constraint.fix"),
+    constraintSymmetry: this.editOp("sketch.constraint.symmetry"),
     dimension: this.editOp("sketch.dimension"),
     drawDimensioned: this.editOp("sketch.draw.dimensioned"),
     construction: this.editOp("sketch.construction"),
+    toggleDriven: this.editOp("sketch.toggle_driven"),
     delete: this.editOp("sketch.delete"),
     drag: this.editOp("sketch.drag"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
@@ -856,6 +865,7 @@ export class PilotCadOps implements CadOps {
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
     if (command === "sketch.construction" && params["value"] === null) return badParams("amend", "/value", "true or false: a construction switch records the value it set", null);
+    if (command === "sketch.toggle_driven" && params["driven"] === null) return badParams("amend", "/driven", "true or false: a driven switch records the value it set", null);
     // Edges sent back as they are (Edit Fillet always sends them) were checked when they landed; a rebind may answer them.
     // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
     if (command === "solid.fillet" && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
@@ -1126,9 +1136,11 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.collinear":
     case "sketch.constraint.midpoint":
     case "sketch.constraint.fix":
+    case "sketch.constraint.symmetry":
     case "sketch.dimension":
     case "sketch.draw.dimensioned":
     case "sketch.construction":
+    case "sketch.toggle_driven":
     case "sketch.delete":
     case "sketch.drag":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
@@ -1290,6 +1302,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);
       return ref("a") ?? ref("b");
+    case "sketch.constraint.symmetry":
+      if (p["line"] === undefined && p["point"] === undefined) return badParams(id, "/line", "the symmetry line's id, or point: a point id", undefined);
+      return ref("a") ?? ref("b") ?? (p["line"] !== undefined ? ref("line") : null) ?? (p["point"] !== undefined ? ref("point") : null);
     case "sketch.constraint.fix":
       if (p["entity"] === undefined && p["entities"] === undefined) return badParams(id, "/entity", "a point or curve id (or entities: [ids])", undefined);
       return (p["entity"] !== undefined ? ref("entity") : null) ?? (p["entities"] !== undefined ? ids("entities") : null) ?? flag("fixed");
@@ -1313,6 +1328,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return nested ? { ...nested, context: { ...nested.context, within: id } } : null;
     }
     case "sketch.construction": return ids("curves") ?? flag("value");
+    case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
     case "sketch.delete": return ids("entities");
     case "sketch.drag":
       if (!inRangeVec(p["to"], 2)) return badParams(id, "/to", `[x, y] in mm within ±${MODEL_RANGE_MM}`, p["to"]);

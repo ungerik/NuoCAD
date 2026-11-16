@@ -67,6 +67,8 @@ export type ConstraintKind =
   | { readonly kind: "tangent"; readonly a: string; readonly b: string }
   | { readonly kind: "equal"; readonly a: string; readonly b: string }
   | { readonly kind: "concentric"; readonly a: string; readonly b: string }
+  /** Points `a` and `b` mirror images of each other about line `curve` (upstream Symmetric). */
+  | { readonly kind: "symmetric"; readonly a: string; readonly b: string; readonly curve: string }
   | { readonly kind: "fix"; readonly point: string; readonly at: Vec2 }
   | { readonly kind: "distance"; readonly a: string; readonly b: string; readonly value: number }
   | { readonly kind: "distance_x"; readonly a: string; readonly b: string; readonly value: number }
@@ -141,6 +143,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "tangent": return "Tangent";
     case "equal": return "Equal";
     case "concentric": return "Concentric";
+    case "symmetric": return "Symmetry";
     case "fix": return "Fix";
     case "distance": return "Distance";
     case "distance_x": return "Horizontal Distance";
@@ -301,6 +304,7 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "equal":
     case "concentric":
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
+    case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
     default:
       // A recorded constraint from a log written by hand may name any kind.
@@ -334,6 +338,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "length":
     case "line_angle": line(k.curve, "curve"); break;
     case "midpoint": line(k.curve, "curve"); break;
+    case "symmetric": line(k.curve, "line"); if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
     case "point_line_distance": line(k.curve, "curve"); break;
     case "parallel":
     case "perpendicular":

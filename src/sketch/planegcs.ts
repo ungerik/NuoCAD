@@ -170,6 +170,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       if (l.type !== "line") throw new RangeError(`${k.curve} is not a line`);
       return one({ type: "p2p_symmetric_ppp", p1_id: l.start, p2_id: l.end, p_id: k.point });
     }
+    case "symmetric": return one({ type: "p2p_symmetric_ppl", p1_id: k.a, p2_id: k.b, l_id: k.curve });
     case "parallel": return one({ type: "parallel", l1_id: k.a, l2_id: k.b });
     case "perpendicular": return one({ type: "perpendicular_ll", l1_id: k.a, l2_id: k.b });
     case "collinear": {

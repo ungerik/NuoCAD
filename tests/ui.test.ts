@@ -2770,3 +2770,42 @@ describe("the CREATE tools ported from 122f1135", () => {
     }
   });
 });
+
+describe("Symmetry and Toggle Driven in the app", () => {
+  // Value: protects=the Symmetry tool takes three picks in order and sends them as a, b and line (tools.rs Pick(3)),
+  // and a three-entity preselection applies at once; fails_when=it runs after two picks or sends the picks in the wrong
+  // keys; why_new=the tool is new; seam=an in-process runtime; no_claim=picking itself (tested above).
+  it("sends Symmetry's three picks as a, b and the line", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [0, 10]] } }, "a mirror line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 3] } }, "a");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [-7, 1] } }, "b");
+    startTool("sketch.constraint.symmetry");
+    const at = (id: string) => screenOf(id);
+    const mid = projector(activeSketch()!)([0, 5])!;
+    for (const [x, y] of [[at("p1").x, at("p1").y], [at("p2").x, at("p2").y]]) await toolClick(x!, y!, false);
+    expect(useTool.getState().picks).toEqual(["p1", "p2"]);
+    await toolClick(mid.x, mid.y, false);
+    const k = activeSketch()!.constraints.find((c) => c.kind.kind === "symmetric");
+    expect(k?.kind).toEqual({ kind: "symmetric", a: "p1", b: "p2", curve: "l1" });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skpoint", id: "p1" }, { kind: "skpoint", id: "p2" }, { kind: "skcurve", id: "l1" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.symmetry", params: { a: "p1", b: "p2", line: "l1" } });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skpoint", id: "p1" }, { kind: "skpoint", id: "p2" }])).toBeNull();
+  });
+
+  // Value: protects=the right-click menu's Toggle Driven Dimension sends sketch.toggle_driven for the dimension and the
+  // dimension turns driven, then driving; fails_when=the action sends the wrong id or no step; why_new=the action is
+  // new; seam=an in-process runtime; no_claim=the menu's rendering.
+  it("toggles a dimension driven and back from the menu action", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 0]] } }, "a line");
+    const d = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 30 } }, "30 long");
+    const id = d.created!.dimensions[0]!;
+    const { toggleDrivenDimension } = await import("../src/ui/viewport/Viewport.js");
+    await toggleDrivenDimension(id);
+    expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(true);
+    await toggleDrivenDimension(id);
+    expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(false);
+  });
+});

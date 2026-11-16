@@ -295,3 +295,82 @@ describe("sketch.draw.dimensioned with the new creators (upstream dimension_role
     expectClose(m, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 1e-6);
   });
 });
+
+describe("sketch.constraint.symmetry", () => {
+  it("mirrors two points about a line; the first point and the line stay", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -10], [0, 10]] }, meta(ops, "a mirror line")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    must(ops.sketch.point({ point: [5, 3] }, meta(ops, "a")));
+    must(ops.sketch.point({ point: [-7, 1] }, meta(ops, "b")));
+    const r = must(ops.sketch.constraintSymmetry({ a: "p1", b: "p2", line: "l1" }, meta(ops, "p2 mirrors p1")));
+    expect(view(ops).constraints.find((c) => c.id === r.created!.constraints[0])!.kind).toEqual({ kind: "symmetric", a: "p1", b: "p2", curve: "l1" });
+    expectClose(pos(ops, "p1"), [5, 3], 1e-6);
+    expectClose(pos(ops, "p2"), [-5, 3], 1e-6);
+  });
+
+  it("mirrors two lines end to nearest end, and two circles by their centres with equal radii", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "a mirror line")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    must(ops.sketch.line({ points: [[2, 0], [8, 5]] }, meta(ops, "right")));
+    must(ops.sketch.line({ points: [[-9, 6], [-1, 1]] }, meta(ops, "left, drawn the other way")));
+    must(ops.sketch.constraintSymmetry({ a: "l2", b: "l3", line: "l1" }, meta(ops, "mirror the lines")));
+    expectClose(pos(ops, "l3.end"), [-2, 0], 1e-6); // l2.start's mirror is nearest l3.end
+    expectClose(pos(ops, "l3.start"), [-8, 5], 1e-6);
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 3 }, meta(ops, "right circle")));
+    must(ops.sketch.circleCenter({ center: [-11, 9], radius: 5 }, meta(ops, "left circle")));
+    must(ops.sketch.constraintSymmetry({ a: "c1", b: "c2", line: "l1" }, meta(ops, "mirror the circles")));
+    expectClose(pos(ops, "c2.center"), [-10, 10], 1e-6);
+    expect(view(ops).curves.find((c) => c.id === "c2")!).toMatchObject({ r: expect.closeTo(3, 6) });
+  });
+
+  it("is symmetric about a point through a construction line it is the middle of", () => {
+    const ops = open();
+    must(ops.sketch.point({ point: [4, 2] }, meta(ops, "a")));
+    must(ops.sketch.point({ point: [-3, -3] }, meta(ops, "b")));
+    must(ops.sketch.constraintSymmetry({ a: "p1", b: "p2", line: "origin" }, meta(ops, "about the origin")));
+    expectClose(pos(ops, "p2"), [-4, -2], 1e-6);
+    const join = view(ops).curves.at(-1)!;
+    expect(join).toMatchObject({ type: "line", construction: true });
+  });
+
+  it("refuses the sketch axes (not constraint targets yet), a point on itself and mixed picks", () => {
+    const ops = open();
+    must(ops.sketch.point({ point: [4, 2] }, meta(ops, "a")));
+    must(ops.sketch.point({ point: [-3, -3] }, meta(ops, "b")));
+    must(ops.sketch.circleCenter({ center: [9, 9], radius: 1 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.constraintSymmetry({ a: "p1", b: "p2", line: "y" }, meta(ops, "the y axis")), "BadParams").what).toContain("axes");
+    expect(refused(ops.sketch.constraintSymmetry({ a: "p1", b: "c1", line: "origin" }, meta(ops, "mixed")), "BadParams").what).toContain("two points or two curves");
+    refused(ops.sketch.constraintSymmetry({ a: "p1", b: "p2" }, meta(ops, "no line")), "BadParams");
+  });
+});
+
+describe("sketch.toggle_driven", () => {
+  it("makes a dimension a reference and drives the sketch again at the value it measures then", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "a line")));
+    const d = must(ops.sketch.dimension({ entities: ["l1"], value: 30 }, meta(ops, "30 long")));
+    const id = d.created!.dimensions[0]!;
+    must(ops.sketch.toggleDriven({ constraint: id }, meta(ops, "a reference")));
+    expect(view(ops).constraints.find((c) => c.id === id)!.driven).toBe(true);
+    must(ops.sketch.drag({ entity: "l1.end", to: [40, 0] }, meta(ops, "longer now")));
+    expect(view(ops).constraints.find((c) => c.id === id)!.kind).toMatchObject({ value: expect.closeTo(40, 6) });
+    must(ops.sketch.toggleDriven({ constraint: id }, meta(ops, "driving again")));
+    const c = view(ops).constraints.find((k) => k.id === id)!;
+    expect([c.driven, (c.kind as { value: number }).value]).toEqual([false, expect.closeTo(40, 6)]);
+    // The step froze the value it set: undoing the drag and replaying keeps it driving.
+    must(ops.edit.undo(meta(ops, "back")));
+    must(ops.edit.redo(meta(ops, "forward")));
+    expect(view(ops).constraints.find((k) => k.id === id)!.driven).toBe(false);
+  });
+
+  it("refuses driving a dimension the sketch already determines, and a constraint that is no dimension", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 30 }, meta(ops, "30 long")));
+    const ref = must(ops.sketch.dimension({ entities: ["l1"], driven: true }, meta(ops, "a reference length")));
+    expect(refused(ops.sketch.toggleDriven({ constraint: ref.created!.dimensions[0]!, driven: false }, meta(ops, "drive it twice")), "BadParams").what).toContain("determined");
+    expect(refused(ops.sketch.toggleDriven({ constraint: "k1" }, meta(ops, "the horizontal")), "BadParams").what).toContain("not a dimension");
+  });
+});

@@ -55,6 +55,7 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.concentric": { kind: "pick", n: 2 },
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
+  "sketch.constraint.symmetry": { kind: "pick", n: 3 },
 };
 
 /** The status-bar hint while a tool is active (tools.rs hint). */
@@ -81,6 +82,7 @@ export function hint(id: string): string {
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
+    case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -559,7 +561,7 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
 }
 
@@ -576,6 +578,8 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
+    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
     // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.
     case "sketch.constraint.equal": return ids.length >= 3 && ids.length <= MAX_EQUAL_CURVES && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { curves: ids as string[] } } : null;
     case "sketch.constraint.midpoint":
