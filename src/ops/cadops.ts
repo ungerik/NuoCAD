@@ -13,7 +13,7 @@ import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type Sketc
 import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, defaultProfileDecision, NESTED, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { canonical, defaultProfileDecision, NESTED, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS } from "../sketch/modify.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
@@ -758,13 +758,14 @@ export class PilotCadOps implements CadOps {
 
   /** Why sketch.cancel may not take the open sketch's session away, or null: the session was finished before (a
    *  sketch.finish for it anywhere in the log after its opener, on the path or undone), or an entry since its opener
-   *  concerns something outside the sketch. The sketch's own steps are its sketch ops: an extrude that names the sketch
-   *  (one made before Edit Sketch reopened it) is outside it, so amending or deleting it blocks the cancel. */
+   *  concerns something outside the session. The session's own steps are the sketch ops it opened: an extrude that names
+   *  the sketch, and a sketch step from before Edit Sketch reopened it, are outside it, so amending or deleting one blocks
+   *  the cancel (the cancel retracts only the opener, which would leave that amend in place). */
   private cancelBlocker(sketch: string, opener: string): string | null {
     const all = this.log.all();
     const from = all.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener);
     if (all.slice(from + 1).some((e) => e.entry.kind === "op" && e.entry.command === "sketch.finish" && e.entry.params["sketch"] === sketch)) return opener === sketch ? "the sketch was finished before" : "the sketch was finished since Edit Sketch opened it";
-    const own = new Set([sketch, ...this.folded.steps.filter((s) => s.params["sketch"] === sketch && s.command.startsWith("sketch.")).map((s) => s.stepId)]);
+    const own = new Set([opener, ...this.folded.steps.filter((s) => s.command.startsWith("sketch.") && sessionOpener(this.folded, s)?.stepId === opener).map((s) => s.stepId)]);
     const path = this.log.path();
     const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
     const outside = since.find((e) => !("stepId" in e.entry) || !own.has(e.entry.stepId));

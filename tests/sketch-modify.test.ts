@@ -353,6 +353,19 @@ describe("sketch.move", () => {
     expect(view(ops).constraints.filter((c) => c.kind.kind === "horizontal" || c.kind.kind === "vertical")).toHaveLength(0);
   });
 
+  // Value: protects=sketch.move's rotate_constraints: false keeps the axis constraints a turn would drop or swap;
+  // fails_when=the flag is ignored or inverted (moveInPlace always turns them); why_new=the other move test runs only the
+  // default; seam=none; no_claim=how the solver settles the kept constraints after the turn.
+  it("keeps axis constraints as they are with rotate_constraints: false", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "a plate on the origin")));
+    const axis = () => view(ops).constraints.filter((c) => c.kind.kind === "horizontal" || c.kind.kind === "vertical").map((c) => c.kind);
+    const before = axis();
+    expect(before.length).toBeGreaterThan(0);
+    must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4"], angle: 30, rotate_constraints: false }, meta(ops, "turn, keep the ties")));
+    expect(axis()).toEqual(before);
+  });
+
   it("copies with copy: true and leaves the original; refuses fixed points and a move of nothing", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [10, 10], radius: 2 }, meta(ops, "a hole")));

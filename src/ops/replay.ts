@@ -300,11 +300,12 @@ export class Replayer {
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         // Index picks build the regions they named when the step landed (profileDecision).
         // "nested": the default rule runs on the sketch as it stands (a loop Edit Sketch draws inside a region is its hole,
-        // and an outline it rounds keeps its body).
+        // and an outline it rounds keeps its body). Its regions follow from the sketch's content, which the sketch's hash
+        // already keys, so the profile search runs only when the memo misses.
         const recorded = step.decided?.["profiles"] ?? p["profiles"];
-        const picks = recorded === NESTED ? (defaultProfileDecision(target.model) ?? "all") : recorded;
-        const key = hash([step.stepId, extent, picks ?? "all", ctx.stepHash.get(target.stepId) ?? ""]);
-        return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, picks), target.frame, extent));
+        const nested = recorded === NESTED;
+        const key = hash([step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""]);
+        return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, nested ? (defaultProfileDecision(target.model) ?? "all") : recorded), target.frame, extent));
       }
       case "solid.fillet": {
         const radius = p["radius"];

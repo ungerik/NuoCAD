@@ -86,6 +86,20 @@ describe("sketch.edit", () => {
     expect(ops.getState().activeSketch).toBe(sketch);
   });
 
+  // Value: protects=Cancel Sketch's promise that the undo history leads back to where Edit Sketch opened the sketch: a
+  // sketch step from before the session is outside it, so amending it during the session blocks the cancel; fails_when=
+  // cancelBlocker counts every sketch op of the sketch (earlier sessions too) as the session's own, and the cancel
+  // retracts only the opener and leaves the amend; why_new=the /ship specialist review reproduced it through the API;
+  // seam=none; no_claim=the UI, which never amends a step inside a sketch.
+  it("refuses Cancel after a sketch step from before the session was amended during it", () => {
+    const { ops, sketch } = plate();
+    const rect = ops.getState().steps.find((s) => s.command === "sketch.rectangle.two_point")!.stepId;
+    must(ops.sketch.edit({ sketch }, meta(ops, "change it")));
+    must(ops.amend(rect, { p0: [0, 0], p1: [50, 30] }, meta(ops, "wider")));
+    expect(refused(ops.sketch.cancel({}, meta(ops, "never mind")), "Disabled").what).toContain("outside the sketch changed since Edit Sketch opened it");
+    expect(ops.getState().activeSketch).toBe(sketch);
+  });
+
   it("refuses Cancel once the session was finished and opened by undoing that finish", () => {
     const { ops, sketch } = plate();
     must(ops.sketch.edit({ sketch }, meta(ops, "change it")));
