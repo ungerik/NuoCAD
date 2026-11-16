@@ -15,7 +15,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   sketch, and fillets on their bodies follow.
 - **Cancel Sketch** during an edit takes the session back. It retracts the step that opened the session, and the
   session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished, or
-  once something outside the sketch changed, including an extrude built on it.
+  once something outside the session changed: an extrude built on the sketch, or a sketch step from before the session
+  that an agent amended during it.
 - **Extrudes made from now on** keep upstream's default when the sketch changes: an extrude that names no profiles
   records `"nested"`, the default rule, and applies it again on each replay, so a circle drawn inside an extruded plate
   becomes a hole, and a plate with a hole keeps its body when Edit Sketch rounds a corner of its outline. Extrudes that
