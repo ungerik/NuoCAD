@@ -17,12 +17,12 @@ import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
-import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, validateBoxes, type DimBox } from "./dims";
+import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
-export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" };
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
 
 /** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
 export const TOOLS: Readonly<Record<string, ToolKind>> = {
@@ -60,7 +60,25 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.trim": { kind: "at" },
   "sketch.extend": { kind: "at" },
   "sketch.break": { kind: "at" },
+  // A corner point, then its value (tools.rs: Fillet and the chamfers pick the corner, the values follow).
+  "sketch.fillet": { kind: "corner" },
+  "sketch.chamfer.equal_distance": { kind: "corner" },
+  "sketch.chamfer.two_distance": { kind: "corner" },
+  "sketch.chamfer.distance_angle": { kind: "corner" },
+  "sketch.rectangle.rounded": { kind: "draw", n: 2 },
 };
+
+/** The values a corner tool asks for once its corner is picked, and what each starts at. */
+export function cornerBoxes(cmd: string): DimBox[] {
+  const b = (label: DimBox["label"], kind: DimBox["kind"], text: string): DimBox => ({ label, kind, text, locked: false });
+  switch (cmd) {
+    case "sketch.fillet": return [b("Radius", "param", "2")];
+    case "sketch.chamfer.equal_distance": return [b("Distance", "param", "2")];
+    case "sketch.chamfer.two_distance": return [b("Distance", "param", "2"), b("Distance 2", "param", "2")];
+    case "sketch.chamfer.distance_angle": return [b("Distance", "param", "2"), b("Angle", "angle", "45")];
+    default: return [];
+  }
+}
 
 /** The status-bar hint while a tool is active (tools.rs hint). */
 export function hint(id: string): string {
@@ -87,6 +105,11 @@ export function hint(id: string): string {
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove";
+    case "sketch.fillet": return "Fillet: click a corner where two lines meet, type the radius, Enter";
+    case "sketch.chamfer.equal_distance":
+    case "sketch.chamfer.two_distance":
+    case "sketch.chamfer.distance_angle": return "Chamfer: click a corner where two lines meet, type the values, Enter";
+    case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
     case "sketch.extend": return "Extend: click a line near the end to run on to the next curve";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
@@ -376,6 +399,12 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return place(p);
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+  if (kind.kind === "corner") {
+    // A corner point: the values to apply appear beside it, and Enter (enterBoxes) applies them.
+    if (hit?.kind !== "point") return;
+    useTool.setState({ pts: [{ pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }], boxes: cornerBoxes(cmd), focus: 0 });
+    return;
+  }
   if (kind.kind === "at") {
     const at = toSketch(sk, x, y);
     if (!hit || hit.kind !== "curve" || !at) return;
@@ -499,6 +528,12 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       params = { p0: xy(p[0]!), p1: xy(p[1]!) };
       intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
       break;
+    case "sketch.rectangle.rounded": {
+      const radius = lockedValue(boxes, "Radius") ?? roundedRadius(p[0]!.pos, p[1]!.pos);
+      params = { p0: xy(p[0]!), p1: xy(p[1]!), radius };
+      intent = `a rounded rectangle with ${formatLength(radius)} corners`;
+      break;
+    }
     case "sketch.rectangle.center":
       params = { center: xy(p[0]!), corner: xy(p[1]!) };
       intent = `a ${formatLength(2 * Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(2 * Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle about its centre`;
@@ -721,10 +756,28 @@ export function cycleBox(backwards: boolean): void {
   useTool.setState({ focus: (f + (backwards ? st.boxes.length - 1 : 1)) % st.boxes.length });
 }
 
+/** A corner tool's Enter: the corner picked, cut with the values in its boxes. */
+async function applyCorner(cmd: string, st: ToolState): Promise<void> {
+  const corner = st.pts[0]?.ref;
+  if (!corner || useStore.getState().busy) return;
+  const values = st.boxes.map((b) => (b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text)));
+  if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values (expressions are not ported yet)`, true);
+  const [v0, v1] = values as number[];
+  const params: Record<string, unknown> =
+    cmd === "sketch.fillet" ? { point: corner, radius: v0 }
+    : cmd === "sketch.chamfer.two_distance" ? { point: corner, distance: v0, distance2: v1 }
+    : cmd === "sketch.chamfer.distance_angle" ? { point: corner, distance: v0, angle: v1 }
+    : { point: corner, distance: v0 };
+  const mine = session;
+  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${corner}`);
+  if (r && mine === session) useTool.setState({ pts: [], boxes: [], focus: null });
+}
+
 /** Enter in a value box places the point the boxes describe (sketch_dims.rs show). */
 export async function enterBoxes(): Promise<void> {
   const cmd = useStore.getState().tool;
   const st = useTool.getState();
+  if (cmd && TOOLS[cmd]?.kind === "corner") return applyCorner(cmd, st);
   if (!cmd || !st.hover || useStore.getState().busy) return;
   const e = shownPoint(cmd, st);
   if (e) await place({ pos: e });

@@ -12,7 +12,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged } from "../sketch/drag.js";
-import { breakCurve, extendLine, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
+import { breakCurve, chamferCorner, cornerOf, extendLine, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
 import type { Solve } from "../sketch/solver.js";
 import {
   addArc,
@@ -52,6 +52,7 @@ import {
   type Created,
   type DimensionKind,
   type PointArg,
+  type SketchArc,
   type SketchConstraint,
   type SketchCurve,
   type SketchModel,
@@ -122,6 +123,11 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.trim": ["curve", "at", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
   "sketch.extend": ["curve", "at", "sketch"],
+  "sketch.fillet": ["point", "points", "a", "b", "radius", "sketch"],
+  "sketch.chamfer.equal_distance": ["point", "points", "a", "b", "distance", "sketch"],
+  "sketch.chamfer.two_distance": ["point", "points", "a", "b", "distance", "distance2", "sketch"],
+  "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
+  "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -205,12 +211,15 @@ export function mints(command: SketchEditCommand, p: Record<string, unknown>): b
   return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
+/** The edits that change and remove what is there, so record no decision (decides). */
+const CUTS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded"]);
+
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
  *  decision only adds): they cut again on every replay, from the sketch as it then stands, minting their ids past every
  *  id the steps before them recorded. */
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
-  if (command === "sketch.trim" || command === "sketch.break" || command === "sketch.extend") return false;
+  if (CUTS.has(command)) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -777,6 +786,74 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       extendLine(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
       return { created: created(), strict: false };
     }
+    case "sketch.fillet": {
+      // Upstream fillet: every corner rounded alike, the first arc carrying the radius dimension and the rest equal to it.
+      const r = p["radius"];
+      if (typeof r !== "number" || !(r > 1e-9 && r < 1e8)) throw new RangeError("radius must be positive");
+      const arcs: string[] = [];
+      for (const q of cornerList(p)) {
+        const arc = filletCorner(m, cornerOf(m, q), r);
+        if (arcs.length) addConstraint(m, { kind: "equal", a: arcs[0]!, b: arc });
+        else addConstraint(m, { kind: "radius", curve: arc, value: r });
+        arcs.push(arc);
+      }
+      return { created: created(), strict: false };
+    }
+    case "sketch.chamfer.equal_distance":
+    case "sketch.chamfer.two_distance":
+    case "sketch.chamfer.distance_angle": {
+      const d = p["distance"];
+      if (typeof d !== "number" || !Number.isFinite(d)) throw new RangeError("`distance` must be a number");
+      const dists = (angle: number): [number, number] => {
+        if (command === "sketch.chamfer.equal_distance") return [d, d];
+        if (command === "sketch.chamfer.two_distance") {
+          if (typeof p["distance2"] !== "number" || !Number.isFinite(p["distance2"])) throw new RangeError("`distance2` must be a number");
+          return [d, p["distance2"]];
+        }
+        if (typeof p["angle"] !== "number" || !Number.isFinite(p["angle"])) throw new RangeError("`angle` must be a number (degrees)");
+        // Triangle corner–Ta–Tb: the corner's angle at the corner, `angle` at Ta.
+        const a = (p["angle"] * Math.PI) / 180, opp = Math.PI - a - angle;
+        if (!(a > 1e-6 && opp > 1e-6)) throw new RangeError("that angle does not meet the other line");
+        return [d, (d * Math.sin(a)) / Math.sin(opp)];
+      };
+      // Every corner is cut alike; a corner named twice would be cut again where the first cut left a new corner.
+      const list = cornerList(p);
+      const seen = new Set<string>();
+      for (const q of list) {
+        const k = cornerOf(m, q);
+        const key = `${k.c}|${[k.la, k.lb].sort().join(",")}`;
+        if (seen.has(key)) throw new RangeError("a corner is listed twice");
+        seen.add(key);
+      }
+      for (const q of list) chamferCorner(m, cornerOf(m, q), dists);
+      return { created: created(), strict: false };
+    }
+    case "sketch.rectangle.rounded": {
+      // Upstream rect_rounded: a 2-point rectangle whose four corners are filleted alike by the two sides meeting there
+      // (#7878), and its centre (#7908) held at the middle of a construction diagonal between two opposite arc centres.
+      const r = p["radius"];
+      if (typeof r !== "number" || !(r > 1e-9 && r < 1e8)) throw new RangeError("radius must be positive");
+      const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1");
+      const half = 0.5 * Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+      if (half > 1e-9 && r >= half - 1e-9) throw new RangeError(`the radius must be less than half the shorter side (${half.toFixed(3)} mm)`);
+      const lo: Vec2 = [Math.min(a[0], b[0]), Math.min(a[1], b[1])], hi: Vec2 = [Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+      const rect = rectangleTwoPoint(m, lo, hi, connect);
+      const [bottom, right, top, left] = rect.curves as [string, string, string, string];
+      if (p["construction"] === true) for (const id of rect.curves) curveById(m, id).construction = true;
+      const arcs: string[] = [];
+      for (const [x, y] of [[bottom, left], [bottom, right], [right, top], [top, left]] as const) {
+        const arc = filletCorner(m, cornerOf(m, { a: x, b: y }), r);
+        if (p["construction"] === true) curveById(m, arc).construction = true;
+        if (arcs.length) addConstraint(m, { kind: "equal", a: arcs[0]!, b: arc });
+        else addConstraint(m, { kind: "radius", curve: arc, value: r });
+        arcs.push(arc);
+      }
+      const k0 = (curveById(m, arcs[0]!) as SketchArc).center, k1 = (curveById(m, arcs[2]!) as SketchArc).center;
+      const diagonal = addLine(m, k0, k1, true);
+      const centre = addPoint(m, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]);
+      addConstraint(m, { kind: "midpoint", point: centre.id, curve: diagonal.id });
+      return { created: created(), strict: false };
+    }
     case "sketch.drag": {
       // Upstream sketch.drag: positions only, decided again on every replay from the sketch as it stands then (an earlier
       // amend that moved the geometry moves where the drag starts), so it records no decision. Non-strict: a drag of a
@@ -851,6 +928,30 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
   const pivot: Ent = centre !== null ? { point: centre } : { curve: l! };
   return { created: created(), strict: true, constraint: ids[0]!, holdFirst: holdWhile(m, [ea, pivot], [eb]), holdSecond: holdWhile(m, [eb, pivot], [ea]) };
 }
+
+/** The corners a fillet or chamfer takes (upstream corner_list): `point`, `a` and `b`, or `points` (each a point
+ *  reference, {point} or {a, b}). */
+function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b?: string }[] {
+  const one = (v: unknown, what: string): { point?: string; a?: string; b?: string } => {
+    if (typeof v === "string") return { point: v };
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+      const o = v as Record<string, unknown>;
+      if (typeof o["point"] === "string") return { point: o["point"] };
+      if (typeof o["a"] === "string" && typeof o["b"] === "string") return { a: o["a"], b: o["b"] };
+    }
+    throw new RangeError(`${what} must be a corner point, {point} or {a, b}`);
+  };
+  if (p["points"] !== undefined) {
+    const list = p["points"];
+    if (!Array.isArray(list) || !list.length || list.length > MAX_LIST_CORNERS) throw new RangeError(`points must list 1 to ${MAX_LIST_CORNERS} corners`);
+    return list.map((v, i) => one(v, `points[${i}]`));
+  }
+  if (p["point"] !== undefined) return [one(p["point"], "point")];
+  return [one({ a: p["a"], b: p["b"] }, "a and b")];
+}
+
+/** The most corners one fillet or chamfer takes. */
+const MAX_LIST_CORNERS = 1000;
 
 /** The most curves one Equal over a list takes (upstream equal_curves). */
 export const MAX_EQUAL_CURVES = 200;

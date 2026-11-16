@@ -11,9 +11,10 @@ import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
 export interface DimBox {
-  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides";
-  /** `count`: a polygon's sides, a parameter of the shape rather than one of its dimensions (sketch_dims.rs is_dimension). */
-  readonly kind: "length" | "angle" | "count";
+  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides" | "Distance" | "Distance 2";
+  /** `count`: a polygon's sides; `param`: a length sent with the shape (a rounded rectangle's radius, a corner tool's
+   *  value); neither becomes one of the shape's dimensions (sketch_dims.rs is_dimension). */
+  readonly kind: "length" | "angle" | "count" | "param";
   /** What the box shows: the live value while not locked. */
   readonly text: string;
   /** Typed by the user: the value no longer follows the cursor. */
@@ -26,6 +27,8 @@ const box = (label: DimBox["label"], kind: DimBox["kind"]): DimBox => ({ label, 
 export function boxesFor(cmd: string, n: number): DimBox[] {
   if ((cmd === "sketch.line" || cmd === "sketch.line.midpoint") && n >= 1) return [box("Length", "length"), box("Angle", "angle")];
   if ((cmd === "sketch.rectangle.two_point" || cmd === "sketch.rectangle.center") && n === 1) return [box("Width", "length"), box("Height", "length")];
+  // Its radius goes with the shape (upstream sends it as the creator's own parameter, not a dimension role).
+  if (cmd === "sketch.rectangle.rounded" && n === 1) return [box("Radius", "param")];
   // The two points of a 2-point circle are a diameter's ends (upstream #3278).
   if ((cmd === "sketch.circle.center" || cmd === "sketch.circle.two_point") && n === 1) return [box("Diameter", "length")];
   if ((cmd === "sketch.polygon.inscribed" || cmd === "sketch.polygon.circumscribed") && n === 1) return [box("Radius", "length"), box("Sides", "count")];
@@ -107,7 +110,7 @@ export function effective(cmd: string, pts: readonly P2[], boxes: readonly DimBo
     const ang = lk("Angle") ?? Math.atan2(v[1], v[0]);
     return [a[0] + Math.cos(ang) * half, a[1] + Math.sin(ang) * half];
   }
-  if (cmd === "sketch.rectangle.two_point" && pts.length === 1) {
+  if ((cmd === "sketch.rectangle.two_point" || cmd === "sketch.rectangle.rounded") && pts.length === 1) {
     const w = lk("Width"), hh = lk("Height");
     return [a[0] + (w === null ? v[0] : w * sign(v[0])), a[1] + (hh === null ? v[1] : hh * sign(v[1]))];
   }
@@ -199,6 +202,8 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
     const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
     return [{ value: 2 * Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
   }
+  // Outside the first corner, away from the cursor (a box there would take the click).
+  if (cmd === "sketch.rectangle.rounded" && pts.length === 1) return [{ value: roundedRadius(a, e), at: [a[0] - sign(e[0] - a[0]) * 2 * off, a[1] - sign(e[1] - a[1]) * off] }];
   if (cmd === "sketch.rectangle.center" && pts.length === 1) {
     const dx = e[0] - a[0], dy = e[1] - a[1];
     return [
@@ -246,6 +251,11 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
   return [];
 }
 
+/** A rounded rectangle's radius until one is typed: a fifth of the shorter side (upstream rounded_radius). */
+export function roundedRadius(a: P2, e: P2): number {
+  return Math.min(Math.abs(e[0] - a[0]), Math.abs(e[1] - a[1])) / 5;
+}
+
 /** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
 export const VALUE_BOX = { width: 76, height: 24 } as const;
 
@@ -283,7 +293,7 @@ export function formatBox(b: DimBox, v: number): string {
 export function dimensionsOf(boxes: readonly DimBox[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const b of boxes) {
-    if (!b.locked || b.kind === "count") continue;
+    if (!b.locked || b.kind === "count" || b.kind === "param") continue;
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
     if (v !== null) out[b.label.toLowerCase()] = v;
   }

@@ -14,11 +14,11 @@ import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
 import { view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, live, lockedValue, polygonSides, valueBoxAt } from "./dims";
+import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
-import { circle3Outline, polygonOutline, rectangle3Outline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
+import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { trimPiece } from "../../sketch/modify";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, useTool } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -27,6 +27,8 @@ export interface PreviewContext {
   readonly width: number | null;
   readonly sketch: SketchModel | null;
   readonly startRef?: string;
+  /** A rounded rectangle's typed radius. */
+  readonly radius?: number | null;
 }
 
 /** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
@@ -37,6 +39,7 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
   switch (cmd) {
     case "sketch.line": return [[a, e]];
     case "sketch.rectangle.two_point": return [[a, [e[0], a[1]], e, [a[0], e[1]], a]];
+    case "sketch.rectangle.rounded": return some(roundedOutline(a, e, ctx.radius ?? roundedRadius(a, e)));
     case "sketch.rectangle.center": {
       const hx = Math.abs(e[0] - a[0]), hy = Math.abs(e[1] - a[1]);
       return [[[a[0] - hx, a[1] - hy], [a[0] + hx, a[1] - hy], [a[0] + hx, a[1] + hy], [a[0] - hx, a[1] + hy], [a[0] - hx, a[1] - hy]]];
@@ -90,7 +93,7 @@ export function ToolPreview() {
       return [a.x, a.y, a.z, b.x, b.y, b.z];
     });
     const boxes = [...st.history, ...st.boxes];
-    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: asModel(sk), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
+    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: asModel(sk), radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
     const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
     // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
     const at = cmd === "sketch.trim" && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
@@ -185,8 +188,12 @@ export function ToolOverlay() {
     }
   }
   let boxes: React.ReactNode = null;
-  if (drawing && e && st.pts.length) {
-    const values = livePositions(cmd, st, e);
+  const corner = TOOLS[cmd]?.kind === "corner";
+  if ((drawing && e && st.pts.length) || (corner && st.pts.length)) {
+    const px = (2 * halfHeight(camera.get())) / Math.max(1, view.height);
+    const c = st.pts[0]!.pos;
+    // A corner tool's boxes stack beside the corner it picked.
+    const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
     boxes = st.boxes.map((b, i) => {
       const p = values[i];
       if (!p) return null;

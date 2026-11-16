@@ -5,7 +5,7 @@
 // stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, fresh, ORIGIN, pointById, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, fresh, mapConstraintRefs, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -386,4 +386,150 @@ export function extendLine(m: SketchModel, id: string, at: Vec2): { end: string;
   pointById(m, end).pos = best.q;
   pin(m, end, best.by);
   return { end, to: best.q, by: best.by };
+}
+
+/** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */
+interface Corner {
+  readonly la: string;
+  readonly lb: string;
+  readonly c: string;
+  readonly fa: string;
+  readonly fb: string;
+}
+
+/** A corner a fillet or chamfer takes: `point` (a point two lines end at) or `a` and `b` (two lines that end at one
+ *  point). Lines drawn one by one end at points of their own held by a coincident constraint: they are welded onto one
+ *  point first (upstream weld_corner). Lines that share no end are refused (upstream first brings them to meet). */
+export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }): Corner {
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  const lines = m.curves.filter((c): c is Extract<SketchCurve, { type: "line" }> => c.type === "line");
+  let la: string, lb: string;
+  if (p.point !== undefined) {
+    const q = resolvePointOf(m, p.point);
+    const at = lines.filter((l) => root(l.start) === root(q) || root(l.end) === root(q));
+    // A construction line ending there too (a diagonal) is not one of the corner's sides (#1026).
+    const sides = at.length === 2 ? at : at.filter((l) => !l.construction);
+    if (sides.length !== 2) throw new RangeError("the corner must join exactly two lines (or give the two lines as a and b)");
+    [la, lb] = [sides[0]!.id, sides[1]!.id];
+  } else {
+    if (p.a === undefined || p.b === undefined) throw new RangeError("give the corner's point, or its two lines as a and b");
+    [la, lb] = [p.a, p.b];
+    if (la === lb) throw new RangeError("choose two distinct lines");
+  }
+  const A = curveById(m, la), B = curveById(m, lb);
+  if (A.type !== "line" || B.type !== "line") throw new RangeError("fillets and chamfers work on two lines");
+  let shared = [A.start, A.end].find((x) => x === B.start || x === B.end);
+  if (shared === undefined) {
+    // Welded: B's end in A's corner group becomes A's point, and the coincidences between them go.
+    const ea = [A.start, A.end].find((x) => [B.start, B.end].some((y) => root(y) === root(x)));
+    const eb = ea === undefined ? undefined : [B.start, B.end].find((y) => root(y) === root(ea));
+    if (ea === undefined || eb === undefined) throw new RangeError("the lines must share a corner point");
+    replaceCurve(m, lb, B.start === eb ? { ...B, start: ea } : { ...B, end: ea });
+    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && [k.kind.a, k.kind.b].includes(ea) && [k.kind.a, k.kind.b].includes(eb)));
+    if (!m.curves.some((c) => curvePoints(c).includes(eb)) && !m.constraints.some((k) => constraintRefs(k.kind).points.includes(eb))) m.points = m.points.filter((q) => q.id !== eb);
+    shared = ea;
+  }
+  const a2 = curveById(m, la) as typeof A, b2 = curveById(m, lb) as typeof B;
+  return { la, lb, c: shared, fa: a2.start === shared ? a2.end : a2.start, fb: b2.start === shared ? b2.end : b2.start };
+}
+
+function resolvePointOf(m: SketchModel, ref: string): string {
+  const id = resolvePoint(m, ref);
+  if (!id) throw new RangeError(`unknown sketch point ${ref}`);
+  return id;
+}
+
+/** Renames point `from` to `to` wherever the sketch names it. */
+function renamePoint(m: SketchModel, from: string, to: string): void {
+  const r = (q: string) => (q === from ? to : q);
+  m.points = m.points.map((q) => (q.id === from ? { ...q, id: to } : q));
+  m.curves = m.curves.map((c) => (c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
+  m.constraints = m.constraints.map((k) => ({ ...k, kind: mapConstraintRefs(k.kind, r, (c) => c) }));
+}
+
+/** Equal lengths and midpoints describe the whole side, not its shortened piece: they move to a construction line over
+ *  the original side (upstream keep_side_relations). */
+function keepSideRelations(m: SketchModel, line: string): void {
+  const l = curveById(m, line) as Extract<SketchCurve, { type: "line" }>;
+  const affected = (k: SketchModel["constraints"][number]) => (k.kind.kind === "equal" && (k.kind.a === line || k.kind.b === line)) || (k.kind.kind === "midpoint" && k.kind.curve === line);
+  if (!m.constraints.some(affected)) return;
+  const support = addLine(m, l.start, l.end, true).id;
+  const to = (x: string) => (x === line ? support : x);
+  m.constraints = m.constraints.map((k) => (affected(k) ? { ...k, kind: mapConstraintRefs(k.kind, (q) => q, to) } : k));
+}
+
+/**
+ * Upstream cut_corner and keep_corner: points `da` along line a and `db` along line b from the corner; the lines end
+ * there now. The corner point stays as a virtual sharp corner, held on both lines, when anything measures to it or
+ * places it (a constraint on it, either line's length, which becomes the distance from the far end to it, the origin,
+ * or another curve ending there); a corner named after one of the two lines (`l1.end`) is renamed `cornerN`, so that
+ * name follows the line's new end. Otherwise the corner point goes.
+ */
+function cutCorner(m: SketchModel, k: Corner, da: number, db: number): { ta: string; tb: string } {
+  const pc = pointById(m, k.c).pos, pa = pointById(m, k.fa).pos, pb = pointById(m, k.fb).pos;
+  if (!(da > 1e-9 && db > 1e-9 && da < dist(pc, pa) - 1e-9 && db < dist(pc, pb) - 1e-9)) throw new RangeError("too large for these lines");
+  const u: Vec2 = [(pa[0] - pc[0]) / dist(pc, pa), (pa[1] - pc[1]) / dist(pc, pa)], v: Vec2 = [(pb[0] - pc[0]) / dist(pc, pb), (pb[1] - pc[1]) / dist(pc, pb)];
+  const ta = addPoint(m, [pc[0] + u[0] * da, pc[1] + u[1] * da]).id, tb = addPoint(m, [pc[0] + v[0] * db, pc[1] + v[1] * db]).id;
+  keepSideRelations(m, k.la);
+  keepSideRelations(m, k.lb);
+  for (const [l, t] of [[k.la, ta], [k.lb, tb]] as const) {
+    const L = curveById(m, l) as Extract<SketchCurve, { type: "line" }>;
+    replaceCurve(m, l, L.start === k.c ? { ...L, start: t } : { ...L, end: t });
+  }
+  const used = m.curves.some((c) => curvePoints(c).includes(k.c));
+  let moved = m.constraints.some((q) => constraintRefs(q.kind).points.includes(k.c));
+  m.constraints = m.constraints.map((q) => {
+    if (q.kind.kind !== "length" || (q.kind.curve !== k.la && q.kind.curve !== k.lb)) return q;
+    moved = true;
+    const L = curveById(m, q.kind.curve) as Extract<SketchCurve, { type: "line" }>;
+    const fresh = q.kind.curve === k.la ? ta : tb;
+    return { ...q, kind: L.start === fresh ? { kind: "distance", a: k.c, b: L.end, value: q.kind.value } : { kind: "distance", a: L.start, b: k.c, value: q.kind.value } };
+  });
+  if (!moved && !used && k.c !== ORIGIN) {
+    m.points = m.points.filter((q) => q.id !== k.c);
+    return { ta, tb };
+  }
+  for (const l of [k.la, k.lb]) if (!m.constraints.some((q) => q.kind.kind === "point_on_curve" && q.kind.point === k.c && q.kind.curve === l)) addConstraint(m, { kind: "point_on_curve", point: k.c, curve: l });
+  const own = /^(.+)\.(start|end)$/.exec(k.c);
+  if (!used && own && (own[1] === k.la || own[1] === k.lb)) renamePoint(m, k.c, fresh(m, "corner"));
+  return { ta, tb };
+}
+
+/** The angle between a corner's two lines, in (0, π). */
+function cornerAngle(m: SketchModel, k: Corner): number {
+  const pc = pointById(m, k.c).pos, u = sub(pointById(m, k.fa).pos, pc), v = sub(pointById(m, k.fb).pos, pc);
+  return Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]));
+}
+
+/**
+ * Upstream fillet_corner for two lines: an arc of radius `r` tangent to both, the lines cut back to where it touches
+ * them. Refused for parallel lines and a radius that needs a whole line (upstream then takes the line away, #2500).
+ * Returns the arc.
+ */
+export function filletCorner(m: SketchModel, k: Corner, r: number): string {
+  const angle = cornerAngle(m, k), half = angle / 2;
+  if (!(half >= 1e-6 && half <= Math.PI / 2 - 1e-9)) throw new RangeError("the lines are parallel");
+  const d = r / Math.tan(half);
+  const pc = pointById(m, k.c).pos, pa = pointById(m, k.fa).pos, pb = pointById(m, k.fb).pos;
+  if (d >= dist(pc, pa) - 1e-9 || d >= dist(pc, pb) - 1e-9) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  const u = sub(pa, pc), v = sub(pb, pc), lu = Math.hypot(...u), lv = Math.hypot(...v);
+  const bis: Vec2 = [u[0] / lu + v[0] / lv, u[1] / lu + v[1] / lv], lb = Math.hypot(...bis);
+  const center: Vec2 = [pc[0] + (bis[0] / lb) * (r / Math.sin(half)), pc[1] + (bis[1] / lb) * (r / Math.sin(half))];
+  const { ta, tb } = cutCorner(m, k, d, d);
+  const qa = pointById(m, ta).pos, qb = pointById(m, tb).pos;
+  const ccw = (qa[0] - center[0]) * (qb[1] - center[1]) - (qa[1] - center[1]) * (qb[0] - center[0]) > 0;
+  const arc = ccw ? addArc(m, { pos: center }, { pos: qa, ref: ta }, { pos: qb, ref: tb }) : addArc(m, { pos: center }, { pos: qb, ref: tb }, { pos: qa, ref: ta });
+  addConstraint(m, { kind: "tangent", a: k.la, b: arc.id });
+  addConstraint(m, { kind: "tangent", a: k.lb, b: arc.id });
+  return arc.id;
+}
+
+/** Upstream chamfer_corner: the corner cut by a line `da` back along line a and `db` along line b (from `dists`, given
+ *  the corner's angle). Returns the new line. */
+export function chamferCorner(m: SketchModel, k: Corner, dists: (angle: number) => [number, number]): string {
+  const angle = cornerAngle(m, k);
+  if (!(angle >= 2e-6 && angle <= Math.PI - 2e-9)) throw new RangeError("the lines are parallel");
+  const [da, db] = dists(angle);
+  const { ta, tb } = cutCorner(m, k, da, db);
+  return addLine(m, ta, tb).id;
 }

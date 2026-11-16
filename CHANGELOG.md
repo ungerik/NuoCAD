@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch Fillet, Chamfers and the Rounded Rectangle ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.fillet`** rounds the corner of two lines with an arc tangent to both, and cuts the lines back to it. Several
+  corners are rounded alike: the first arc carries the radius dimension, and the rest are equal to it. A corner is a
+  point two lines end at, or the two lines. Lines drawn apart and held together by a coincident constraint are welded
+  onto one point first.
+- **`sketch.chamfer.equal_distance`**, **`.two_distance`** and **`.distance_angle`** cut the corner with a line.
+- **`sketch.rectangle.rounded`** draws a 2-point rectangle with its four corners filleted alike. Its centre is held at
+  the middle of a construction diagonal.
+
+**What happens to the corner:** it stays as a virtual corner, held on both lines, when something measures to it or
+places it. A line's length then becomes the distance from the far end to the corner, so the part keeps its size.
+Otherwise the corner goes. Equal lengths and midpoints on a side move to a construction line over the whole side.
+
+**In the app:** Fillet and the chamfers pick a corner point and show their values beside it (2 mm, and 45° for the
+angle). Enter applies them. The Rounded Rectangle tool's Radius box starts at a fifth of the shorter side.
+
+**NuoCAD deviations:** like Trim, these steps record no decision and cut again on replay. Not ported yet: lines that
+share no end (upstream first brings them to meet), a radius that uses up a whole line (#2500), corners with an arc,
+and dimensioning a rounded rectangle while drawing it (its width and height are distances between opposite sides,
+which `sketch.dimension` does not measure yet).
+
 ## Unreleased: Trim, Break and Extend ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with

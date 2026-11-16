@@ -23,7 +23,7 @@ import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis,
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
-import { circle3Outline, polygonOutline, rectangle3Outline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
+import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
 import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
@@ -2830,5 +2830,50 @@ describe("the MODIFY tools Trim, Extend and Break", () => {
     expect(activeSketch()!.points.find((p) => p.id === l1.end)!.pos[0]).toBeCloseTo(10, 6);
     expect(useStore.getState().tool).toBe("sketch.trim");
     expect(IMPLEMENTED.has("sketch.extend") && IMPLEMENTED.has("sketch.break")).toBe(true);
+  });
+});
+
+describe("the corner tools and the rounded rectangle", () => {
+  // Value: protects=Fillet and the chamfers pick a corner point, then show their value boxes beside it, and Enter sends
+  // the corner with the typed values; the rounded rectangle sends a typed radius as its own parameter, never as a
+  // dimension role (the core refuses one); fails_when=a corner tool runs on the click with no value, sends the box text
+  // unparsed, or the rounded radius goes to sketch.draw.dimensioned; why_new=the tools are new; seam=an in-process
+  // runtime; no_claim=the boxes' screen placement.
+  it("fillets a picked corner with the typed radius, and draws a rounded rectangle", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [30, 20] } }, "a plate");
+    startTool("sketch.fillet");
+    const corner = screenOf("p3");
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().boxes.map((b) => [b.label, b.text])).toEqual([["Radius", "2"]]);
+    setBox(0, "4");
+    await enterBoxes();
+    const arc = activeSketch()!.curves.find((c) => c.type === "arc");
+    expect(arc).toBeDefined();
+    expect(activeSketch()!.constraints.find((c) => c.kind.kind === "radius")!.kind).toMatchObject({ value: 4 });
+    expect(useTool.getState().pts).toEqual([]);
+    startTool("sketch.chamfer.distance_angle");
+    const other = screenOf("p1");
+    await toolClick(other.x, other.y, false);
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Distance", "Angle"]);
+    await enterBoxes(); // the defaults: 2 mm at 45°
+    expect(activeSketch()!.curves.filter((c) => c.type === "line")).toHaveLength(5);
+
+    startTool("sketch.rectangle.rounded");
+    await place({ pos: [50, 0] });
+    expect(useTool.getState().boxes.map((b) => [b.label, b.kind])).toEqual([["Radius", "param"]]);
+    setBox(0, "3");
+    const real = useStore.getState().mutate;
+    const calls: OpCall[] = [];
+    useStore.setState({ mutate: (call, intent) => (calls.push(call), real(call, intent)) });
+    try {
+      await place({ pos: [80, 20] });
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    expect(calls[0]).toMatchObject({ command: "sketch.rectangle.rounded", params: { p0: [50, 0], p1: [80, 20], radius: 3 } });
+    expect(roundedOutline([0, 0], [10, 10], 5)).toBeNull();
+    expect(roundedOutline([0, 0], [10, 10], 2)!.length).toBeGreaterThan(8);
   });
 });

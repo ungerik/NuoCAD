@@ -139,3 +139,111 @@ describe("sketch.extend", () => {
     expect(refused(ops.sketch.extend({ curve: "a1", at: [50, 0] }, meta(ops, "the arc")), "BadParams").what).toContain("only lines");
   });
 });
+
+describe("sketch.fillet", () => {
+  const rectArea = (w: number, h: number, r: number) => w * h - (4 - Math.PI) * r * r;
+  const volume = (ops: PilotCadOps) => {
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    return ops.getState().bodies[0]!.measures.volume_mm3;
+  };
+
+  it("rounds a rectangle's corner by its point: tangent arc, lines cut back, one radius dimension", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [50, 30] }, meta(ops, "a plate")));
+    must(ops.sketch.fillet({ point: "p3", radius: 5 }, meta(ops, "round the top right")));
+    const v = view(ops);
+    const arc = v.curves.find((c) => c.type === "arc")!;
+    expectClose(pos(ops, (arc as { center: string }).center), [45, 25], 1e-6);
+    expect(v.constraints.filter((c) => c.kind.kind === "tangent")).toHaveLength(2);
+    expect(v.constraints.filter((c) => c.kind.kind === "radius").map((c) => (c.kind as { value: number }).value)).toEqual([5]);
+    expect(v.points.some((p) => p.id === "p3")).toBe(false); // nothing measured to the sharp corner, so it went
+    expect(v.report.status).toBe("ok");
+    expectClose(volume(ops), 40 * 20 - (1 - Math.PI / 4) * 25, 1e-6);
+  });
+
+  it("rounds several corners alike: the first arc dimensioned, the rest equal to it", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [50, 30] }, meta(ops, "a plate")));
+    must(ops.sketch.fillet({ points: ["p1", "p2", "p3", "p4"], radius: 4 }, meta(ops, "round them all")));
+    const v = view(ops);
+    expect(v.constraints.filter((c) => c.kind.kind === "radius")).toHaveLength(1);
+    expect(v.constraints.filter((c) => c.kind.kind === "equal")).toHaveLength(3);
+    expectClose(volume(ops), rectArea(40, 20, 4), 1e-6);
+  });
+
+  it("keeps a corner something measures to as a virtual corner on both lines, and welds lines drawn apart", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[20, 0], [20, 20]] }, meta(ops, "b, tied to a's end")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta(ops, "a is 20 long")));
+    must(ops.sketch.fillet({ a: "l1", b: "l2", radius: 3 }, meta(ops, "round the corner")));
+    const v = view(ops);
+    expect(v.points.some((p) => p.id.startsWith("corner"))).toBe(true); // l1.end, measured to, became a virtual corner
+    expect(v.constraints.filter((c) => c.kind.kind === "point_on_curve")).toHaveLength(2);
+    expect(v.constraints.some((c) => c.kind.kind === "distance" && (c.kind as { value: number }).value === 20)).toBe(true);
+    expect(v.report.status).toBe("ok");
+  });
+
+  it("refuses a radius too large for the corner and parallel lines", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    expect(refused(ops.sketch.fillet({ point: "p1", radius: 20 }, meta(ops, "too large")), "BadParams").what).toContain("too large");
+    must(ops.sketch.line({ points: [[20, 0], [30, 0], [40, 0]] }, meta(ops, "a straight run")));
+    expect(refused(ops.sketch.fillet({ point: "l5.end", radius: 1 }, meta(ops, "no corner")), "BadParams").what).toContain("parallel");
+  });
+});
+
+describe("sketch chamfers", () => {
+  const plate = () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "a plate")));
+    return ops;
+  };
+  const area = (ops: PilotCadOps) => {
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    return ops.getState().bodies[0]!.measures.volume_mm3;
+  };
+
+  it("cuts a corner equally, by two distances, and by a distance and an angle", () => {
+    let ops = plate();
+    must(ops.sketch.chamferEqualDistance({ point: "p3", distance: 4 }, meta(ops, "4 mm")));
+    expectClose(area(ops), 800 - 8, 1e-6);
+    ops = plate();
+    must(ops.sketch.chamferTwoDistance({ a: "l2", b: "l3", distance: 6, distance2: 2 }, meta(ops, "6 by 2")));
+    expectClose(pos(ops, (view(ops).curves.at(-1) as { start: string }).start), [40, 14], 1e-6); // 6 back along the right side
+    expectClose(area(ops), 800 - 6, 1e-6);
+    ops = plate();
+    must(ops.sketch.chamferDistanceAngle({ a: "l2", b: "l3", distance: 5, angle: 45 }, meta(ops, "5 at 45°")));
+    expectClose(area(ops), 800 - 12.5, 1e-6);
+  });
+
+  it("refuses a corner listed twice and an angle that misses the other line", () => {
+    const ops = plate();
+    expect(refused(ops.sketch.chamferEqualDistance({ points: ["p3", { a: "l2", b: "l3" }], distance: 2 }, meta(ops, "twice")), "BadParams").what).toContain("twice");
+    expect(refused(ops.sketch.chamferDistanceAngle({ point: "p3", distance: 2, angle: 95 }, meta(ops, "too steep")), "BadParams").what).toContain("does not meet");
+  });
+});
+
+describe("sketch.rectangle.rounded", () => {
+  it("draws a rectangle with four equal rounded corners and a centre point", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 20], radius: 5 }, meta(ops, "a rounded plate")));
+    const v = view(ops);
+    expect(v.curves.filter((c) => c.type === "arc" && !c.construction)).toHaveLength(4);
+    expect(v.curves.filter((c) => c.type === "line" && c.construction)).toHaveLength(1); // the diagonal
+    expect(v.constraints.filter((c) => c.kind.kind === "radius")).toHaveLength(1);
+    const centre = v.constraints.find((c) => c.kind.kind === "midpoint")!.kind as { point: string };
+    expectClose(pos(ops, centre.point), [20, 10], 1e-6);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 800 - (4 - Math.PI) * 25, 1e-6);
+    expect(refused(new PilotCadOps(kernel, solver).sketch.rectangleRounded({ p0: [0, 0], p1: [10, 10], radius: 5 }, { intent: "x", expected_revision: 0, operationId: "rr" }), "Disabled"));
+  });
+
+  it("refuses a radius of half the shorter side or more", () => {
+    const ops = open();
+    expect(refused(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 10], radius: 5 }, meta(ops, "too round")), "BadParams").what).toContain("less than half");
+  });
+});

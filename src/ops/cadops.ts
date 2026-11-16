@@ -99,6 +99,14 @@ export type PointRef = readonly [number, number] | string;
 /** A point sketch.constraint.horizontal_vertical aligns: a point id, or a line's midpoint (reused when a midpoint
  *  constraint already holds a point there, else placed with one). */
 export type AlignPoint = string | { readonly midpoint: string };
+/** The corner a sketch fillet or chamfer takes. */
+export interface CornerParams {
+  point?: string;
+  points?: (string | { point: string } | { a: string; b: string })[];
+  a?: string;
+  b?: string;
+  sketch?: string;
+}
 export interface SketchEditParams {
   "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
@@ -156,6 +164,15 @@ export interface SketchEditParams {
   "sketch.break": { curve: string; at?: [number, number]; points?: [number, number][]; sketch?: string };
   /** `at`: near the end of the line to run on to the nearest curve. */
   "sketch.extend": { curve: string; at: [number, number]; sketch?: string };
+  /** A corner of two lines: `point`, `a` and `b`, or `points` (each a point id, {point} or {a, b}), rounded alike. */
+  "sketch.fillet": CornerParams & { radius: number };
+  "sketch.chamfer.equal_distance": CornerParams & { distance: number };
+  /** `distance` along the corner's first line, `distance2` along the second. */
+  "sketch.chamfer.two_distance": CornerParams & { distance: number; distance2: number };
+  /** `distance` along the corner's first line; `angle` in degrees from it. */
+  "sketch.chamfer.distance_angle": CornerParams & { distance: number; angle: number };
+  /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
+  "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -219,6 +236,11 @@ export interface CadOps {
     trim: Edit<"sketch.trim">;
     break: Edit<"sketch.break">;
     extend: Edit<"sketch.extend">;
+    fillet: Edit<"sketch.fillet">;
+    chamferEqualDistance: Edit<"sketch.chamfer.equal_distance">;
+    chamferTwoDistance: Edit<"sketch.chamfer.two_distance">;
+    chamferDistanceAngle: Edit<"sketch.chamfer.distance_angle">;
+    rectangleRounded: Edit<"sketch.rectangle.rounded">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
   };
@@ -340,6 +362,11 @@ export class PilotCadOps implements CadOps {
     trim: this.editOp("sketch.trim"),
     break: this.editOp("sketch.break"),
     extend: this.editOp("sketch.extend"),
+    fillet: this.editOp("sketch.fillet"),
+    chamferEqualDistance: this.editOp("sketch.chamfer.equal_distance"),
+    chamferTwoDistance: this.editOp("sketch.chamfer.two_distance"),
+    chamferDistanceAngle: this.editOp("sketch.chamfer.distance_angle"),
+    rectangleRounded: this.editOp("sketch.rectangle.rounded"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -1159,6 +1186,11 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.trim":
     case "sketch.break":
     case "sketch.extend":
+    case "sketch.fillet":
+    case "sketch.chamfer.equal_distance":
+    case "sketch.chamfer.two_distance":
+    case "sketch.chamfer.distance_angle":
+    case "sketch.rectangle.rounded":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1255,6 +1287,14 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
   const flags = (...ks: string[]) => ks.map(flag).find(Boolean) ?? null;
   const vec = (k: string) => (inRangeVec(p[k], 2) ? null : badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]));
   const sides = () => (p["sides"] === undefined || (typeof p["sides"] === "number" && Number.isInteger(p["sides"]) && p["sides"] >= 3 && p["sides"] <= MAX_POLYGON_SIDES) ? null : badParams(id, "/sides", `an integer from 3 to ${MAX_POLYGON_SIDES}`, p["sides"]));
+  const length = (k: string) => (typeof p[k] === "number" && p[k] >= MIN_LENGTH_MM && p[k] <= MODEL_RANGE_MM ? null : badParams(id, `/${k}`, `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p[k]));
+  /** A corner: `point`, `a` and `b`, or `points`, one of the three. */
+  const corners = () => {
+    const given = ["point", "points", "a"].filter((k) => p[k] !== undefined);
+    if (given.length !== 1 || (p["a"] === undefined) !== (p["b"] === undefined)) return badParams(id, "/point", "a corner: point, a and b (two lines), or points: [corners], one of them", p["point"]);
+    if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length > 0)) return badParams(id, "/points", "a non-empty list of corners: point ids, {point} or {a, b}", p["points"]);
+    return p["point"] !== undefined ? ref("point") : p["a"] !== undefined ? ref("a") ?? ref("b") : null;
+  };
   const width = () => (typeof p["width"] === "number" && p["width"] >= MIN_LENGTH_MM && p["width"] <= MODEL_RANGE_MM ? null : badParams(id, "/width", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["width"]));
   switch (id) {
     case "sketch.rectangle.two_point": return flags("construction", "connect");
@@ -1348,6 +1388,11 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.delete": return ids("entities");
     case "sketch.trim":
     case "sketch.extend": return ref("curve") ?? vec("at");
+    case "sketch.fillet": return corners() ?? length("radius");
+    case "sketch.chamfer.equal_distance": return corners() ?? length("distance");
+    case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
+    case "sketch.chamfer.distance_angle": return corners() ?? length("distance") ?? (typeof p["angle"] === "number" && p["angle"] > 0 && p["angle"] < 180 ? null : badParams(id, "/angle", "degrees between 0 and 180", p["angle"]));
+    case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
       if (p["points"] !== undefined) {

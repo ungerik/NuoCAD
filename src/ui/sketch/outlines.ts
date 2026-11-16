@@ -61,6 +61,20 @@ export function rectangle3Outline(a: P2, b: P2, c: P2): P2[] | null {
   return [a, b, [b[0] + n[0] * w, b[1] + n[1] * w], [a[0] + n[0] * w, a[1] + n[1] * w], a];
 }
 
+/** A rectangle from corner `a` to `e` with its corners rounded by `r`, closed; null when `r` does not fit. */
+export function roundedOutline(a: P2, e: P2, r: number): P2[] | null {
+  const lo: P2 = [Math.min(a[0], e[0]), Math.min(a[1], e[1])], hi: P2 = [Math.max(a[0], e[0]), Math.max(a[1], e[1])];
+  if (!(r > 0) || 2 * r >= Math.min(hi[0] - lo[0], hi[1] - lo[1])) return null;
+  const q = Math.PI / 2;
+  return [
+    ...arcPoints([hi[0] - r, lo[1] + r], r, -q, 0),
+    ...arcPoints([hi[0] - r, hi[1] - r], r, 0, q),
+    ...arcPoints([lo[0] + r, hi[1] - r], r, q, 2 * q),
+    ...arcPoints([lo[0] + r, lo[1] + r], r, 2 * q, 3 * q),
+    [hi[0] - r, lo[1]],
+  ];
+}
+
 /** The circle through three places, closed; null when they are collinear. */
 export function circle3Outline(a: P2, b: P2, c: P2): P2[] | null {
   const cc = circumcircle(a, b, c);
