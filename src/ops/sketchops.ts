@@ -1,5 +1,7 @@
 // Sketch editing commands, ported from solidcraft's crates/engine/src/cmd/sketch.rs (draw_line, circle_center,
-// arc_three, draw_point, the constraint commands, dimension, construction, sketch_delete). Each applies its params
+// arc_three, draw_point, the constraint commands, dimension, construction, sketch_delete, and the CREATE shapes:
+// rect_center, rect_three_point, circle_two, circle_three, polygon, polygon_edge, slot_parts) and sketch_create.rs
+// (midpoint_line, arc_tangent, slot_center_point). Each applies its params
 // to the open sketch's model and says how replay must solve it: geometry is kept even when the sketch does not
 // solve (upstream `edit` with strict = false), while a constraint or dimension that over-constrains the sketch is
 // refused (strict). Point arguments take upstream's forms: [x, y], a point id or `<curve>.start|end|center`, and
@@ -15,6 +17,7 @@ import {
   addArc,
   addCircle,
   addConstraint,
+  addLine,
   addLineAt,
   addPoint,
   centerOf,
@@ -83,6 +86,18 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.circle.center": ["center", "radius", "diameter", "through", "construction", "connect", "sketch"],
   "sketch.arc.three_point": ["start", "end", "through", "construction", "connect", "sketch"],
   "sketch.arc.center_point": ["center", "start", "end", "sweep", "construction", "connect", "sketch"],
+  "sketch.rectangle.center": ["center", "corner", "construction", "connect", "sketch"],
+  "sketch.rectangle.three_point": ["p0", "p1", "p2", "construction", "connect", "sketch"],
+  "sketch.circle.two_point": ["p0", "p1", "construction", "connect", "sketch"],
+  "sketch.circle.three_point": ["p0", "p1", "p2", "construction", "connect", "sketch"],
+  "sketch.polygon.inscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
+  "sketch.polygon.circumscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
+  "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
+  "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
+  "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
+  "sketch.slot.center_point": ["center", "end", "width", "construction", "connect", "sketch"],
+  "sketch.line.midpoint": ["mid", "end", "construction", "sketch"],
+  "sketch.arc.tangent": ["start", "end", "curve", "construction", "sketch"],
   "sketch.point": ["point", "connect", "sketch"],
   "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
   "sketch.constraint.coincident": ["a", "b", "sketch"],
@@ -485,6 +500,98 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const arc = addArc(m, c, a, pointArg(m, p["end"], "end"));
       return draw([arc.id]);
     }
+    case "sketch.rectangle.center": {
+      // Upstream rect_center: both diagonals construction, the centre held at the middle of the first (a second midpoint
+      // would be redundant: a parallelogram's diagonals bisect each other).
+      const c = vec2(p["center"], "center"), k = vec2(p["corner"], "corner");
+      const hx = Math.abs(k[0] - c[0]), hy = Math.abs(k[1] - c[1]);
+      if (hx < 1e-9 || hy < 1e-9) throw new RangeError("the corner must differ from the centre in x and y");
+      const { lines: l, points: q } = polygonLines(m, [[c[0] - hx, c[1] - hy], [c[0] + hx, c[1] - hy], [c[0] + hx, c[1] + hy], [c[0] - hx, c[1] + hy]]);
+      const cons = rectangleAxes(m, l);
+      const diag = addLine(m, q[0]!, q[2]!, true);
+      addLine(m, q[1]!, q[3]!, true);
+      const centre = addPoint(m, c);
+      cons.push(addConstraint(m, { kind: "midpoint", point: centre.id, curve: diag.id }).id);
+      return draw(l, cons);
+    }
+    case "sketch.rectangle.three_point": {
+      // Upstream rect_three_point: the first edge p0 to p1, the opposite edge through p2; its sides are held square to
+      // each other, not to the sketch axes.
+      const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1"), c = vec2(p["p2"], "p2");
+      const len = dist(a, b);
+      if (len < 1e-9) throw new RangeError("p0 and p1 must differ");
+      const n: Vec2 = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      const w = (c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1];
+      if (Math.abs(w) < 1e-9) throw new RangeError("p2 must not be on the first edge");
+      const { lines: l } = polygonLines(m, [a, b, [b[0] + n[0] * w, b[1] + n[1] * w], [a[0] + n[0] * w, a[1] + n[1] * w]]);
+      const cons = [
+        addConstraint(m, { kind: "perpendicular", a: l[0]!, b: l[1]! }).id,
+        addConstraint(m, { kind: "parallel", a: l[0]!, b: l[2]! }).id,
+        addConstraint(m, { kind: "parallel", a: l[1]!, b: l[3]! }).id,
+      ];
+      return draw(l, cons);
+    }
+    case "sketch.circle.two_point": {
+      const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1");
+      const r = dist(a, b) / 2;
+      if (r < 1e-9) throw new RangeError("the points must differ");
+      const c = addCircle(m, { pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }, r);
+      return draw([c.id]);
+    }
+    case "sketch.circle.three_point": {
+      // A click snapped to a point keeps the circle on it (upstream #9858), as the 3-Point Arc's clicks do.
+      const qs = (["p0", "p1", "p2"] as const).map((k) => pointArg(m, p[k], k));
+      const circle = circumcircle(qs[0]!.pos, qs[1]!.pos, qs[2]!.pos);
+      if (!circle) throw new RangeError("the points are collinear");
+      const c = addCircle(m, { pos: circle.center }, circle.r);
+      for (const q of qs) if (q.ref) addConstraint(m, { kind: "point_on_curve", point: q.ref, curve: c.id });
+      return draw([c.id]);
+    }
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed": {
+      const c = vec2(p["center"], "center"), r = radiusArg(p), n = sidesArg(p);
+      const a = (angleArg(p, "angle") ?? 90) * (Math.PI / 180);
+      if (command === "sketch.polygon.inscribed") return draw(...regularPolygon(m, c, r, a, n, true));
+      return draw(...regularPolygon(m, c, r / Math.cos(Math.PI / n), a + Math.PI / n, n, false));
+    }
+    case "sketch.polygon.edge": {
+      const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1"), n = sidesArg(p);
+      const e = dist(a, b);
+      if (e < 1e-9) throw new RangeError("the points must differ");
+      const rv = e / (2 * Math.sin(Math.PI / n)), apothem = rv * Math.cos(Math.PI / n);
+      const d: Vec2 = [(b[0] - a[0]) / e, (b[1] - a[1]) / e];
+      const c: Vec2 = [(a[0] + b[0]) / 2 - d[1] * apothem, (a[1] + b[1]) / 2 + d[0] * apothem];
+      return draw(...regularPolygon(m, c, rv, Math.atan2(a[1] - c[1], a[0] - c[0]), n, true));
+    }
+    case "sketch.slot.center_to_center":
+      return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
+    case "sketch.slot.overall": {
+      const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1"), w = widthArg(p);
+      const len = dist(a, b);
+      if (len < 1e-9) throw new RangeError("the slot ends must differ");
+      if (len <= w) throw new RangeError("the slot must be longer than it is wide");
+      const d: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], h = w / 2;
+      return draw(...straightSlot(m, [a[0] + d[0] * h, a[1] + d[1] * h], [b[0] - d[0] * h, b[1] - d[1] * h], w));
+    }
+    case "sketch.slot.center_point": {
+      const c = vec2(p["center"], "center"), e = vec2(p["end"], "end");
+      return draw(...straightSlot(m, [2 * c[0] - e[0], 2 * c[1] - e[1]], e, widthArg(p)));
+    }
+    case "sketch.line.midpoint": {
+      // Upstream midpoint_line: the line runs from the end's mirror image through `mid` to `end`, held at its middle by
+      // the midpoint (a point picked there, else a new one). Its ends tie to nothing (upstream draws it with `edit`).
+      const end = vec2(p["end"], "end");
+      const mid = pointArg(m, p["mid"], "mid");
+      const start: Vec2 = [2 * mid.pos[0] - end[0], 2 * mid.pos[1] - end[1]];
+      if (dist(start, end) < 1e-9) throw new RangeError("the end must differ from the midpoint");
+      const l = addLineAt(m, { pos: start }, { pos: end });
+      const q = mid.ref ?? addPoint(m, mid.pos).id;
+      addConstraint(m, { kind: "midpoint", point: q, curve: l.id });
+      if (p["construction"] === true) l.construction = true;
+      return { created: created(), strict: false };
+    }
+    case "sketch.arc.tangent":
+      return tangentArc(m, p, created);
     case "sketch.point": {
       // A point snapped while drawing (upstream #4691): the snap makes it, held by its constraint, as it does a line's
       // end, and ties it to nothing else. Upstream's snaps to the model (vertex, on_edge) wait for sketch.project.
@@ -712,16 +819,180 @@ export function frozenToggle(command: SketchEditCommand, p: Record<string, unkno
 function addArcReversed(m: SketchModel, c: PointArg, start: PointArg, end: PointArg) {
   const id = fresh(m, "a");
   const s = start.ref ?? addPoint(m, start.pos, `${id}.start`).id;
-  const e = addPoint(m, end.pos, `${id}.end`).id;
+  const e = end.ref ?? addPoint(m, end.pos, `${id}.end`).id;
   return addArc(m, c, { pos: end.pos, ref: e }, { pos: start.pos, ref: s }, true, id);
+}
+
+/** A closed outline through `corners` on new points (upstream polygon_lines): its lines in order, and its corners. */
+function polygonLines(m: SketchModel, corners: readonly Vec2[]): { lines: string[]; points: string[] } {
+  const points = corners.map((c) => addPoint(m, c).id);
+  return { lines: points.map((a, i) => addLine(m, a, points[(i + 1) % points.length]!).id), points };
+}
+
+/** An axis-aligned rectangle's horizontal and vertical constraints (upstream rect_constraints), bottom, top, right, left. */
+function rectangleAxes(m: SketchModel, l: readonly string[]): string[] {
+  return [
+    addConstraint(m, { kind: "horizontal", curve: l[0]! }).id,
+    addConstraint(m, { kind: "horizontal", curve: l[2]! }).id,
+    addConstraint(m, { kind: "vertical", curve: l[1]! }).id,
+    addConstraint(m, { kind: "vertical", curve: l[3]! }).id,
+  ];
+}
+
+/** The most sides a polygon takes (upstream sides()). */
+export const MAX_POLYGON_SIDES = 200;
+
+/**
+ * Upstream polygon(): `n` equal sides with corners `rv` from `c`, the first at angle `start`, tied to a construction
+ * circle about the centre. Inscribed: the corners lie on that circle. Circumscribed: the circle touches the first side and
+ * the corners lie on a second, concentric construction circle, which keeps the polygon regular (equal sides tangent to
+ * one circle leave every other corner free, upstream #7395). Returns the sides and the polygon's constraints.
+ */
+function regularPolygon(m: SketchModel, c: Vec2, rv: number, start: number, n: number, inscribed: boolean): [string[], string[]] {
+  const corners = Array.from({ length: n }, (_, i): Vec2 => [c[0] + rv * Math.cos(start + (2 * Math.PI * i) / n), c[1] + rv * Math.sin(start + (2 * Math.PI * i) / n)]);
+  const { lines: l, points: q } = polygonLines(m, corners);
+  const cons = l.slice(1).map((b, i) => addConstraint(m, { kind: "equal", a: l[i]!, b }).id);
+  const support = addCircle(m, { pos: c }, inscribed ? rv : rv * Math.cos(Math.PI / n));
+  support.construction = true;
+  if (inscribed) {
+    for (const pt of q) cons.push(addConstraint(m, { kind: "point_on_curve", point: pt, curve: support.id }).id);
+  } else {
+    const ring = addCircle(m, { pos: c }, rv);
+    ring.construction = true;
+    cons.push(addConstraint(m, { kind: "concentric", a: support.id, b: ring.id }).id);
+    for (const pt of q) cons.push(addConstraint(m, { kind: "point_on_curve", point: pt, curve: ring.id }).id);
+    cons.push(addConstraint(m, { kind: "tangent", a: l[0]!, b: support.id }).id);
+  }
+  return [l, cons];
+}
+
+/**
+ * Upstream slot_parts: a straight slot with arc centres `c0` and `c1`, two lines and two equal arc caps tangent where they
+ * meet, and its middle (#7908): a point held at the midpoint of a construction line between the arc centres, which adds
+ * no freedom. Returns the curves (line, far cap, line, near cap) and the slot's constraints.
+ */
+function straightSlot(m: SketchModel, c0: Vec2, c1: Vec2, w: number): [string[], string[]] {
+  const len = dist(c0, c1);
+  if (len < 1e-9) throw new RangeError("the slot ends must differ");
+  const h = w / 2, n: Vec2 = [-(c1[1] - c0[1]) / len, (c1[0] - c0[0]) / len];
+  const at = (o: Vec2, s: number): Vec2 => [o[0] + n[0] * h * s, o[1] + n[1] * h * s];
+  const [p0, p1, p2, p3] = [at(c0, -1), at(c1, -1), at(c1, 1), at(c0, 1)].map((q) => addPoint(m, q)) as [SketchPoint, SketchPoint, SketchPoint, SketchPoint];
+  const l1 = addLine(m, p0.id, p1.id);
+  const a1 = addArc(m, { pos: c1 }, { pos: p1.pos, ref: p1.id }, { pos: p2.pos, ref: p2.id });
+  const l2 = addLine(m, p2.id, p3.id);
+  const a0 = addArc(m, { pos: c0 }, { pos: p3.pos, ref: p3.id }, { pos: p0.pos, ref: p0.id });
+  const cons = ([[l1, a1], [l2, a1], [l1, a0], [l2, a0]] as const).map(([l, a]) => addConstraint(m, { kind: "tangent", a: l.id, b: a.id }).id);
+  cons.push(addConstraint(m, { kind: "equal", a: a0.id, b: a1.id }).id);
+  const axis = addLine(m, a0.center, a1.center, true);
+  const middle = addPoint(m, [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2]);
+  cons.push(addConstraint(m, { kind: "midpoint", point: middle.id, curve: axis.id }).id);
+  return [[l1.id, a1.id, l2.id, a0.id], cons];
+}
+
+/** A polygon's `sides`: an integer from 3 to 200, 6 when absent (upstream sides()). */
+function sidesArg(p: Record<string, unknown>): number {
+  const n = p["sides"] ?? 6;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 3 || n > MAX_POLYGON_SIDES) throw new RangeError(`sides must be an integer from 3 to ${MAX_POLYGON_SIDES}`);
+  return n;
+}
+
+/** An optional angle in degrees. */
+function angleArg(p: Record<string, unknown>, key: string): number | null {
+  const v = p[key];
+  if (v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError(`${key} must be a number of degrees`);
+  return v;
+}
+
+/** A slot's `width` (upstream slot_width): a positive number below 1e9 mm (expressions are not ported). */
+function widthArg(p: Record<string, unknown>): number {
+  const w = p["width"];
+  if (w !== undefined && typeof w !== "number") throw new RangeError("`width` must be a number");
+  if (!(typeof w === "number" && w > 1e-9 && w < 1e9)) throw new RangeError("`width` must be positive");
+  return w;
+}
+
+/** The direction leaving curve `c` at its end point `q`, continuing the curve past that end (upstream leaving_dir); null
+ *  when `q` is not an end of a line or arc. An arc's stored ends run counter-clockwise, whichever way it was drawn. */
+export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | null {
+  const unit = (v: Vec2): Vec2 | null => {
+    const l = Math.hypot(v[0], v[1]);
+    return l > 1e-12 && Number.isFinite(l) ? [v[0] / l, v[1] / l] : null;
+  };
+  if (c.type === "line") {
+    const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
+    return q === c.end ? unit(sub(b, a)) : q === c.start ? unit(sub(a, b)) : null;
+  }
+  if (c.type !== "arc" || (q !== c.start && q !== c.end)) return null;
+  const v = sub(pointById(m, q).pos, pointById(m, c.center).pos);
+  const ccw = unit([-v[1], v[0]]);
+  if (!ccw) return null;
+  return q === c.end ? ccw : [-ccw[0], -ccw[1]];
+}
+
+/** The centre of the arc that leaves `start` in direction `dir` and ends at `end`, and whether it runs counter-clockwise;
+ *  null straight ahead or back, where no arc does (upstream tangent_arc_centre). */
+export function tangentArcCentre(dir: Vec2, start: Vec2, end: Vec2): { center: Vec2; ccw: boolean } | null {
+  const n: Vec2 = [-dir[1], dir[0]], d = sub(end, start);
+  const len = Math.hypot(d[0], d[1]), den = 2 * (n[0] * d[0] + n[1] * d[1]);
+  if (len < 1e-9 || Math.abs(den) < 1e-9 * Math.max(len, 1e-9)) return null;
+  const k = (len * len) / den;
+  return { center: [start[0] + n[0] * k, start[1] + n[1] * k], ccw: den > 0 };
+}
+
+/** The curve a tangent arc leaves from at point `picked`, and the end point it leaves at (upstream
+ *  tangent_start_candidates and tangent_start_curve): the picked point first, then any other point at the same place (a
+ *  trimmed arc's end lies on the end of the curve that trimmed it, #1485); with `curve`, that curve. */
+export function tangentStart(m: SketchModel, picked: string, curve?: string): { curve: SketchCurve; point: string } | null {
+  const at = pointById(m, picked).pos;
+  const tol = 1e-6 * Math.max(Math.hypot(at[0], at[1]), 1);
+  const candidates = [picked, ...m.points.filter((q) => q.id !== picked && dist(q.pos, at) <= tol).map((q) => q.id)];
+  const curves = curve !== undefined ? [curveById(m, curve)] : m.curves.filter((c) => !c.construction);
+  for (const q of candidates) for (const c of curves) if (leavingDir(m, c, q)) return { curve: c, point: q };
+  return null;
+}
+
+/** Upstream arc_tangent: an arc leaving the end of a line or arc along it, to `end` (coordinates, or a point it then
+ *  ends on, so a chain can close), held tangent to that curve. */
+function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
+  const startRef = p["start"];
+  // A snapped place that is no point yet ("on:l3:…", "mid:l1") is no end to start from (upstream #10653).
+  if (typeof startRef === "string" && startRef.includes(":")) throw new RangeError("`start` must be the end point of a line or arc");
+  const picked = pointRef(m, startRef, "start");
+  const endV = p["end"];
+  const endRef = typeof endV === "string" ? pointRef(m, endV, "end") : undefined;
+  const end = endRef !== undefined ? pointById(m, endRef).pos : vec2(endV, "end");
+  const curve = p["curve"] !== undefined ? curveRef(m, p["curve"], "curve") : undefined;
+  const from = tangentStart(m, picked, curve);
+  if (!from) throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  const s0 = pointById(m, from.point).pos;
+  const t = tangentArcCentre(leavingDir(m, from.curve, from.point)!, s0, end);
+  if (!t) throw new RangeError("the end is straight ahead: draw a line instead");
+  const start: PointArg = { pos: s0, ref: from.point }, stop: PointArg = endRef !== undefined ? { pos: end, ref: endRef } : { pos: end };
+  const arc = t.ccw ? addArc(m, { pos: t.center }, start, stop) : addArcReversed(m, { pos: t.center }, start, stop);
+  if (p["construction"] === true) arc.construction = true;
+  addConstraint(m, { kind: "tangent", a: from.curve.id, b: arc.id });
+  return { created: created(), strict: false };
 }
 
 /** The creators `sketch.draw.dimensioned` takes, and the dimension roles each offers (upstream sketch_dimensioned.rs). */
 export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
   "sketch.line": ["length", "angle"],
+  "sketch.line.midpoint": ["length", "angle"],
   "sketch.rectangle.two_point": ["width", "height"],
+  "sketch.rectangle.center": ["width", "height"],
+  "sketch.rectangle.three_point": ["width", "height"],
   "sketch.circle.center": ["radius", "diameter"],
+  "sketch.circle.two_point": ["radius", "diameter"],
+  "sketch.circle.three_point": ["radius", "diameter"],
   "sketch.arc.center_point": ["radius", "sweep"],
+  "sketch.slot.center_to_center": ["length", "width"],
+  "sketch.slot.overall": ["length", "width"],
+  "sketch.slot.center_point": ["length", "width"],
+  "sketch.polygon.inscribed": ["radius"],
+  "sketch.polygon.circumscribed": ["radius"],
+  // A polygon drawn by a side can be sized by that side instead (upstream #11271).
+  "sketch.polygon.edge": ["radius", "length"],
 };
 
 /**
@@ -733,7 +1004,7 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
 function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Solve): readonly string[] {
   const create = p["command"];
   const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
-  if (!roles || !isSketchEdit(create as string)) throw new RangeError("command must be sketch.line, sketch.rectangle.two_point, sketch.circle.center or sketch.arc.center_point");
+  if (!roles || !isSketchEdit(create as string)) throw new RangeError(`command must be one of ${Object.keys(DIMENSIONED_ROLES).join(", ")}`);
   const params = p["params"], dims = p["dimensions"];
   if (params === null || typeof params !== "object" || Array.isArray(params)) throw new RangeError("params must be an object");
   if (dims === null || typeof dims !== "object" || Array.isArray(dims)) throw new RangeError("dimensions must be an object");
@@ -741,6 +1012,7 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
   const bad = entries.find(([role]) => !roles.includes(role));
   if (bad) throw new RangeError(`${create} takes the dimensions ${roles.join(", ")}, not ${bad[0]}`);
   if ("radius" in dims && "diameter" in dims) throw new RangeError("choose radius or diameter, not both");
+  if ("radius" in dims && "length" in dims) throw new RangeError("choose radius or length, not both");
   const inner: Record<string, unknown> = { ...(params as Record<string, unknown>) };
   for (const [role, v] of entries) {
     if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) > MAX_TYPED_VALUE) throw new RangeError(`the ${role} dimension must be a number`);
@@ -750,6 +1022,12 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
       inner["sweep"] = v;
       delete inner["end"];
     }
+  }
+  // Upstream measures an overall slot's length between its caps (overall_length, not ported); NuoCAD dimensions the
+  // straight side to the length less the width, the same slot as long as the width stays.
+  if (create === "sketch.slot.overall" && typeof (dims as Record<string, unknown>)["length"] === "number") {
+    const width = (dims as Record<string, unknown>)["width"] ?? inner["width"];
+    if (typeof width === "number" && (dims as Record<string, number>)["length"]! <= width + 1e-9) throw new RangeError("overall slot length must exceed its width");
   }
   if (create === "sketch.line") {
     if (inner["closed"] === true || !Array.isArray(inner["points"]) || inner["points"].length !== 2) throw new RangeError("dimensioned line creation needs exactly two points");
@@ -768,12 +1046,16 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
   let dof = base?.status === "ok" ? base.dof : Infinity;
   for (const [role, value] of entries) {
     if (role === "sweep") continue;
+    let v = value as number;
     const [entities, type] =
-      create === "sketch.line" ? [[curve(0)], role]
-      : create === "sketch.rectangle.two_point" ? [[curve(role === "height" ? 1 : 0)], "length"]
+      create === "sketch.line" || create === "sketch.line.midpoint" ? [[curve(0)], role]
+      : (create as string).startsWith("sketch.rectangle.") ? [[curve(role === "height" ? 1 : 0)], "length"]
+      : (create as string).startsWith("sketch.slot.") ? role === "width" ? [[curve(1)], "diameter"] : [[curve(0)], "length"]
+      : (create as string).startsWith("sketch.polygon.") ? role === "length" ? [[curve(0)], "length"] : [[supportCircle(m, curves)], "radius"]
       : [[curve(0)], role];
+    if (create === "sketch.slot.overall" && role === "length") v -= ((dims as Record<string, unknown>)["width"] ?? inner["width"]) as number;
     const before = structuredClone(m);
-    dimension(m, { entities, type, value }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
+    dimension(m, { entities, type, value: v }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
     const r = base?.status === "ok" ? solve?.(structuredClone(m)) : undefined;
     if (r && r.status !== "ok") throw new RangeError(`the ${role} dimension conflicts with the sketch: other constraints already determine it with a different value`);
     if (r && r.dof >= dof) {
@@ -783,6 +1065,13 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
     } else if (r) dof = r.dof;
   }
   return shape.incidental ?? [];
+}
+
+/** A polygon's support circle: the first circle it made (upstream PolygonResult.support_circle). */
+function supportCircle(m: SketchModel, curves: readonly string[]): string {
+  const c = curves.find((id) => curveById(m, id).type === "circle");
+  if (!c) throw new RangeError("the polygon's support circle is missing");
+  return c;
 }
 
 type Ent = { point: string } | { curve: string };

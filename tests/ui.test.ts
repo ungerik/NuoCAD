@@ -10,7 +10,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
-import { BY_ID, COMMAND_HELP, COMMANDS, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
+import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
@@ -22,7 +22,9 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { circle3Outline, polygonOutline, rectangle3Outline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
+import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
@@ -2625,4 +2627,146 @@ describe("sketch tool states", () => {
   // placed as the measured value); why_new=pre-landing review pass 2 (state machines: untested cells), the typed-value
   // row from the /ship coverage audit; seam=an in-process transport; no_claim=hover drawing and value boxes (other tests).
   for (const [name, row] of rows) it(name, row);
+});
+
+describe("the CREATE tools ported from 122f1135", () => {
+  /** The calls the tool sends while `run` drives it, each landing in the runtime. */
+  async function recorded(run: () => Promise<void>): Promise<OpCall[]> {
+    const real = useStore.getState().mutate;
+    const calls: OpCall[] = [];
+    useStore.setState({ mutate: (call, intent) => (calls.push(call), real(call, intent)) });
+    try {
+      await run();
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    return calls;
+  }
+  const open = async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  };
+
+  // Value: protects=each new shape tool sends its command with upstream's params (tools.rs run_shape) after the right
+  // number of clicks and stays on with its points cleared; fails_when=a tool sends a shape after too few clicks, maps a
+  // click to the wrong key, or ends after one shape; why_new=the tools are new; seam=an in-process runtime;
+  // no_claim=snapping of each click (the shared snap path is tested above).
+  it("sends each new shape after its clicks, with upstream's params", async () => {
+    await open();
+    const cases: [string, [number, number][], Record<string, unknown>][] = [
+      ["sketch.rectangle.center", [[0, 0], [10, 5]], { center: [0, 0], corner: [10, 5] }],
+      ["sketch.rectangle.three_point", [[20, 0], [30, 0], [30, 4]], { p0: [20, 0], p1: [30, 0], p2: [30, 4] }],
+      ["sketch.circle.two_point", [[40, 0], [50, 0]], { p0: [40, 0], p1: [50, 0] }],
+      ["sketch.circle.three_point", [[60, 0], [70, 0], [65, 5]], { p0: [60, 0], p1: [70, 0], p2: [65, 5] }],
+      ["sketch.polygon.edge", [[0, 30], [10, 30]], { p0: [0, 30], p1: [10, 30], sides: 6 }],
+      ["sketch.slot.center_to_center", [[20, 30], [40, 30], [40, 33]], { p0: [20, 30], p1: [40, 30], width: 6 }],
+      ["sketch.line.midpoint", [[60, 30], [65, 30]], { mid: [60, 30], end: [65, 30] }],
+    ];
+    for (const [cmd, clicks, params] of cases) {
+      startTool(cmd);
+      const calls = await recorded(async () => {
+        for (const c of clicks) await place({ pos: c });
+      });
+      expect(calls, cmd).toHaveLength(1);
+      const sent = calls[0] as { command: string; params: Record<string, unknown> };
+      expect(sent.command, cmd).toBe(cmd);
+      for (const [k, v] of Object.entries(params)) {
+        if (typeof v === "number") expect(sent.params[k] as number, `${cmd} ${k}`).toBeCloseTo(v, 9);
+        else expect(sent.params[k], `${cmd} ${k}`).toEqual(v);
+      }
+      expect([useStore.getState().tool, useTool.getState().pts]).toEqual([cmd, []]);
+    }
+    // Every shape landed: 4 + 4 (and 2 diagonals) + 1 + 1 + 6 (and a support circle) + 4 (and an axis) + 1 curves.
+    expect(activeSketch()!.curves).toHaveLength(4 + 6 + 1 + 1 + 7 + 5 + 1);
+  });
+
+  // Value: protects=the polygon's Sides box is a count that shapes the polygon and never becomes a dimension, and a
+  // typed radius does (sketch_dims.rs is_dimension); fails_when=Sides goes to sketch.draw.dimensioned as a role (the
+  // core refuses it) or is ignored; why_new=the count box is new; seam=an in-process runtime; no_claim=the box's place.
+  it("takes a polygon's typed sides as a count and its typed radius as a dimension", async () => {
+    await open();
+    startTool("sketch.polygon.inscribed");
+    await place({ pos: [0, 0] });
+    expect(useTool.getState().boxes.map((b) => [b.label, b.kind])).toEqual([["Radius", "length"], ["Sides", "count"]]);
+    setBox(1, "8");
+    setBox(0, "12");
+    const calls = await recorded(() => place({ pos: [0, 9] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.polygon.inscribed", params: { sides: 8 }, dimensions: { radius: 12 } } });
+    expect(activeSketch()!.curves.filter((c) => c.type === "line")).toHaveLength(8);
+    expect(validateBoxes([{ label: "Sides", kind: "count", text: "2", locked: true }])).toContain("whole number from 3");
+    expect(validateBoxes([{ label: "Sides", kind: "count", text: "5.5", locked: true }])).toContain("whole number from 3");
+  });
+
+  // Value: protects=a slot's length typed at the second click survives into the third stage and lands with the width
+  // (the centre arc's history rule, extended to slots); fails_when=the stage change drops the length; why_new=slots are
+  // new; seam=an in-process runtime; no_claim=the boxes' placement.
+  it("commits a slot's typed length and width with the slot", async () => {
+    await open();
+    startTool("sketch.slot.center_to_center");
+    await place({ pos: [0, 0] });
+    setBox(0, "30");
+    await place({ pos: [30, 0] });
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Width"]);
+    setBox(0, "8");
+    const calls = await recorded(() => place({ pos: [15, 4] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.slot.center_to_center", params: { width: 8 }, dimensions: { length: 30, width: 8 } } });
+  });
+
+  // Value: protects=the tangent arc tool takes only the end of a drawn line or arc as its start (upstream #10653) and
+  // sends that point's id; fails_when=a click elsewhere starts it (the core refuses on the second click) or the start
+  // goes as coordinates (the arc is not held tangent); why_new=the tool is new; seam=an in-process runtime;
+  // no_claim=the preview's look.
+  it("starts a tangent arc only at the end of a line or arc", async () => {
+    await open();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]] } }, "a line");
+    startTool("sketch.arc.tangent");
+    const end = screenOf("l1.end");
+    toolMove(end.x + 200, end.y - 150, { ctrl: false, alt: false, shift: false });
+    await toolClick(end.x + 200, end.y - 150, false);
+    expect(useTool.getState().pts).toEqual([]);
+    toolMove(end.x, end.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(end.x, end.y, false);
+    expect(useTool.getState().pts).toMatchObject([{ pos: [20, 0], ref: "l1.end" }]);
+    const calls = await recorded(() => place({ pos: [20, 20] }));
+    expect(calls[0]).toMatchObject({ command: "sketch.arc.tangent", params: { start: "l1.end", end: [20, 20] } });
+    expect(activeSketch()!.constraints.some((c) => c.kind.kind === "tangent")).toBe(true);
+  });
+
+  // Value: protects=the previews draw what the commands will (tools.rs polygon_outline, preview_sketch); fails_when=a
+  // preview's orientation or size differs from the shape that lands; why_new=the outlines are new; seam=none;
+  // no_claim=how the scene draws them.
+  it("previews the shapes the commands draw", () => {
+    const hex = polygonOutline("sketch.polygon.inscribed", [0, 0], [0, 10], 6)!;
+    expect(hex).toHaveLength(7);
+    expectClose(hex[0]!, [0, 10]);
+    const square = polygonOutline("sketch.polygon.edge", [0, 0], [10, 0], 4)!;
+    expectClose(square[2]!, [10, 10]);
+    expect(polygonOutline("sketch.polygon.edge", [0, 0], [0, 0], 4)).toBeNull();
+    expect(slotCentres("sketch.slot.overall", [0, 0], [40, 0], 10)).toEqual([[5, 0], [35, 0]]);
+    expect(slotCentres("sketch.slot.overall", [0, 0], [8, 0], 10)).toBeNull();
+    expect(slotCentres("sketch.slot.center_point", [10, 0], [25, 0], 4)).toEqual([[-5, 0], [25, 0]]);
+    expect(slotWidthAt([0, 0], [10, 0], [5, 3])).toBeCloseTo(6, 9);
+    const slot = slotOutline([0, 0], [10, 0], 4)!;
+    expect(Math.max(...slot.map((q) => q[0]))).toBeCloseTo(12, 6);
+    expect(Math.max(...slot.map((q) => q[1]))).toBeCloseTo(2, 6);
+    expectClose(rectangle3Outline([0, 0], [10, 0], [3, 4])![2]!, [10, 4]);
+    expect(rectangle3Outline([0, 0], [10, 0], [3, 0])).toBeNull();
+    expect(circle3Outline([0, 0], [1, 1], [2, 2])).toBeNull();
+    const m = { points: [{ id: "origin", pos: [0, 0] as [number, number], fixed: true }, { id: "l1.start", pos: [0, 0] as [number, number], fixed: false }, { id: "l1.end", pos: [20, 0] as [number, number], fixed: false }], curves: [{ id: "l1", type: "line" as const, start: "l1.start", end: "l1.end", construction: false }], constraints: [], counters: {} };
+    expect(tangentArcStartsAt(m, "l1.end")).toBe(true);
+    expect(tangentArcStartsAt(m, "origin")).toBe(true); // l1.start sits on the origin: the line's start leaves from there too
+    expect(tangentArcStartsAt(m, "mid:l1")).toBe(false);
+    const arc = tangentArcOutline(m, "l1.end", [20, 20])!;
+    expectClose(arc[0]!, [20, 0]);
+    expectClose(arc.at(-1)!, [20, 20]);
+    expect(Math.max(...arc.map((q) => q[0]))).toBeCloseTo(30, 3); // round the centre (20, 10), out to the right
+    expect(previewPolylines("sketch.slot.center_point", [[10, 0]], [25, 0])).toEqual([[[-5, 0], [25, 0]]]);
+  });
+
+  it("offers each new tool in the command model as implemented", () => {
+    for (const id of ["sketch.rectangle.center", "sketch.rectangle.three_point", "sketch.circle.two_point", "sketch.circle.three_point", "sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge", "sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.line.midpoint", "sketch.arc.tangent"]) {
+      expect(IMPLEMENTED.has(id), id).toBe(true);
+      expect(hint(id), id).not.toBe("Click in the sketch");
+    }
+  });
 });

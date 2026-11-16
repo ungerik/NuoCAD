@@ -4,6 +4,38 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the sketch CREATE shapes ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Twelve CREATE commands are ported (ledger
+status `ported`), each with its test (`tests/sketch-create.test.ts`, and the tools in `tests/ui.test.ts`):
+
+- **Rectangles:** `sketch.rectangle.center` (a centre and a corner; construction diagonals hold the centre) and
+  `sketch.rectangle.three_point` (one side, then the opposite side; the sides stay square to each other, not to the
+  sketch axes).
+- **Circles:** `sketch.circle.two_point` (the ends of a diameter) and `sketch.circle.three_point` (a click on a point or
+  curve keeps the circle on it).
+- **Polygons:** `sketch.polygon.inscribed`, `.circumscribed` and `.edge`, regular with 3 to 200 sides (6 by default):
+  equal sides tied to a construction circle, with a second one keeping a circumscribed polygon regular (#7395).
+- **Slots:** `sketch.slot.center_to_center`, `.overall` and `.center_point`: two lines and two equal caps held
+  tangent, with a construction axis and its middle point.
+- **`sketch.line.midpoint`** (a line about its middle) and **`sketch.arc.tangent`** (an arc leaving the end of a line
+  or arc along it, clockwise or counter-clockwise as its end lies, and held tangent).
+
+`sketch.draw.dimensioned` takes each of them with upstream's roles: width and height, diameter or radius, a polygon's
+radius (or an edge polygon's side length), a slot's length and width, and a midpoint line's length and angle.
+
+**In the app:** all twelve tools are on in the CREATE panel. Each previews the shape it will draw. Their value boxes
+follow `sketch_dims.rs`. A polygon's Sides box is a count sent with the shape, not a dimension. A slot's length typed
+before its second click lands with the width typed before its third. The tangent arc starts only at the end of a drawn
+line or arc.
+
+**NuoCAD deviations:** sizes and coordinates are numbers in mm, because expressions are not ported (slot widths as
+expressions, #15857, wait for them). A typed overall-slot length dimensions the straight side to the length less the
+width, where upstream places an `overall_length` dimension between the caps: the two agree until the width changes.
+Replies list the created ids, not upstream's named sides, corners, support circle, centre line and middle.
+
+Not ported yet: `sketch.rectangle.rounded`, which waits for `sketch.fillet`.
+
 ## Unreleased: pin moved to 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (2026-11-16, Cargo version 0.43.0), the new ledger

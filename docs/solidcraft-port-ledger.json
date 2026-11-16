@@ -859,11 +859,11 @@
       "id": "sketch.arc.tangent",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:72",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#tangentArc",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (arc_tangent, #10653, #1485): start (the end point of a line or arc, or a point at the same place), end ([x, y], or a point id the arc then ends on), curve? (the curve to leave; default the first drawn line or arc ending there), construction?; the arc leaves along the curve, counter-clockwise or clockwise as the end lies, held tangent to it; refused for a snap that is no point yet, a point no line or arc ends at, and an end straight ahead. Splines and conics as the curve left wait for their entities; decision: adapt, ported"
     },
     {
       "id": "sketch.arc.three_point",
@@ -949,21 +949,21 @@
       "id": "sketch.circle.three_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:182",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (circle_three, #9858): p0, p1, p2: [x, y], a point id or a snap (\"mid:<line>\", \"on:<curve>:x,y\"); a point given by id or snap stays on the circle; refused when the points are collinear. Snaps to the model (vertex, on_edge) and crossings (x:) wait for sketch.project. sketch.draw.dimensioned takes diameter or radius; decision: adapt, ported"
     },
     {
       "id": "sketch.circle.two_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:175",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (circle_two): p0, p1: the ends of a diameter ([x, y]), construction?, connect?; sketch.draw.dimensioned takes diameter or radius; decision: adapt, ported"
     },
     {
       "id": "sketch.constraint.coincident",
@@ -1249,11 +1249,11 @@
       "id": "sketch.line.midpoint",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:65",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (midpoint_line): mid ([x, y], a point id or a snap), end ([x, y]), construction?; the line runs from the end's mirror image through mid to end, held at its middle by a midpoint constraint (on the point named, else a new one). As upstream, its ends tie to nothing (no connect). sketch.draw.dimensioned takes length and angle; decision: adapt, ported"
     },
     {
       "id": "sketch.mirror",
@@ -1319,31 +1319,31 @@
       "id": "sketch.polygon.circumscribed",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:204",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#regularPolygon",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (polygon, #7395): as sketch.polygon.inscribed, with radius to the middles of the sides: the support circle touches the first side and the corners lie on a second, concentric construction circle, which keeps the polygon regular. expressions and parameters are not ported, so coordinates and sizes are numbers in mm. sketch.draw.dimensioned takes radius; decision: adapt, ported"
     },
     {
       "id": "sketch.polygon.edge",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:211",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#regularPolygon",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (polygon_edge): p0, p1 (one side; the polygon lies on its left), sides (3 to 200, default 6), construction?, connect?; corners on a construction support circle. sketch.draw.dimensioned takes radius or length (#11271: the first side's length), not both; decision: adapt, ported"
     },
     {
       "id": "sketch.polygon.inscribed",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:197",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#regularPolygon",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (polygon): center ([x, y]), radius | diameter (to the corners), sides (3 to 200, default 6), angle? (of the first corner, degrees, default 90), construction?, connect?; equal sides with their corners on a construction support circle, 4 freedoms (centre, size, turn). The reply lists the created ids; upstream's support_circle is the first circle among them. expressions and parameters are not ported, so coordinates and sizes are numbers in mm. sketch.draw.dimensioned takes radius (on the support circle); decision: adapt, ported"
     },
     {
       "id": "sketch.project",
@@ -1359,11 +1359,11 @@
       "id": "sketch.rectangle.center",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:156",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (rect_center): center, corner: [x, y] (expressions and parameters are not ported, so coordinates and sizes are numbers in mm), construction?, connect?; four sides held horizontal and vertical, both diagonals construction, a centre point held at the first diagonal's midpoint (a second would be redundant). The reply lists the created ids; upstream's named sides and corners are not ported. sketch.draw.dimensioned takes width and height (the bottom and right sides' lengths); decision: adapt, ported"
     },
     {
       "id": "sketch.rectangle.rounded",
@@ -1379,11 +1379,11 @@
       "id": "sketch.rectangle.three_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:142",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#applySketchEdit",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (rect_three_point): p0, p1 (the first side), p2 (a point on the opposite side), construction?, connect?; sides held perpendicular and parallel to each other, not to the sketch axes; refused when p0 and p1 meet or p2 is on the first side. sketch.draw.dimensioned takes width and height (the first and second sides); decision: adapt, ported"
     },
     {
       "id": "sketch.rectangle.two_point",
@@ -1409,31 +1409,31 @@
       "id": "sketch.slot.center_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:96",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#straightSlot",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (slot_center_point): center (the slot's middle), end (one cap's centre), width, construction?, connect?; width expressions (#15857) not ported. sketch.draw.dimensioned takes length (the straight side) and width; decision: adapt, ported"
     },
     {
       "id": "sketch.slot.center_to_center",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:218",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#straightSlot",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (slot_parts, #7908): p0, p1 (the round ends' centres), width, construction?, connect?; two lines and two equal arc caps held tangent, a construction axis between the cap centres and its midpoint, 5 freedoms. (#15857): width may be an expression that drives a diameter dimension; decision: preserve, expressions are not ported, so width is a number in mm. The reply lists the created ids (upstream's centre_line and middle are the construction line and the last point). sketch.draw.dimensioned takes length (the straight side) and width (a cap's diameter); decision: adapt, ported"
     },
     {
       "id": "sketch.slot.overall",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:225",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#straightSlot",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (slot_overall): p0, p1 (the slot's overall ends), width, construction?, connect?; refused when it is not longer than it is wide; width expressions (#15857) not ported. sketch.draw.dimensioned takes width and length; NuoCAD deviates for length: upstream places an overall_length dimension between the caps, NuoCAD dimensions the straight side to length less width, the same slot as long as the width stays; decision: adapt, ported"
     },
     {
       "id": "sketch.solve",

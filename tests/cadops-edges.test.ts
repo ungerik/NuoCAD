@@ -160,7 +160,10 @@ describe("execute as the generic entry", () => {
     const commands = new PilotCadOps(kernel, solver).listCommands();
     const listed = commands.map((c) => c.id);
     expect(listed).toEqual([
-      "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point", "sketch.point",
+      "sketch.create", "sketch.rectangle.two_point", "sketch.line", "sketch.circle.center", "sketch.arc.three_point", "sketch.arc.center_point",
+      "sketch.rectangle.center", "sketch.rectangle.three_point", "sketch.circle.two_point", "sketch.circle.three_point",
+      "sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge",
+      "sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.line.midpoint", "sketch.arc.tangent", "sketch.point",
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
       "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
       "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.delete", "sketch.drag",

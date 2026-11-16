@@ -13,18 +13,50 @@ import { camera, halfHeight } from "../viewport/camera";
 import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
 import { view } from "../viewport/view";
-import { axisAligned, live, valueBoxAt } from "./dims";
-import { arcPoints, arcThrough, type P2 } from "./geom";
+import type { SketchModel } from "../../sketch/model";
+import { axisAligned, live, lockedValue, polygonSides, valueBoxAt } from "./dims";
+import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
+import { circle3Outline, polygonOutline, rectangle3Outline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
 
+/** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
+ *  start curve) and the first click's snap. */
+export interface PreviewContext {
+  readonly sides: number;
+  readonly width: number | null;
+  readonly sketch: SketchModel | null;
+  readonly startRef?: string;
+}
+
 /** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
-function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null): P2[][] {
+export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, ctx: PreviewContext = { sides: 6, width: null, sketch: null }): P2[][] {
   if (!e || !pts.length) return [];
   const a = pts.at(-1)!;
+  const some = (x: P2[] | null): P2[][] => (x ? [x] : []);
   switch (cmd) {
     case "sketch.line": return [[a, e]];
     case "sketch.rectangle.two_point": return [[a, [e[0], a[1]], e, [a[0], e[1]], a]];
+    case "sketch.rectangle.center": {
+      const hx = Math.abs(e[0] - a[0]), hy = Math.abs(e[1] - a[1]);
+      return [[[a[0] - hx, a[1] - hy], [a[0] + hx, a[1] - hy], [a[0] + hx, a[1] + hy], [a[0] - hx, a[1] + hy], [a[0] - hx, a[1] - hy]]];
+    }
+    case "sketch.rectangle.three_point": return pts.length === 1 ? [[a, e]] : some(rectangle3Outline(pts[0]!, pts[1]!, e));
     case "sketch.circle.center": return [arcPoints(a, Math.hypot(e[0] - a[0], e[1] - a[1]), 0, 2 * Math.PI)];
+    case "sketch.circle.two_point": return [arcPoints([(a[0] + e[0]) / 2, (a[1] + e[1]) / 2], Math.hypot(e[0] - a[0], e[1] - a[1]) / 2, 0, 2 * Math.PI)];
+    case "sketch.circle.three_point": return pts.length === 1 ? [[a, e]] : some(circle3Outline(pts[0]!, pts[1]!, e));
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed":
+    case "sketch.polygon.edge": return some(polygonOutline(cmd, a, e, ctx.sides));
+    case "sketch.slot.center_to_center":
+    case "sketch.slot.overall":
+    case "sketch.slot.center_point": {
+      if (pts.length === 1) return cmd === "sketch.slot.center_point" ? [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]] : [[a, e]];
+      const w = ctx.width ?? slotWidthAt(pts[0]!, pts[1]!, e);
+      const c = slotCentres(cmd, pts[0]!, pts[1]!, w);
+      return c ? some(slotOutline(c[0], c[1], w)) : [];
+    }
+    case "sketch.line.midpoint": return [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]];
+    case "sketch.arc.tangent": return ctx.sketch && ctx.startRef ? some(tangentArcOutline(ctx.sketch, ctx.startRef, e)) : [];
     case "sketch.arc.three_point": {
       if (pts.length === 1) return [[a, e]];
       return [arcThrough(pts[0]!, pts[1]!, e) ?? [pts[0]!, pts[1]!]];
@@ -56,7 +88,9 @@ export function ToolPreview() {
       const a = toWorld(sk.frame, poly[i]!), b = toWorld(sk.frame, p);
       return [a.x, a.y, a.z, b.x, b.y, b.z];
     });
-    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e).flatMap(segs);
+    const boxes = [...st.history, ...st.boxes];
+    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: asModel(sk), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
+    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
     if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;

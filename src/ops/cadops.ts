@@ -15,7 +15,7 @@ import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
+import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -104,6 +104,27 @@ export interface SketchEditParams {
   "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; through?: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.three_point": { start: PointRef; end: PointRef; through: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.rectangle.center": { center: [number, number]; corner: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.rectangle.three_point": { p0: [number, number]; p1: [number, number]; p2: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.circle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
+  /** A point id among p0, p1, p2 stays on the circle. */
+  "sketch.circle.three_point": { p0: PointRef; p1: PointRef; p2: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `radius` to the corners; `sides` 3 to 200 (6); `angle` of the first corner in degrees (90). */
+  "sketch.polygon.inscribed": { center: [number, number]; radius?: number; diameter?: number; sides?: number; angle?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `radius` to the middles of the sides; `sides` 3 to 200 (6); `angle` in degrees (90). */
+  "sketch.polygon.circumscribed": { center: [number, number]; radius?: number; diameter?: number; sides?: number; angle?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.polygon.edge": { p0: [number, number]; p1: [number, number]; sides?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `p0`, `p1`: the centres of the round ends. */
+  "sketch.slot.center_to_center": { p0: [number, number]; p1: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `p0`, `p1`: the slot's overall ends. */
+  "sketch.slot.overall": { p0: [number, number]; p1: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `center`: the slot's middle; `end`: the centre of one round end. */
+  "sketch.slot.center_point": { center: [number, number]; end: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `mid`: the line's middle ([x, y], a point id or a snap); `end`: one end. */
+  "sketch.line.midpoint": { mid: PointRef; end: [number, number]; construction?: boolean; sketch?: string };
+  /** `start`: the end point of a line or arc; `end`: [x, y] or a point the arc ends on; `curve`: the curve to leave
+   *  (default: the drawn line or arc that ends at `start`). */
+  "sketch.arc.tangent": { start: string; end: PointRef; curve?: string; construction?: boolean; sketch?: string };
   /** `point`: [x, y], or a snap that holds the point there: "mid:<line>" or "on:<curve>:x,y". */
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
@@ -117,7 +138,7 @@ export interface SketchEditParams {
   "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
-  "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.rectangle.two_point" | "sketch.circle.center" | "sketch.arc.center_point"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
+  "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
@@ -153,6 +174,18 @@ export interface CadOps {
     circleCenter: Edit<"sketch.circle.center">;
     arcThreePoint: Edit<"sketch.arc.three_point">;
     arcCenterPoint: Edit<"sketch.arc.center_point">;
+    rectangleCenter: Edit<"sketch.rectangle.center">;
+    rectangleThreePoint: Edit<"sketch.rectangle.three_point">;
+    circleTwoPoint: Edit<"sketch.circle.two_point">;
+    circleThreePoint: Edit<"sketch.circle.three_point">;
+    polygonInscribed: Edit<"sketch.polygon.inscribed">;
+    polygonCircumscribed: Edit<"sketch.polygon.circumscribed">;
+    polygonEdge: Edit<"sketch.polygon.edge">;
+    slotCenterToCenter: Edit<"sketch.slot.center_to_center">;
+    slotOverall: Edit<"sketch.slot.overall">;
+    slotCenterPoint: Edit<"sketch.slot.center_point">;
+    lineMidpoint: Edit<"sketch.line.midpoint">;
+    arcTangent: Edit<"sketch.arc.tangent">;
     point: Edit<"sketch.point">;
     constraintHorizontalVertical: Edit<"sketch.constraint.horizontal_vertical">;
     constraintCoincident: Edit<"sketch.constraint.coincident">;
@@ -257,6 +290,18 @@ export class PilotCadOps implements CadOps {
     circleCenter: this.editOp("sketch.circle.center"),
     arcThreePoint: this.editOp("sketch.arc.three_point"),
     arcCenterPoint: this.editOp("sketch.arc.center_point"),
+    rectangleCenter: this.editOp("sketch.rectangle.center"),
+    rectangleThreePoint: this.editOp("sketch.rectangle.three_point"),
+    circleTwoPoint: this.editOp("sketch.circle.two_point"),
+    circleThreePoint: this.editOp("sketch.circle.three_point"),
+    polygonInscribed: this.editOp("sketch.polygon.inscribed"),
+    polygonCircumscribed: this.editOp("sketch.polygon.circumscribed"),
+    polygonEdge: this.editOp("sketch.polygon.edge"),
+    slotCenterToCenter: this.editOp("sketch.slot.center_to_center"),
+    slotOverall: this.editOp("sketch.slot.overall"),
+    slotCenterPoint: this.editOp("sketch.slot.center_point"),
+    lineMidpoint: this.editOp("sketch.line.midpoint"),
+    arcTangent: this.editOp("sketch.arc.tangent"),
     point: this.editOp("sketch.point"),
     constraintHorizontalVertical: this.editOp("sketch.constraint.horizontal_vertical"),
     constraintCoincident: this.editOp("sketch.constraint.coincident"),
@@ -1058,6 +1103,18 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.circle.center":
     case "sketch.arc.three_point":
     case "sketch.arc.center_point":
+    case "sketch.rectangle.center":
+    case "sketch.rectangle.three_point":
+    case "sketch.circle.two_point":
+    case "sketch.circle.three_point":
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed":
+    case "sketch.polygon.edge":
+    case "sketch.slot.center_to_center":
+    case "sketch.slot.overall":
+    case "sketch.slot.center_point":
+    case "sketch.line.midpoint":
+    case "sketch.arc.tangent":
     case "sketch.point":
     case "sketch.constraint.horizontal_vertical":
     case "sketch.constraint.coincident":
@@ -1168,6 +1225,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
   const ids = (k: string) => (Array.isArray(p[k]) && p[k].length > 0 && p[k].every((x) => typeof x === "string") ? null : badParams(id, `/${k}`, "a non-empty list of sketch entity ids", p[k]));
   const flag = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : badParams(id, `/${k}`, "true or false", p[k]));
   const flags = (...ks: string[]) => ks.map(flag).find(Boolean) ?? null;
+  const vec = (k: string) => (inRangeVec(p[k], 2) ? null : badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]));
+  const sides = () => (p["sides"] === undefined || (typeof p["sides"] === "number" && Number.isInteger(p["sides"]) && p["sides"] >= 3 && p["sides"] <= MAX_POLYGON_SIDES) ? null : badParams(id, "/sides", `an integer from 3 to ${MAX_POLYGON_SIDES}`, p["sides"]));
+  const width = () => (typeof p["width"] === "number" && p["width"] >= MIN_LENGTH_MM && p["width"] <= MODEL_RANGE_MM ? null : badParams(id, "/width", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["width"]));
   switch (id) {
     case "sketch.rectangle.two_point": return flags("construction", "connect");
     case "sketch.line": {
@@ -1187,6 +1247,24 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.arc.center_point":
       if ((p["end"] === undefined) === (p["sweep"] === undefined)) return badParams(id, "/end", "an end point, or sweep: signed degrees instead", p["end"]);
       return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? flags("construction", "connect");
+    case "sketch.rectangle.center": return vec("center") ?? vec("corner") ?? flags("construction", "connect");
+    case "sketch.rectangle.three_point": return vec("p0") ?? vec("p1") ?? vec("p2") ?? flags("construction", "connect");
+    case "sketch.circle.two_point": return vec("p0") ?? vec("p1") ?? flags("construction", "connect");
+    case "sketch.circle.three_point": return point("p0") ?? point("p1") ?? point("p2") ?? flags("construction", "connect");
+    case "sketch.polygon.inscribed":
+    case "sketch.polygon.circumscribed": {
+      const r = p["radius"] ?? p["diameter"];
+      if (p["radius"] !== undefined && p["diameter"] !== undefined) return badParams(id, "/diameter", "absent when radius is given", p["diameter"]);
+      if (!(typeof r === "number" && r >= MIN_LENGTH_MM && r <= MODEL_RANGE_MM)) return badParams(id, p["radius"] !== undefined ? "/radius" : "/diameter", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm`, r);
+      if (p["angle"] !== undefined && !(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return badParams(id, "/angle", "degrees", p["angle"]);
+      return vec("center") ?? sides() ?? flags("construction", "connect");
+    }
+    case "sketch.polygon.edge": return vec("p0") ?? vec("p1") ?? sides() ?? flags("construction", "connect");
+    case "sketch.slot.center_to_center":
+    case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? width() ?? flags("construction", "connect");
+    case "sketch.slot.center_point": return vec("center") ?? vec("end") ?? width() ?? flags("construction", "connect");
+    case "sketch.line.midpoint": return point("mid") ?? vec("end") ?? flags("construction");
+    case "sketch.arc.tangent": return ref("start") ?? point("end") ?? (p["curve"] !== undefined ? ref("curve") : null) ?? flags("construction");
     case "sketch.point": {
       const v = p["point"];
       const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:"));
