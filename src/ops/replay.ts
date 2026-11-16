@@ -666,16 +666,29 @@ export class Replayer {
 }
 
 /** The steps on the effective path that are not retracted by an entry. */
+/** Each step's session opener, worked out once per fold (one pass over the log): replay asks for every sketch step and
+ *  again while steps wait for their producers. */
+const OPENERS = new WeakMap<Folded, Map<string, FoldedStep>>();
+
 /** The step that opened the session a sketch step belongs to: the last sketch.create or sketch.edit of its sketch before
  *  it in the log, retracted or not. */
 export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | undefined {
-  const sketch = step.params["sketch"];
-  let opener: FoldedStep | undefined;
-  for (const s of folded.steps) {
-    if (s.stepId === step.stepId) break;
-    if ((s.command === "sketch.create" && s.stepId === sketch) || (s.command === "sketch.edit" && s.params["sketch"] === sketch)) opener = s;
+  let openers = OPENERS.get(folded);
+  if (!openers) {
+    openers = new Map();
+    const last = new Map<string, FoldedStep>();
+    for (const s of folded.steps) {
+      const sketch = s.params["sketch"];
+      if (typeof sketch === "string") {
+        const opener = last.get(sketch);
+        if (opener) openers.set(s.stepId, opener);
+      }
+      if (s.command === "sketch.create") last.set(s.stepId, s);
+      if (s.command === "sketch.edit" && typeof sketch === "string") last.set(sketch, s);
+    }
+    OPENERS.set(folded, openers);
   }
-  return opener;
+  return openers.get(step.stepId);
 }
 
 /** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */

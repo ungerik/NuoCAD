@@ -865,12 +865,12 @@ export class PilotCadOps implements CadOps {
     }
   }
 
-  /** What an extrude's index picks mean now (replay.ts profileDecision), or the regions its default takes when it names
-   *  none (defaultProfileDecision: nested loops are holes), for its entry; with nothing nested, NESTED: replay runs the
-   *  default rule again on the sketch as it then stands, so a loop Edit Sketch draws inside a region becomes its hole. */
+  /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
+   *  NESTED, the default rule (defaultProfileDecision: nested loops are holes), which replay runs again on the sketch as it
+   *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
-    const profiles = sketch ? (params["profiles"] === undefined ? (defaultProfileDecision(sketch.model) ?? NESTED) : profileDecision(sketch.model, params["profiles"])) : undefined;
+    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : profileDecision(sketch.model, params["profiles"])) : undefined;
     return profiles ? { profiles } : undefined;
   }
 

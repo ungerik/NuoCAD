@@ -477,7 +477,8 @@ describe("drawing", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     const plate = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "the plate")));
     expectClose(body(ops, "Plate").volume_mm3, (60 * 40 - 25 * Math.PI - 100 * Math.PI + 16 * Math.PI) * 5, 1e-6);
-    expect(ops.foldedSteps().find((x) => x.stepId === plate.feature)!.picks).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }, { curves: ["c3"] }]);
+    // The default records its rule ("nested"), not the regions, so it runs again on the sketch as it stands (Edit Sketch).
+    expect(ops.foldedSteps().find((x) => x.stepId === plate.feature)!.picks).toBeUndefined();
     const all = must(ops.solid.extrude({ distance: 5, profiles: "all", name: "Solid" }, meta(ops, "every profile, holes filled")));
     expectClose(body(ops, "Solid").volume_mm3, 60 * 40 * 5, 1e-6);
     expect(ops.foldedSteps().find((x) => x.stepId === all.feature)!.picks).toBeUndefined();
