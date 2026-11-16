@@ -55,6 +55,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Upstream replaced its kernel (truck) with solidcore, its Rust port of NVIDIA's SMLib (Apache-2.0), between the pins; NuoCAD is unaffected (OCCT), and solidcore's face splitting (one cylindrical face per through-hole) is closer to OCCT's than truck's was. `17-loft`'s expected value moved from FreeCAD's 35125.50 mm³ to an analytic ruled loft of 35080.73 mm³: when `solid.loft` is ported, check which ruling OCCT's loft makes before choosing the tolerance.
 - **Effort:** human M / CC S per bullet, except the slice (its own plan) and the UI triage (human M / CC M). **Priority:** P2. **Depends on:** nothing.
 
+## P2 — Upstream changes found at 122f1135, not ported yet
+
+- **What:** The `122f1135` triage (CHANGELOG "pin moved to 122f1135") recorded a decision for every change to a ported unit. These remain:
+  - **Negative distance dimensions (f35909ecb, #17503):** a negative distance, horizontal, vertical or point-to-line value flips the free point to the opposite side of its reference. NuoCAD refuses a negative length. Porting it means the flip must also hold on replay, so the step has to record it.
+  - **Profile detection fixes to check against `src/sketch/profiles.ts`:** two rounded caps over one line both close a profile (aa1926701, #16566); a circle touching the corner where two caps leave one line (a144610eb, #17479); two arcs meeting tangentially at one corner keep that corner (0c4d53bf3, #16607). As for the `22aa00d0` list, write each as a failing test first, if NuoCAD has the bug at all.
+  - **The UI triage for this pin is not done:** 82 commits touched `crates/ui-egui/src` since `22aa00d0`; triage them with the `22aa00d0` window's.
+- **Why:** Behaviour inside ported commands and UI commits are easy to lose between pin moves.
+- **Effort:** human S / CC S per bullet, except the UI triage. **Priority:** P2. **Depends on:** nothing.
+
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
 - **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP. Receipts: `docs/solidcraft-investigation.md` §16.

@@ -4,6 +4,35 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (2026-11-16, Cargo version 0.43.0), the new ledger
+pin, 401 commits past `22aa00d0`. The roadmap changed by one line: projecting a sketch onto a cylinder now also covers
+bores, which NuoCAD does not port. 13 command ids were added. One is under an in-scope prefix,
+`sketch.constraint.along_axis`, but it holds 3D sketch lines and NuoCAD has no 3D sketches, so it is excluded
+(`scope.exclude`). None were removed. All 36 ported units were re-read against the commits that touch their sources
+(`lastReconciled` moved), and each of the four compatibility events the sync reported has a decision in its row's
+`notes`, so `pending[]` stays empty:
+
+- `sketch.constraint.coincident`, `sketch.constraint.fix`: 3D sketch points and lines (#10613), and unfixing a point
+  placed by expressions (#16557). Preserved: neither 3D sketches nor parameter expressions are ported.
+- `sketch.create`: an explicit plane's origin may be length expressions (#16205). Preserved: the origin stays three
+  numbers.
+- `Extrude`: `Extent.picked_placements`, where other components stood when To / From Object was picked (#16761).
+  Preserved: NuoCAD has neither components nor To / From Object extents.
+
+Checked and unchanged:
+- `sketch.dimension`: an axis distance driven to zero and back keeps its point on the side it was drawn on (#15766).
+  NuoCAD already does this, because replay solves from the drawn positions, and `tests/sketch.test.ts` now pins it.
+  Upstream's negative distance value, which flips the free point to the other side (#17503), is not ported: NuoCAD
+  refuses a negative length, and `TODOS.md` lists the port.
+- The commits under `features.rs`, `inspect.rs` and `document.rs` concern 3D sketches, assemblies, holes, threads,
+  cell grids and bounding solids; none changes the ported extrude, fillet or measure.
+- The one oracle change adds a parameter sweep to `24-user-parameters`, which NuoCAD does not use.
+
+Three upstream fixes to profile finding need checking against `src/sketch/profiles.ts`, and `TODOS.md` lists them.
+So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits with the previous pin's.
+
 ## Unreleased: sketch dragging ported from 22aa00d0 (2026-11-15)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (the pin). `sketch.drag` joined the scope and is

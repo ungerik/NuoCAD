@@ -10,7 +10,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 646 commands at the pin)
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 659 commands at the pin)
 filtered by the ledger's `scope` block (183 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
@@ -132,14 +132,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-15 with `--dry-run`
-at the `22aa00d0` pin (no API key was available in the implementation session): 189 tools (183 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (196
-params were opaque and carry only a description; every draft validates as JSON Schema), 166,991 bytes of
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-16 with `--dry-run`
+at the `122f1135` pin (no API key was available in the implementation session): 189 tools (183 catalogue
++ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (198
+params were opaque and carry only a description; every draft validates as JSON Schema), 167,868 bytes of
 serialised tool definitions (142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 167 KB of
+paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 168 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 

@@ -1,6 +1,6 @@
 {
-  "sha": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
-  "rev": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+  "sha": "122f1135701134e609d6a87ed8f47fd69d85ec53",
+  "rev": "122f1135701134e609d6a87ed8f47fd69d85ec53",
   "commands": [
     {
       "disabled_reason": null,
@@ -9,11 +9,11 @@
       "id": "sketch.create",
       "label": "Create Sketch",
       "panel": "CREATE",
-      "params": "plane: XY|XZ|YZ (sketch x, y along world +X, +Y on XY; +X, -Z on XZ; +Y, +Z on YZ) | construction plane name or id | {origin?: [x,y,z] numbers in mm, default [0,0,0] (not an expression), x_dir, y_dir} (in world coordinates unless frame says otherwise; a named plane is the active component's own) | {face: [world x,y,z], body?: exact world body, index?: face index, path?: complete occurrence ids, fixed?: bool}; new face attachments require a unique certified source (a flat face of a sheet metal body attaches to its panel instead, in the flat pattern's coordinates), fixed:true explicitly freezes the selected plane; offset?: expr, flip?: bool | \"x\" | \"y\" (not on a face: sketch the plane from its other side, so the normal and the default extrude direction are reversed; a half turn about the plane's own x or y axis, true picks the one keeping the sketch's y axis upward; offset still moves along the unflipped normal), frame?: world (default) | component (which coordinates an explicit plane is in; the reply's `frame` says which, with a `note` when the active component is moved or turned), project_edges?: bool, activate_part?: bool (default false; on a face of a body of another component than the active one: activate that component at the picked placement first, as component.activate would, and make the sketch there; it stays active afterwards and the reply's `activated` names it), name?",
+      "params": "plane: XY|XZ|YZ (sketch x, y along world +X, +Y on XY; +X, -Z on XZ; +Y, +Z on YZ) | construction plane name or id | {origin?: [x,y,z] in mm, default [0,0,0], each a number or a length expression (an origin whose expressions name parameters is kept, and the sketch follows them when they change), x_dir, y_dir} (in world coordinates unless frame says otherwise; a named plane is the active component's own) | {face: [world x,y,z], body?: exact world body, index?: face index, path?: complete occurrence ids, fixed?: bool}; new face attachments require a unique certified source (a flat face of a sheet metal body attaches to its panel instead, in the flat pattern's coordinates), fixed:true explicitly freezes the selected plane; offset?: expr, flip?: bool | \"x\" | \"y\" (not on a face: sketch the plane from its other side, so the normal and the default extrude direction are reversed; a half turn about the plane's own x or y axis, true picks the one keeping the sketch's y axis upward; offset still moves along the unflipped normal), frame?: world (default) | component (which coordinates an explicit plane is in; the reply's `frame` says which, with a `note` when the active component is moved or turned), project_edges?: bool, activate_part?: bool (default false; on a face of a body of another component than the active one: activate that component at the picked placement first, as component.activate would, and make the sketch there; it stays active afterwards and the reply's `activated` names it), name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:100",
+      "source": "crates/engine/src/cmd/sketch.rs:101",
       "sourceNote": null
     },
     {
@@ -27,7 +27,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:106",
+      "source": "crates/engine/src/cmd/sketch.rs:107",
       "sourceNote": null
     },
     {
@@ -41,7 +41,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:110",
+      "source": "crates/engine/src/cmd/sketch.rs:111",
       "sourceNote": null
     },
     {
@@ -55,7 +55,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:114",
+      "source": "crates/engine/src/cmd/sketch.rs:115",
       "sourceNote": null
     },
     {
@@ -69,7 +69,7 @@
       "shortcut": "L",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:120",
+      "source": "crates/engine/src/cmd/sketch.rs:121",
       "sourceNote": null
     },
     {
@@ -83,7 +83,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:128",
+      "source": "crates/engine/src/cmd/sketch.rs:129",
       "sourceNote": null
     },
     {
@@ -97,7 +97,7 @@
       "shortcut": "R",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:133",
+      "source": "crates/engine/src/cmd/sketch.rs:134",
       "sourceNote": null
     },
     {
@@ -111,7 +111,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:141",
+      "source": "crates/engine/src/cmd/sketch.rs:142",
       "sourceNote": null
     },
     {
@@ -125,7 +125,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:148",
+      "source": "crates/engine/src/cmd/sketch.rs:149",
       "sourceNote": null
     },
     {
@@ -139,7 +139,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:155",
+      "source": "crates/engine/src/cmd/sketch.rs:156",
       "sourceNote": null
     },
     {
@@ -153,7 +153,7 @@
       "shortcut": "C",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:162",
+      "source": "crates/engine/src/cmd/sketch.rs:163",
       "sourceNote": null
     },
     {
@@ -167,7 +167,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:174",
+      "source": "crates/engine/src/cmd/sketch.rs:175",
       "sourceNote": null
     },
     {
@@ -181,7 +181,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:181",
+      "source": "crates/engine/src/cmd/sketch.rs:182",
       "sourceNote": null
     },
     {
@@ -195,7 +195,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:188",
+      "source": "crates/engine/src/cmd/sketch.rs:189",
       "sourceNote": null
     },
     {
@@ -209,7 +209,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:189",
+      "source": "crates/engine/src/cmd/sketch.rs:190",
       "sourceNote": null
     },
     {
@@ -223,7 +223,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:196",
+      "source": "crates/engine/src/cmd/sketch.rs:197",
       "sourceNote": null
     },
     {
@@ -237,7 +237,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:203",
+      "source": "crates/engine/src/cmd/sketch.rs:204",
       "sourceNote": null
     },
     {
@@ -251,7 +251,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:210",
+      "source": "crates/engine/src/cmd/sketch.rs:211",
       "sourceNote": null
     },
     {
@@ -261,11 +261,11 @@
       "id": "sketch.slot.center_to_center",
       "label": "Center to Center Slot",
       "panel": "CREATE",
-      "params": "p0, p1: arc centres, width; returns centre_line (construction, between the arc centres) and middle (the point held at its midpoint); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "p0, p1: arc centres, width: number or expression (an expression naming a parameter is a dimension driven by it); returns centre_line (construction, between the arc centres) and middle (the point held at its midpoint); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:217",
+      "source": "crates/engine/src/cmd/sketch.rs:218",
       "sourceNote": null
     },
     {
@@ -275,11 +275,11 @@
       "id": "sketch.slot.overall",
       "label": "Overall Slot",
       "panel": "CREATE",
-      "params": "p0, p1: overall ends, width; returns centre_line (construction, between the arc centres) and middle (the point held at its midpoint); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "p0, p1: overall ends, width: number or expression (an expression naming a parameter is a dimension driven by it); returns centre_line (construction, between the arc centres) and middle (the point held at its midpoint); connect?: bool (default true: a new point landing exactly on an existing point, the origin too, is made coincident with it). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:224",
+      "source": "crates/engine/src/cmd/sketch.rs:225",
       "sourceNote": null
     },
     {
@@ -293,7 +293,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:231",
+      "source": "crates/engine/src/cmd/sketch.rs:232",
       "sourceNote": null
     },
     {
@@ -307,7 +307,7 @@
       "shortcut": "D",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:232",
+      "source": "crates/engine/src/cmd/sketch.rs:233",
       "sourceNote": null
     },
     {
@@ -321,7 +321,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:242",
+      "source": "crates/engine/src/cmd/sketch.rs:243",
       "sourceNote": null
     },
     {
@@ -331,11 +331,11 @@
       "id": "sketch.constraint.coincident",
       "label": "Coincident",
       "panel": "CONSTRAINTS",
-      "params": "a, b: points (or a line's middle as {midpoint: line}, which becomes a point tied there), a point and a curve or sketch axis (x / y: the sketch's own axes, unless a curve has that id; an axis becomes a linked construction line on it, reported in created), or two distinct lines (joins their closest endpoints), or two circles/arcs (the second lies on the first: concentric and equal, `constraints` lists both); any of them may be a model edge {edge: [x,y,z], body?} or vertex {vertex: [x,y,z], body?}, projected into the sketch first (reported in created)",
+      "params": "a, b: points (or a line's middle as {midpoint: line}, which becomes a point tied there), a point and a curve or sketch axis (x / y: the sketch's own axes, unless a curve has that id; an axis becomes a linked construction line on it, reported in created), or two distinct lines (joins their closest endpoints), or two circles/arcs (the second lies on the first: concentric and equal, `constraints` lists both); in a 3D sketch, two 3D points (`<3D curve>.start`, `.end`, `.through`, `.<n>`, or a 3D point's id) or a 3D point and a drawn 3D line; any of them may be a model edge {edge: [x,y,z], body?} or vertex {vertex: [x,y,z], body?}, projected into the sketch first (reported in created)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:249",
+      "source": "crates/engine/src/cmd/sketch.rs:250",
       "sourceNote": null
     },
     {
@@ -349,7 +349,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:256",
+      "source": "crates/engine/src/cmd/sketch.rs:257",
       "sourceNote": null
     },
     {
@@ -363,7 +363,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:263",
+      "source": "crates/engine/src/cmd/sketch.rs:264",
       "sourceNote": null
     },
     {
@@ -377,7 +377,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:270",
+      "source": "crates/engine/src/cmd/sketch.rs:271",
       "sourceNote": null
     },
     {
@@ -391,7 +391,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:277",
+      "source": "crates/engine/src/cmd/sketch.rs:278",
       "sourceNote": null
     },
     {
@@ -401,11 +401,11 @@
       "id": "sketch.constraint.fix",
       "label": "Fix/Unfix",
       "panel": "CONSTRAINTS",
-      "params": "entity: point or curve | entities: [points and curves]; fixed?: bool (default: fix them all unless all are fixed, then unfix)",
+      "params": "entity: point or curve | entities: [points and curves] (3D points and drawn 3D curves too, not mixed with planar ones); fixed?: bool (default: fix them all unless all are fixed, then unfix); unfixing a point placed by parameter expressions (`sketch.inspect` shows them as its `fixed_by`) frees it where they come to now, as plain numbers",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:284",
+      "source": "crates/engine/src/cmd/sketch.rs:285",
       "sourceNote": null
     },
     {
@@ -419,7 +419,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:291",
+      "source": "crates/engine/src/cmd/sketch.rs:292",
       "sourceNote": null
     },
     {
@@ -433,7 +433,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:298",
+      "source": "crates/engine/src/cmd/sketch.rs:299",
       "sourceNote": null
     },
     {
@@ -447,7 +447,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:305",
+      "source": "crates/engine/src/cmd/sketch.rs:306",
       "sourceNote": null
     },
     {
@@ -461,7 +461,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:312",
+      "source": "crates/engine/src/cmd/sketch.rs:313",
       "sourceNote": null
     },
     {
@@ -475,7 +475,7 @@
       "shortcut": "X",
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:319",
+      "source": "crates/engine/src/cmd/sketch.rs:320",
       "sourceNote": null
     },
     {
@@ -489,7 +489,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:327",
+      "source": "crates/engine/src/cmd/sketch.rs:328",
       "sourceNote": null
     },
     {
@@ -503,7 +503,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:332",
+      "source": "crates/engine/src/cmd/sketch.rs:333",
       "sourceNote": null
     },
     {
@@ -513,11 +513,11 @@
       "id": "sketch.move_points",
       "label": "Move Sketch Points",
       "panel": "",
-      "params": "moves: [{point: ref | near: [x,y], to: [x,y]}] (each point to its own target; `near`: the sketch point closest to it, refused when none lies within `tolerance` or two are as close), tolerance?: mm (default 0.1); sketch? → moved: [{point, to, at, reached}] (`at`: where it ended up after the one solve; `reached`: whether that is `to`)",
+      "params": "moves: [{point: ref | near: [x,y], to: [x,y]}] (each point to its own target; `near`: the sketch point closest to it, refused when none lies within `tolerance` or two are as close), tolerance?: mm (default 0.1); sketch? → moved: [{point, to, at, reached}] (`at`: where it ended up after the one solve; `reached`: whether that is `to`); a point placed by parameter expressions is refused, naming them (unfix it with sketch.constraint.fix first)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:338",
+      "source": "crates/engine/src/cmd/sketch.rs:339",
       "sourceNote": null
     },
     {
@@ -531,7 +531,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:343",
+      "source": "crates/engine/src/cmd/sketch.rs:349",
       "sourceNote": null
     },
     {
@@ -545,7 +545,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:352",
+      "source": "crates/engine/src/cmd/sketch.rs:358",
       "sourceNote": null
     },
     {
@@ -559,7 +559,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:361",
+      "source": "crates/engine/src/cmd/sketch.rs:367",
       "sourceNote": null
     },
     {
@@ -573,7 +573,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:366",
+      "source": "crates/engine/src/cmd/sketch.rs:372",
       "sourceNote": null
     },
     {
@@ -587,7 +587,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:373",
+      "source": "crates/engine/src/cmd/sketch.rs:379",
       "sourceNote": null
     },
     {
@@ -601,7 +601,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch.rs:379",
+      "source": "crates/engine/src/cmd/sketch.rs:385",
       "sourceNote": null
     },
     {
@@ -615,7 +615,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:62",
+      "source": "crates/engine/src/cmd/sketch_create.rs:65",
       "sourceNote": null
     },
     {
@@ -629,7 +629,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:69",
+      "source": "crates/engine/src/cmd/sketch_create.rs:72",
       "sourceNote": null
     },
     {
@@ -643,7 +643,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:79",
+      "source": "crates/engine/src/cmd/sketch_create.rs:82",
       "sourceNote": null
     },
     {
@@ -657,7 +657,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:86",
+      "source": "crates/engine/src/cmd/sketch_create.rs:89",
       "sourceNote": null
     },
     {
@@ -667,11 +667,11 @@
       "id": "sketch.slot.center_point",
       "label": "Center Point Slot",
       "panel": "CREATE",
-      "params": "center: slot centre, end: one arc centre, width; returns centre_line and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center: slot centre, end: one arc centre, width: number or expression (an expression naming a parameter is a dimension driven by it); returns centre_line and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:93",
+      "source": "crates/engine/src/cmd/sketch_create.rs:96",
       "sourceNote": null
     },
     {
@@ -681,11 +681,11 @@
       "id": "sketch.slot.arc_three_point",
       "label": "Three Point Arc Slot",
       "panel": "CREATE",
-      "params": "start, through, end: points on the centre arc, width; returns centre_arc and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "start, through, end: points on the centre arc, width: number or expression (an expression naming a parameter is a dimension driven by it); returns centre_arc and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:100",
+      "source": "crates/engine/src/cmd/sketch_create.rs:103",
       "sourceNote": null
     },
     {
@@ -695,11 +695,11 @@
       "id": "sketch.slot.arc_center",
       "label": "Center Point Arc Slot",
       "panel": "CREATE",
-      "params": "center, start: centre arc start, end: direction of the centre arc end (counter-clockwise) or sweep: degrees (0 < sweep < 360), width; returns centre_arc and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "center, start: centre arc start, end: direction of the centre arc end (counter-clockwise) or sweep: degrees (0 < sweep < 360), width: number or expression (an expression naming a parameter is a dimension driven by it); returns centre_arc and middle. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:107",
+      "source": "crates/engine/src/cmd/sketch_create.rs:110",
       "sourceNote": null
     },
     {
@@ -713,7 +713,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:114",
+      "source": "crates/engine/src/cmd/sketch_create.rs:117",
       "sourceNote": null
     },
     {
@@ -727,7 +727,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:124",
+      "source": "crates/engine/src/cmd/sketch_create.rs:127",
       "sourceNote": null
     },
     {
@@ -741,7 +741,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:131",
+      "source": "crates/engine/src/cmd/sketch_create.rs:134",
       "sourceNote": null
     },
     {
@@ -755,7 +755,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:138",
+      "source": "crates/engine/src/cmd/sketch_create.rs:141",
       "sourceNote": null
     },
     {
@@ -769,7 +769,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:145",
+      "source": "crates/engine/src/cmd/sketch_create.rs:148",
       "sourceNote": null
     },
     {
@@ -783,7 +783,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:151",
+      "source": "crates/engine/src/cmd/sketch_create.rs:154",
       "sourceNote": null
     },
     {
@@ -797,7 +797,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:157",
+      "source": "crates/engine/src/cmd/sketch_create.rs:160",
       "sourceNote": null
     },
     {
@@ -811,7 +811,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:163",
+      "source": "crates/engine/src/cmd/sketch_create.rs:166",
       "sourceNote": null
     },
     {
@@ -825,7 +825,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:169",
+      "source": "crates/engine/src/cmd/sketch_create.rs:172",
       "sourceNote": null
     },
     {
@@ -839,7 +839,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:175",
+      "source": "crates/engine/src/cmd/sketch_create.rs:178",
       "sourceNote": null
     },
     {
@@ -853,7 +853,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:182",
+      "source": "crates/engine/src/cmd/sketch_create.rs:185",
       "sourceNote": null
     },
     {
@@ -867,7 +867,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:192",
+      "source": "crates/engine/src/cmd/sketch_create.rs:195",
       "sourceNote": null
     },
     {
@@ -881,7 +881,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:199",
+      "source": "crates/engine/src/cmd/sketch_create.rs:202",
       "sourceNote": null
     },
     {
@@ -895,7 +895,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:205",
+      "source": "crates/engine/src/cmd/sketch_create.rs:208",
       "sourceNote": null
     },
     {
@@ -909,7 +909,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_create.rs:217",
+      "source": "crates/engine/src/cmd/sketch_create.rs:220",
       "sourceNote": null
     },
     {
@@ -1245,7 +1245,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_import.rs:34",
+      "source": "crates/engine/src/cmd/sketch_import.rs:35",
       "sourceNote": null
     },
     {
@@ -1259,7 +1259,21 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_import.rs:40",
+      "source": "crates/engine/src/cmd/sketch_import.rs:41",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "airfoil",
+      "id": "sketch.insert_airfoil",
+      "label": "Insert Airfoil",
+      "panel": "INSERT",
+      "params": "path | text: airfoil coordinates (.dat, Selig or Lednicer, told apart by content; format?: \"selig\" | \"lednicer\" overrides); chord: mm (> 0); pivot?: share of the chord that `at` places and `angle` turns about (0 leading edge, 0.25 quarter chord, 1 trailing edge; default 0); at?: [x,y] mm (default [0,0]); angle?: degrees, counter-clockwise about the pivot; flip?: bool, mirror across the chord line; tolerance?: mm within which points join (default 0.0001; a trailing edge within it is closed, else a line closes it); plane?: (when no sketch is active, a new sketch on it; default XY); name?: the new sketch's name. One fit point spline through every point; replies with the point count, the trailing edge's gap, the largest deviation of merged points and the largest bulge of the spline between points. Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "shortcut": null,
+      "tab": "SKETCH",
+      "planned": null,
+      "source": "crates/engine/src/cmd/sketch_import.rs:47",
       "sourceNote": null
     },
     {
@@ -1273,7 +1287,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_import.rs:46",
+      "source": "crates/engine/src/cmd/sketch_import.rs:53",
       "sourceNote": null
     },
     {
@@ -1287,7 +1301,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_import.rs:52",
+      "source": "crates/engine/src/cmd/sketch_import.rs:59",
       "sourceNote": null
     },
     {
@@ -1553,7 +1567,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_3d.rs:24",
+      "source": "crates/engine/src/cmd/sketch_3d.rs:34",
       "sourceNote": null
     },
     {
@@ -1567,7 +1581,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_3d.rs:33",
+      "source": "crates/engine/src/cmd/sketch_3d.rs:43",
       "sourceNote": null
     },
     {
@@ -1581,7 +1595,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_3d.rs:39",
+      "source": "crates/engine/src/cmd/sketch_3d.rs:49",
       "sourceNote": null
     },
     {
@@ -1595,7 +1609,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_3d.rs:46",
+      "source": "crates/engine/src/cmd/sketch_3d.rs:58",
       "sourceNote": null
     },
     {
@@ -1605,11 +1619,25 @@
       "id": "sketch.move3d",
       "label": "Move 3D Point",
       "panel": "",
-      "params": "wire: drawn 3D curve or point id, index?: fit point (default 0), to: [x,y,z] | by: [dx,dy,dz]; points joined to it move too",
+      "params": "wire: drawn 3D curve or point id, index?: fit point (default 0) | point: a point on the sketch plane (`l1.end`, `p3`: a line's end, a fit point of a spline, a lone point; needs 3D Sketch on); to: [x,y,z] | by: [dx,dy,dz] (world); points joined to it move too, and the sketch's 3D constraints are solved with the moved point held where it was put (refused when they cannot hold it there, or when it is fixed). A `point` on the plane first turns the lines and fit-point splines through it (or the lone point) into drawn 3D curves through the same places, which `curves` lists (`wire` and `index` say where the point is now); their constraints and dimensions go. Arcs, circles, ellipses, conics and control-point or closed splines through it are refused",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/sketch_3d.rs:52",
+      "source": "crates/engine/src/cmd/sketch_3d.rs:64",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": "no sketch is being edited (Create Sketch or Edit Sketch first)",
+      "enabled": false,
+      "icon": "c_hv",
+      "id": "sketch.constraint.along_axis",
+      "label": "Along Axis",
+      "panel": "",
+      "params": "line: a drawn 3D line's id | lines: [ids]; axis: x|y|z (the axes of the sketch's 3D space: its component's, for a sketch in a component); sketch?: id|name. Holds each line parallel to the axis; refused when that conflicts with the sketch's other 3D constraints. Returns one constraint id per line",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/sketch_3d.rs:70",
       "sourceNote": null
     },
     {
@@ -1843,7 +1871,7 @@
       "id": "surface.loft",
       "label": "Surface Loft",
       "panel": "CREATE",
-      "params": "sections: [{sketch, curves?: [curve ids], profiles?} | {body, edges: [[x,y,z]]}] (2…50 in order; each one chain: a profile without holes, or curves meeting end to end; all open or all closed; a body edge chain takes the face the chain bounds as the surface the end repeats); continuity?: [g0|g1|g2|g3, g0|g1|g2|g3] (each end, default g0: how much of the surface at the first and last section the loft repeats — the tangent plane, the curvature, or how that curvature changes); crown?: [number, number] (default 0: how full each end leaves, -0.9 flattest to 3 fullest); rails?, rail_fit? (as solid.loft; sketch sections only, both ends g0); name?, body_name? (a surface body: ruled between two sections, smooth through three or more; no caps)",
+      "params": "sections: [{sketch, curves?: [curve ids], profiles?} | {body, edges: [[x,y,z]]}] (2…50 in order; each one chain: a profile without holes, or curves meeting end to end, planar or of a 3D sketch; all open or all closed (all open with a 3D sketch curve); a body edge chain takes the face the chain bounds as the surface the end repeats); continuity?: [g0|g1|g2|g3, g0|g1|g2|g3] (each end, default g0: how much of the surface at the first and last section the loft repeats — the tangent plane, the curvature, or how that curvature changes); crown?: [number, number] (default 0: how full each end leaves, -0.9 flattest to 3 fullest); rails?, rail_fit? (as solid.loft; planar sketch sections only, both ends g0); name?, body_name? (a surface body: ruled between two sections, smooth through three or more; no caps)",
       "shortcut": null,
       "tab": "SURFACE",
       "planned": null,
@@ -1983,7 +2011,7 @@
       "id": "sketch.fillet",
       "label": "Fillet",
       "panel": "MODIFY",
-      "params": "point: corner shared by two curves (\"l1.end\") | points: [corners] (all rounded alike: one radius, the rest equal; a corner is a point reference or {a, b}, the two curves meeting there) | a, b: two lines or arcs meeting at a corner (two lines that share no end are first brought to where they meet: the nearer end of a line that stops short moves there, and a line that runs past is cut there, losing its shorter piece); radius: expr. A corner that dimensions or constraints measure to stays as a virtual sharp corner on both curves' extensions (`virtual_corners`; the moved ones in `moved_to_virtual_corner`). An ellipse's axis line is never a side of a corner (also for the chamfers). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
+      "params": "point: corner shared by two curves (\"l1.end\") | points: [corners] (all rounded alike: one radius, the rest equal; a corner is a point reference or {a, b}, the two curves meeting there) | a, b: two lines or arcs meeting at a corner (two lines that share no end are first brought to where they meet: the nearer end of a line that stops short moves there, and a line that runs past is cut there, losing its shorter piece); radius: expr. A corner that dimensions or constraints measure to stays as a virtual sharp corner on both curves' extensions (`virtual_corners`; the moved ones in `moved_to_virtual_corner`). An ellipse's axis line is never a side of a corner (also for the chamfers). A corner of an offset's lines and arcs first releases that offset (also for the chamfers): its curves keep following their sources at the offset's distance, held by dimensions that keep its parameter (`offset_released`: curve ids). Returns created: {points, curves, constraints, dimensions}: the ids of what it added (stable and never reused: usable right away in sketch.dimension, sketch.constraint.*, sketch.delete…)",
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
@@ -2571,7 +2599,7 @@
       "id": "solid.hole",
       "label": "Hole",
       "panel": "CREATE",
-      "params": "position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; where faces of several bodies meet there, the face of a body in `targets`; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole, drilled with the tap maker's tabulated drill: ISO metric (a custom metric size: major minus pitch), UNC/UNF, G, Rp, Rc 1/16 to 4, NPT 1/16 to 3; a `diameter` given with it chooses another drill, from the thread's minor diameter to 5% over the tap maker's) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); head?: \"ISO 4762\" (socket head) | \"ISO 7380-1\" (button head) (with clearance: a counterbore the screw's head sits in, so type defaults to counterbore; its diameter is the head's dk plus head_gap each side, its depth the head's k plus head_gap; a cb_diameter or cb_depth given keeps its value); head_gap?: length (default 0.5 mm; an expression with parameters is kept, so the recess follows them); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth?, bridge?: length (counterbore: two 3D-printing bridge layers this thick below its floor, a slot along X then a square; e.g. 0.2 mm); cs_diameter?, cs_angle?; thread?: \"M6\", \"1/4-20 UNC\", \"G 1/4\", \"Rp 1/4\", \"Rc 1/4\" or \"1/4-18 NPT\" (cosmetic unless modeled); hand?: right|left (the tapped thread's hand; default right; needs thread); thread_depth?: positive length independent of drill depth (default: full useful cylindrical wall; must fit that wall); modeled?: bool (needs thread: the tapped thread cut into the wall, the groove between its teeth, as solid.thread's modelled one; default false: listed only); ease_out?: expr|standard|short (modelled tapped threads: the inner end, towards the bottom, fades out over this length, ISO 3508's runout, standard 2.5 P, short 1.25 P; without it the groove stops square at thread_depth, or clear of a blind hole's bottom); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body); old_surface_start?: bool (sketch points: a point inside a body starts the hole at the body's surface whatever plane the sketch lies on, as designs saved before #11538 drilled; set on those holes, keeps them as they were when edited)",
+      "params": "position: [x,y,z] on a face (numbers, or length expressions the hole follows) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); flip?: bool (sketch points: drill to the other side); single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); direction?: [x,y,z] (default: into the face, against its outward normal; where faces of several bodies meet there, the face of a body in `targets`; one that leaves the face is mirrored into it; ignored with sketch points unless single); diameter | thread (a tapped hole, drilled with the tap maker's tabulated drill: ISO metric (a custom metric size: major minus pitch), UNC/UNF, G, Rp, Rc 1/16 to 4, NPT 1/16 to 3; a `diameter` given with it chooses another drill, from the thread's minor diameter to 5% over the tap maker's) | clearance: \"M6\" with fit?: close|normal|loose (ISO 273); head?: \"ISO 4762\" (socket head) | \"ISO 7380-1\" (button head) (with clearance: a counterbore the screw's head sits in, so type defaults to counterbore; its diameter is the head's dk plus head_gap each side, its depth the head's k plus head_gap; a cb_diameter or cb_depth given keeps its value); head_gap?: length (default 0.5 mm; an expression with parameters is kept, so the recess follows them); depth? (default through all) | to?: [x,y,z] (To Object: drill to that face or point); references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only); type?: simple|drilled|counterbore|countersink; tip_angle?; cb_diameter?, cb_depth?, bridge?: length (counterbore: two 3D-printing bridge layers this thick below its floor, a slot along X then a square; e.g. 0.2 mm); cs_diameter?, cs_angle?; thread?: \"M6\", \"1/4-20 UNC\", \"G 1/4\", \"Rp 1/4\", \"Rc 1/4\" or \"1/4-18 NPT\" (cosmetic unless modeled); hand?: right|left (the tapped thread's hand; default right; needs thread); thread_class?: the tapped thread's tolerance class, saved for drawings and changing no geometry (ISO metric: 6H, 5H, 7G, or a pitch and minor diameter class such as 5H6H; UNC/UNF: 1B, 2B or 3B; G, Rp, Rc and NPT take none; needs thread);thread_depth?: positive length independent of drill depth (default: full useful cylindrical wall; must fit that wall); modeled?: bool (needs thread: the tapped thread cut into the wall, the groove between its teeth, as solid.thread's modelled one; default false: listed only); ease_out?: expr|standard|short (modelled tapped threads: the inner end, towards the bottom, fades out over this length, ISO 3508's runout, standard 2.5 P, short 1.25 P; without it the groove stops square at thread_depth, or clear of a blind hole's bottom); targets?: [body] (the bodies to drill; holes at the points of a sketch on a body's face default to that body, found along the holes' direction on it alone; explicit targets or participants override, [\"*\"] every body); old_surface_start?: bool (sketch points: a point inside a body starts the hole at the body's surface whatever plane the sketch lies on, as designs saved before #11538 drilled; set on those holes, keeps them as they were when edited)",
       "shortcut": "H",
       "tab": "SOLID",
       "planned": null,
@@ -2599,7 +2627,7 @@
       "id": "solid.bounding_solid",
       "label": "Bounding Solid",
       "panel": "CREATE",
-      "params": "bodies?: [names] (default: all); margin?: expr; name?, body_name?",
+      "params": "bodies?: [names] (default: all); margin?: expr; margins?: [-X, +X, -Y, +Y, -Z, +Z] exprs (a margin per side instead of margin; negative sets a side into the bodies); name?, body_name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2655,7 +2683,7 @@
       "id": "solid.thread",
       "label": "Thread",
       "panel": "CREATE",
-      "params": "face: [x,y,z] on a cylindrical face; form?: metric|trapezoidal|acme|buttress|buttress_asme|bspp|rp|bspt|npt (default: the one `designation` names, else metric; square is refused: no current standard defines it); designation?: the size, as its standard writes it: metric \"M8\", \"M8x1\", \"M16xPh3P1.5\" (ISO 68-1, ISO 261, ISO 965-1); trapezoidal \"Tr20x4\", \"Tr40x14(P7)\" (ISO 2904, ISO 2903); buttress \"S20x4\", \"S40x14(P7)\" (DIN 513, 3°/30°); acme \"1/2-10 ACME\" (ASME B1.5); buttress_asme \"2.5-8 BUTT\" (ASME B1.9, 7°/45°, basic profile; no size table); bspp \"G 1/2\" (ISO 228-1, 55° parallel); rp \"Rp 1/2\" (ISO 7-1's parallel internal thread, 55°, an R screws into it; internal only); bspt \"R 1/2\" external, \"Rc 1/2\" internal (ISO 7-1, 55°, taper 1 in 16); npt \"1/2-14 NPT\" (ASME B1.20.1, 60°, taper 1 in 16) — a taper thread starts at a free end (the pipe end or the hole mouth) with its standard diameter there, and an external one runs its standard length unless `length` or `up_to` says otherwise (default: the standard size that fits the face, a shaft its major diameter, a hole its nominal diameter (a 12 mm hole is M12) or else the size whose tap drill it is); hand?: right|left|both (default right; both: a right- and a left-handed groove crossing); old_auto_size?: bool (an automatic size keeps the rule of designs saved before a hole was sized by its nominal diameter: a 12 mm hole is M14; set on those threads, keeps them as they were when edited); steep_flank?: start|end (buttress only, default end: the steep flank of the screw's teeth faces the thread's end, the way its axis points); starts?: 1..8 (lead = starts x pitch: that many grooves, each a turn's starts-th further round; a designation that gives the lead gives the starts); ease_out?: expr|standard|short (modelled threads: the inner end, away from where the thread starts, fades out over this length (shorter than a turn too), its section moving out of the material as it turns; standard 2.5 P, short 1.25 P per ISO 3508; it lies past the full-form length, up to a shoulder's clearance; at a free end, inside the face; without it the groove stops square there, ending in its own profile; the start never fades: it runs off its free end, plain or chamfered (`tip`)); tip?: none|start|both (modelled external threads: start chamfers the end the thread starts from, which must be free, both each free end the thread reaches, ISO 4753's chamfered end, the last teeth tapering into the cone; chamfer_angle?: angle expr to the axis, default 45 deg; chamfer_depth?: expr, radial from the major diameter, default for a metric thread down to the external minor diameter d3 = d - 1.226869 P (ISO 724), the largest ISO 4753 allows; other forms give it); extent?: full|length|up_to (default: length when `length` is given, up_to when `up_to` is, else full: the whole face); length?: expr (from the end the thread starts at); up_to?: [x,y,z] (a point, such as on a shoulder face: the thread runs to its place along the axis) | plane name or {origin, normal} (to where the plane crosses the axis); from?: [x,y,z] near the end of the face the thread starts at (default: the face's only free end, the one with no material past it; else the end the `face` point lies within a third of the face of; a pick in the middle of a face whose ends are alike is refused); modeled?: bool (default false); continuous_flanks?: bool (default true; false keeps the historical half-turn faces and groove-before-chamfer construction). Cosmetic: the model is unchanged, model.threads lists it. Modeled: cuts the thread profile into the body: past a free end the groove runs out a pitch into the air (or through a chamfer); at a shoulder, a head or a blind hole's bottom it stops with its section clear of it, never cutting into it; a hole as wide as the thread or wider is narrowed to the thread's minor diameter first, and the reply's warning says so, unless its wall is open along the thread (a cross hole, a cut through the side, a slanted end), which is refused with the drill to use; a shaft thicker than the thread is refused with the size to make it, never turned down",
+      "params": "face: [x,y,z] on a cylindrical face OR faces: [{body, point:[x,y,z]}, ...] (1 to 1024 selected faces of the same component in one Thread feature; every plural face requires its body identity; exact world body names or unambiguous definition names; do not combine with face); single_face_selection?: bool (default false; true requires exactly one entry in faces and keeps single-face replacement when editing); shared options apply to every face, automatic size fits each independently; cosmetic replies include threads for faces and retain thread as the first; form?: metric|trapezoidal|acme|buttress|buttress_asme|bspp|rp|bspt|npt (default: the one `designation` names, else metric; square is refused: no current standard defines it); designation?: the size, as its standard writes it: metric \"M8\", \"M8x1\", \"M16xPh3P1.5\" (ISO 68-1, ISO 261, ISO 965-1); trapezoidal \"Tr20x4\", \"Tr40x14(P7)\" (ISO 2904, ISO 2903); buttress \"S20x4\", \"S40x14(P7)\" (DIN 513, 3°/30°); acme \"1/2-10 ACME\" (ASME B1.5); buttress_asme \"2.5-8 BUTT\" (ASME B1.9, 7°/45°, basic profile; no size table); bspp \"G 1/2\" (ISO 228-1, 55° parallel); rp \"Rp 1/2\" (ISO 7-1's parallel internal thread, 55°, an R screws into it; internal only); bspt \"R 1/2\" external, \"Rc 1/2\" internal (ISO 7-1, 55°, taper 1 in 16); npt \"1/2-14 NPT\" (ASME B1.20.1, 60°, taper 1 in 16) — a taper thread starts at a free end (the pipe end or the hole mouth) with its standard diameter there, and an external one runs its standard length unless `length` or `up_to` says otherwise (default: the standard size that fits the face, a shaft its major diameter, a hole its nominal diameter (a 12 mm hole is M12) or else the size whose tap drill it is); hand?: right|left|both (default right; both: a right- and a left-handed groove crossing); old_auto_size?: bool (an automatic size keeps the rule of designs saved before a hole was sized by its nominal diameter: a 12 mm hole is M14; set on those threads, keeps them as they were when edited); steep_flank?: start|end (buttress only, default end: the steep flank of the screw's teeth faces the thread's end, the way its axis points); starts?: 1..8 (lead = starts x pitch: that many grooves, each a turn's starts-th further round; a designation that gives the lead gives the starts); ease_out?: expr|standard|short (modelled threads: the inner end, away from where the thread starts, fades out over this length (shorter than a turn too), its section moving out of the material as it turns; standard 2.5 P, short 1.25 P per ISO 3508; it lies past the full-form length, up to a shoulder's clearance; at a free end, inside the face; without it the groove stops square there, ending in its own profile; the start never fades: it runs off its free end, plain or chamfered (`tip`)); tip?: none|start|both (modelled external threads: start chamfers the end the thread starts from, which must be free, both each free end the thread reaches, ISO 4753's chamfered end, the last teeth tapering into the cone; chamfer_angle?: angle expr to the axis, default 45 deg; chamfer_depth?: expr, radial from the major diameter, default for a metric thread down to the external minor diameter d3 = d - 1.226869 P (ISO 724), the largest ISO 4753 allows; other forms give it); extent?: full|length|up_to (default: length when `length` is given, up_to when `up_to` is, else full: the whole face); length?: expr (from the end the thread starts at); up_to?: [x,y,z] (a point, such as on a shoulder face: the thread runs to its place along the axis) | plane name or {origin, normal} (to where the plane crosses the axis); from?: [x,y,z] near the end of the face the thread starts at (default: the face's only free end, the one with no material past it; else the end the `face` point lies within a third of the face of; a pick in the middle of a face whose ends are alike is refused); modeled?: bool (default false); continuous_flanks?: bool (default true; false keeps the historical half-turn faces and groove-before-chamfer construction). Cosmetic: the model is unchanged, model.threads lists it. Modeled: cuts the thread profile into the body: past a free end the groove runs out a pitch into the air (or through a chamfer); at a shoulder, a head or a blind hole's bottom it stops with its section clear of it, never cutting into it; a hole as wide as the thread or wider is narrowed to the thread's minor diameter first, and the reply's warning says so, unless its wall is open along the thread (a cross hole, a cut through the side, a slanted end), which is refused with the drill to use; a shaft thicker than the thread is refused with the size to make it, never turned down",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2711,7 +2739,7 @@
       "id": "construct.plane.at_angle",
       "label": "Plane at Angle",
       "panel": "CONSTRUCT",
-      "params": "base: XY|XZ|YZ|plane name, or a planar face {face: [x,y,z], body?, index?, path?}; axis: X|Y|Z|construction axis name (where it is now)|{origin, dir} | {edge|face: [x,y,z]} (a straight or circular edge, or a cylinder, cone or torus face: about its axis, followed as the model changes); angle: expr; direction_only?: bool (default false: turn about the axis as a line; true: project the axis direction onto base and turn about the line through pivot, or the base origin); pivot?: point ref (only with direction_only; vertex, sketch point, construction point); name?",
+      "params": "base: XY|XZ|YZ|plane name, or a planar face {face: [x,y,z], body?, index?, path?}; axis: X|Y|Z|construction axis name (followed: the plane moves with the axis)|{origin, dir} (fixed) | {edge|face: [x,y,z]} (a straight or circular edge, or a cylinder, cone or torus face: about its axis, followed as the model changes); angle: expr; direction_only?: bool (default false: turn about the axis as a line; true: project the axis direction onto base and turn about the line through pivot, or the base origin); pivot?: point ref (only with direction_only; vertex, sketch point, construction point); name?",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2753,7 +2781,7 @@
       "id": "solid.press_pull",
       "label": "Press Pull",
       "panel": "MODIFY",
-      "params": "face: [x,y,z] and distance: expr (positive adds material, negative cuts), or edges: [[x,y,z]…] and distance (a fillet); body?: the body the face or edges are on (for edges, as for solid.fillet)",
+      "params": "face: [x,y,z] and distance: expr (positive adds material, negative cuts), or edges: [[x,y,z]…] and distance (a fillet); body?: the body the face or edges are on (for edges, as for solid.fillet); face_body?: the body a flat face is on, used when body is omitted",
       "shortcut": "Q",
       "tab": "SOLID",
       "planned": null,
@@ -2837,7 +2865,7 @@
       "id": "solid.emboss",
       "label": "Emboss",
       "panel": "CREATE",
-      "params": "sketch, profiles?; depth; mode?: emboss|deboss; targets?; face?: world point [x,y,z] selecting a planar or complete exterior cylindrical wall (inferred when exactly one supported tangent cylinder matches the selected profiles)",
+      "params": "sketch, profiles?; depth; mode?: emboss|deboss; targets?; face?: world point [x,y,z] selecting a planar or complete cylindrical wall, outside or a bore (inferred when exactly one supported tangent cylinder matches the selected profiles)",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -2893,7 +2921,7 @@
       "id": "solid.cell_grid",
       "label": "Cell Grid",
       "panel": "",
-      "params": "size: expr (a cell's inscribed diameter); web: expr (the wall between cells); depth: expr (or through_all: true); shape?: hexagon|square|triangle|circle|polygon (default hexagon); sides?: expr (polygon cells, 3 to 64; default 8); dot_grid?: hexagonal|square (where circle and polygon cells sit; default hexagonal); angle?: expr (the grid's rotation about the anchor; angle 45 deg with square cells gives a diamond layout); anchor?: [x,y,z] (a cell's centre, projected onto the sketch plane; default the sketch origin: grids with the same anchor, angle, size and web line up); clip?: whole|snap|free (cells the field's edge crosses: only whole cells; cells cut along the grid's own lines; cells trimmed to the edge as drawn; default snap); direction?: positive|negative|symmetric (default positive); sketch?: id|name (default: active or last sketch; its closed profiles hold the field: a loop inside another is a keep-out); profiles?: as solid.extrude; targets?: [body]; mode?: cut (the only mode so far); name?. Cuts at most 250 cells in one operation; not for sheet metal (use sheet.perforate). The faces cut have no stable names yet",
+      "params": "size: expr (a cell's inscribed diameter); web: expr (the wall between cells); depth: expr (or through_all: true); shape?: hexagon|square|triangle|circle|polygon (default hexagon); sides?: expr (polygon cells, 3 to 64; default 8); dot_grid?: hexagonal|square (where circle and polygon cells sit; default hexagonal); angle?: expr (the grid's rotation about the anchor; angle 45 deg with square cells gives a diamond layout); anchor?: [x,y,z] (a cell's centre, projected onto the sketch plane; default the sketch origin: grids with the same anchor, angle, size and web line up); clip?: whole|snap|free (cells the field's edge crosses: only whole cells; cells cut along the grid's own lines; cells trimmed to the edge as drawn; default snap); keepout_clip?: whole|snap|free (the same for the edges of loops inside the field, the keep-outs; default: the value of clip, so one mode serves every loop; a cell that meets both kinds is dropped if either is whole, else trimmed if either is free); snap_inset?: expr (with clip snap, a whole number of lattice lines each straight field edge moves in after it snaps, so the edge cells are whole and the rim thicker by whole grid rows; default 0; keep-outs are not moved); margin?: expr (with clip whole, the least clearance from a cell to every edge of the field and its keep-outs, measured exactly; default 0, a cell may touch an edge); direction?: positive|negative|symmetric (default positive); sketch?: id|name (default: active or last sketch; its closed profiles hold the field: a loop inside another is a keep-out); profiles?: as solid.extrude; targets?: [body]; mode?: cut (the only mode so far); name?. Cuts at most 250 cells in one operation; not for sheet metal (use sheet.perforate). The faces cut have no stable names yet",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -2967,7 +2995,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/plugin.rs:15",
+      "source": "crates/engine/src/cmd/plugin.rs:16",
       "sourceNote": null
     },
     {
@@ -2981,7 +3009,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/plugin.rs:18",
+      "source": "crates/engine/src/cmd/plugin.rs:19",
       "sourceNote": null
     },
     {
@@ -2991,11 +3019,11 @@
       "id": "plugin.install",
       "label": "Install Plugin",
       "panel": "",
-      "params": "path: plugin .zip, replace?: bool (required to replace an installed plugin of the same id), dry_run?: bool; checks the .zip (one plugin, safe paths, size caps, manifest) and unpacks it into the plugins folder; runs no plugin code",
+      "params": "path: plugin .zip, approval?: exact hash from a reviewed dry run (mismatch refuses installation), archive?: exact .zip hash from that dry run (any changed file refuses installation), replace?: bool (required to replace an installed plugin of the same id), dry_run?: bool, approve?: {command_groups, folders: [{name, path, read, write}], memory_mib?: exactly the manifest's limits.memory_mib, allowed above the user's ceiling for this package}; validates requested approvals and checks the .zip (one plugin, safe paths, size caps, manifest) and unpacks it into the plugins folder; runs no plugin code",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/plugin.rs:21",
+      "source": "crates/engine/src/cmd/plugin.rs:22",
       "sourceNote": null
     },
     {
@@ -3009,7 +3037,21 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/plugin.rs:24",
+      "source": "crates/engine/src/cmd/plugin.rs:25",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "delete",
+      "id": "plugin.remove",
+      "label": "Remove Plugin",
+      "panel": "",
+      "params": "id: installed plugin id; removes its folder and stored grants without executing code",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/plugin.rs:28",
       "sourceNote": null
     },
     {
@@ -3023,7 +3065,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/plugin.rs:27",
+      "source": "crates/engine/src/cmd/plugin.rs:31",
       "sourceNote": null
     },
     {
@@ -3639,7 +3681,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:84",
+      "source": "crates/engine/src/cmd/component.rs:87",
       "sourceNote": null
     },
     {
@@ -3653,7 +3695,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:87",
+      "source": "crates/engine/src/cmd/component.rs:90",
       "sourceNote": null
     },
     {
@@ -3667,7 +3709,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:90",
+      "source": "crates/engine/src/cmd/component.rs:93",
       "sourceNote": null
     },
     {
@@ -3681,7 +3723,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:93",
+      "source": "crates/engine/src/cmd/component.rs:96",
       "sourceNote": null
     },
     {
@@ -3695,7 +3737,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:99",
+      "source": "crates/engine/src/cmd/component.rs:102",
       "sourceNote": null
     },
     {
@@ -3709,7 +3751,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:104",
+      "source": "crates/engine/src/cmd/component.rs:107",
       "sourceNote": null
     },
     {
@@ -3723,7 +3765,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:110",
+      "source": "crates/engine/src/cmd/component.rs:113",
       "sourceNote": null
     },
     {
@@ -3737,7 +3779,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:123",
+      "source": "crates/engine/src/cmd/component.rs:126",
       "sourceNote": null
     },
     {
@@ -3751,7 +3793,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:134",
+      "source": "crates/engine/src/cmd/component.rs:137",
       "sourceNote": null
     },
     {
@@ -3765,7 +3807,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:143",
+      "source": "crates/engine/src/cmd/component.rs:146",
       "sourceNote": null
     },
     {
@@ -3779,7 +3821,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:148",
+      "source": "crates/engine/src/cmd/component.rs:151",
       "sourceNote": null
     },
     {
@@ -3793,7 +3835,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:153",
+      "source": "crates/engine/src/cmd/component.rs:156",
       "sourceNote": null
     },
     {
@@ -3807,7 +3849,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:158",
+      "source": "crates/engine/src/cmd/component.rs:161",
       "sourceNote": null
     },
     {
@@ -3821,7 +3863,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:163",
+      "source": "crates/engine/src/cmd/component.rs:166",
       "sourceNote": null
     },
     {
@@ -3835,7 +3877,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:171",
+      "source": "crates/engine/src/cmd/component.rs:174",
       "sourceNote": null
     },
     {
@@ -3849,7 +3891,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:180",
+      "source": "crates/engine/src/cmd/component.rs:183",
       "sourceNote": null
     },
     {
@@ -3863,7 +3905,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:186",
+      "source": "crates/engine/src/cmd/component.rs:189",
       "sourceNote": null
     },
     {
@@ -3877,7 +3919,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:194",
+      "source": "crates/engine/src/cmd/component.rs:197",
       "sourceNote": null
     },
     {
@@ -3905,7 +3947,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:213",
+      "source": "crates/engine/src/cmd/component.rs:216",
       "sourceNote": null
     },
     {
@@ -3919,7 +3961,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:223",
+      "source": "crates/engine/src/cmd/component.rs:226",
       "sourceNote": null
     },
     {
@@ -3933,7 +3975,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:233",
+      "source": "crates/engine/src/cmd/component.rs:236",
       "sourceNote": null
     },
     {
@@ -3947,7 +3989,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:238",
+      "source": "crates/engine/src/cmd/component.rs:241",
       "sourceNote": null
     },
     {
@@ -3957,11 +3999,11 @@
       "id": "occurrence.move",
       "label": "Move Occurrence",
       "panel": "",
-      "params": "occurrence; path?: exact placement; space?: local|world (default local); translate?: [x,y,z] (numbers or length expressions: an occurrence moved by expressions that name parameters keeps them and moves with them when the parameters change, along the axes the move was given in; other moves of it stay; a parameter they use can't be deleted, and a renamed one carries into them); axis?: [x,y,z], angle?: radians or \"30 deg\", origin?: [x,y,z]; to?: {position: [x,y,z], axis?: [x,y,z], angle?} or to_matrix?: [12 or 16 numbers] (absolute placement: where it goes in space, not a move; not with translate/axis/angle/origin/matrix); matrix?: [12 or 16 numbers] (instead of translate/axis/angle/origin: a rigid move as a row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows; one that is a rotation only up to rounding is orthonormalised, a scale, shear or mirror is refused); tolerance?: largest accepted |RᵀR − I| (default 1e-9, at most 1e-3); capture?: bool (default true; false keeps it pending until Capture Position); move_grounded?: bool (default false: a grounded occurrence refuses; true moves it and it stays grounded). Nested occurrence definitions remain shared. Replies {occurrence, transform, pending}; when joints hold it to something fixed and put it back, transform is where it is and the reply adds reverted: true and a warning naming the joint",
+      "params": "occurrence; path?: exact placement; space?: local|world (default local); translate?: [x,y,z] (numbers or length expressions: an occurrence moved by expressions that name parameters keeps them and moves with them when the parameters change, along the axes the move was given in; other moves of it stay; a parameter they use can't be deleted, and a renamed one carries into them); axis?: [x,y,z], angle?: radians or \"30 deg\", origin?: [x,y,z] (numbers or length expressions, kept like translate's: the point the turn is about moves the part by what the turn leaves behind when a parameter in it changes); to?: {position: [x,y,z], axis?: [x,y,z], angle?} or to_matrix?: [12 or 16 numbers] (absolute placement: where it goes in space, not a move; not with translate/axis/angle/origin/matrix); matrix?: [12 or 16 numbers] (instead of translate/axis/angle/origin: a rigid move as a row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows, its translation column (entries 4, 8 and 12) numbers or length expressions that are kept and followed like translate's; one that is a rotation only up to rounding is orthonormalised, a scale, shear or mirror is refused); tolerance?: largest accepted |RᵀR − I| (default 1e-9, at most 1e-3); capture?: bool (default true; false keeps it pending until Capture Position); move_grounded?: bool (default false: a grounded occurrence refuses; true moves it and it stays grounded). Nested occurrence definitions remain shared. Replies {occurrence, transform, pending}; when joints hold it to something fixed and put it back, transform is where it is and the reply adds reverted: true and a warning naming the joint",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:243",
+      "source": "crates/engine/src/cmd/component.rs:246",
       "sourceNote": null
     },
     {
@@ -3975,7 +4017,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:248",
+      "source": "crates/engine/src/cmd/component.rs:251",
       "sourceNote": null
     },
     {
@@ -3989,7 +4031,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:257",
+      "source": "crates/engine/src/cmd/component.rs:260",
       "sourceNote": null
     },
     {
@@ -4003,7 +4045,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:267",
+      "source": "crates/engine/src/cmd/component.rs:270",
       "sourceNote": null
     },
     {
@@ -4017,7 +4059,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:272",
+      "source": "crates/engine/src/cmd/component.rs:275",
       "sourceNote": null
     },
     {
@@ -4031,7 +4073,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:277",
+      "source": "crates/engine/src/cmd/component.rs:280",
       "sourceNote": null
     },
     {
@@ -4045,7 +4087,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component.rs:283",
+      "source": "crates/engine/src/cmd/component.rs:286",
       "sourceNote": null
     },
     {
@@ -4055,11 +4097,11 @@
       "id": "component.insert_design",
       "label": "Insert Design",
       "panel": "ASSEMBLE",
-      "params": "path: a .sc design → a new component linked to it, holding its solid bodies as placed in that design and a copy of its design properties; name? (default: the design's name); parent?: component id or name (default: the active one); translate?: [x,y,z] in mm from the destination parent's origin (default [0,0,0], also with reuse); reuse?: bool (default false): insert a free occurrence, reusing an existing link to the same file when available",
+      "params": "path: a .sc design → a new component linked to it, holding its solid bodies as placed in that design and a copy of its design properties; configuration?: a row name or id (null or omitted: the saved source state); name? (default: the design's name); parent?: component id or name (default: the active one); translate?: [x,y,z] in mm from the destination parent's origin (default [0,0,0], also with reuse); reuse?: bool (default false): insert a free occurrence, reusing an existing link to the same file and configuration when available",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:48",
+      "source": "crates/engine/src/cmd/component_link.rs:49",
       "sourceNote": null
     },
     {
@@ -4073,7 +4115,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:59",
+      "source": "crates/engine/src/cmd/component_link.rs:60",
       "sourceNote": null
     },
     {
@@ -4083,11 +4125,11 @@
       "id": "component.relink",
       "label": "Relink Source",
       "panel": "",
-      "params": "component: id or name of a linked component; path: a saved design (.sc or .json) — replaces the source and linked bodies for all its occurrences, preserving identities and placements; occurrence?: one of its placements — when it has others, only that placement comes to show the design, as a placement of the component already linked to it or of a new one under the same parent, keeping its position and joints (component is then the one it shows, previous_component the one it showed); returns path, previous_path, warnings, joint_errors and joint_conflicts",
+      "params": "component: id or name of a linked component; path: a saved design (.sc or .json); configuration?: row name or id, null to follow the saved source state (omitted: keep the selection for the same file, otherwise follow the new file) — replaces the source and linked bodies for all its occurrences, preserving identities and placements; occurrence?: one of its placements — when it has others, only that placement comes to show the design, as a placement of the component already linked to it or of a new one under the same parent, keeping its position and joints (component is then the one it shows, previous_component the one it showed); returns path, previous_path, warnings, joint_errors and joint_conflicts",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:69",
+      "source": "crates/engine/src/cmd/component_link.rs:70",
       "sourceNote": null
     },
     {
@@ -4101,7 +4143,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:76",
+      "source": "crates/engine/src/cmd/component_link.rs:77",
       "sourceNote": null
     },
     {
@@ -4115,7 +4157,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:81",
+      "source": "crates/engine/src/cmd/component_link.rs:82",
       "sourceNote": null
     },
     {
@@ -4129,7 +4171,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:90",
+      "source": "crates/engine/src/cmd/component_link.rs:91",
       "sourceNote": null
     },
     {
@@ -4143,7 +4185,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:98",
+      "source": "crates/engine/src/cmd/component_link.rs:99",
       "sourceNote": null
     },
     {
@@ -4153,11 +4195,11 @@
       "id": "component.links",
       "label": "List Links",
       "panel": "",
-      "params": "→ linked components: component, name, path, file (resolved), found (null when the file is on a network location not allowed, or names a device: it is not looked for), changed (whether the file is no longer what this design last read: Update Links reads it again; null when not found or the link is older than this record), then host (the network location); state (missing, unreadable, not_allowed: a network location not allowed or outside the folders this agent may use) and reason when the file can't be reached",
+      "params": "→ linked components: component, name, path, configuration (selected row id, omitted when following the saved source state), file (resolved), found (null when the file is on a network location not allowed, or names a device: it is not looked for), changed (whether the file is no longer what this design last read: Update Links reads it again; null when not found or the link is older than this record), then host (the network location); state (missing, unreadable, not_allowed: a network location not allowed or outside the folders this agent may use) and reason when the file can't be reached",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/component_link.rs:107",
+      "source": "crates/engine/src/cmd/component_link.rs:108",
       "sourceNote": null
     },
     {
@@ -5357,7 +5399,7 @@
       "id": "parts.insert",
       "label": "Insert Part",
       "panel": "",
-      "params": "family (socket_head_cap_screw | button_head_cap_screw | countersunk_socket_screw | hex_bolt | hex_nut | washer | set_screw | dowel_pin | bearing | hex_cap_screw_inch | hex_nut_inch | washer_sae | washer_uss); size (\"M6\", \"608\" for bearings, \"1/2-13 UNC\" for inch screws and nuts, \"1/2\" for inch washers); length? (mm, inch parts too; screws, bolts, set screws, pins; default a standard length near 2.5 d); at?: [x,y,z] on a hole's rim or wall (the part seats on the hole's face with a rigid joint, head on the picked face and shank into the hole, whichever way the face points) or on a flat face (seated at that point, head out of the face), or a list of them (one component, placed and seated once per pick) | point?: [x,y,z] with direction?: [x,y,z] (no joint: the part's seating plane, under a head or the bottom of a nut, washer or bearing, the top of a set screw, pin or countersunk head, goes to point, and direction is its +z, from the shank's tip toward the head; default [0,0,1], head up, shank down -z); flip?: bool (default false: turned over, head into the material with at, +z against direction with point); name? → component, occurrence, joint?, directions (each placement's head direction in the world, the one chosen), and with at: occurrences, joints (one per pick, in pick order)",
+      "params": "family (socket_head_cap_screw | button_head_cap_screw | countersunk_socket_screw | hex_bolt | hex_nut | washer | set_screw | dowel_pin | bearing | hex_bolt_gost | socket_head_cap_screw_gost | set_screw_gost | hex_nut_gost | hex_nut_thin_gost | washer_gost | washer_large_gost | dowel_pin_gost | hex_cap_screw_inch | hex_nut_inch | washer_sae | washer_uss); size (\"M6\", \"608\" for bearings, \"1/2-13 UNC\" for inch screws and nuts, \"1/2\" for inch washers); length? (mm, inch parts too; screws, bolts, set screws, pins; default a standard length near 2.5 d); at?: [x,y,z] on a hole's rim or wall (the part seats on the hole's face with a rigid joint, head on the picked face and shank into the hole, whichever way the face points) or on a flat face (seated at that point, head out of the face), or a list of them (one component, placed and seated once per pick) | point?: [x,y,z] with direction?: [x,y,z] (no joint: the part's seating plane, under a head or the bottom of a nut, washer or bearing, the top of a set screw, pin or countersunk head, goes to point, and direction is its +z, from the shank's tip toward the head; default [0,0,1], head up, shank down -z); flip?: bool (default false: turned over, head into the material with at, +z against direction with point); name? → component, occurrence, joint?, directions (each placement's head direction in the world, the one chosen), and with at: occurrences, joints (one per pick, in pick order)",
       "shortcut": null,
       "tab": "",
       "planned": null,
@@ -5375,7 +5417,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/parts.rs:58",
+      "source": "crates/engine/src/cmd/parts.rs:59",
       "sourceNote": null
     },
     {
@@ -5753,7 +5795,7 @@
       "shortcut": "Ctrl+Shift+A",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:25",
+      "source": "crates/engine/src/cmd/edit.rs:28",
       "sourceNote": null
     },
     {
@@ -5767,7 +5809,7 @@
       "shortcut": "S",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:33",
+      "source": "crates/engine/src/cmd/edit.rs:36",
       "sourceNote": null
     },
     {
@@ -5781,7 +5823,7 @@
       "shortcut": "V",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:41",
+      "source": "crates/engine/src/cmd/edit.rs:44",
       "sourceNote": null
     },
     {
@@ -5795,7 +5837,7 @@
       "shortcut": "Ctrl+Z",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:49",
+      "source": "crates/engine/src/cmd/edit.rs:52",
       "sourceNote": null
     },
     {
@@ -5809,7 +5851,7 @@
       "shortcut": "Ctrl+Y",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:56",
+      "source": "crates/engine/src/cmd/edit.rs:59",
       "sourceNote": null
     },
     {
@@ -5823,7 +5865,7 @@
       "shortcut": "Shift+R",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:63",
+      "source": "crates/engine/src/cmd/edit.rs:66",
       "sourceNote": null
     },
     {
@@ -5837,7 +5879,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:71",
+      "source": "crates/engine/src/cmd/edit.rs:74",
       "sourceNote": null
     },
     {
@@ -5851,7 +5893,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:77",
+      "source": "crates/engine/src/cmd/edit.rs:80",
       "sourceNote": null
     },
     {
@@ -5865,7 +5907,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:83",
+      "source": "crates/engine/src/cmd/edit.rs:86",
       "sourceNote": null
     },
     {
@@ -5879,7 +5921,7 @@
       "shortcut": null,
       "tab": "INSPECT",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:89",
+      "source": "crates/engine/src/cmd/edit.rs:92",
       "sourceNote": null
     },
     {
@@ -5893,7 +5935,7 @@
       "shortcut": "Delete",
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:98",
+      "source": "crates/engine/src/cmd/edit.rs:101",
       "sourceNote": null
     },
     {
@@ -5907,7 +5949,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:105",
+      "source": "crates/engine/src/cmd/edit.rs:108",
       "sourceNote": null
     },
     {
@@ -5921,7 +5963,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:110",
+      "source": "crates/engine/src/cmd/edit.rs:113",
       "sourceNote": null
     },
     {
@@ -5935,7 +5977,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:116",
+      "source": "crates/engine/src/cmd/edit.rs:119",
       "sourceNote": null
     },
     {
@@ -5949,7 +5991,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:122",
+      "source": "crates/engine/src/cmd/edit.rs:125",
       "sourceNote": null
     },
     {
@@ -5963,7 +6005,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:128",
+      "source": "crates/engine/src/cmd/edit.rs:131",
       "sourceNote": null
     },
     {
@@ -5977,7 +6019,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:134",
+      "source": "crates/engine/src/cmd/edit.rs:137",
       "sourceNote": null
     },
     {
@@ -5991,7 +6033,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:141",
+      "source": "crates/engine/src/cmd/edit.rs:144",
       "sourceNote": null
     },
     {
@@ -6005,7 +6047,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:146",
+      "source": "crates/engine/src/cmd/edit.rs:149",
       "sourceNote": null
     },
     {
@@ -6019,7 +6061,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:151",
+      "source": "crates/engine/src/cmd/edit.rs:154",
       "sourceNote": null
     },
     {
@@ -6033,7 +6075,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:156",
+      "source": "crates/engine/src/cmd/edit.rs:159",
       "sourceNote": null
     },
     {
@@ -6047,7 +6089,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:163",
+      "source": "crates/engine/src/cmd/edit.rs:166",
       "sourceNote": null
     },
     {
@@ -6061,7 +6103,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:168",
+      "source": "crates/engine/src/cmd/edit.rs:171",
       "sourceNote": null
     },
     {
@@ -6075,7 +6117,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:174",
+      "source": "crates/engine/src/cmd/edit.rs:177",
       "sourceNote": null
     },
     {
@@ -6089,7 +6131,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:183",
+      "source": "crates/engine/src/cmd/edit.rs:186",
       "sourceNote": null
     },
     {
@@ -6103,7 +6145,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:193",
+      "source": "crates/engine/src/cmd/edit.rs:196",
       "sourceNote": null
     },
     {
@@ -6117,7 +6159,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:202",
+      "source": "crates/engine/src/cmd/edit.rs:205",
       "sourceNote": null
     },
     {
@@ -6131,7 +6173,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:207",
+      "source": "crates/engine/src/cmd/edit.rs:210",
       "sourceNote": null
     },
     {
@@ -6145,7 +6187,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:209",
+      "source": "crates/engine/src/cmd/edit.rs:213",
       "sourceNote": null
     },
     {
@@ -6159,7 +6201,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/edit.rs:214",
+      "source": "crates/engine/src/cmd/edit.rs:218",
       "sourceNote": null
     },
     {
@@ -6547,7 +6589,7 @@
       "id": "file.insert_step",
       "label": "Insert STEP",
       "panel": "INSERT",
-      "params": "path: STEP, IGES, FreeCAD .FCStd or Rhino .3dm file (its bodies join the design as an Import base feature in a new component named after the file, placed in the active component; an assembly's products become nested components, a repeated part one component with an occurrence per placement, all held as one rigid group until component.unlock → component, component_name, occurrence, subcomponents?, rigid_joints?, group?: the folder); folder?: bool (default false; true: an import that brings more than one item into the history (its Import feature and the rigid joints holding its parts) goes into a new history folder named `Group #N`); name? (the feature's and the component's); up?: z|y (default z: the file's axes are kept; y: the file has Y up, so the import's component is turned a quarter turn about X, Y becoming Z → stand_up: its occurrence); names?: auto|solid|product|instance (default auto: keep meaningful solid names, replace placeholders with the nearest named product, else instance; solid: the solid's own name; product: the part's name; instance: the occurrence's name, else the product's); history?: features|solids for a FreeCAD file (default features: its sketches and the Pad, Pocket, Revolution, Groove, Fillet, Chamfer and primitive features that use them are rebuilt as features in the new component, when every one can be and they build what the file holds → features_added, history: \"features\"; else, or with solids, the file's solids come in as an Import feature, and a warning says why the history was not rebuilt); matrix?: [12 or 16 numbers] (where the new component's occurrence sits in the active component, after `up`: a rigid row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows, as occurrence.move takes it; a scale, shear or mirror is refused before the file is read); tolerance? (see occurrence.move)",
+      "params": "path: STEP, IGES, FreeCAD .FCStd or Rhino .3dm file (its bodies join the design as an Import base feature in a new component named after the file, placed in the active component; an assembly's products become nested components, a repeated part one component with an occurrence per placement, all held as one rigid group until component.unlock → component, component_name, occurrence, subcomponents?, rigid_joints?, group?: the folder); folder?: bool (default false; true: an import that brings more than one item into the history (its Import feature and the rigid joints holding its parts) goes into a new history folder named `Group #N`); name? (the feature's and the component's); up?: z|y (default z: the file's axes are kept; y: the file has Y up, so the import's component is turned a quarter turn about X, Y becoming Z → stand_up: its occurrence); names?: auto|solid|product|instance (default auto: keep meaningful solid names, replace placeholders with the nearest named product, else instance; solid: the solid's own name; product: the part's name; instance: the occurrence's name, else the product's); history?: features|solids for a FreeCAD file (default features: its sketches and the Pad, Pocket, Revolution, Groove, Fillet, Chamfer and primitive features that use them are rebuilt as features in the new component, when every one can be and they build what the file holds → features_added, history: \"features\"; else, or with solids, the file's solids come in as an Import feature, and a warning says why the history was not rebuilt); matrix?: [12 or 16 numbers] (where the new component's occurrence sits in the active component, after `up`: a rigid row-major 3x4 rotation-and-translation or 4x4 matrix, flat or as rows, as occurrence.move takes it, its translation column (entries 4, 8 and 12) numbers or length expressions: one that names a parameter is kept, and the import follows the parameter when it changes (a grounded one stays); a scale, shear or mirror is refused before the file is read); tolerance? (see occurrence.move)",
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
@@ -6887,7 +6929,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:46",
+      "source": "crates/engine/src/cmd/inspect.rs:49",
       "sourceNote": null
     },
     {
@@ -6901,7 +6943,7 @@
       "shortcut": "I",
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:49",
+      "source": "crates/engine/src/cmd/inspect.rs:56",
       "sourceNote": null
     },
     {
@@ -6915,7 +6957,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:57",
+      "source": "crates/engine/src/cmd/inspect.rs:64",
       "sourceNote": null
     },
     {
@@ -6929,7 +6971,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:67",
+      "source": "crates/engine/src/cmd/inspect.rs:74",
       "sourceNote": null
     },
     {
@@ -6943,7 +6985,7 @@
       "shortcut": null,
       "tab": "SKETCH",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:72",
+      "source": "crates/engine/src/cmd/inspect.rs:84",
       "sourceNote": null
     },
     {
@@ -6957,7 +6999,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:79",
+      "source": "crates/engine/src/cmd/inspect.rs:91",
       "sourceNote": null
     },
     {
@@ -6971,7 +7013,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:85",
+      "source": "crates/engine/src/cmd/inspect.rs:97",
       "sourceNote": null
     },
     {
@@ -6985,7 +7027,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:96",
+      "source": "crates/engine/src/cmd/inspect.rs:108",
       "sourceNote": null
     },
     {
@@ -6999,7 +7041,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:101",
+      "source": "crates/engine/src/cmd/inspect.rs:113",
       "sourceNote": null
     },
     {
@@ -7013,7 +7055,7 @@
       "shortcut": null,
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:110",
+      "source": "crates/engine/src/cmd/inspect.rs:122",
       "sourceNote": null
     },
     {
@@ -7027,7 +7069,7 @@
       "shortcut": "A",
       "tab": "SOLID",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:116",
+      "source": "crates/engine/src/cmd/inspect.rs:128",
       "sourceNote": null
     },
     {
@@ -7041,7 +7083,7 @@
       "shortcut": "Ctrl+Alt+C",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:127",
+      "source": "crates/engine/src/cmd/inspect.rs:139",
       "sourceNote": null
     },
     {
@@ -7055,7 +7097,7 @@
       "shortcut": "Ctrl+Alt+V",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:129",
+      "source": "crates/engine/src/cmd/inspect.rs:142",
       "sourceNote": null
     },
     {
@@ -7069,7 +7111,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:131",
+      "source": "crates/engine/src/cmd/inspect.rs:144",
       "sourceNote": null
     },
     {
@@ -7083,7 +7125,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:133",
+      "source": "crates/engine/src/cmd/inspect.rs:146",
       "sourceNote": null
     },
     {
@@ -7097,7 +7139,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:136",
+      "source": "crates/engine/src/cmd/inspect.rs:149",
       "sourceNote": null
     },
     {
@@ -7111,7 +7153,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:139",
+      "source": "crates/engine/src/cmd/inspect.rs:152",
       "sourceNote": null
     },
     {
@@ -7125,7 +7167,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:145",
+      "source": "crates/engine/src/cmd/inspect.rs:158",
       "sourceNote": null
     },
     {
@@ -7139,7 +7181,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:151",
+      "source": "crates/engine/src/cmd/inspect.rs:164",
       "sourceNote": null
     },
     {
@@ -7153,7 +7195,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:158",
+      "source": "crates/engine/src/cmd/inspect.rs:171",
       "sourceNote": null
     },
     {
@@ -7167,7 +7209,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/inspect.rs:163",
+      "source": "crates/engine/src/cmd/inspect.rs:176",
       "sourceNote": null
     },
     {
@@ -7363,7 +7405,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:61",
+      "source": "crates/engine/src/cmd/view_navigation.rs:64",
       "sourceNote": null
     },
     {
@@ -7377,7 +7419,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:65",
+      "source": "crates/engine/src/cmd/view_navigation.rs:68",
       "sourceNote": null
     },
     {
@@ -7391,7 +7433,7 @@
       "shortcut": "F6",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:69",
+      "source": "crates/engine/src/cmd/view_navigation.rs:72",
       "sourceNote": null
     },
     {
@@ -7405,7 +7447,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:71",
+      "source": "crates/engine/src/cmd/view_navigation.rs:74",
       "sourceNote": null
     },
     {
@@ -7419,7 +7461,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:73",
+      "source": "crates/engine/src/cmd/view_navigation.rs:76",
       "sourceNote": null
     },
     {
@@ -7433,7 +7475,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:77",
+      "source": "crates/engine/src/cmd/view_navigation.rs:80",
       "sourceNote": null
     },
     {
@@ -7447,7 +7489,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:81",
+      "source": "crates/engine/src/cmd/view_navigation.rs:84",
       "sourceNote": null
     },
     {
@@ -7461,7 +7503,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:85",
+      "source": "crates/engine/src/cmd/view_navigation.rs:88",
       "sourceNote": null
     },
     {
@@ -7475,7 +7517,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:89",
+      "source": "crates/engine/src/cmd/view_navigation.rs:92",
       "sourceNote": null
     },
     {
@@ -7489,7 +7531,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:93",
+      "source": "crates/engine/src/cmd/view_navigation.rs:96",
       "sourceNote": null
     },
     {
@@ -7503,7 +7545,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:97",
+      "source": "crates/engine/src/cmd/view_navigation.rs:100",
       "sourceNote": null
     },
     {
@@ -7513,11 +7555,11 @@
       "id": "view.navigator",
       "label": "Custom View Navigator",
       "panel": "",
-      "params": "style?: axes|cube|custom; body?: body name|null; texture?: themed|modeled; arrows?, home?: bool → the navigator as set; the app's view navigator, never saved in the design; never opens a dialog (a toolbar start opens the Custom View Navigator panel)",
+      "params": "style?: axes|custom; body?: body name|null; texture?: themed|modeled; arrows?, home?: bool → the navigator as set; the app's view navigator, never saved in the design; never opens a dialog (a toolbar start opens the Custom View Navigator panel)",
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:101",
+      "source": "crates/engine/src/cmd/view_navigation.rs:104",
       "sourceNote": null
     },
     {
@@ -7531,7 +7573,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:105",
+      "source": "crates/engine/src/cmd/view_navigation.rs:108",
       "sourceNote": null
     },
     {
@@ -7545,7 +7587,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:108",
+      "source": "crates/engine/src/cmd/view_navigation.rs:111",
       "sourceNote": null
     },
     {
@@ -7559,7 +7601,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:112",
+      "source": "crates/engine/src/cmd/view_navigation.rs:115",
       "sourceNote": null
     },
     {
@@ -7573,7 +7615,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:117",
+      "source": "crates/engine/src/cmd/view_navigation.rs:120",
       "sourceNote": null
     },
     {
@@ -7587,7 +7629,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:121",
+      "source": "crates/engine/src/cmd/view_navigation.rs:124",
       "sourceNote": null
     },
     {
@@ -7601,7 +7643,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:124",
+      "source": "crates/engine/src/cmd/view_navigation.rs:127",
       "sourceNote": null
     },
     {
@@ -7615,7 +7657,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:128",
+      "source": "crates/engine/src/cmd/view_navigation.rs:131",
       "sourceNote": null
     },
     {
@@ -7629,7 +7671,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:132",
+      "source": "crates/engine/src/cmd/view_navigation.rs:135",
       "sourceNote": null
     },
     {
@@ -7643,7 +7685,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:135",
+      "source": "crates/engine/src/cmd/view_navigation.rs:138",
       "sourceNote": null
     },
     {
@@ -7657,7 +7699,7 @@
       "shortcut": null,
       "tab": "RENDER",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:138",
+      "source": "crates/engine/src/cmd/view_navigation.rs:141",
       "sourceNote": null
     },
     {
@@ -7671,7 +7713,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:143",
+      "source": "crates/engine/src/cmd/view_navigation.rs:146",
       "sourceNote": null
     },
     {
@@ -7685,7 +7727,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:145",
+      "source": "crates/engine/src/cmd/view_navigation.rs:148",
       "sourceNote": null
     },
     {
@@ -7699,7 +7741,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:147",
+      "source": "crates/engine/src/cmd/view_navigation.rs:150",
       "sourceNote": null
     },
     {
@@ -7713,7 +7755,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:149",
+      "source": "crates/engine/src/cmd/view_navigation.rs:152",
       "sourceNote": null
     },
     {
@@ -7727,7 +7769,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:151",
+      "source": "crates/engine/src/cmd/view_navigation.rs:154",
       "sourceNote": null
     },
     {
@@ -7741,7 +7783,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:153",
+      "source": "crates/engine/src/cmd/view_navigation.rs:156",
       "sourceNote": null
     },
     {
@@ -7755,7 +7797,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:155",
+      "source": "crates/engine/src/cmd/view_navigation.rs:158",
       "sourceNote": null
     },
     {
@@ -7769,7 +7811,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:157",
+      "source": "crates/engine/src/cmd/view_navigation.rs:160",
       "sourceNote": null
     },
     {
@@ -7783,7 +7825,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:164",
+      "source": "crates/engine/src/cmd/view_navigation.rs:167",
       "sourceNote": null
     },
     {
@@ -7793,50 +7835,8 @@
       "id": "view.front",
       "label": "Front View",
       "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
       "shortcut": "Ctrl+1",
-      "tab": "",
-      "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:171",
-      "sourceNote": null
-    },
-    {
-      "disabled_reason": null,
-      "enabled": true,
-      "icon": "camera",
-      "id": "view.back",
-      "label": "Back View",
-      "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+2",
-      "tab": "",
-      "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:172",
-      "sourceNote": null
-    },
-    {
-      "disabled_reason": null,
-      "enabled": true,
-      "icon": "camera",
-      "id": "view.left",
-      "label": "Left View",
-      "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+3",
-      "tab": "",
-      "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:173",
-      "sourceNote": null
-    },
-    {
-      "disabled_reason": null,
-      "enabled": true,
-      "icon": "camera",
-      "id": "view.right",
-      "label": "Right View",
-      "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+4",
       "tab": "",
       "planned": null,
       "source": "crates/engine/src/cmd/view_navigation.rs:174",
@@ -7846,11 +7846,11 @@
       "disabled_reason": null,
       "enabled": true,
       "icon": "camera",
-      "id": "view.top",
-      "label": "Top View",
+      "id": "view.back",
+      "label": "Back View",
       "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+5",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+2",
       "tab": "",
       "planned": null,
       "source": "crates/engine/src/cmd/view_navigation.rs:175",
@@ -7860,11 +7860,11 @@
       "disabled_reason": null,
       "enabled": true,
       "icon": "camera",
-      "id": "view.bottom",
-      "label": "Bottom View",
+      "id": "view.left",
+      "label": "Left View",
       "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+6",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+3",
       "tab": "",
       "planned": null,
       "source": "crates/engine/src/cmd/view_navigation.rs:176",
@@ -7874,14 +7874,56 @@
       "disabled_reason": null,
       "enabled": true,
       "icon": "camera",
-      "id": "view.isometric",
-      "label": "Isometric View",
+      "id": "view.right",
+      "label": "Right View",
       "panel": "",
-      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the view cube does, keeping target, distance and projection",
-      "shortcut": "Ctrl+7",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+4",
       "tab": "",
       "planned": null,
       "source": "crates/engine/src/cmd/view_navigation.rs:177",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.top",
+      "label": "Top View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+5",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:178",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.bottom",
+      "label": "Bottom View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+6",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:179",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "camera",
+      "id": "view.isometric",
+      "label": "Isometric View",
+      "panel": "",
+      "params": "camera?: Camera (default: current session camera or home view) → camera; turns to that standard view as the axes navigator does, keeping target, distance and projection",
+      "shortcut": "Ctrl+7",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/view_navigation.rs:180",
       "sourceNote": null
     },
     {
@@ -7895,7 +7937,7 @@
       "shortcut": "Ctrl+Tab",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:178",
+      "source": "crates/engine/src/cmd/view_navigation.rs:181",
       "sourceNote": null
     },
     {
@@ -7909,7 +7951,119 @@
       "shortcut": "Ctrl+Shift+Tab",
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/view_navigation.rs:181",
+      "source": "crates/engine/src/cmd/view_navigation.rs:184",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "new",
+      "id": "tab.view.open",
+      "label": "Open Another View",
+      "panel": "",
+      "params": "kind?: model|sketch|sheet|render|animation (default: the active view's kind); subject?: the sketch or sheet id; reuse?: bool (default: true with a subject) → the request, id: the view now shown; the window opens a sub-tab of the shown design; never edits the design or opens a dialog",
+      "shortcut": "Ctrl+T",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:24",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "close",
+      "id": "tab.view.close",
+      "label": "Close View",
+      "panel": "",
+      "params": "id?: the view (default: the active one) → id; closes it, which Reopen Closed View undoes; the last view of a design never closes (an error); never opens a dialog",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:27",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "undo",
+      "id": "tab.view.reopen",
+      "label": "Reopen Closed View",
+      "panel": "",
+      "params": "no parameters → id of the view brought back, which is shown again; an error when none was closed",
+      "shortcut": "Ctrl+Shift+T",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:30",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "list",
+      "id": "tab.view.activate",
+      "label": "Show View",
+      "panel": "",
+      "params": "id: the view, or index: its place in tab order (0 first) → id; shows it",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:33",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "rename",
+      "id": "tab.view.rename",
+      "label": "Rename View",
+      "panel": "",
+      "params": "name?: 1 to 64 characters after trimming, no control characters (left out, the window opens the view's name field for typing); id?: the view (default: the active one) → id, name",
+      "shortcut": "F2",
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:36",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "copy",
+      "id": "tab.view.duplicate",
+      "label": "Duplicate View",
+      "panel": "",
+      "params": "id?: the view (default: the active one) → id of the copy, which is shown; the copy sits next to the original",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:39",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "list",
+      "id": "tab.view.move",
+      "label": "Move View",
+      "panel": "",
+      "params": "from, to: places in tab order (0 first) → from, to; moves the view among the views of its design",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:42",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "list",
+      "id": "tab.view.list",
+      "label": "List Views",
+      "panel": "",
+      "params": "no parameters → views: [{id, kind, name, subject?, active}] of the shown design in tab order; read-only",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/tab_views.rs:45",
       "sourceNote": null
     },
     {
@@ -8028,6 +8182,34 @@
       "disabled_reason": null,
       "enabled": true,
       "icon": "bug_report",
+      "id": "diagnostics.report_issue",
+      "label": "Report an Issue",
+      "panel": "",
+      "params": "title: string; description?: string; type?: bug | feature | question; app?: slug (default solidcraft); system?, repro?, log?, screenshot?: bool (default true); design?, crash?: bool (default false). Files a problem report on tickets.solidcraft.io for the person: the app gathers what the report dialog would, sends it as a draft and opens it in their browser to review and file. Ask the person first. design and crash are never sent on an agent's word: asking for them shows the report dialog for the person to tick them. Returns {report, status, message?, url?, ticket?, dropped?}; follow it with diagnostics.report_issue_status. Needs the SolidCraft app (not headless)",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/diagnostics.rs:24",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "bug_report",
+      "id": "diagnostics.report_issue_status",
+      "label": "Report Status",
+      "panel": "",
+      "params": "report: id from diagnostics.report_issue. Returns {report, status, message?, url?, ticket?, dropped?}: status pending, awaiting_user (the report dialog waits for the person), sending, opened (in their browser to file), filed, queued (offline) or failed",
+      "shortcut": null,
+      "tab": "",
+      "planned": null,
+      "source": "crates/engine/src/cmd/diagnostics.rs:37",
+      "sourceNote": null
+    },
+    {
+      "disabled_reason": null,
+      "enabled": true,
+      "icon": "bug_report",
       "id": "diagnostics.crash_reports",
       "label": "Crash Reports",
       "panel": "",
@@ -8035,7 +8217,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:22",
+      "source": "crates/engine/src/cmd/diagnostics.rs:47",
       "sourceNote": null
     },
     {
@@ -8049,7 +8231,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:32",
+      "source": "crates/engine/src/cmd/diagnostics.rs:57",
       "sourceNote": null
     },
     {
@@ -8063,7 +8245,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:42",
+      "source": "crates/engine/src/cmd/diagnostics.rs:67",
       "sourceNote": null
     },
     {
@@ -8077,7 +8259,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:48",
+      "source": "crates/engine/src/cmd/diagnostics.rs:73",
       "sourceNote": null
     },
     {
@@ -8091,7 +8273,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:63",
+      "source": "crates/engine/src/cmd/diagnostics.rs:88",
       "sourceNote": null
     },
     {
@@ -8105,7 +8287,7 @@
       "shortcut": null,
       "tab": "",
       "planned": null,
-      "source": "crates/engine/src/cmd/diagnostics.rs:75",
+      "source": "crates/engine/src/cmd/diagnostics.rs:100",
       "sourceNote": null
     },
     {

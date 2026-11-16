@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "22aa00d0072686af2faf1a1f310e9ee6a73ad2a8",
+  "pin": "122f1135701134e609d6a87ed8f47fd69d85ec53",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
