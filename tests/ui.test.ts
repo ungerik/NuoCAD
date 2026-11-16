@@ -2809,3 +2809,26 @@ describe("Symmetry and Toggle Driven in the app", () => {
     expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(false);
   });
 });
+
+describe("the MODIFY tools Trim, Extend and Break", () => {
+  // Value: protects=a click on a curve sends sketch.trim, .extend or .break with the curve and where the click landed
+  // (tools.rs), points are not picked by these tools, and the tool stays on; fails_when=the click picks a point, sends
+  // screen coordinates, or ends the tool; why_new=the tools are new; seam=an in-process runtime; no_claim=the trim
+  // preview's colour.
+  it("sends the curve under the click and where it landed", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]] } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, -5], [10, 5]] } }, "a cutter");
+    startTool("sketch.trim");
+    const sk = activeSketch()!;
+    const at = projector(sk)([16, 0])!;
+    toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false });
+    expect(useTool.getState().hoverHit).toMatchObject({ kind: "curve", id: "l1" });
+    await toolClick(at.x, at.y, false);
+    const l1 = activeSketch()!.curves.find((c) => c.id === "l1") as { end: string };
+    expect(activeSketch()!.points.find((p) => p.id === l1.end)!.pos[0]).toBeCloseTo(10, 6);
+    expect(useStore.getState().tool).toBe("sketch.trim");
+    expect(IMPLEMENTED.has("sketch.extend") && IMPLEMENTED.has("sketch.break")).toBe(true);
+  });
+});

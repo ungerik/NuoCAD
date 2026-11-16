@@ -15,6 +15,7 @@ import { loopPolyline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, defaultProfileDecision, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { MAX_BREAK_POINTS } from "../sketch/modify.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
 
 export interface Meta {
@@ -149,6 +150,12 @@ export interface SketchEditParams {
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
    *  selection, moved with it as one. */
   "sketch.drag": { entity: string; from?: [number, number]; to: [number, number]; with?: string[]; sketch?: string };
+  /** `at`: a place on the piece of `curve` to remove (between the nearest crossings around it). */
+  "sketch.trim": { curve: string; at: [number, number]; sketch?: string };
+  /** `at`: break at the crossings around it; or `points` projected onto the curve. */
+  "sketch.break": { curve: string; at?: [number, number]; points?: [number, number][]; sketch?: string };
+  /** `at`: near the end of the line to run on to the nearest curve. */
+  "sketch.extend": { curve: string; at: [number, number]; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -209,6 +216,9 @@ export interface CadOps {
     toggleDriven: Edit<"sketch.toggle_driven">;
     delete: Edit<"sketch.delete">;
     drag: Edit<"sketch.drag">;
+    trim: Edit<"sketch.trim">;
+    break: Edit<"sketch.break">;
+    extend: Edit<"sketch.extend">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
   };
@@ -327,6 +337,9 @@ export class PilotCadOps implements CadOps {
     toggleDriven: this.editOp("sketch.toggle_driven"),
     delete: this.editOp("sketch.delete"),
     drag: this.editOp("sketch.drag"),
+    trim: this.editOp("sketch.trim"),
+    break: this.editOp("sketch.break"),
+    extend: this.editOp("sketch.extend"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -1143,6 +1156,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.toggle_driven":
     case "sketch.delete":
     case "sketch.drag":
+    case "sketch.trim":
+    case "sketch.break":
+    case "sketch.extend":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1330,6 +1346,18 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
     case "sketch.delete": return ids("entities");
+    case "sketch.trim":
+    case "sketch.extend": return ref("curve") ?? vec("at");
+    case "sketch.break": {
+      if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
+      if (p["points"] !== undefined) {
+        const pts = p["points"];
+        if (!Array.isArray(pts) || !pts.length || pts.length > MAX_BREAK_POINTS) return badParams(id, "/points", `1 to ${MAX_BREAK_POINTS} [x, y] in mm`, pts);
+        const bad = pts.findIndex((q) => !inRangeVec(q, 2));
+        if (bad >= 0) return badParams(id, `/points/${bad}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, pts[bad]);
+      }
+      return ref("curve") ?? (p["at"] !== undefined ? vec("at") : null);
+    }
     case "sketch.drag":
       if (!inRangeVec(p["to"], 2)) return badParams(id, "/to", `[x, y] in mm within ±${MODEL_RANGE_MM}`, p["to"]);
       if (p["from"] !== undefined && !inRangeVec(p["from"], 2)) return badParams(id, "/from", `[x, y] in mm within ±${MODEL_RANGE_MM}, where the entity was grabbed`, p["from"]);

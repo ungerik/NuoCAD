@@ -12,6 +12,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged } from "../sketch/drag.js";
+import { breakCurve, extendLine, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
 import type { Solve } from "../sketch/solver.js";
 import {
   addArc,
@@ -118,6 +119,9 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.toggle_driven": ["constraint", "driven", "sketch"],
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "sketch"],
+  "sketch.trim": ["curve", "at", "sketch"],
+  "sketch.break": ["curve", "at", "points", "sketch"],
+  "sketch.extend": ["curve", "at", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -202,8 +206,11 @@ export function mints(command: SketchEditCommand, p: Record<string, unknown>): b
 }
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
- *  which may unfix and so decides on every replay. */
+ *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
+ *  decision only adds): they cut again on every replay, from the sketch as it then stands, minting their ids past every
+ *  id the steps before them recorded. */
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+  if (command === "sketch.trim" || command === "sketch.break" || command === "sketch.extend") return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -753,6 +760,21 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      return { created: created(), strict: false };
+    }
+    case "sketch.trim": {
+      trimCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
+      return { created: created(), strict: false };
+    }
+    case "sketch.break": {
+      const pts = p["points"];
+      if (pts !== undefined && (!Array.isArray(pts) || !pts.length || pts.length > MAX_BREAK_POINTS)) throw new RangeError(`points must list 1 to ${MAX_BREAK_POINTS} [x, y]`);
+      if ((pts === undefined) === (p["at"] === undefined)) throw new RangeError("give at, or points, not both");
+      breakCurve(m, curveRef(m, p["curve"], "curve"), pts === undefined ? vec2(p["at"], "at") : null, pts === undefined ? null : pts.map((q, i) => vec2(q, `points[${i}]`)));
+      return { created: created(), strict: false };
+    }
+    case "sketch.extend": {
+      extendLine(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
       return { created: created(), strict: false };
     }
     case "sketch.drag": {

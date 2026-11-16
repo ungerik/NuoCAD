@@ -4,6 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Trim, Break and Extend ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.trim`** removes the piece of a line, circle or arc between the nearest crossings around the click, or the
+  whole curve when nothing crosses it. Each new end is held where it was cut: coincident with the cutting curve's end
+  there, else on that curve (#8612). The curve keeps its id and its constraints. A length on it becomes the distance
+  between its old ends, and an equal length or midpoint on it goes. Tangencies at its ends follow the piece that keeps
+  that end, and the pieces kept stay one curve.
+- **`sketch.break`** splits a curve at the crossings around the click, or at given points, into pieces held together
+  as one curve.
+- **`sketch.extend`** runs a line's nearer end on along the line to the next curve, and holds it there.
+
+**In the app:** Trim, Extend and Break take a click on a curve. Trim shows in red the piece a click would remove.
+
+**NuoCAD deviations:** a trim, break or extend records no decision, because it changes and removes geometry and a
+decision can only add. It cuts again on every replay from the sketch as it then stands, as a drag drags again.
+Extend is for lines only, and only to a curve ahead; arcs, the two-curve form and extending into empty space wait.
+Breaking at an end another curve shares (#7410) is not ported. Offsets, free-form curves and midpoint welds wait for
+their entities. `sketch.trim.path` is not ported yet.
+
 ## Unreleased: Symmetry and Toggle Driven ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with

@@ -17,7 +17,8 @@ import type { SketchModel } from "../../sketch/model";
 import { axisAligned, live, lockedValue, polygonSides, valueBoxAt } from "./dims";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, useTool } from "./tools";
+import { trimPiece } from "../../sketch/modify";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, useTool } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -91,6 +92,16 @@ export function ToolPreview() {
     const boxes = [...st.history, ...st.boxes];
     const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: asModel(sk), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
     const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
+    // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
+    const at = cmd === "sketch.trim" && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
+    if (at && st.hoverHit) {
+      try {
+        const piece = trimPiece(asModel(sk), st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));
+        if (piece.length) out.push(lineSegments(piece, { color: THEMES[theme].error, width: 3, depthTest: false }));
+      } catch {
+        // A curve the last edit removed: nothing to show until the next move.
+      }
+    }
     if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;

@@ -22,7 +22,7 @@ import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
-export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" };
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" };
 
 /** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
 export const TOOLS: Readonly<Record<string, ToolKind>> = {
@@ -56,6 +56,10 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
   "sketch.constraint.symmetry": { kind: "pick", n: 3 },
+  // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
+  "sketch.trim": { kind: "at" },
+  "sketch.extend": { kind: "at" },
+  "sketch.break": { kind: "at" },
 };
 
 /** The status-bar hint while a tool is active (tools.rs hint). */
@@ -82,6 +86,9 @@ export function hint(id: string): string {
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
+    case "sketch.trim": return "Trim: click the piece of a curve to remove";
+    case "sketch.extend": return "Extend: click a line near the end to run on to the next curve";
+    case "sketch.break": return "Break: click a curve where it crosses another to split it there";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
@@ -277,9 +284,9 @@ function alignArg(pick: string): string | { midpoint: string } {
   return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
 }
 
-/** What the tool picks: Tangent takes two curves, so its hover and its click both skip points. */
+/** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" };
+  return { points: cmd !== "sketch.constraint.tangent" && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -369,6 +376,14 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return place(p);
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+  if (kind.kind === "at") {
+    const at = toSketch(sk, x, y);
+    if (!hit || hit.kind !== "curve" || !at) return;
+    const verb = cmd === "sketch.trim" ? "trim" : cmd === "sketch.extend" ? "extend" : "break";
+    await edit({ op: "sketch.edit", command: cmd as "sketch.trim", params: { curve: hit.id, at: [at[0], at[1]] } }, `${verb} ${hit.id}`);
+    useTool.setState({ hoverHit: null });
+    return;
+  }
   if (kind.kind === "pick") {
     if (!hit || st.picks.includes(hit.id)) return;
     const picks = [...st.picks, hit.id];
