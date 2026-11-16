@@ -107,6 +107,26 @@ describe("sketch.break", () => {
     expect(refused(ops.sketch.break({ curve: "l4", at: [55, 50] }, meta(ops, "nothing crosses it")), "BadParams").what).toContain("nothing to break");
   });
 
+  // Value: protects=a curve's own point name follows the curve after a split: `l1.end` is l1's end at the cut, not a
+  // literal point handed to the last piece; fails_when=splitAt leaves the point named `l1.end` on another piece, so a
+  // constraint on `l1.end` ties the wrong end; why_new=/code-review found the stray name; seam=resolvePoint;
+  // no_claim=names recorded in older logs.
+  it("renames the cut curve's own end point that moves to another piece", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[1, 0], [30, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]] }, meta(ops, "a cutter")));
+    must(ops.sketch.break({ curve: "l1", at: [5, 0] }, meta(ops, "break at the cutter")));
+    const v = view(ops);
+    expect(v.points.some((p) => p.id === "l1.end")).toBe(false);
+    const piece = v.curves.find((c) => c.id === "l3") as { end: string };
+    expectClose(pos(ops, piece.end), [30, 0], 1e-9);
+    must(ops.sketch.point({ point: [10, 8] }, meta(ops, "a point")));
+    const pt = view(ops).points.at(-1)!.id;
+    must(ops.sketch.constraintCoincident({ a: "l1.end", b: pt }, meta(ops, "l1's end, at the cut")));
+    const k = view(ops).constraints.at(-1)!.kind as { a: string; b: string };
+    expect(k.a).toBe((curve(ops, "l1") as { end: string }).end);
+  });
+
   it("splits at given points, and a circle at two into arcs", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
@@ -182,6 +202,26 @@ describe("sketch.fillet", () => {
     expect(v.points.some((p) => p.id.startsWith("corner"))).toBe(true); // l1.end, measured to, became a virtual corner
     expect(v.constraints.filter((c) => c.kind.kind === "point_on_curve")).toHaveLength(2);
     expect(v.constraints.some((c) => c.kind.kind === "distance" && (c.kind as { value: number }).value === 20)).toBe(true);
+    expect(v.report.status).toBe("ok");
+  });
+
+  // Value: protects=upstream weld_corner (#7507): a dimension measuring to the second line's end holds the welded
+  // corner, not an orphan point; fails_when=cornerOf drops only the coincidence and leaves the dimension on a point no
+  // curve uses; why_new=/code-review found the orphaned constraints; seam=none; no_claim=welding arcs (not ported).
+  it("moves what held the second line's end onto the welded corner", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[5, 0], [20, 0]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[20, 0], [20, 20]] }, meta(ops, "b, tied to a's end")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(true);
+    must(ops.sketch.dimension({ entities: ["origin", "l2.start"], value: 20 }, meta(ops, "the corner 20 from the origin")));
+    must(ops.sketch.fillet({ a: "l1", b: "l2", radius: 3 }, meta(ops, "round the corner")));
+    const v = view(ops);
+    expect(v.points.some((p) => p.id === "l2.start")).toBe(false); // welded away
+    const d = v.constraints.find((c) => c.kind.kind === "distance")!.kind as { a: string; b: string };
+    const corner = d.a === "origin" ? d.b : d.a;
+    // The dimension now measures to the virtual corner, which both lines hold.
+    expect(v.constraints.filter((c) => c.kind.kind === "point_on_curve" && c.kind.point === corner).map((c) => (c.kind as { curve: string }).curve).sort()).toEqual(["l1", "l2"]);
+    expectClose(pos(ops, corner), [20, 0], 1e-6);
     expect(v.report.status).toBe("ok");
   });
 
@@ -329,6 +369,26 @@ describe("sketch modify refusals", () => {
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a")));
     must(ops.sketch.line({ points: [[20, 5], [20, 15]] }, meta(ops, "b")));
     expect(refused(ops.sketch.fillet({ a: "l1", b: "l1", radius: 1 }, meta(ops, "same")), "BadParams").what).toContain("distinct");
+  });
+
+  // Value: protects=upstream grow_line's held ends: an end a point-on-curve holds, or one the line's own length
+  // dimension holds, stays where it is rather than being moved and pinned against the constraint; fails_when=extendLine
+  // checks only coincident and fix, or skips the test solve, so the edit lands and the sketch stops solving;
+  // why_new=/code-review found the moved held ends; seam=the solver passed through applySketchEdit; no_claim=upstream's
+  // new-line fallback from a held end (not ported).
+  it("refuses an extend of an end a point-on-curve or the line's own length holds", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[1, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a wall")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 9 }, meta(ops, "9 long")));
+    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "past its length")), "BadParams").what).toContain("do not let that end move");
+    expectClose(pos(ops, "l1.end"), [10, 0], 1e-6);
+    expect(view(ops).report.status).toBe("ok");
+    must(ops.sketch.line({ points: [[50, 0], [60, 0]] }, meta(ops, "another line")));
+    must(ops.sketch.line({ points: [[70, -5], [70, 5]] }, meta(ops, "another wall")));
+    must(ops.sketch.line({ points: [[60, -10], [60, 10]] }, meta(ops, "a guide through its end")));
+    must(ops.sketch.constraintCoincident({ a: "l3.end", b: "l5" }, meta(ops, "the end on the guide")));
+    expect(refused(ops.sketch.extend({ curve: "l3", at: [59, 0] }, meta(ops, "off the guide")), "BadParams").what).toContain("held to another point");
   });
 
   it("validates chamfer and fillet params before evaluating", () => {

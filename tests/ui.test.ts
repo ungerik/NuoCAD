@@ -2929,6 +2929,31 @@ describe("Edit Sketch in the app", () => {
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
     expect(IMPLEMENTED.has("sketch.edit")).toBe(true);
   });
+
+  // Value: protects=Edit Sketch with a feature selected opens the sketch that feature was built from, and refuses a
+  // feature built from no sketch rather than opening another; fails_when=a selected extrude falls back to the last
+  // sketch; why_new=/code-review found the fallback; seam=an in-process runtime; no_claim=fillets traced to their
+  // extrude's sketch.
+  it("opens the sketch a selected extrude was built from, not the last sketch", async () => {
+    await connected();
+    const first = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "Sketch1");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "Extrude1");
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "Sketch2");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    await finishSketch();
+    useStore.getState().select({ kind: "feature", step: e.feature });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(first.feature);
+    await finishSketch();
+    const f = await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 1 } }, "a corner");
+    useStore.getState().select({ kind: "feature", step: f.feature });
+    await start("sketch.edit");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(useStore.getState().messages.at(-1)).toMatchObject({ error: true });
+    expect(useStore.getState().messages.at(-1)!.text).toContain("not built from a sketch");
+  });
 });
 
 describe("the Extrude dialog sends the default as the default", () => {
@@ -2953,6 +2978,7 @@ describe("the Extrude dialog sends the default as the default", () => {
     useStore.getState().openDialog(null);
     await editFeature(made.feature);
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.profiles).toEqual([["l1", "l2", "l3", "l4"]]); // the recorded "nested" rule: the hole is not selected
     const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
     expect(amend.params["profiles"]).toBeNull();
     await mutated(amend as OpCall, "thicker");
@@ -2964,6 +2990,35 @@ describe("the Extrude dialog sends the default as the default", () => {
     const st = useStore.getState().snapshot!.state;
     expect(st.steps.find((s) => s.command === "solid.extrude")!.status).toBe("ok");
     expect(st.bodies[0]!.measures.volume_mm3).toBeCloseTo((1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 12, 4);
+  });
+});
+
+describe("Edit Extrude of an older extrude that recorded no default", () => {
+  // Value: protects=Edit Extrude shows what replay builds: an extrude that names no profiles and recorded nothing (a log
+  // from before defaults recorded) builds every profile, so the dialog selects every profile, the hole too; fails_when=
+  // the dialog runs the "nested" rule for every step naming no profiles and contradicts the body; why_new=/code-review
+  // found the dialog and the body disagreeing; seam=the snapshot's step without its `nested` flag stands in for an
+  // older log; no_claim=reading an older log file.
+  it("selects every profile, as replay builds it", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a hole");
+    await finishSketch();
+    const made = await mutated({ op: "solid.extrude", params: { distance: 10 } }, "the default");
+    const snap = useStore.getState().snapshot!;
+    expect(snap.steps.find((x) => x.stepId === made.feature)!.nested).toBe(true);
+    const older = snap.steps.map((x) => {
+      if (x.stepId !== made.feature) return x;
+      const { nested: _, ...rest } = x;
+      return rest;
+    });
+    useStore.setState({ snapshot: { ...snap, steps: older } });
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => [...p.curves]));
+    expect(e.profiles).toHaveLength(2);
+    useStore.getState().openDialog(null);
   });
 });
 

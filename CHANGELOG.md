@@ -14,7 +14,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   The extrudes built on the sketch wait for that finish when the document replays, so they rebuild from the edited
   sketch, and fillets on their bodies follow.
 - **Cancel Sketch** during an edit takes the session back. It retracts the step that opened the session, and the
-  session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished.
+  session's edits go with it, as a cancelled new sketch's steps do. It is refused once the session was finished, or
+  once something outside the sketch changed, including an extrude built on it.
 - **Extrudes made from now on** keep upstream's default when the sketch changes: an extrude that names no profiles
   records `"nested"`, the default rule, and applies it again on each replay, so a circle drawn inside an extruded plate
   becomes a hole, and a plate with a hole keeps its body when Edit Sketch rounds a corner of its outline. Extrudes that
@@ -25,7 +26,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 **In the app:** double-click a sketch in the browser or the timeline, choose Edit Sketch in the timeline's right-click
 menu, or run Edit Sketch from the S box on the selected sketch. Another open sketch is finished first. The Extrude
 dialog sends a selection equal to the default's regions (a plate picked by hand, its holes left out) as the default, and
-Edit Extrude keeps it the default, so an extrude made by hand follows Edit Sketch too.
+Edit Extrude keeps it the default, so an extrude made by hand follows Edit Sketch too. Edit Extrude selects the
+regions the extrude builds: the default's for one that recorded it, every profile for an older one that recorded
+nothing. Edit Sketch with an extrude selected opens the sketch it was built from.
 
 **NuoCAD deviation:** upstream rolls the timeline back to the sketch while it is edited, hiding the later features until
 Finish. NuoCAD's log has no timeline marker, so the later features keep showing what they last built until the finish.
@@ -56,7 +59,8 @@ its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
 - **`sketch.fillet`** rounds the corner of two lines with an arc tangent to both, and cuts the lines back to it. Several
   corners are rounded alike: the first arc carries the radius dimension, and the rest are equal to it. A corner is a
   point two lines end at, or the two lines. Lines drawn apart and held together by a coincident constraint are welded
-  onto one point first.
+  onto one point first, and what else held the second line's end, such as a dimension to the corner, holds the corner
+  instead (#7507).
 - **`sketch.chamfer.equal_distance`**, **`.two_distance`** and **`.distance_angle`** cut the corner with a line.
 - **`sketch.rectangle.rounded`** draws a 2-point rectangle with its four corners filleted alike. Its centre is held at
   the middle of a construction diagonal.
@@ -84,14 +88,19 @@ its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
   between its old ends, and an equal length or midpoint on it goes. Tangencies at its ends follow the piece that keeps
   that end, and the pieces kept stay one curve.
 - **`sketch.break`** splits a curve at the crossings around the click, or at given points, into pieces held together
-  as one curve.
-- **`sketch.extend`** runs a line's nearer end on along the line to the next curve, and holds it there.
+  as one curve. After a trim or break, a curve's own point name such as `l1.end` still names that curve's end: a point
+  of that name the split hands to another piece is renamed `pN`.
+- **`sketch.extend`** runs a line's nearer end on along the line to the next curve, and holds it there. An end that
+  something holds is refused: another curve's end, a constraint on it (coincident, fix, point on a curve, midpoint,
+  symmetry, horizontal or vertical points), or a circle or arc it lies on. So is an end the sketch's constraints would
+  not let move, such as one fixed by the line's own length; upstream tries the move with every other point held.
 
 **In the app:** Trim, Extend and Break take a click on a curve. Trim shows in red the piece a click would remove.
 
 **NuoCAD deviations:** a trim, break or extend records no decision, because it changes and removes geometry and a
 decision can only add. It cuts again on every replay from the sketch as it then stands, as a drag drags again.
 Extend is for lines only, and only to a curve ahead; arcs, the two-curve form and extending into empty space wait.
+Where upstream adds a new line from an end that is held, NuoCAD refuses the extend.
 Breaking at an end another curve shares (#7410) is not ported. Offsets, free-form curves and midpoint welds wait for
 their entities. `sketch.trim.path` is not ported yet.
 

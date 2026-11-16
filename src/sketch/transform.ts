@@ -2,7 +2,7 @@
 // move_copy, transform_in_place, release_origin_holds, the rotation of axis-tied constraints) onto the sketch model.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, constraintRefs, curveById, curvePoints, ORIGIN, pointById, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, constraintRefs, curveById, curvePoints, ORIGIN, pointById, reflect, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on the mirror line, so it is shared rather than copied (upstream TOL * 10). */
 const ON_LINE = 1e-6;
@@ -68,10 +68,7 @@ export function mirror(m: SketchModel, ids: readonly string[], l: string): strin
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (!(len > 1e-12)) throw new RangeError("degenerate mirror line");
   const u: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-  const refl = (q: Vec2): Vec2 => {
-    const t = (q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1];
-    return [2 * (a[0] + u[0] * t) - q[0], 2 * (a[1] + u[1] * t) - q[1]];
-  };
+  const refl = (q: Vec2): Vec2 => reflect(a, b, q);
   const onLine = (q: Vec2) => Math.abs(u[0] * (q[1] - a[1]) - u[1] * (q[0] - a[0])) < ON_LINE;
   const { curves, points } = entitiesOf(m, ids);
   const own = curves.filter((c) => c !== l);

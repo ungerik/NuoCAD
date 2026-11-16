@@ -85,6 +85,9 @@ export function ToolPreview() {
   const st = useTool();
   const invalidate = useThree((s) => s.invalidate);
   const sk = activeSketch();
+  // Only the tangent arc's preview and Trim's removed piece read the sketch as a model: built once per sketch, not on
+  // every pointer move, and not at all for the other tools.
+  const model = useMemo(() => (sk && (cmd === "sketch.arc.tangent" || cmd === "sketch.trim") ? asModel(sk) : null), [sk, cmd]);
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
     const e = shownPoint(cmd, st);
@@ -94,13 +97,13 @@ export function ToolPreview() {
       return [a.x, a.y, a.z, b.x, b.y, b.z];
     });
     const boxes = [...st.history, ...st.boxes];
-    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: asModel(sk), radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
+    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
     const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
     // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
     const at = cmd === "sketch.trim" && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
-    if (at && st.hoverHit) {
+    if (at && st.hoverHit && model) {
       try {
-        const piece = trimPiece(asModel(sk), st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));
+        const piece = trimPiece(model, st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));
         if (piece.length) out.push(lineSegments(piece, { color: THEMES[theme].error, width: 3, depthTest: false }));
       } catch {
         // A curve the last edit removed: nothing to show until the next move.
@@ -115,7 +118,7 @@ export function ToolPreview() {
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, cmd, st, theme]);
+  }, [sk, model, cmd, st, theme]);
   useEffect(() => {
     invalidate();
     return () => lines.forEach(disposeLine);

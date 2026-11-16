@@ -5,7 +5,8 @@
 // stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addArc, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, fresh, mapConstraintRefs, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import type { Solve, SolveOptions } from "./solver.js";
+import { addArc, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, fresh, mapConstraintRefs, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -203,6 +204,18 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
   return { pieces, points };
 }
 
+/** A split hands a curve's own points (`l1.end`) to other pieces, and resolvePoint takes a literal point id before a
+ *  curve role, so `l1.end` would name another curve's end. Each point of `curve`'s own name that is no longer the
+ *  point that role names is renamed `pN`, so the name follows the curve (as cutCorner renames a corner `cornerN`). */
+function renameStrayOwnPoints(m: SketchModel, curve: string): void {
+  const c = m.curves.find((x) => x.id === curve);
+  if (!c) return;
+  for (const role of ["start", "end", "center"]) {
+    const id = `${curve}.${role}`;
+    if (m.points.some((q) => q.id === id) && curveRolePoint(c, role) !== id) renamePoint(m, id, fresh(m, "p"));
+  }
+}
+
 /** Keeps the pieces of one curve one (upstream tie): lines collinear; arcs on one circle, which arcs that share an end
  *  and their centre already are (an Equal there would be redundant). */
 function tie(m: SketchModel, pieces: readonly string[]): void {
@@ -317,6 +330,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   }
   tie(m, keep);
   removeCurve(m, gone);
+  renameStrayOwnPoints(m, id);
   return { trimmed: id, removed: removedPiece };
 }
 
@@ -351,23 +365,48 @@ export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: 
     if (by) pin(m, p, by);
   });
   tie(m, pieces);
+  renameStrayOwnPoints(m, id);
   return pieces;
+}
+
+/** Whether a constraint holds point `p` in place (upstream grow_line's end_is_held): ties it to another point, fixes
+ *  it, or keeps it on a curve, at a middle, level with or mirrored to another point. */
+function holds(k: SketchModel["constraints"][number]["kind"], p: string): boolean {
+  switch (k.kind) {
+    case "coincident":
+    case "horizontal_points":
+    case "vertical_points":
+    case "symmetric": return k.a === p || k.b === p;
+    case "fix": return k.point === p;
+    case "point_on_curve":
+    case "midpoint": return k.point === p;
+    default: return false;
+  }
 }
 
 /**
  * Upstream extend for a line (line_aim, grow_line): its end nearest `at` runs on along the line to the nearest curve in
- * the way and is held there. An end another curve shares, or one tied by a constraint to another point, is refused: it
- * would drag that curve along. Arcs, and a line with nothing in the way, are refused (NuoCAD does not grow arcs or
- * extend into empty space yet).
+ * the way and is held there. An end another curve shares, one a constraint holds (a coincident, fix, point on a curve,
+ * midpoint, symmetry, or horizontal or vertical points), or one lying on a circle or at an arc's end, is refused: it
+ * would drag that geometry along. With `solve`, the move is tried on a copy with every other point held, as upstream
+ * does, and refused when the sketch's constraints (the line's own length, say) would not let the end go there. Arcs, and
+ * a line with nothing in the way, are refused (NuoCAD does not grow arcs, extend into empty space, or add a new line
+ * from a held end yet).
  */
-export function extendLine(m: SketchModel, id: string, at: Vec2): { end: string; to: Vec2; by: string } {
+export function extendLine(m: SketchModel, id: string, at: Vec2, solve?: Solve): { end: string; to: Vec2; by: string } {
   const c = curveById(m, id);
   if (c.type !== "line") throw new RangeError("only lines extend in NuoCAD so far");
   const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
   const fromEnd = dist(at, b) <= dist(at, a);
   const end = fromEnd ? c.end : c.start, from = fromEnd ? b : a, back = fromEnd ? a : b;
   if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) throw new RangeError("that end is shared with another curve");
-  if (m.constraints.some((k) => (k.kind.kind === "coincident" && (k.kind.a === end || k.kind.b === end)) || (k.kind.kind === "fix" && k.kind.point === end))) throw new RangeError("that end is held to another point");
+  if (m.constraints.some((k) => holds(k.kind, end))) throw new RangeError("that end is held to another point");
+  const onRound = m.curves.some((o) => {
+    if (o.type === "line" || o.id === id) return false;
+    if (o.type === "circle") return Math.abs(dist(pointById(m, o.center).pos, from) - o.r) < CUT_TOL;
+    return [o.start, o.end].some((q) => dist(pointById(m, q).pos, from) < CUT_TOL);
+  });
+  if (onRound) throw new RangeError("that end lies on a circle or arc");
   const len = dist(back, from);
   if (!(len > 0)) throw new RangeError("the line has no length");
   const u: Vec2 = [(from[0] - back[0]) / len, (from[1] - back[1]) / len];
@@ -383,9 +422,28 @@ export function extendLine(m: SketchModel, id: string, at: Vec2): { end: string;
     }
   }
   if (!best) throw new RangeError("nothing to extend to: no curve lies ahead of that end");
+  // The sketch as it solves now, so the attempt below tells the move's own effect apart from a sketch already unsolved.
+  const solves = solve !== undefined && trySolve(solve, structuredClone(m), {}) !== null;
   pointById(m, end).pos = best.q;
   pin(m, end, best.by);
+  if (solves) {
+    const attempt = structuredClone(m);
+    const hold = attempt.points.filter((q) => q.id !== end).map((q) => q.id);
+    const holdRadii = attempt.curves.filter((c) => c.type === "circle").map((c) => c.id);
+    const solved = trySolve(solve, attempt, { hold, holdRadii });
+    const stays = solved !== null && dist(pointById(solved, end).pos, best.q) <= CUT_TOL && solved.points.every((q) => q.id === end || dist(q.pos, pointById(m, q.id).pos) <= CUT_TOL);
+    if (!stays) throw new RangeError("the sketch's constraints do not let that end move there (a length or another constraint holds the line)");
+  }
   return { end, to: best.q, by: best.by };
+}
+
+/** `m` solved in place with `options`, or null when the solve fails or the solver aborts. */
+function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchModel | null {
+  try {
+    return solve(m, options).status === "ok" ? m : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */
@@ -399,7 +457,9 @@ interface Corner {
 
 /** A corner a fillet or chamfer takes: `point` (a point two lines end at) or `a` and `b` (two lines that end at one
  *  point). Lines drawn one by one end at points of their own held by a coincident constraint: they are welded onto one
- *  point first (upstream weld_corner). Lines that share no end are refused (upstream first brings them to meet). */
+ *  point first (upstream weld_corner), and what else held b's end (a dimension to the corner, #7507) holds the corner
+ *  instead. Lines that share no end are refused (upstream first brings them to meet), and so are ends one constraint
+ *  names both of (it would name the corner twice). */
 export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }): Corner {
   const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
   const lines = m.curves.filter((c): c is Extract<SketchCurve, { type: "line" }> => c.type === "line");
@@ -420,14 +480,19 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
   if (A.type !== "line" || B.type !== "line") throw new RangeError("fillets and chamfers work on two lines");
   let shared = [A.start, A.end].find((x) => x === B.start || x === B.end);
   if (shared === undefined) {
-    // Welded: B's end in A's corner group becomes A's point, and the coincidences between them go.
+    // Welded: B's end in A's corner group becomes A's point everywhere the sketch names it (curves and constraints),
+    // and the coincidences that now join the corner to itself go. The origin is never welded away: it is the corner.
     const ea = [A.start, A.end].find((x) => [B.start, B.end].some((y) => root(y) === root(x)));
     const eb = ea === undefined ? undefined : [B.start, B.end].find((y) => root(y) === root(ea));
     if (ea === undefined || eb === undefined) throw new RangeError("the lines must share a corner point");
-    replaceCurve(m, lb, B.start === eb ? { ...B, start: ea } : { ...B, end: ea });
-    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && [k.kind.a, k.kind.b].includes(ea) && [k.kind.a, k.kind.b].includes(eb)));
-    if (!m.curves.some((c) => curvePoints(c).includes(eb)) && !m.constraints.some((k) => constraintRefs(k.kind).points.includes(eb))) m.points = m.points.filter((q) => q.id !== eb);
-    shared = ea;
+    const [keep, gone] = eb === ORIGIN ? [eb, ea] : [ea, eb];
+    if (m.constraints.some((k) => k.kind.kind !== "coincident" && constraintRefs(k.kind).points.includes(keep) && constraintRefs(k.kind).points.includes(gone))) {
+      throw new RangeError("a constraint measures between the corner's two ends: delete it, or join the lines first");
+    }
+    retargetPoint(m, gone, keep);
+    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && k.kind.a === k.kind.b));
+    m.points = m.points.filter((q) => q.id !== gone);
+    shared = keep;
   }
   const a2 = curveById(m, la) as typeof A, b2 = curveById(m, lb) as typeof B;
   return { la, lb, c: shared, fa: a2.start === shared ? a2.end : a2.start, fb: b2.start === shared ? b2.end : b2.start };
@@ -441,8 +506,13 @@ function resolvePointOf(m: SketchModel, ref: string): string {
 
 /** Renames point `from` to `to` wherever the sketch names it. */
 function renamePoint(m: SketchModel, from: string, to: string): void {
-  const r = (q: string) => (q === from ? to : q);
   m.points = m.points.map((q) => (q.id === from ? { ...q, id: to } : q));
+  retargetPoint(m, from, to);
+}
+
+/** Makes every curve and constraint that names point `from` name point `to` instead. */
+function retargetPoint(m: SketchModel, from: string, to: string): void {
+  const r = (q: string) => (q === from ? to : q);
   m.curves = m.curves.map((c) => (c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
   m.constraints = m.constraints.map((k) => ({ ...k, kind: mapConstraintRefs(k.kind, r, (c) => c) }));
 }

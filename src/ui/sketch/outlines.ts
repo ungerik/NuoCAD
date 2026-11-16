@@ -2,7 +2,7 @@
 // preview_sketch's slot, 3-point rectangle and circle cases) and sketch_create.rs tangent_arc_preview. Each returns
 // sketch-coordinate polylines in the same orientation the command will draw, or null where the command would refuse.
 
-import { leavingDir, tangentArcCentre, tangentStart } from "../../ops/sketchops";
+import { edgePolygon, leavingDir, polygonCorners, slotCentrePointCentres, slotOverallCentres, tangentArcCentre, tangentStart } from "../../ops/sketchops";
 import { circumcircle, type SketchModel } from "../../sketch/model";
 import { arcPoints, type P2 } from "./geom";
 
@@ -11,17 +11,15 @@ import { arcPoints, type P2 } from "./geom";
 export function polygonOutline(cmd: string, a: P2, e: P2, sides: number): P2[] | null {
   const dist = Math.hypot(e[0] - a[0], e[1] - a[1]);
   if (!(dist > 1e-9) || !Number.isInteger(sides) || sides < 3 || sides > 200) return null;
-  const half = Math.PI / sides;
-  let c: P2, r: number, start: number;
-  if (cmd === "sketch.polygon.inscribed") [c, r, start] = [a, dist, Math.atan2(e[1] - a[1], e[0] - a[0])];
-  else if (cmd === "sketch.polygon.circumscribed") [c, r, start] = [a, dist / Math.cos(half), Math.atan2(e[1] - a[1], e[0] - a[0]) + half];
-  else if (cmd === "sketch.polygon.edge") {
-    r = dist / (2 * Math.sin(half));
-    const d: P2 = [(e[0] - a[0]) / dist, (e[1] - a[1]) / dist], apothem = r * Math.cos(half);
-    c = [(a[0] + e[0]) / 2 - d[1] * apothem, (a[1] + e[1]) / 2 + d[0] * apothem];
-    start = Math.atan2(a[1] - c[1], a[0] - c[0]);
-  } else return null;
-  const out = Array.from({ length: sides + 1 }, (_, i): P2 => [c[0] + r * Math.cos(start + (2 * Math.PI * i) / sides), c[1] + r * Math.sin(start + (2 * Math.PI * i) / sides)]);
+  const half = Math.PI / sides, toward = Math.atan2(e[1] - a[1], e[0] - a[0]);
+  let at: { c: P2; rv: number; start: number } | null;
+  if (cmd === "sketch.polygon.inscribed") at = { c: a, rv: dist, start: toward };
+  else if (cmd === "sketch.polygon.circumscribed") at = { c: a, rv: dist / Math.cos(half), start: toward + half };
+  else if (cmd === "sketch.polygon.edge") at = edgePolygon(a, e, sides);
+  else return null;
+  if (!at) return null;
+  const corners = polygonCorners(at.c, at.rv, at.start, sides);
+  const out = [...corners, corners[0]!];
   return out.every((q) => q.every(Number.isFinite)) ? out : null;
 }
 
@@ -36,12 +34,8 @@ export function slotOutline(c0: P2, c1: P2, w: number): P2[] | null {
 /** The arc centres a slot tool's first two clicks stand for: the centres themselves, the overall ends moved in by half the
  *  width, or the middle and one end (whose mirror is the other). */
 export function slotCentres(cmd: string, a: P2, b: P2, w: number): [P2, P2] | null {
-  if (cmd === "sketch.slot.center_point") return [[2 * a[0] - b[0], 2 * a[1] - b[1]], b];
-  if (cmd !== "sketch.slot.overall") return [a, b];
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len <= w) return null;
-  const d: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], h = w / 2;
-  return [[a[0] + d[0] * h, a[1] + d[1] * h], [b[0] - d[0] * h, b[1] - d[1] * h]];
+  if (cmd === "sketch.slot.center_point") return slotCentrePointCentres(a, b);
+  return cmd === "sketch.slot.overall" ? slotOverallCentres(a, b, w) : [a, b];
 }
 
 /** A slot's width for the third click `e`: twice its distance from the line through the first two (at least 1e-3 mm). */

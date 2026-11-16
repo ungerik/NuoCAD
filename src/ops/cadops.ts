@@ -616,11 +616,12 @@ export class PilotCadOps implements CadOps {
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
    *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
-   *  give). */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[] }[] {
+   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile). */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true }[] {
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
-      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}) };
+      const nested = s.command === "solid.extrude" && s.decided?.["profiles"] === NESTED;
+      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}) };
     });
   }
 
@@ -757,16 +758,17 @@ export class PilotCadOps implements CadOps {
 
   /** Why sketch.cancel may not take the open sketch's session away, or null: the session was finished before (a
    *  sketch.finish for it anywhere in the log after its opener, on the path or undone), or an entry since its opener
-   *  concerns something outside the sketch. */
+   *  concerns something outside the sketch. The sketch's own steps are its sketch ops: an extrude that names the sketch
+   *  (one made before Edit Sketch reopened it) is outside it, so amending or deleting it blocks the cancel. */
   private cancelBlocker(sketch: string, opener: string): string | null {
     const all = this.log.all();
     const from = all.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener);
     if (all.slice(from + 1).some((e) => e.entry.kind === "op" && e.entry.command === "sketch.finish" && e.entry.params["sketch"] === sketch)) return opener === sketch ? "the sketch was finished before" : "the sketch was finished since Edit Sketch opened it";
-    const own = new Set([sketch, ...this.folded.steps.filter((s) => s.params["sketch"] === sketch).map((s) => s.stepId)]);
+    const own = new Set([sketch, ...this.folded.steps.filter((s) => s.params["sketch"] === sketch && s.command.startsWith("sketch.")).map((s) => s.stepId)]);
     const path = this.log.path();
     const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
     const outside = since.find((e) => !("stepId" in e.entry) || !own.has(e.entry.stepId));
-    return outside ? "something outside the sketch changed since it was created" : null;
+    return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
 
   /** The sketch.finish steps on the path for a sketch, last one last, with their replay status. */
@@ -1349,7 +1351,6 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length > 0)) return badParams(id, "/points", "a non-empty list of corners: point ids, {point} or {a, b}", p["points"]);
     return p["point"] !== undefined ? ref("point") : p["a"] !== undefined ? ref("a") ?? ref("b") : null;
   };
-  const width = () => (typeof p["width"] === "number" && p["width"] >= MIN_LENGTH_MM && p["width"] <= MODEL_RANGE_MM ? null : badParams(id, "/width", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["width"]));
   switch (id) {
     case "sketch.rectangle.two_point": return flags("construction", "connect");
     case "sketch.line": {
@@ -1383,8 +1384,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     }
     case "sketch.polygon.edge": return vec("p0") ?? vec("p1") ?? sides() ?? flags("construction", "connect");
     case "sketch.slot.center_to_center":
-    case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? width() ?? flags("construction", "connect");
-    case "sketch.slot.center_point": return vec("center") ?? vec("end") ?? width() ?? flags("construction", "connect");
+    case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? length("width") ?? flags("construction", "connect");
+    case "sketch.slot.center_point": return vec("center") ?? vec("end") ?? length("width") ?? flags("construction", "connect");
     case "sketch.line.midpoint": return point("mid") ?? vec("end") ?? flags("construction");
     case "sketch.arc.tangent": return ref("start") ?? point("end") ?? (p["curve"] !== undefined ? ref("curve") : null) ?? flags("construction");
     case "sketch.point": {

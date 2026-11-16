@@ -126,10 +126,18 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "sketch.edit": {
-      // The selected sketch (its browser row or its timeline item), else the last one, opens again (upstream edit_sketch).
+      // The selected sketch (its browser row or its timeline item), or the sketch a selected extrude was built from, else
+      // the last one, opens again (upstream edit_sketch). A selected feature built from no sketch is refused rather than
+      // opening some other sketch.
       const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
       const sketches = s.snapshot!.sketches;
-      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : sketches.at(-1)?.stepId;
+      const isSketch = (id: unknown): id is string => typeof id === "string" && sketches.some((k) => k.stepId === id);
+      let target = sketches.at(-1)?.stepId;
+      if (sel?.step) {
+        const from = isSketch(sel.step) ? sel.step : s.snapshot!.steps.find((x) => x.stepId === sel.step)?.params["sketch"];
+        if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
+        target = from;
+      }
       if (!target) return s.say("Edit Sketch: there is no sketch to edit", true);
       const { editFeature } = await import("./shell/Browser");
       await editFeature(target);

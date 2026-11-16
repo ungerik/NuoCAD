@@ -44,6 +44,7 @@ import {
   projectOnCurve,
   radiusOf,
   rectangleTwoPoint,
+  reflect,
   resolvePoint,
   CONNECT_TOL,
   scaledForFirstDimension,
@@ -580,26 +581,22 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.polygon.edge": {
       const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1"), n = sidesArg(p);
-      const e = dist(a, b);
-      if (e < 1e-9) throw new RangeError("the points must differ");
-      const rv = e / (2 * Math.sin(Math.PI / n)), apothem = rv * Math.cos(Math.PI / n);
-      const d: Vec2 = [(b[0] - a[0]) / e, (b[1] - a[1]) / e];
-      const c: Vec2 = [(a[0] + b[0]) / 2 - d[1] * apothem, (a[1] + b[1]) / 2 + d[0] * apothem];
-      return draw(...regularPolygon(m, c, rv, Math.atan2(a[1] - c[1], a[0] - c[0]), n, true));
+      const on = edgePolygon(a, b, n);
+      if (!on) throw new RangeError("the points must differ");
+      return draw(...regularPolygon(m, on.c, on.rv, on.start, n, true));
     }
     case "sketch.slot.center_to_center":
       return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
     case "sketch.slot.overall": {
       const a = vec2(p["p0"], "p0"), b = vec2(p["p1"], "p1"), w = widthArg(p);
-      const len = dist(a, b);
-      if (len < 1e-9) throw new RangeError("the slot ends must differ");
-      if (len <= w) throw new RangeError("the slot must be longer than it is wide");
-      const d: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], h = w / 2;
-      return draw(...straightSlot(m, [a[0] + d[0] * h, a[1] + d[1] * h], [b[0] - d[0] * h, b[1] - d[1] * h], w));
+      if (dist(a, b) < 1e-9) throw new RangeError("the slot ends must differ");
+      const centres = slotOverallCentres(a, b, w);
+      if (!centres) throw new RangeError("the slot must be longer than it is wide");
+      return draw(...straightSlot(m, ...centres, w));
     }
     case "sketch.slot.center_point": {
       const c = vec2(p["center"], "center"), e = vec2(p["end"], "end");
-      return draw(...straightSlot(m, [2 * c[0] - e[0], 2 * c[1] - e[1]], e, widthArg(p)));
+      return draw(...straightSlot(m, ...slotCentrePointCentres(c, e), widthArg(p)));
     }
     case "sketch.line.midpoint": {
       // Upstream midpoint_line: the line runs from the end's mirror image through `mid` to `end`, held at its middle by
@@ -787,7 +784,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false };
     }
     case "sketch.extend": {
-      extendLine(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
+      extendLine(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
       return { created: created(), strict: false };
     }
     case "sketch.fillet": {
@@ -935,10 +932,7 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
       const mirror = (q: string): Vec2 => {
         if (centre !== null) return [2 * pos(centre)[0] - pos(q)[0], 2 * pos(centre)[1] - pos(q)[1]];
         const [o, e] = lineEnds(m, curveById(m, l!));
-        const d = sub(e, o), len2 = d[0] ** 2 + d[1] ** 2;
-        if (len2 < 1e-18) return pos(q);
-        const v = sub(pos(q), o), t = (v[0] * d[0] + v[1] * d[1]) / len2;
-        return [2 * (o[0] + d[0] * t) - pos(q)[0], 2 * (o[1] + d[1] * t) - pos(q)[1]];
+        return reflect(o, e, pos(q));
       };
       const near = (i: string, j: string) => dist(mirror(i), pos(j));
       const crossed = near(ca.start, cb.end) + near(ca.end, cb.start) < near(ca.start, cb.start) + near(ca.end, cb.end);
@@ -1091,8 +1085,7 @@ export const MAX_POLYGON_SIDES = 200;
  * one circle leave every other corner free, upstream #7395). Returns the sides and the polygon's constraints.
  */
 function regularPolygon(m: SketchModel, c: Vec2, rv: number, start: number, n: number, inscribed: boolean): [string[], string[]] {
-  const corners = Array.from({ length: n }, (_, i): Vec2 => [c[0] + rv * Math.cos(start + (2 * Math.PI * i) / n), c[1] + rv * Math.sin(start + (2 * Math.PI * i) / n)]);
-  const { lines: l, points: q } = polygonLines(m, corners);
+  const { lines: l, points: q } = polygonLines(m, polygonCorners(c, rv, start, n));
   const cons = l.slice(1).map((b, i) => addConstraint(m, { kind: "equal", a: l[i]!, b }).id);
   const support = addCircle(m, { pos: c }, inscribed ? rv : rv * Math.cos(Math.PI / n));
   support.construction = true;
@@ -1106,6 +1099,36 @@ function regularPolygon(m: SketchModel, c: Vec2, rv: number, start: number, n: n
     cons.push(addConstraint(m, { kind: "tangent", a: l[0]!, b: support.id }).id);
   }
   return [l, cons];
+}
+
+/** The `n` corners of a regular polygon about `c` with circumradius `rv`, the first at angle `start` (radians),
+ *  counter-clockwise. Shared by the polygon commands and the tools' previews. */
+export function polygonCorners(c: Vec2, rv: number, start: number, n: number): Vec2[] {
+  return Array.from({ length: n }, (_, i): Vec2 => [c[0] + rv * Math.cos(start + (2 * Math.PI * i) / n), c[1] + rv * Math.sin(start + (2 * Math.PI * i) / n)]);
+}
+
+/** The regular `n`-gon with the side `a` to `b` (upstream polygon_edge): its centre to the left of that side, its
+ *  circumradius, and the angle of corner `a`; null when `a` and `b` (nearly) meet. */
+export function edgePolygon(a: Vec2, b: Vec2, n: number): { c: Vec2; rv: number; start: number } | null {
+  const e = dist(a, b);
+  if (!(e >= 1e-9)) return null;
+  const rv = e / (2 * Math.sin(Math.PI / n)), apothem = rv * Math.cos(Math.PI / n);
+  const d: Vec2 = [(b[0] - a[0]) / e, (b[1] - a[1]) / e];
+  const c: Vec2 = [(a[0] + b[0]) / 2 - d[1] * apothem, (a[1] + b[1]) / 2 + d[0] * apothem];
+  return { c, rv, start: Math.atan2(a[1] - c[1], a[0] - c[0]) };
+}
+
+/** An overall slot's arc centres: its ends `a` and `b` moved in by half the width `w`; null unless it is longer than wide. */
+export function slotOverallCentres(a: Vec2, b: Vec2, w: number): [Vec2, Vec2] | null {
+  const len = dist(a, b);
+  if (len <= w) return null;
+  const d: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], h = w / 2;
+  return [[a[0] + d[0] * h, a[1] + d[1] * h], [b[0] - d[0] * h, b[1] - d[1] * h]];
+}
+
+/** A centre-point slot's arc centres: the end `e` and its mirror image through the middle `c`. */
+export function slotCentrePointCentres(c: Vec2, e: Vec2): [Vec2, Vec2] {
+  return [[2 * c[0] - e[0], 2 * c[1] - e[1]], e];
 }
 
 /**

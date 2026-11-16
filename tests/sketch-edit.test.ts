@@ -72,6 +72,20 @@ describe("sketch.edit", () => {
     refused(ops.amend(step, { sketch }, meta(ops, "amend the opening")), "BadParams");
   });
 
+  // Value: protects=Cancel Sketch's promise that the undo history leads back to where Edit Sketch opened the sketch: an
+  // extrude built on the sketch is outside it, so amending it during the session blocks the cancel; fails_when=
+  // cancelBlocker counts every step naming the sketch (its extrudes too) as the sketch's own, and the cancel takes back
+  // the session but leaves the amend; why_new=/code-review found extrudes counted as the sketch's own; seam=none;
+  // no_claim=the timeline's delete button.
+  it("refuses Cancel after an extrude built on the sketch was amended during the session", () => {
+    const { ops, sketch } = plate();
+    const extrude = ops.getState().steps.find((s) => s.command === "solid.extrude")!.stepId;
+    must(ops.sketch.edit({ sketch }, meta(ops, "change it")));
+    must(ops.amend(extrude, { distance: 20 }, meta(ops, "thicker meanwhile")));
+    expect(refused(ops.sketch.cancel({}, meta(ops, "cancel now")), "Disabled").what).toContain("outside the sketch changed since Edit Sketch opened it");
+    expect(ops.getState().activeSketch).toBe(sketch);
+  });
+
   it("refuses Cancel once the session was finished and opened by undoing that finish", () => {
     const { ops, sketch } = plate();
     must(ops.sketch.edit({ sketch }, meta(ops, "change it")));
