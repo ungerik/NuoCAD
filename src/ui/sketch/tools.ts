@@ -206,7 +206,7 @@ export function toSketch(sk: SketchView, x: number, y: number): P2 | null {
   return [d[0]! * f.xDir[0] + d[1]! * f.xDir[1] + d[2]! * f.xDir[2], d[0]! * f.yDir[0] + d[1]! * f.yDir[1] + d[2]! * f.yDir[2]];
 }
 
-function snapCurves(sk: SketchView): SnapCurve[] {
+export function snapCurves(sk: SketchView): SnapCurve[] {
   const m = asModel(sk);
   return sk.curves.flatMap((c): SnapCurve[] => {
     if (c.type === "line") {

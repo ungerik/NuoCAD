@@ -22,23 +22,25 @@ import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/
 import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
 import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
-import { dragCall, dragCancel, dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
+import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
+import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/dragSnap.js";
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { mergeMeshes, picksEdge, previewKey, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
-import { project, syncCamera, view } from "../src/ui/viewport/view.js";
+import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
 import viteConfig from "../vite.config.js";
-import { expectClose, kernel, solver } from "./support.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
 
@@ -72,6 +74,158 @@ describe("sketch snapping", () => {
     expect(parseLength("1 in")).toBeNull();
     expect(formatLength(12.5)).toBe("12.5 mm");
     expect(formatLength(1 / 3)).toBe("0.333 mm");
+  });
+});
+
+// Ported from ui-egui drag_snap.rs's tests: the same sketches and cursor positions, at 0.1 mm per pixel.
+describe("sketch drag snapping", () => {
+  /** An open sketch drawn through the ops, as the app shows it. */
+  function drawn(draw: (ops: PilotCadOps) => void): SketchView {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    draw(ops);
+    return ops.sketches().at(-1)!;
+  }
+  /** drag_snap.rs sk(): l1 along the X axis from 0 to 10, l2 from (20, 5) to (30, 15). */
+  const twoLines = () =>
+    drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false }, meta(ops, "l1")));
+      must(ops.sketch.line({ points: [[20, 5], [30, 15]] }, meta(ops, "l2")));
+    });
+  const drag = (sk: SketchView, entities: string[], to: readonly [number, number]) => {
+    const { own, exclude } = movingPoints(sk, entities);
+    return findDragSnap(sk, snapCurves(sk), [[own[0]!, [to[0], to[1]]]], exclude, 0.1);
+  };
+
+  // Value: protects=drag_snap.rs's order and distances (a point within 8 px, else a line's middle within 8 px, else a
+  // curve within 6 px) and the constraint each lets go with (Coincident, MidPoint, Coincident on the curve);
+  // fails_when=the order or a distance changes, a target the drag moves is offered, or release names the wrong
+  // constraint; why_new=drag snapping is new; seam=none; no_claim=the gesture (below).
+  it("snaps a dragged end to points, midpoints and curves", () => {
+    const sk = twoLines();
+    const pt = drag(sk, ["l2.start"], [10.3, 0.4])!;
+    expect(pt.target).toEqual({ kind: "point", id: "l1.end" });
+    expect(pt.at).toEqual([10, 0]);
+    expect(releaseConstraint(pt)).toEqual({ command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } });
+    const mid = drag(sk, ["l2.start"], [5.2, 0.3])!;
+    expect(mid.target).toEqual({ kind: "mid", id: "l1" });
+    expect(releaseConstraint(mid)).toEqual({ command: "sketch.constraint.midpoint", params: { point: "l2.start", line: "l1" } });
+    const on = drag(sk, ["l2.start"], [7.5, 0.3])!;
+    expect(on.target).toEqual({ kind: "on", id: "l1" });
+    expect(Math.abs(on.at[1])).toBeLessThan(1e-12);
+    // Its own line's other end is no target: it moves with the drag's line.
+    expect(drag(sk, ["l2.start"], [30.2, 15.2])?.target.kind).not.toBe("point");
+  });
+
+  // Value: protects=a point already held on a line is not offered that line as an On snap while it slides along it, so
+  // the release adds no second tie; fails_when=movingPoints stops excluding the curves a moving point is held on;
+  // why_new=/ship pre-landing review (red team); seam=none; no_claim=the engine's own refusal (tests/drag.test.ts).
+  it("offers no On snap onto the line a dragged point is already on", () => {
+    const sk = drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 5], [40, 5]], connect: false }, meta(ops, "l1")));
+      must(ops.sketch.point({ point: [10, 5] }, meta(ops, "a point")));
+      const p = ops.sketches().at(-1)!.points.at(-1)!.id;
+      must(ops.sketch.constraintCoincident({ a: p, b: "l1" }, meta(ops, "on l1")));
+    });
+    const p = sk.points.at(-1)!.id;
+    expect(drag(sk, [p], [15, 5.01])?.target.kind).not.toBe("on");
+    const free = drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 5], [40, 5]], connect: false }, meta(ops, "l1")));
+      must(ops.sketch.point({ point: [10, 8] }, meta(ops, "a point")));
+    });
+    expect(drag(free, [free.points.at(-1)!.id], [15, 5.01])?.target).toEqual({ kind: "on", id: "l1" });
+  });
+
+  // Value: protects=lining up moves the point level with another but names no constraint, draws one dashed guide per
+  // axis, and nothing snaps beyond 6 px; fails_when=alignment adds a constraint or the guide does not end at the snapped
+  // point; why_new=drag snapping is new; seam=none; no_claim=suppression (the gesture test).
+  it("lines a dragged end up with other points, naming no constraint", () => {
+    const sk = twoLines();
+    const a = drag(sk, ["l2.end"], [40, 0.35])!;
+    expect(a.target).toEqual({ kind: "align" });
+    expect(a.at[1]).toBe(0);
+    expect(a.guides).toHaveLength(1);
+    expect(a.guides[0]![1]).toEqual(a.at);
+    expect(releaseConstraint(a)).toBeNull();
+    expect(drag(sk, ["l2.end"], [40, 3])).toBeNull();
+    // Generated by /ship coverage audit: lined up on both axes at once, level with p1 and plumb with l1's end, the end
+    // goes where the two guides cross, and each guide ends there.
+    const two = drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "l1")));
+      must(ops.sketch.point({ point: [20, 5] }, meta(ops, "p1")));
+      must(ops.sketch.line({ points: [[30, 20], [40, 30]] }, meta(ops, "l2")));
+    });
+    const both = drag(two, ["l2.end"], [10.3, 5.4])!;
+    expect(both.target).toEqual({ kind: "align" });
+    expectClose(both.at, [10, 5], 1e-12);
+    expect(both.guides).toEqual([[[20, 5], both.at], [[10, 0], both.at]]);
+  });
+
+  // Value: protects=#10086: a centre rectangle's centre, held at the middle of its diagonal, lines up with the origin when
+  // dragged rather than snapping to its own diagonal's middle, and moves with the rectangle when its sides are dragged;
+  // fails_when=the diagonal stays a target for its own centre, or the centre is not among the moving points;
+  // why_new=drag snapping is new; seam=none; no_claim=none.
+  it("lines a centre rectangle's centre up with the origin, alone or with its sides", () => {
+    const at = (c: [number, number]) =>
+      drawn((ops) => must(ops.sketch.rectangleCenter({ center: c, corner: [c[0] + 15, c[1] + 10] }, meta(ops, "a centre rectangle"))));
+    const sk = at([30, 0.5]);
+    const centre = sk.constraints.find((k) => k.kind.kind === "midpoint")!.kind as { point: string };
+    const alone = drag(sk, [centre.point], [30, 0.3])!;
+    expect(alone.target).toEqual({ kind: "align" });
+    expect(alone.at).toEqual([30, 0]);
+
+    const sides = at([30, 5]);
+    const sideLines = sides.curves.filter((c) => !c.construction).map((c) => c.id);
+    const { own, exclude } = movingPoints(sides, sideLines);
+    expect(own).toContain(centre.point);
+    expect(exclude.has(centre.point)).toBe(true);
+    const moving = own.map((id) => {
+      const p = sides.points.find((q) => q.id === id)!.pos;
+      return [id, [p[0], p[1] - 4.7]] as const;
+    });
+    const snap = findDragSnap(sides, snapCurves(sides), moving, exclude, 0.1)!;
+    expect([snap.point, snap.target.kind]).toEqual([centre.point, "align"]);
+    expectClose(snap.at, [30, 0], 1e-9);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=a corner drawn as two lines (their ends joined by a Coincident, NuoCAD's adaptation of upstream's
+  // shared point) moves as one, so the neighbour's end and its line are no targets of the dragged end;
+  // fails_when=movingPoints stops widening the moving set by coincidentGroups, so a corner dragged a little snaps back
+  // onto its own partner end (a Coincident with itself on release); why_new=the tests above join no ends by a Coincident
+  // the drag does not already move; seam=none; no_claim=points of other sketches.
+  it("does not snap a dragged corner to the end joined to it", () => {
+    const sk = drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 5], [10, 5]] }, meta(ops, "l1")));
+      must(ops.sketch.line({ points: [[10, 5], [10, 15]] }, meta(ops, "l2, joined to l1's end")));
+    });
+    expect(sk.constraints.map((k) => k.kind)).toContainEqual({ kind: "coincident", a: "l1.end", b: "l2.start" });
+    const { exclude } = movingPoints(sk, ["l1.end"]);
+    expect(["l2.start", "l2.end"].every((p) => exclude.has(p))).toBe(true);
+    // 0.36 mm (3.6 px) from where the joined ends were: nothing else within reach, so no snap at all.
+    expect(drag(sk, ["l1.end"], [10.3, 5.2])).toBeNull();
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=a circle grabbed alone changes its radius, so it has no point that snaps; with a selection it slides
+  // whole, so its centre is no target for the other moving points (src/sketch/drag.ts plan); fails_when=movingPoints
+  // gives a lone circle's centre as a moving point (the offset of a snap would bend the radius drag) or leaves a
+  // selection's circle a target that moves with the drag; why_new=no test grabs a circle; seam=none; no_claim=arcs (the
+  // same curvePoints branch).
+  it("snaps nothing for a circle grabbed alone and offers no selection's circle as a target", () => {
+    const sk = drawn((ops) => {
+      must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "l1")));
+      must(ops.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(ops, "c1")));
+    });
+    const circle = sk.curves.find((c) => c.type === "circle")!;
+    const centre = (circle as { center: string }).center;
+    expect(movingPoints(sk, [circle.id]).own).toEqual([]);
+    const { own, exclude } = movingPoints(sk, ["l1", circle.id]);
+    expect(own).toEqual(["l1.start", "l1.end"]);
+    expect(exclude.has(centre)).toBe(true);
+    // l1's end moved 0.3 mm from the circle's centre: with the circle selected it moves too, so no Pt snap there.
+    const snap = findDragSnap(sk, snapCurves(sk), [["l1.end", [30.3, 0]]], exclude, 0.1);
+    expect(snap?.target.kind ?? null).not.toBe("point");
   });
 });
 
@@ -520,9 +674,11 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "a point");
     const rev = () => rt.ops.getState().revision;
     const start = rev();
-    /** Waits for the preview of the drag to sketch point `to` (the call the move sent, from where the press was). */
+    /** Waits for the preview of the drag to sketch point `to` (the call the move sent, from where the press was, with
+     *  the snap the move found). */
     const previewed = async (entity: string, from: readonly [number, number], to: readonly [number, number]) => {
-      const key = previewKey(dragCall({ entity, from: [from[0], from[1]], with: [], sketch: sk.stepId }, [to[0], to[1]]), rev());
+      const g = { entity, from: [from[0], from[1]] as [number, number], with: [], sketch: sk.stepId };
+      const key = previewKey(dragCall(g, [to[0], to[1]], dragSnapAt(g, [to[0], to[1]], pixelSize(camera.get()), { ctrl: false, alt: false })), rev());
       for (let i = 0; i < 50 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 2));
       expect(useStore.getState().previewFor).toBe(key);
     };
@@ -549,7 +705,10 @@ describe("app state and sketch tools", () => {
     // Wait for the move's preview to answer (nothing left in flight), so the cancel's clearing is synchronous.
     await previewed("p1", toSketch(sk, back.x, back.y)!, toSketch(sk, away.x, away.y)!);
     expect(useStore.getState().preview).not.toBeNull();
+    // Generated by /ship coverage audit: (0, 20) lines up with the origin, and Esc takes the overlay's snap down too.
+    expect(useDragSnap.getState().snap?.target).toEqual({ kind: "align" });
     expect(dragCancel()).toBe(true);
+    expect(useDragSnap.getState().snap).toBeNull();
     expect(useStore.getState().preview).toBeNull();
     expect(rev()).toBe(start + 1);
     // A drag that comes back to where it was pressed is no drag: the release lands nothing and shows no error, and the
@@ -636,6 +795,88 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "undo" }, "unpin");
     await mutated({ op: "undo" }, "not the drag");
     expectClose(activeSketch()!.points.find((p) => p.id === "p1")!.pos, [5, 5], 1e-6);
+  });
+
+  // Value: protects=the drag gesture snaps as it moves (the overlay's snap state, the preview at the snapped spot) and
+  // lands the snap's constraint in the drag's one step, which one Undo takes back; Ctrl/Cmd or Alt suppresses the snap;
+  // fails_when=the release drops the constraint, lands it as a second step, the overlay keeps a stale snap after the
+  // release, or the suppress chord is ignored; why_new=drag snapping is new; seam=an in-process transport;
+  // no_claim=the SVG overlay itself (React).
+  it("snaps a dragged end and lets go with its constraint", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [20, 10]] } }, "l1");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -5], [40, -15]] } }, "l2");
+    const start = rt.ops.getState().revision;
+    const sk = activeSketch()!;
+    const near = projector(sk)([20.2, 10.15])!;
+    const grabbed = screenOf("l2.start");
+    expect(dragPress(grabbed.x, grabbed.y)).toBe(true);
+    // Ctrl held: no snap; nor with Alt held.
+    dragMove(near.x, near.y, { ctrl: true, alt: false });
+    expect(useDragSnap.getState().snap).toBeNull();
+    dragMove(near.x, near.y, { ctrl: false, alt: true });
+    expect(useDragSnap.getState().snap).toBeNull();
+    dragMove(near.x, near.y);
+    expect(useDragSnap.getState().snap?.target).toEqual({ kind: "point", id: "l1.end" });
+    await dragRelease();
+    expect(useDragSnap.getState().snap).toBeNull();
+    expect(rt.ops.getState().revision).toBe(start + 1);
+    const after = activeSketch()!;
+    expectClose(after.points.find((p) => p.id === "l2.start")!.pos, [20, 10], 1e-9);
+    expect(after.constraints.some((k) => k.kind.kind === "coincident" && k.kind.a === "l2.start" && k.kind.b === "l1.end")).toBe(true);
+    await mutated({ op: "undo" }, "not the drag");
+    expect(activeSketch()!.constraints.some((k) => k.kind.kind === "coincident")).toBe(false);
+    expectClose(activeSketch()!.points.find((p) => p.id === "l2.start")!.pos, [30, -5], 1e-9);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=a release on a snap the sketch cannot take lands the drag without the constraint and tells the user
+  // why as an error (dragRelease reading the reply's `dragged.snap.error`, upstream drag_end); fails_when=dragRelease
+  // stops reading the reply's snap error (or the reply renames it), so the drag silently lands unsnapped while the
+  // overlay had shown "Pt"; why_new=the engine drop is tested in tests/drag.test.ts, the UI message nowhere;
+  // seam=an in-process transport; no_claim=the wording of the engine's reason.
+  it("says why a drag landed without its snap", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [20, 10]] } }, "l1");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -5], [40, -15]] } }, "l2");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "l1.end", fixed: true } }, "pin l1's end");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 10 } }, "l2 10 long");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "l2.end", fixed: true } }, "pin l2's end");
+    const start = rt.ops.getState().revision;
+    const grabbed = screenOf("l2.start"), near = projector(activeSketch()!)([20.2, 10.15])!;
+    expect(dragPress(grabbed.x, grabbed.y)).toBe(true);
+    dragMove(near.x, near.y);
+    expect(useDragSnap.getState().snap?.target).toEqual({ kind: "point", id: "l1.end" });
+    await dragRelease();
+    // l2's pinned far end is 32 mm from l1's end and l2 is 10 long: the Coincident cannot hold, the drag still lands.
+    expect(rt.ops.getState().revision).toBe(start + 1);
+    expect(activeSketch()!.constraints.some((k) => k.kind.kind === "coincident")).toBe(false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/^The drag landed without its snap: .*over-constrain/) });
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=dragSnapAt's moving points: a grabbed line's ends slide by the cursor's move from the press (not to
+  // the cursor), and a point held by a Fix snaps nothing (pointLocked); fails_when=a line's ends are put at the cursor
+  // (the snap test above grabs only a point), or a locked point shows a snap ring and sends a constraint the drag cannot
+  // honour; why_new=no test grabbed a line or a locked point while snapping; seam=an in-process transport;
+  // no_claim=points `fixed` in the model (pointLocked's other branch: only the origin is, and it is not grabbable).
+  it("snaps a dragged line by the cursor's move, and nothing for a locked point", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [20, 10]] } }, "l1");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -5], [40, -15]] } }, "l2");
+    const px = 0.1;
+    // Grabbed at its middle (35, -10) and moved to (25.2, 5.1), l2 slides by (-9.8, 15.1): its start lands at (20.2, 10.1),
+    // 0.22 mm (2.2 px) off l1's end. Put at the cursor instead, the start would be 5 mm away and snap to nothing there.
+    const line = { entity: "l2", from: [35, -10] as [number, number], with: [] };
+    const slid = dragSnapAt(line, [25.2, 5.1], px, { ctrl: false, alt: false })!;
+    expect([slid.point, slid.target]).toEqual(["l2.start", { kind: "point", id: "l1.end" }]);
+    expectClose(slid.offset, [-0.2, -0.1], 1e-9);
+    // Pinned by a Fix, the same end near the same point snaps nothing.
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entity: "l2.start", fixed: true } }, "pin l2's start");
+    expect(dragSnapAt({ entity: "l2.start", from: [30, -5], with: [] }, [20.2, 10.1], px, { ctrl: false, alt: false })).toBeNull();
   });
 
   // Value: protects=a sketch tool ignores clicks while an edit is in flight, and Tangent's click picks curves as its
