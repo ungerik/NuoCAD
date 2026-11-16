@@ -12,6 +12,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged } from "../sketch/drag.js";
+import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { breakCurve, chamferCorner, cornerOf, extendLine, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
 import type { Solve } from "../sketch/solver.js";
 import {
@@ -128,6 +129,8 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.chamfer.two_distance": ["point", "points", "a", "b", "distance", "distance2", "sketch"],
   "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
+  "sketch.mirror": ["entities", "line", "sketch"],
+  "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -208,6 +211,7 @@ export const MIN_TYPED_LENGTH = 1e-9;
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+  if (command === "sketch.move") return p["copy"] === true;
   return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.drag" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
@@ -852,6 +856,35 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const diagonal = addLine(m, k0, k1, true);
       const centre = addPoint(m, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]);
       addConstraint(m, { kind: "midpoint", point: centre.id, curve: diagonal.id });
+      return { created: created(), strict: false };
+    }
+    case "sketch.mirror": {
+      const ids = p["entities"];
+      if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
+      const l = p["line"];
+      if (l === "x" || l === "y") throw new RangeError("the sketch axes are not mirror lines yet: draw a line on the axis and name it");
+      mirror(m, ids.map((id, i) => str(id, `entities[${i}]`)), curveRef(m, l, "line"));
+      return { created: created(), strict: false };
+    }
+    case "sketch.move": {
+      // Upstream move_copy: turn by `angle` (degrees) about `center` (default the sketch origin), then move by
+      // `translate`; with `copy` the turned and moved copies are added and the entities stay.
+      const ids = p["entities"];
+      if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
+      const names = ids.map((id, i) => str(id, `entities[${i}]`));
+      const t: Vec2 = p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate");
+      const deg = p["angle"] === undefined ? 0 : p["angle"];
+      if (typeof deg !== "number" || !Number.isFinite(deg)) throw new RangeError("angle must be a number of degrees");
+      const c: Vec2 = p["center"] === undefined ? [0, 0] : typeof p["center"] === "string" ? pointById(m, pointRef(m, p["center"], "center")).pos : vec2(p["center"], "center");
+      const angle = (deg * Math.PI) / 180;
+      if (Math.hypot(t[0], t[1]) < 1e-12 && Math.abs(angle) < 1e-12) throw new RangeError("give a move (translate) or a turn (angle)");
+      const f = rigid([c[0], c[1]], angle, t);
+      if (p["copy"] === true) {
+        const { curves, points } = entitiesOf(m, names);
+        copyThrough(m, curves, points, f, false, () => false, 1);
+        return { created: created(), strict: false };
+      }
+      moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {

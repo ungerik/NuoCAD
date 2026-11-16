@@ -59,6 +59,7 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
       const c = slotCentres(cmd, pts[0]!, pts[1]!, w);
       return c ? some(slotOutline(c[0], c[1], w)) : [];
     }
+    case "sketch.move": return [[a, e]];
     case "sketch.line.midpoint": return [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]];
     case "sketch.arc.tangent": return ctx.sketch && ctx.startRef ? some(tangentArcOutline(ctx.sketch, ctx.startRef, e)) : [];
     case "sketch.arc.three_point": {

@@ -66,7 +66,15 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.chamfer.two_distance": { kind: "corner" },
   "sketch.chamfer.distance_angle": { kind: "corner" },
   "sketch.rectangle.rounded": { kind: "draw", n: 2 },
+  // The selection, mirrored about the line clicked; moved from the first click to the second.
+  "sketch.mirror": { kind: "at" },
+  "sketch.move": { kind: "draw", n: 2 },
 };
+
+/** The open sketch's selected curves and points, as Mirror and Move take them. */
+function selectedEntities(): string[] {
+  return useStore.getState().selection.flatMap((q) => ((q.kind === "skcurve" || q.kind === "skpoint") && "id" in q && q.id !== "origin" ? [q.id as string] : []));
+}
 
 /** The values a corner tool asks for once its corner is picked, and what each starts at. */
 export function cornerBoxes(cmd: string): DimBox[] {
@@ -105,6 +113,8 @@ export function hint(id: string): string {
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove";
+    case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
+    case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
     case "sketch.fillet": return "Fillet: click a corner where two lines meet, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
     case "sketch.chamfer.two_distance":
@@ -408,6 +418,12 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   if (kind.kind === "at") {
     const at = toSketch(sk, x, y);
     if (!hit || hit.kind !== "curve" || !at) return;
+    if (cmd === "sketch.mirror") {
+      const entities = selectedEntities().filter((id) => id !== hit.id);
+      if (!entities.length) return useStore.getState().say("Mirror: select the entities to mirror first", true);
+      await edit({ op: "sketch.edit", command: "sketch.mirror", params: { entities, line: hit.id } }, `mirror ${entities.join(", ")} about ${hit.id}`);
+      return;
+    }
     const verb = cmd === "sketch.trim" ? "trim" : cmd === "sketch.extend" ? "extend" : "break";
     await edit({ op: "sketch.edit", command: cmd as "sketch.trim", params: { curve: hit.id, at: [at[0], at[1]] } }, `${verb} ${hit.id}`);
     useTool.setState({ hoverHit: null });
@@ -528,6 +544,16 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       params = { p0: xy(p[0]!), p1: xy(p[1]!) };
       intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
       break;
+    case "sketch.move": {
+      const entities = selectedEntities();
+      if (!entities.length) {
+        useStore.getState().say("Move: select the entities to move first", true);
+        return false;
+      }
+      params = { entities, translate: [p[1]!.pos[0] - p[0]!.pos[0], p[1]!.pos[1] - p[0]!.pos[1]] };
+      intent = `move ${entities.join(", ")} by ${formatLength(d(0, 1))}`;
+      break;
+    }
     case "sketch.rectangle.rounded": {
       const radius = lockedValue(boxes, "Radius") ?? roundedRadius(p[0]!.pos, p[1]!.pos);
       params = { p0: xy(p[0]!), p1: xy(p[1]!), radius };

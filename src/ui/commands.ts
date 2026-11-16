@@ -58,6 +58,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.chamfer.two_distance",
   "sketch.chamfer.distance_angle",
   "sketch.rectangle.rounded",
+  "sketch.mirror",
+  "sketch.move",
   "sketch.finish",
   "solid.extrude",
   "solid.fillet",

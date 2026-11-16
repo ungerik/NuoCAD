@@ -171,6 +171,11 @@ export interface SketchEditParams {
   "sketch.chamfer.two_distance": CornerParams & { distance: number; distance2: number };
   /** `distance` along the corner's first line; `angle` in degrees from it. */
   "sketch.chamfer.distance_angle": CornerParams & { distance: number; angle: number };
+  /** `entities` mirrored about `line` (a line id), each copied point held symmetric to its original. */
+  "sketch.mirror": { entities: string[]; line: string; sketch?: string };
+  /** Turn by `angle` degrees about `center` ([x, y] or a point id; the origin by default), then move by `translate`;
+   *  `copy` adds the moved copies instead. */
+  "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
 }
@@ -241,6 +246,8 @@ export interface CadOps {
     chamferTwoDistance: Edit<"sketch.chamfer.two_distance">;
     chamferDistanceAngle: Edit<"sketch.chamfer.distance_angle">;
     rectangleRounded: Edit<"sketch.rectangle.rounded">;
+    mirror: Edit<"sketch.mirror">;
+    move: Edit<"sketch.move">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
   };
@@ -367,6 +374,8 @@ export class PilotCadOps implements CadOps {
     chamferTwoDistance: this.editOp("sketch.chamfer.two_distance"),
     chamferDistanceAngle: this.editOp("sketch.chamfer.distance_angle"),
     rectangleRounded: this.editOp("sketch.rectangle.rounded"),
+    mirror: this.editOp("sketch.mirror"),
+    move: this.editOp("sketch.move"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -1191,6 +1200,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.chamfer.two_distance":
     case "sketch.chamfer.distance_angle":
     case "sketch.rectangle.rounded":
+    case "sketch.mirror":
+    case "sketch.move":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1392,6 +1403,12 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.chamfer.equal_distance": return corners() ?? length("distance");
     case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
     case "sketch.chamfer.distance_angle": return corners() ?? length("distance") ?? (typeof p["angle"] === "number" && p["angle"] > 0 && p["angle"] < 180 ? null : badParams(id, "/angle", "degrees between 0 and 180", p["angle"]));
+    case "sketch.mirror": return ids("entities") ?? ref("line");
+    case "sketch.move":
+      if (p["translate"] !== undefined && !inRangeVec(p["translate"], 2)) return badParams(id, "/translate", `[dx, dy] in mm within ±${MODEL_RANGE_MM}`, p["translate"]);
+      if (p["angle"] !== undefined && !(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return badParams(id, "/angle", "degrees", p["angle"]);
+      if (p["center"] !== undefined && !(inRangeVec(p["center"], 2) || typeof p["center"] === "string")) return badParams(id, "/center", "[x, y] in mm or a point id", p["center"]);
+      return ids("entities") ?? flags("copy", "rotate_constraints");
     case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);

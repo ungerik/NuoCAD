@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch Mirror and Move/Copy ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
+its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
+
+- **`sketch.mirror`** copies curves and points across a line. Each copied point is held symmetric to its original, so
+  the copy follows when the original changes. A point on the line is shared and kept on it, and a copied circle stays
+  equal to its original.
+- **`sketch.move`** turns entities about a centre and moves them, or adds turned and moved copies with `copy: true`.
+  The sketch solves after the move. A fixed point refuses it, and a point the origin held is let go (#5034). At quarter
+  turns, horizontal and vertical relations swap or stay; at other angles they go (`rotate_constraints`).
+
+**In the app:** Mirror mirrors the selection about the line you click. Move moves the selection from your first click
+to your second.
+
+**NuoCAD deviations:** a move without `copy` records no decision and runs again on replay, as a drag does. The sketch
+axes and origin axes are not mirror lines yet. Copies keep none of their originals' constraints.
+
 ## Unreleased: sketch Fillet, Chamfers and the Rounded Rectangle ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with

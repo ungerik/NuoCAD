@@ -247,3 +247,59 @@ describe("sketch.rectangle.rounded", () => {
     expect(refused(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 10], radius: 5 }, meta(ops, "too round")), "BadParams").what).toContain("less than half");
   });
 });
+
+describe("sketch.mirror", () => {
+  it("copies entities across a line, each copied point held symmetric, a point on the line shared", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]], construction: true }, meta(ops, "a mirror line")));
+    must(ops.sketch.line({ points: [[0, 10], [15, 10], [15, -10], [0, -10]] }, meta(ops, "half an outline, ending on the line")));
+    must(ops.sketch.circleCenter({ center: [8, 0], radius: 3 }, meta(ops, "a hole")));
+    const r = must(ops.sketch.mirror({ entities: ["l2", "l3", "l4", "c1"], line: "l1" }, meta(ops, "the other half")));
+    expect(r.created!.curves).toHaveLength(4);
+    const v = view(ops);
+    expect(v.constraints.filter((c) => c.kind.kind === "symmetric")).toHaveLength(3); // two corners and the circle's centre
+    expect(v.constraints.some((c) => c.kind.kind === "equal" && c.kind.a === "c1")).toBe(true);
+    expect(v.report.status).toBe("ok");
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 30 * 20 - 2 * Math.PI * 9, 1e-6);
+  });
+
+  it("follows the original when it changes, and refuses the sketch axes", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "a mirror line")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point")));
+    must(ops.sketch.mirror({ entities: ["p1"], line: "l1" }, meta(ops, "its mirror image")));
+    must(ops.sketch.drag({ entity: "p1", to: [7, 2] }, meta(ops, "move the original")));
+    expectClose(pos(ops, "p2"), [-7, 2], 1e-6);
+    expect(refused(ops.sketch.mirror({ entities: ["p1"], line: "y" }, meta(ops, "the y axis")), "BadParams").what).toContain("axes");
+  });
+});
+
+describe("sketch.move", () => {
+  it("moves and turns entities, letting go of the origin and turning axis constraints at quarter turns", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "a plate on the origin")));
+    must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4"], angle: 90, center: [0, 0], translate: [5, 0] }, meta(ops, "turn it upright")));
+    const v = view(ops);
+    expectClose(pos(ops, "p3"), [-5, 20], 1e-6); // (20, 10) turned to (-10, 20), moved by (5, 0)
+    expect(v.constraints.some((c) => c.kind.kind === "coincident")).toBe(false); // the origin let go
+    expect(v.constraints.find((c) => c.kind.kind !== "fix" && "curve" in c.kind && c.kind.curve === "l1")!.kind.kind).toBe("vertical");
+    expect(v.report.status).toBe("ok");
+    must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4"], angle: 30 }, meta(ops, "turn it a little")));
+    expect(view(ops).constraints.filter((c) => c.kind.kind === "horizontal" || c.kind.kind === "vertical")).toHaveLength(0);
+  });
+
+  it("copies with copy: true and leaves the original; refuses fixed points and a move of nothing", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 2 }, meta(ops, "a hole")));
+    const r = must(ops.sketch.move({ entities: ["c1"], translate: [10, 0], copy: true }, meta(ops, "another hole")));
+    expect(r.created!.curves).toEqual(["c2"]);
+    expectClose(pos(ops, "c1.center"), [10, 10], 1e-9);
+    expectClose(pos(ops, (view(ops).curves[1] as { center: string }).center), [20, 10], 1e-9);
+    must(ops.sketch.constraintFix({ entity: "c1" }, meta(ops, "hold the first")));
+    expect(refused(ops.sketch.move({ entities: ["c1"], translate: [1, 0] }, meta(ops, "move it")), "BadParams").what).toContain("fixed");
+    refused(ops.sketch.move({ entities: ["c2"] }, meta(ops, "nowhere")), "BadParams");
+  });
+});

@@ -1259,21 +1259,21 @@
       "id": "sketch.mirror",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:148",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/transform.ts#mirror",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (mirror, copy_through): entities (curves and points), line (a line id); copies reflected about the line (an arc's ends swap, so it still runs counter-clockwise), each copied point held symmetric to its original, a point on the line shared and kept on it, a copied circle equal to its original; the line itself is not copied. The step records the copies it made (a decision). Not ported: x / y for the sketch axes and {axis} for an origin axis (refused; the axes are not constraint targets yet), free-form curves; decision: adapt, ported"
     },
     {
       "id": "sketch.move",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:141",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/transform.ts#moveInPlace",
+      "status": "ported",
+      "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "122f11357011 (move_copy, transform_in_place, rotate_constraints, #16164, #5034): entities, translate?, angle? (degrees), center? ([x, y] or a point id; default the sketch origin), copy?, rotate_constraints? (default true); turns then moves. Without copy the points move (a fixed point or the origin refuses, a hold to the origin is let go), then the sketch solves; with a turn, horizontal and vertical relations and distances on what moves swap at odd quarter turns, stay at half turns and go at other angles, and a line's angle turns with it. A move records no decision (it runs again on replay, as sketch.drag does); a copy records the copies. Copies keep no constraints of their originals; text and linked points are not ported; decision: adapt, ported"
     },
     {
       "id": "sketch.offset",
