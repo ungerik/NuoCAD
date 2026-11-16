@@ -586,10 +586,23 @@ cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.saved"
 jq '(.units[] | select(.id == "tests/oracle/01-box")).source = "tests/oracle/01-boxx/recipe.json"' "$TMP/ledger.saved" > "$D/docs/solidcraft-port-ledger.json"
 expect "ledger: advance refuses a unit whose source does not exist at head" 1 "source tests/oracle/01-boxx/recipe.json does not exist" -- $L advance tests/oracle/01-box --head "$HEAD4" --repo "$FAKE"
 cp "$TMP/ledger.saved" "$D/docs/solidcraft-port-ledger.json"
+# Value: protects=advance refuses a row whose lastReconciled is not an ancestor of --head and writes nothing;
+# fails_when=the merge-base --is-ancestor guard is dropped (a side-branch baseline counts 0 commits and advances);
+# why_new=the advance cases above only use baselines on the head's history; seam=none; no_claim=none beyond protects.
+SIDE=$(git -C "$FAKE" commit-tree "$HEAD4^{tree}" -p "$SHA" -m "fixture: a side-branch baseline")
+jq --arg s "$SIDE" '(.units[] | select(.id == "sketch.finish")).lastReconciled = $s' "$TMP/ledger.saved" > "$D/docs/solidcraft-port-ledger.json"
+cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.side"
+expect "ledger: advance refuses a baseline that is not an ancestor of head, nothing written" 1 "is not an ancestor of ${HEAD4:0:12}" -- sh -c "$L advance sketch.finish --head '$HEAD4' --repo '$FAKE'; rc=\$?; cmp -s '$TMP/ledger.side' '$D/docs/solidcraft-port-ledger.json' && exit \$rc"
+cp "$TMP/ledger.saved" "$D/docs/solidcraft-port-ledger.json"
 expect "ledger: advance moves a unit whose source did not change" 0 "advanced 1 rows" -- $L advance sketch.finish --head "$HEAD4" --repo "$FAKE"
 expect "ledger: reconcile records the decision, once for a row named twice" 0 "reconciled command:solid.extrude at" -- $L reconcile command:solid.extrude solid.extrude --head "$HEAD4" --note "decision: preserve"
 expect "ledger: the row and the render carry it" 0 "" -- sh -c "jq -e --arg h '$HEAD4' '.units[] | select(.id == \"solid.extrude\") | .status == \"reconciled\" and .lastReconciled == \$h and (.notes | endswith(\"; ${HEAD4:0:12}: decision: preserve\")) and ([.notes | scan(\"decision: preserve\")] | length == 1)' '$D/docs/solidcraft-port-ledger.json' >/dev/null && grep -q '\`solid.extrude\` | command .* | reconciled | \`${HEAD4:0:12}\`' '$D/docs/solidcraft-port-ledger.md'"
 expect "ledger: pending add skips duplicates" 0 "added 0 pending events (1 already there)" -- sh -c "$L pending add '$TMP/keep/events.json' 2>/dev/null; $L pending add '$TMP/keep/events.json'"
+# Value: protects=pending clear --match drops only the unit's events whose `what` contains the text; fails_when=the
+# --match branch of the filter is lost and a narrow clear drops every pending event of the unit; why_new=the clear
+# case below drops all of a unit's events; seam=none; no_claim=none beyond protects.
+printf '[{"unit": "command:solid.extrude", "what": "zz-match-me: a second event", "seenAt": "%s"}]\n' "$HEAD4" > "$TMP/second-event.json"
+expect "ledger: pending clear --match drops only the matching event" 0 "cleared 1 pending events of command:solid.extrude" -- sh -c "$L pending add '$TMP/second-event.json' 2>/dev/null && $L pending clear solid.extrude --match zz-match && jq -e '[.pending[] | select(.unit == \"command:solid.extrude\")] | length == 1 and all(.what | contains(\"zz-match\") | not)' '$D/docs/solidcraft-port-ledger.json' >/dev/null"
 expect "ledger: pending clear drops a unit's events" 0 "cleared 1 pending events of command:solid.extrude" -- $L pending clear solid.extrude
 expect "ledger: port refuses a row that is already ported" 1 "is ported" -- $L port sketch.finish --head "$HEAD4" --target docs/cad-api.md --note x
 expect "ledger: set-ui-baseline" 0 "ui.baseline set to ${HEAD4:0:12}" -- $L set-ui-baseline "$HEAD4"
