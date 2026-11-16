@@ -253,7 +253,9 @@ export async function editFeature(step: string): Promise<void> {
       direction: p["extent"] === "symmetric" ? "symmetric" : "one",
       reverse: p["direction"] === "negative",
       editing: step,
-      ...(s.snapshot ? { defaults: defaultRegions(s.snapshot, String(p["sketch"])) } : {}),
+      // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
+      // as they are, so a distance edit never turns them into the default rule.
+      ...(s.snapshot && p["profiles"] === undefined ? { defaults: defaultRegions(s.snapshot, String(p["sketch"])) } : {}),
     });
     return;
   }

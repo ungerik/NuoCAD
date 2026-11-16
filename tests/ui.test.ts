@@ -2966,3 +2966,23 @@ describe("the Extrude dialog sends the default as the default", () => {
     expect(st.bodies[0]!.measures.volume_mm3).toBeCloseTo((1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 12, 4);
   });
 });
+
+describe("Edit Extrude keeps a selection that is not the default", () => {
+  // Value: protects=Edit Extrude of an extrude made with profiles: "all" (or explicit picks) sends its selection back as
+  // picks, never as the default, so a distance edit does not switch it to the "nested" rule; fails_when=the dialog offers
+  // defaults for a step that named its profiles (a loop drawn inside later is then cut as a hole instead of filled);
+  // why_new=/ship Codex outside review found the conversion; seam=none; no_claim=the dialog's rendering.
+  it("sends an 'all' extrude's regions back as picks after a distance edit", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const made = await mutated({ op: "solid.extrude", params: { distance: 10, profiles: "all" } }, "every profile");
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.defaults).toBeUndefined();
+    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
+    expect(amend.params["profiles"]).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    useStore.getState().openDialog(null);
+  });
+});
