@@ -4,6 +4,64 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: grabbing a sketch line by the spot you pressed, ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`LineGrab` in `sketch_drag.rs`
+and `move_line_towards` in `cursor.rs`), with its tests in `tests/drag.test.ts`:
+
+- **A line grabbed alone keeps the spot you pressed under the cursor.** `sketch.drag` of a line first slides both of
+  its ends by the cursor's move, as before. Where that leaves the grabbed spot short of the cursor, because the
+  constraints hold an end, the spot moves on toward the cursor. A line held at one end now turns until the spot you
+  pressed is under the cursor: a 10 mm arm from the origin grabbed at its middle and dragged to (0, 5) stands up with
+  its end at (0, 10), where before its end only moved by the cursor's move. A spot pressed beside the line keeps its
+  offset as the line turns. A cursor the spot cannot reach leaves it as near as the line allows, and `reached` says
+  how much of the way it got.
+
+**In the app:** drag a line that is tied at one end by its middle: it swings to follow the pointer.
+
+**NuoCAD deviation:** upstream moves the spot through its solver's null space. NuoCAD reaches the same pose through
+planegcs targets: each round splits the spot's remaining way between the line's ends and solves toward them, stopping
+when the spot gets no nearer (at most 64 rounds).
+
+## Unreleased: snapping a sketch drag ported from 122f1135 (2026-11-16)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported, with tests in `tests/drag.test.ts`
+(the step) and `tests/ui.test.ts` (the snap search and the gesture):
+
+- **`sketch.drag` takes `constraint`**, the snap the drag lets go on, as upstream's `sketch.drag_end` takes it:
+  `{command, params}` naming a `sketch.constraint.*` command, both required and checked as that command checks them. It
+  is added after the drag, in the drag's own step, so one Undo takes back both. The step records the ids of the
+  constraints it added, so they keep them when an earlier step is amended, and a later delete of one still finds it. If the sketch cannot take the constraint, the drag is kept without it and the reply's
+  `dragged.snap.error` says why. A constraint can fail because it conflicts, because it holds only by shrinking a curve
+  to nothing, because it names something that is not there, or because the sketch did not solve before it. A constraint
+  that would hold nothing new (a point slid along the line it is already on) is not added, and `dragged.snap` is `{}`.
+  Otherwise `dragged.snap.constraint` names the main constraint added and `dragged.snap.constraints` every one (a Fix of
+  two points adds two).
+- **Dragging snaps** (upstream `drag_snap.rs`). The dragged point, or a dragged line's ends, snaps to:
+  - another point within 8 px;
+  - a line's middle within 8 px;
+  - a curve within 6 px.
+
+  Failing those, it lines up with other points within 6 px on each axis and shows a dashed guide. A ring and a "Pt",
+  "Mid" or "On" chip mark the snap. Letting go on a point adds a Coincident. Letting go on a line's middle adds a
+  MidPoint. Letting go on a curve keeps the point on that curve. Lining up adds no constraint. Ctrl/Cmd or Alt
+  suppresses snapping, and a moving point that is fixed snaps to nothing. A point is not snapped onto a curve it is
+  already held on. A centre rectangle's centre moves and lines up with the rectangle (#10086).
+
+**In the app:** with no tool out, drag a line's end onto another line's end, middle or edge and let go: the ends stay
+together after later drags, and Undo takes back the drag and the tie at once.
+
+**NuoCAD deviations:**
+- `sketch.drag_end` is not a command of its own: NuoCAD commits one drag on release, with no live frames to end.
+- The constraint is solved as the sketch stands, without the holds its own command tries (apply_in_order), so after a
+  drag that stopped short of the snap the tie may also move what the point was let go on.
+- A drag with a snap records only its snap's constraints. The drag itself runs again on each replay from the sketch as
+  it then stands, and the recorded constraints are placed after it under the same checks.
+- Ends tied by a Coincident to a moving point, or to a corner of a curve that moves, are no snap targets, nor are the
+  curves on them, because NuoCAD ties drawn ends where upstream shares the point.
+- The preview carries the constraint, so it shows what the release lands.
+- The suppress keys are read when the pointer moves, not when they are pressed.
+
 ## Unreleased: Edit Sketch ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). `sketch.edit` is ported (ledger status

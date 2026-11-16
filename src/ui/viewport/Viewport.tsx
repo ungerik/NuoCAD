@@ -16,6 +16,7 @@ import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
+import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
@@ -322,6 +323,7 @@ export function Viewport() {
     const { x, y } = local(e);
     const d = drag.current;
     const s = useStore.getState();
+    const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
     if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
@@ -331,11 +333,11 @@ export function Viewport() {
       if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
-      else if (d.kind === "click" && s.tool) toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
-      else if (d.kind === "click" && d.moved) dragMove(x, y);
+      else if (d.kind === "click" && s.tool) toolMove(x, y, mods);
+      else if (d.kind === "click" && d.moved) dragMove(x, y, mods);
       return;
     }
-    if (s.tool) return toolMove(x, y, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+    if (s.tool) return toolMove(x, y, mods);
     if (s.dialog?.kind === "extrude") {
       const p = profileUnder(x, y);
       setProfileHover(p?.index ?? null);
@@ -541,6 +543,7 @@ export function Viewport() {
       )}
       <SketchOverlay />
       <ToolOverlay />
+      <DragSnapOverlay />
       <SketchPalette />
       <DialogDock />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

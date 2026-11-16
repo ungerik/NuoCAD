@@ -4,14 +4,26 @@
 // from what lands), and the release commits that call as one step, which Undo takes back. Esc while dragging drops the
 // drag, and so does a tool or dialog opening mid-drag (it takes the gesture over). A grabbed entity that is part of
 // the selection takes the selection's other points and curves along (`with`). A drag the constraints do not let move
-// at all commits nothing: sketch.drag refuses it, whether or not a preview answered before the release.
+// at all commits nothing: sketch.drag refuses it, whether or not a preview answered before the release. The dragged point
+// (or a dragged line's ends) snaps to other geometry as it moves (dragSnap.ts, upstream drag_snap.rs), and letting go on a
+// point, a midpoint or a curve adds that constraint in the drag's step (sketch.drag `constraint`, upstream drag_end's),
+// so one Undo takes back both. The preview carries the constraint too, so it shows what the release lands.
 
+import { create } from "zustand";
 import type { OpCall } from "../../runtime/protocol";
 import { ORIGIN } from "../../sketch/model";
 import { sameSel, useStore } from "../store";
+import { camera } from "../viewport/camera";
+import { pixelSize } from "../viewport/view";
+import { findDragSnap, movingPoints, pointLocked, releaseConstraint, type DragSnap } from "./dragSnap";
 import { sketchSelAt } from "./SketchOverlay";
-import { activeSketch, toSketch } from "./tools";
-import type { P2 } from "./geom";
+import type { SketchView } from "../../ops/cadops";
+import type { SnapCurve } from "./snap";
+import { activeSketch, snapCurves, toSketch, type Mods } from "./tools";
+import { pointAt, type P2 } from "./geom";
+
+/** The snap of the drag in progress, for the overlay (DragSnapOverlay): null when there is none. */
+export const useDragSnap = create<{ snap: DragSnap | null }>()(() => ({ snap: null }));
 
 interface Grab {
   readonly entity: string;
@@ -21,7 +33,12 @@ interface Grab {
   readonly sketch: string;
   /** The pointer's last position on the sketch plane, once it moved. */
   last: P2 | null;
+  /** The snap at `last`: the drag goes to `last` moved by its offset. */
+  snap: DragSnap | null;
 }
+
+/** Modifier keys of a pointer move: Ctrl/Cmd or Alt suppresses the snap. */
+type DragMods = Pick<Mods, "ctrl" | "alt">;
 
 let grab: Grab | null = null;
 
@@ -45,17 +62,52 @@ export function dragPress(x: number, y: number): boolean {
   if (!from) return false;
   const selected = s.selection.some((q) => sameSel(q, hit));
   const others = selected ? s.selection.flatMap((q) => ((q.kind === "skpoint" || q.kind === "skcurve") && q.id !== hit.id && q.id !== ORIGIN ? [q.id] : [])) : [];
-  grab = { entity: hit.id, from, with: others, sketch: sk.stepId, last: null };
+  grab = { entity: hit.id, from, with: others, sketch: sk.stepId, last: null, snap: null };
   return true;
 }
 
-/** The sketch.drag call for the grab with the pointer at `to`. */
-export function dragCall(g: Pick<Grab, "entity" | "from" | "with" | "sketch">, to: P2): OpCall {
-  return { op: "sketch.edit", command: "sketch.drag", params: { entity: g.entity, from: [g.from[0], g.from[1]], to: [to[0], to[1]], ...(g.with.length ? { with: [...g.with] } : {}), sketch: g.sketch } };
+/** The sketch.drag call for the grab with the pointer at `to`, the snap's offset added and its constraint let go on. */
+export function dragCall(g: Pick<Grab, "entity" | "from" | "with" | "sketch">, to: P2, snap: DragSnap | null = null): OpCall {
+  const at: P2 = snap ? [to[0] + snap.offset[0], to[1] + snap.offset[1]] : to;
+  const constraint = releaseConstraint(snap);
+  return { op: "sketch.edit", command: "sketch.drag", params: { entity: g.entity, from: [g.from[0], g.from[1]], to: [at[0], at[1]], ...(g.with.length ? { with: [...g.with] } : {}), ...(constraint ? { constraint } : {}), sketch: g.sketch } };
 }
 
-/** A pointer move past the click threshold: preview the drag to the pointer. */
-export function dragMove(x: number, y: number): void {
+/**
+ * The snap of a drag with the pointer at `to` (viewport.rs, the point drag's snap): the points the drag moves, where the
+ * cursor's move puts them, against the committed sketch. A point grabbed goes to the cursor and the rest of a selection
+ * slides with it; a line slides by the cursor's move from the press (src/sketch/drag.ts plan). None when a moving point
+ * is locked, or with snapping suppressed.
+ */
+export function dragSnapAt(g: Pick<Grab, "entity" | "from" | "with">, to: P2, px: number, mods: DragMods): DragSnap | null {
+  if (mods.ctrl || mods.alt) return null;
+  const sk = activeSketch();
+  if (!sk) return null;
+  const { own, exclude, curves, locked } = snapBasis(sk, [g.entity, ...g.with]);
+  if (locked) return null;
+  const start = pointAt(sk, g.entity) ?? g.from;
+  const d: P2 = [to[0] - start[0], to[1] - start[1]];
+  const moving = own.flatMap((id) => {
+    const p = pointAt(sk, id);
+    return p ? [[id, [p[0] + d[0], p[1] + d[1]] as P2] as const] : [];
+  });
+  return findDragSnap(sk, curves, moving, exclude, px);
+}
+
+/** What a drag's snap search needs of the committed sketch, kept while the sketch and the dragged entities stay: the
+ *  pointer moves many times per committed snapshot. */
+let basis: { readonly sk: SketchView; readonly key: string; readonly own: string[]; readonly exclude: Set<string>; readonly curves: SnapCurve[]; readonly locked: boolean } | null = null;
+
+function snapBasis(sk: SketchView, entities: readonly string[]): NonNullable<typeof basis> {
+  const key = entities.join("\n");
+  if (basis?.sk === sk && basis.key === key) return basis;
+  const { own, exclude } = movingPoints(sk, entities);
+  basis = { sk, key, own, exclude, curves: snapCurves(sk), locked: own.some((p) => pointLocked(sk, p)) };
+  return basis;
+}
+
+/** A pointer move past the click threshold: preview the drag to the pointer, snapped. */
+export function dragMove(x: number, y: number, mods: DragMods = { ctrl: false, alt: false }): void {
   const g = grab;
   if (!g) return;
   const sk = activeSketch();
@@ -67,7 +119,18 @@ export function dragMove(x: number, y: number): void {
   if (!to) return;
   g.last = to;
   // Back where it was pressed: nothing is dragged, so the committed sketch shows.
-  useStore.getState().requestPreview(atPress(g, to) ? null : dragCall(g, to));
+  const back = atPress(g, to);
+  const was = g.snap;
+  g.snap = back ? null : dragSnapAt(g, to, pixelSize(camera.get()), mods);
+  // Held on the same point or line middle, the drag lands where it did on the last move: its preview stands.
+  if (was && g.snap && landsSame(was, g.snap)) return;
+  useDragSnap.setState({ snap: g.snap });
+  useStore.getState().requestPreview(back ? null : dragCall(g, to, g.snap));
+}
+
+/** Whether two snaps put the drag in the same place wherever the pointer is: on the same point or line middle. */
+function landsSame(a: DragSnap, b: DragSnap): boolean {
+  return a.point === b.point && (a.target.kind === "point" || a.target.kind === "mid") && a.target.kind === b.target.kind && a.target.id === (b.target as { id: string }).id;
 }
 
 /** Whether the pointer is back exactly where the press was: a drag there asks for no move. */
@@ -81,22 +144,30 @@ export async function dragRelease(): Promise<void> {
   const g = grab;
   grab = null;
   if (!g) return;
+  basis = null;
+  useDragSnap.setState({ snap: null });
   const s = useStore.getState();
   if (!g.last || atPress(g, g.last)) return s.requestPreview(null);
-  await s.mutate(dragCall(g, g.last), `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}`);
+  const constraint = releaseConstraint(g.snap);
+  const r = await s.mutate(dragCall(g, g.last, g.snap), `drag ${g.entity}${g.with.length ? ` with ${g.with.length} more selected` : ""}${constraint ? `, ${constraint.command.slice("sketch.constraint.".length)} on release` : ""}`);
+  // A snap constraint the sketch could not take was dropped and the drag kept (upstream drag_end): say why.
+  const why = r.ok ? r.result.dragged?.snap?.error : undefined;
+  if (why) useStore.getState().say(`The drag landed without its snap: ${why}`, true);
   // A drag that started moving while this one landed previews again on the sketch as it now stands; a dialog opened
   // meanwhile owns the preview (openDialog cleared it and the dialog sets its own), so it is left alone. Sketch tools
   // preview through dry runs, not the store's preview, so with a tool out the drag's preview still goes.
   const next = grab as Grab | null; // `grab` changes across the await
   const now = useStore.getState();
   if (now.dialog) return;
-  now.requestPreview(next?.last && !atPress(next, next.last) ? dragCall(next, next.last) : null);
+  now.requestPreview(next?.last && !atPress(next, next.last) ? dragCall(next, next.last, next.snap) : null);
 }
 
 /** Esc, or the sketch going away: drop the drag and its preview without committing. Returns whether there was one. */
 export function dragCancel(): boolean {
   if (!grab) return false;
   grab = null;
+  basis = null;
+  useDragSnap.setState({ snap: null });
   useStore.getState().requestPreview(null);
   return true;
 }

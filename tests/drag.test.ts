@@ -8,6 +8,8 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { dragEntity } from "../src/sketch/drag.js";
 import { addCircle, addConstraint, addLineAt, addPoint, arcAnglesAt, emptySketch } from "../src/sketch/model.js";
 import type { Solve } from "../src/sketch/solver.js";
+import { DocumentLog } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function sketch(): PilotCadOps {
@@ -59,7 +61,7 @@ describe("sketch.drag", () => {
   // Value: protects=a line held at the origin with a 10 mm length turns toward the cursor and its end lands on the circle
   // it can reach, nearest the cursor, the length kept; fails_when=temporaries are added as ordinary constraints (the
   // solve would conflict) or continuation jumps branch; why_new=sketch.drag is new; seam=planegcs temporary subsystem;
-  // no_claim=upstream's material-point grab of a line (LineGrab).
+  // no_claim=a line grabbed by a spot along it (LineGrab, tested below).
   it("swings a line pinned at the origin toward the cursor, keeping its length", () => {
     const ops = sketch();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
@@ -125,6 +127,48 @@ describe("sketch.drag", () => {
     expect(ops.getState().revision).toBe(before);
     expectClose(pos(ops, "l1.end"), [10, 0], 1e-9);
     expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=upstream LineGrab: a line held at one end turns until the spot it was grabbed at is under the cursor,
+  // where sliding both ends left that spot short (a 10 mm arm grabbed at its middle and dragged to (0, 5) stands up, its
+  // end at (0, 10)); fails_when=the cursor correction is not run, stops after one round, or splits the move between the
+  // ends by the wrong weights; why_new=LineGrab is new (it was a noted deviation); seam=SolveOptions.toward;
+  // no_claim=upstream's null-space solver (NuoCAD reaches the same pose through planegcs targets).
+  it("turns a line held at one end until the grabbed spot is under the cursor", () => {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "10 long")));
+    const r = must(ops.sketch.drag({ entity: "l1", from: [5, 0], to: [0, 5] }, meta(ops, "stand it up by its middle")));
+    expectClose(pos(ops, "l1.start"), [0, 0], 1e-9);
+    expectClose(pos(ops, "l1.end"), [0, 10], 1e-5);
+    expectClose(r.dragged!.at, [0, 5], 1e-5);
+    expect(r.dragged!.reached).toBeCloseTo(1, 5);
+
+    // Free to stretch, the end goes as far as the grabbed middle needs: twice the cursor's way.
+    const free = sketch();
+    must(free.sketch.line({ points: [[0, 0], [10, 0]] }, meta(free, "a stretchy arm")));
+    must(free.sketch.drag({ entity: "l1", from: [5, 0], to: [5, 5] }, meta(free, "lift its middle")));
+    expectClose(pos(free, "l1.end"), [10, 10], 1e-5);
+  });
+
+  // Value: protects=a spot grabbed beside a held line keeps its offset across the line as the line turns, and a cursor
+  // the spot cannot reach leaves it as near as the line allows, reporting partial progress; fails_when=the perpendicular
+  // weight is dropped (the spot drifts onto the line) or the correction runs past what the constraints hold;
+  // why_new=LineGrab is new; seam=SolveOptions.toward; no_claim=none.
+  it("keeps a spot grabbed beside a held line beside it, and stops where the line cannot reach", () => {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "an arm from the origin")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "10 long")));
+    // Grabbed 1 mm above its middle and dragged a quarter turn: the spot lands at (-1, 5), the end at (0, 10).
+    const r = must(ops.sketch.drag({ entity: "l1", from: [5, 1], to: [-1, 5] }, meta(ops, "turn it by a spot beside it")));
+    expectClose(pos(ops, "l1.end"), [0, 10], 1e-5);
+    expectClose(r.dragged!.at, [-1, 5], 1e-5);
+    // The spot cannot leave its circle of radius √26 about the origin: dragged to (-1, 8) it stops where that circle is
+    // nearest, (-1, 8)·√26/√65.
+    const far = must(ops.sketch.drag({ entity: "l1", from: [-1, 5], to: [-1, 8] }, meta(ops, "pull past its reach")));
+    const k = Math.sqrt(26 / 65);
+    expectClose(far.dragged!.at, [-k, 8 * k], 1e-4);
+    expect(far.dragged!.reached).toBeLessThan(0.05);
   });
 
   // Value: protects=`at` and `reached` measure the grabbed spot (upstream LineGrab, Dragged::at): a line pressed beside
@@ -424,5 +468,227 @@ describe("sketch.drag", () => {
     refused(ops.execute("sketch.drag", { to: [1, 2] }, meta(ops, "nothing")), "BadParams");
     expect(ops.execute("sketch.drag", { entity: "p9", to: [1, 2] }, meta(ops, "no such point")).ok).toBe(false);
     expect(ops.getState().revision).toBe(before);
+  });
+});
+
+// The snap a drag lets go on (upstream drag_snap.rs release() and sketch.drag_end's `constraint`): NuoCAD lands it in the
+// drag's own step as sketch.drag `constraint`, so Undo takes back the drag and its constraint together, as upstream's
+// drag_end truncates them into the drag's undo step. Expected values are analytic (where the constraint then holds the
+// point).
+describe("sketch.drag with the constraint of a snap", () => {
+  /** Two free lines: l1 along y = 0 from x 20 to 30, l2 up and to the right of it. */
+  function twoLines(): PilotCadOps {
+    const ops = sketch();
+    must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "l1")));
+    must(ops.sketch.line({ points: [[40, 5], [50, 15]] }, meta(ops, "l2")));
+    return ops;
+  }
+
+  function kinds(ops: PilotCadOps): string[] {
+    return view(ops).constraints.map((c) => c.kind.kind);
+  }
+
+  // Value: protects=letting go on a point ties the dragged end to it (Coincident) in the drag's step, so the end follows
+  // the point afterwards and one Undo takes back both; fails_when=`constraint` is ignored, lands as a step of its own, or
+  // its id is not reported; why_new=drag snapping is new; seam=sketch.drag `constraint`; no_claim=the UI's snap search
+  // (tests/ui.test.ts).
+  it("ties an end let go on a point to it, in the drag's one step", () => {
+    const ops = twoLines();
+    const entries = ops.entries().length;
+    const r = must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "onto l1's end")));
+    expect(ops.entries().length).toBe(entries + 1);
+    const id = r.dragged?.snap?.constraint;
+    expect(id).toBeDefined();
+    expect(view(ops).constraints.find((c) => c.id === id)?.kind.kind).toBe("coincident");
+    // The reply's `created` names the snap's constraint, as any step's names what it made.
+    expect(r.created?.constraints).toEqual([id]);
+    expectClose(pos(ops, "l2.start"), [30, 0], 1e-9);
+    must(ops.sketch.drag({ entity: "l1.end", to: [30, 10] }, meta(ops, "lift l1's end")));
+    expectClose(pos(ops, "l2.start"), [30, 10], 1e-6);
+    must(ops.undo(meta(ops, "not the lift")));
+    must(ops.undo(meta(ops, "not the snap")));
+    expectClose(pos(ops, "l2.start"), [40, 5], 1e-9);
+    expect(kinds(ops)).not.toContain("coincident");
+  });
+
+  // Value: protects=letting go on a line's middle holds the end there (MidPoint) and on a curve keeps it on the curve
+  // (Coincident with a curve), the two other targets drag_snap.rs release() names; fails_when=the nested command's params
+  // are passed wrongly or the constraint is solved away; why_new=drag snapping is new; seam=sketch.drag `constraint`;
+  // no_claim=lining up (adds no constraint).
+  it("holds an end let go on a line's middle or on a circle there", () => {
+    const ops = twoLines();
+    must(ops.sketch.circleCenter({ center: [0, -30], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.drag({ entity: "l2.start", to: [25, 0], constraint: { command: "sketch.constraint.midpoint", params: { point: "l2.start", line: "l1" } } }, meta(ops, "onto l1's middle")));
+    must(ops.sketch.drag({ entity: "l1.end", to: [40, 0] }, meta(ops, "longer l1")));
+    const a = pos(ops, "l1.start"), b = pos(ops, "l1.end");
+    expectClose(pos(ops, "l2.start"), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 1e-6);
+    expectClose(b, [40, 0], 1e-6);
+    must(ops.sketch.drag({ entity: "l2.end", to: [5, -30], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.end", b: "c1" } } }, meta(ops, "onto the circle")));
+    must(ops.sketch.drag({ entity: "c1", from: [0, -25], to: [0, -22] }, meta(ops, "a bigger circle")));
+    expectClose(radius(ops, "c1"), 8, 1e-6);
+    const e = pos(ops, "l2.end");
+    expect(Math.hypot(e[0], e[1] + 30)).toBeCloseTo(8, 6);
+  });
+
+  // Value: protects=a snap constraint the sketch cannot take is dropped and the drag kept, with the reason in the reply
+  // (upstream drag_end keeps the drag and answers {error}); fails_when=the conflicting constraint is kept (the sketch no
+  // longer solves) or the whole drag is refused; why_new=drag snapping is new; seam=sketch.drag `constraint`;
+  // no_claim=redundant constraints (kept, as the constraint commands keep them).
+  it("drops a snap constraint the sketch cannot take and keeps the drag", () => {
+    const ops = twoLines();
+    must(ops.sketch.constraintFix({ entity: "l1.end" }, meta(ops, "pin l1's end")));
+    must(ops.sketch.dimension({ entities: ["l2"], value: 10 }, meta(ops, "l2 10 long")));
+    must(ops.sketch.constraintFix({ entity: "l2.end" }, meta(ops, "pin l2's end")));
+    const r = must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "toward l1's end")));
+    expect(r.dragged?.snap?.error).toContain("over-constrain");
+    expect(kinds(ops)).not.toContain("coincident");
+    expect(length(ops, "l2")).toBeCloseTo(10, 6);
+    expect(view(ops).report.status).toBe("ok");
+    // A constraint naming what is not there is dropped the same way.
+    const missing = must(ops.sketch.drag({ entity: "l1.start", to: [20, 3], constraint: { command: "sketch.constraint.coincident", params: { a: "l1.start", b: "p99" } } }, meta(ops, "onto nothing")));
+    expect(missing.dragged?.snap?.error).toContain("p99");
+    expectClose(pos(ops, "l1.start"), [20, 3], 1e-9);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=a snap constraint that holds only by shrinking a curve to nothing is dropped, the sketch put back as
+  // the drag left it and the reason in the reply (snapOnRelease's `collapsed` check, upstream drag_end);
+  // fails_when=snapOnRelease stops checking `collapsed`, so a zero-length line lands, or the undo leaves the solve's
+  // collapse in place; why_new=the drop test above reaches only the conflict and the missing-entity paths;
+  // seam=sketch.drag `constraint`; no_claim=which constraints collapse rather than conflict (the solver's).
+  it("drops a snap constraint that holds only by shrinking a line to nothing", () => {
+    const ops = twoLines();
+    const r = must(ops.sketch.drag({ entity: "l2.start", to: [45, 5], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l2.end" } } }, meta(ops, "onto its own end")));
+    expect(r.dragged?.snap?.error).toContain("shrinking a curve to nothing");
+    expect(r.created?.constraints ?? []).toEqual([]);
+    expect(kinds(ops)).not.toContain("coincident");
+    expectClose(pos(ops, "l2.start"), [45, 5], 1e-9);
+    expect(length(ops, "l2")).toBeCloseTo(Math.hypot(5, 10), 6);
+  });
+
+  // Value: protects=the drag's step keeps its snap constraint's id through an amend of an earlier step and a fresh replay
+  // of the log, so a later step naming that id (a delete) still finds it (guide §10: a port that changes what a step
+  // records is tested amended and replayed); fails_when=the drag records no decision (the snap is minted again above the
+  // amended step's floor: k1 becomes k3, the delete fails and the deleted tie comes back), or a recorded drag stops
+  // moving on replay; why_new=/ship Step 11 (Codex reproduced the resurrected delete); seam=replay decisions and
+  // DocumentLog; no_claim=a snap whose recorded constraint an amend makes conflict (dropped as on landing).
+  it("keeps its constraint's id after an earlier amend and from the log", () => {
+    const ops = twoLines();
+    const l1 = ops.foldedSteps().find((s) => s.command === "sketch.line")!.stepId;
+    const r = must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "onto l1's end")));
+    const snapId = r.dragged!.snap!.constraint!;
+    expect(r.dragged!.snap!.constraints).toEqual([snapId]);
+    const dim = must(ops.sketch.dimension({ entities: ["l2"], value: 12 }, meta(ops, "l2 12 long")));
+    const dimId = dim.created!.dimensions[0]!;
+    const ids = view(ops).constraints.map((c) => c.id);
+    must(ops.amend(l1, { points: [[20, 0], [35, 0]] }, meta(ops, "a longer l1")));
+    expect(view(ops).constraints.map((c) => c.id)).toEqual(ids);
+    expect(view(ops).constraints.find((c) => c.id === snapId)?.kind.kind).toBe("coincident");
+    expect(ids).toContain(dimId);
+    // The drag runs again to [30, 0] and its constraint then meets l1's moved end, wherever the solve puts the two.
+    expectClose(pos(ops, "l2.start"), pos(ops, "l1.end"), 1e-6);
+    expect(length(ops, "l2")).toBeCloseTo(12, 6);
+    const log = new DocumentLog();
+    for (const e of ops.entries()) log.append(e.entry);
+    const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
+    expect(fresh.model.constraints.map((c) => c.id)).toEqual(ids);
+    expectClose(fresh.model.points.find((p) => p.id === "l2.start")!.pos, pos(ops, "l2.start"), 1e-9);
+
+    // Codex's sequence: the snap deleted, then an earlier step amended again. The delete still takes the snap's tie.
+    must(ops.sketch.delete({ entities: [snapId] }, meta(ops, "not tied")));
+    must(ops.amend(l1, { points: [[20, 0], [32, 0]] }, meta(ops, "l1 a little shorter")));
+    expect(kinds(ops)).toEqual(["length"]);
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=a snap that ties a point where it is already held (a point slid along the line it is on) adds no
+  // constraint, so sliding it again and again leaves one tie, not one per drag; fails_when=snapOnRelease keeps a constraint
+  // that removes no degree of freedom (planegcs then flags the older tie as redundant, not the new one); why_new=/ship
+  // pre-landing review (red team, QA capture 004); seam=none; no_claim=the UI's snap search (tests/ui.test.ts).
+  it("adds nothing when a point slides along the line it is already on", () => {
+    const ops = twoLines();
+    must(ops.sketch.point({ point: [24, 0] }, meta(ops, "a point")));
+    const p = view(ops).points.at(-1)!.id;
+    must(ops.sketch.constraintCoincident({ a: p, b: "l1" }, meta(ops, "on l1")));
+    const ties = () => view(ops).constraints.filter((k) => k.kind.kind === "point_on_curve").length;
+    for (const x of [25, 27]) {
+      const r = must(ops.sketch.drag({ entity: p, to: [x, 0], constraint: { command: "sketch.constraint.coincident", params: { a: p, b: "l1" } } }, meta(ops, `slide to ${x}`)));
+      expect(r.dragged?.snap).toEqual({});
+      expectClose(pos(ops, p), [x, 0], 1e-9);
+    }
+    expect(ties()).toBe(1);
+  });
+
+  // Value: protects=the reply names every constraint the snap's command added (a Fix of two points adds two), so `{}`
+  // means only that nothing was added; fails_when=the reply reads only the command's main constraint id, which a Fix of
+  // several points does not have; why_new=/ship Step 11 (Codex); seam=none; no_claim=which commands the UI sends (only
+  // Coincident and MidPoint).
+  it("names every constraint a snap's command added", () => {
+    const ops = twoLines();
+    const r = must(ops.sketch.drag({ entity: "l1.end", to: [31, 1], constraint: { command: "sketch.constraint.fix", params: { entities: ["l1.start", "l1.end"] } } }, meta(ops, "pin both ends")));
+    const snap = r.dragged!.snap!;
+    expect(snap.constraints).toHaveLength(2);
+    expect(snap.constraint).toBe(snap.constraints![0]);
+    expect(kinds(ops)).toEqual(["fix", "fix"]);
+    expect(r.created!.constraints).toEqual(snap.constraints);
+  });
+
+  // Value: protects=amending the drag step itself keeps the snap's recorded id in the reply as in the sketch, so an agent
+  // can delete what `dragged.snap` names; fails_when=adoptIds renames the model and `created` but not `dragged.snap`
+  // (the reply names the re-minted k3 while the sketch holds k1); why_new=/ship fix-check note; seam=none;
+  // no_claim=amends of other steps (the id test above).
+  it("names the recorded id in the reply when the drag step itself is amended", () => {
+    const ops = twoLines();
+    const step = must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "onto l1's end")));
+    must(ops.sketch.constraintHorizontalVertical({ line: "l1" }, meta(ops, "l1 level")));
+    const r = must(ops.amend(step.feature, { entity: "l2.start", from: [40, 5], to: [30, 0], constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } }, meta(ops, "from where it was grabbed")));
+    const snap = r.dragged!.snap!;
+    expect(snap.constraint).toBe(step.dragged!.snap!.constraint);
+    expect(view(ops).constraints.find((c) => c.id === snap.constraint)?.kind.kind).toBe("coincident");
+    expect(snap.constraints).toEqual(r.created!.constraints);
+  });
+
+  // Value: protects=a snap costs one solve more than the same drag without one (the snap's solve stands for the step's
+  // own, which replay would otherwise run again), so each snapped preview frame is not three solves dearer; fails_when=
+  // replay solves a model the snap already solved, or snapOnRelease drops its report; why_new=/ship review note (the
+  // preview cost); seam=a counting solver; no_claim=wall-clock time on large sketches.
+  it("solves a snapped drag once more than the same drag without a snap", () => {
+    const solves = (snap: boolean): number => {
+      let n = 0;
+      const counting = { ...solver, solve: (m: Parameters<typeof solver.solve>[0], o?: Parameters<typeof solver.solve>[1]) => (n++, solver.solve(m, o)) };
+      const ops = new PilotCadOps(kernel, counting);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "l1")));
+      must(ops.sketch.line({ points: [[40, 5], [50, 15]] }, meta(ops, "l2")));
+      n = 0;
+      must(ops.sketch.drag({ entity: "l2.start", to: [30, 0], ...(snap ? { constraint: { command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end" } } } : {}) }, meta(ops, "drag")));
+      return n;
+    };
+    expect(solves(true) - solves(false)).toBe(1);
+  });
+
+  // Value: protects=a `constraint` that is not a sketch.constraint.* call with that command's params is refused before
+  // anything lands (the hostile-params rule for the new key); fails_when=any sketch edit could ride a drag, or the nested
+  // params skip their command's checks; why_new=drag snapping is new; seam=cadops param checks; no_claim=none.
+  it("refuses a constraint that is not a sketch constraint call", () => {
+    const ops = twoLines();
+    const before = ops.getState().revision;
+    const drag = (constraint: unknown) => ops.execute("sketch.drag", { entity: "l2.start", to: [30, 0], constraint }, meta(ops, "try"));
+    refused(drag({ command: "sketch.line", params: { points: [[0, 0], [1, 1]] } }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", params: { a: "l2.start", b: "l1.end", z: 1 } }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", params: { a: 7, b: "l1.end" } }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", extra: true }), "BadParams");
+    refused(drag("sketch.constraint.coincident"), "BadParams");
+    // Generated by /ship coverage audit: an unknown sketch.constraint.* command and params that are no object.
+    refused(drag({ command: "sketch.constraint.bogus", params: {} }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", params: null }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", params: ["l2.start", "l1.end"] }), "BadParams");
+    // Params are required, and checked as the command checks them: a snap with missing keys never lands its drag.
+    refused(drag({ command: "sketch.constraint.coincident" }), "BadParams");
+    refused(drag({ command: "sketch.constraint.coincident", params: {} }), "BadParams");
+    expect(ops.getState().revision).toBe(before);
+    // null is no constraint, as upstream's drag_end takes it.
+    must(drag(null));
+    expect(kinds(ops)).not.toContain("coincident");
   });
 });

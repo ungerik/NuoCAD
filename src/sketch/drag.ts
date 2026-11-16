@@ -9,9 +9,10 @@
 // subsystem under the constraints (SolveOptions.toward), so a step the constraints cannot follow exactly lands as near as
 // they allow. What upstream's steps are for stays: a long move is walked in short steps, each solved from the last
 // (continuation keeps the elbow of a two-link arm on its side), and a step that shrinks a line or circle to a point, sweeps
-// an arc through its own start, or flings geometry far away is undone and the drag ends before it. One difference: a line
-// slides both its ends by the move (FreeCAD's way), where upstream keeps the grabbed material point under the cursor
-// through a rotation (LineGrab); a line pinned at one end turns toward the cursor either way.
+// an arc through its own start, or flings geometry far away is undone and the drag ends before it. A line grabbed alone
+// keeps the spot it was grabbed at under the cursor (upstream LineGrab): where the walk's slide of both ends leaves that
+// spot short of the cursor (an end held by the constraints), a cursor correction moves the spot on toward it, so a line
+// pinned at one end turns until the grabbed spot is under the cursor (upstream move_line_towards).
 //
 // A drag is one step from the sketch as it stands to the cursor: the walk is the straight way there, not the path the
 // pointer took (upstream's live frames each continue from the last one; NuoCAD previews every frame from the committed
@@ -38,6 +39,9 @@ const SHRINK_TO = 1e-4;
 /** A step that moves some point further than this many times the sketch's size and the drag's way has thrown the
  *  geometry to a far solution (upstream FLUNG). */
 const FLUNG = 1000;
+/** Most cursor-correction rounds after the walk (each one solve), and the largest gain on a round's request. */
+const MAX_CORRECTIONS = 64;
+const MAX_GAIN = 16;
 
 export interface DragTarget {
   /** A point (an id, or `<curve>.start|end|center`) or a curve id. */
@@ -60,7 +64,16 @@ export interface Dragged {
    *  sketch.drag refuses such a drag when it lands; replay keeps one an earlier amend made still, as a step that
    *  changes nothing (upstream records it with reached 0). */
   readonly still?: string;
+  /** The constraint of the snap the drag let go on (sketch.drag `constraint`, upstream drag_end's): what it added, or why
+   *  it was not kept. */
+  readonly snap?: DragSnap;
 }
+
+/** What the snap's constraint command added on release: its main constraint and every constraint it added (a Fix of
+ *  several points adds one each); `{}` when it added nothing (the point was already held there); or why it was not kept. */
+export type DragSnap =
+  | { readonly constraint?: string; readonly constraints?: readonly string[]; readonly error?: never }
+  | { readonly error: string; readonly constraint?: never; readonly constraints?: never };
 
 /** What a drag moves from where it is (t = 0) to where the cursor puts it (t = 1) (upstream Path). */
 type Path =
@@ -131,8 +144,10 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
     }
     break;
   }
+  // A line grabbed alone: the spot it was grabbed at goes on toward the cursor where the slide left it short.
+  if (grab.kind === "line" && !t.with?.length) last = towardCursor(m, grab, t.to, solve, last, found, reach);
   // Nothing held, not even a short way: when the sketch does not solve as it is, the move is placed unsolved.
-  if (done === 0 && solve(structuredClone(m)).status !== "ok") place(m, path, 1);
+  if (done === 0 && Geometry.take(m).sameAs(found) && solve(structuredClone(m)).status !== "ok") place(m, path, 1);
   // Geometry the constraints carried along may land outside the range even when the targets do not: undone, and refused.
   // Only what the drag moved is judged: geometry already outside (constraints can put it there) does not block a drag.
   if (!Geometry.take(m).movedInRange(found)) {
@@ -141,6 +156,61 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
   }
   const dragged = progress(m, grab, start, t.to);
   return Geometry.take(m).sameAs(found) ? { ...dragged, still: `${t.entity} cannot move: its constraints hold it where it is` } : dragged;
+}
+
+/**
+ * Upstream move_line_towards: moves the spot a line was grabbed at (its frame `s`, `v`) toward `to` through what the
+ * constraints let move, after the walk slid both ends. Each round splits the spot's remaining way between the line's ends
+ * by the spot's weights (the least-norm split: the spot is (1 - s - iv)·a + (s + iv)·b in complex terms), capped at a
+ * quarter of the line's length, and solves toward those ends; the share the constraints let through raises the next
+ * round's request (an end held still lets half of it through for a grab at the middle), up to MAX_GAIN. A round that
+ * trips a step guard is undone, and the correction stops when a round brings the spot no nearer. Returns the geometry
+ * it ends with.
+ */
+function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to: Vec2, solve: Solve, last: Geometry, found: Geometry, reach: number): Geometry {
+  const line = curveById(m, grab.line) as SketchCurve & { type: "line" };
+  const spot = (): Vec2 => {
+    const [a, b] = lineEnds(m, line), d = sub(b, a);
+    return [a[0] + d[0] * grab.s - d[1] * grab.v, a[1] + d[1] * grab.s + d[0] * grab.v];
+  };
+  // The spot's weights on each end, as complex numbers: wa = (1 - s) - iv, wb = s + iv.
+  const wa: Vec2 = [1 - grab.s, -grab.v], wb: Vec2 = [grab.s, grab.v];
+  const norm = wa[0] ** 2 + wa[1] ** 2 + wb[0] ** 2 + wb[1] ** 2;
+  /** conj(w)·r / norm: the end's share of the spot's move `r`. */
+  const share = (w: Vec2, r: Vec2): Vec2 => [(w[0] * r[0] + w[1] * r[1]) / norm, (w[0] * r[1] - w[1] * r[0]) / norm];
+  let gain = 1;
+  for (let i = 0; i < MAX_CORRECTIONS; i++) {
+    const at = spot(), r = sub(to, at), miss = Math.hypot(r[0], r[1]);
+    if (miss < 1e-7) break;
+    const [a, b] = lineEnds(m, line);
+    const cap = Math.max(STEP_FRACTION * dist(a, b), MIN_STEP);
+    const scale = Math.min(gain, cap / miss);
+    const want: Vec2 = [r[0] * scale, r[1] * scale];
+    const da = share(wa, want), db = share(wb, want);
+    let held = false;
+    try {
+      held = solve(m, { toward: { points: [[line.start, [a[0] + da[0], a[1] + da[1]]], [line.end, [b[0] + db[0], b[1] + db[1]]]] } }).status === "ok";
+    } catch {
+      held = false;
+    }
+    const now = Geometry.take(m);
+    if (!held || now.shrankSince(last) || now.wrappedSince(last) || now.flungSince(last, reach) || now.squashedSince(found)) {
+      last.restore(m);
+      break;
+    }
+    const moved = sub(spot(), at);
+    const asked = want[0] ** 2 + want[1] ** 2;
+    const got = asked > 0 ? (moved[0] * want[0] + moved[1] * want[1]) / asked : 0;
+    // No nearer (by a nanometre): the constraints hold the spot here, or it is as near as they let it get.
+    if (!(dist(spot(), to) < miss - 1e-9)) {
+      last.restore(m);
+      break;
+    }
+    last = now;
+    // Asked for the whole remaining way: let the next round ask for what this one did not get through.
+    if (scale >= gain && got > 1e-3) gain = Math.min(MAX_GAIN, Math.max(1, gain / got));
+  }
+  return last;
 }
 
 /** Whether the sketch solves with the path's geometry at `s` as temporary targets. A solve that throws (a solver

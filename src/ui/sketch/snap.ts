@@ -109,7 +109,7 @@ export function snapPoint(s: SnapInput): Snapped {
 }
 
 /** The nearest point of a curve to `q` (an arc's: within its span; null off it). */
-function nearestOn(c: SnapCurve, q: P2): P2 | null {
+export function nearestOn(c: SnapCurve, q: P2): P2 | null {
   if (c.type === "line" && c.a && c.b) {
     const dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1], l2 = dx * dx + dy * dy;
     if (!(l2 > 0)) return null;

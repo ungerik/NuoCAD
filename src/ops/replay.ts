@@ -10,12 +10,12 @@
 // extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
 // appends (profileDecision, defaultProfileDecision, edgeDecision).
 
-import { dist, emptySketch, isDimension, lineEnds, radiusOf, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applySketchEdit, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -416,7 +416,8 @@ export class Replayer {
     /** What this run decided (a step replayed from its record decides nothing). */
     let made: SketchDecision | undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
-      if (d) return applyDecision(command, params, target.model, d);
+      // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
+      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
       const e = applySketchEdit(command, params, target.model, solve);
@@ -462,7 +463,7 @@ export class Replayer {
     }
     const added = edit.constraint ? target.model.constraints.find((c) => c.id === edit.constraint) : undefined;
     // A constraint satisfied only by shrinking a curve to nothing (two parallel lines made perpendicular) is a conflict.
-    if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed("that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)");
+    if (edit.strict && report.status === "ok" && collapsed(before, target.model)) return failed(COLLAPSES);
     if (edit.strict) {
       // Upstream `redundancy`: a constraint that removes no degree of freedom is redundant (measured against the last
       // solve that held); a dimension the sketch already determines may not drive it. One the sketch determines with
@@ -484,8 +485,7 @@ export class Replayer {
           return failed(describe(e));
         }
       } else if (conflicts) {
-        const others = report.conflicting.filter((c) => c !== edit.constraint);
-        return failed(`that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`);
+        return failed(conflictsWith(report.conflicting, edit.constraint));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
@@ -525,6 +525,8 @@ export class Replayer {
    *  a curve on another point (its own `<curve>.start` is then never minted), so each point resolves through the curves
    *  as they are now and anything gone is let go. */
   private solveEdit(model: SketchModel, edit: SketchEdit, solve: Solve): SolveReport {
+    // The edit already solved the sketch as it left it (a drag's snap): no holds apply, so that solve stands.
+    if (edit.solved) return edit.solved;
     const pointsNow = (ids: readonly string[]) => [...new Set(ids.flatMap((id) => resolvePoint(model, id) ?? []))];
     const curvesNow = (ids: readonly string[]) => ids.filter((id) => model.curves.some((c) => c.id === id));
     let plain: SolveReport | null = null;
@@ -700,18 +702,6 @@ export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
 /** The steps on the effective path that are not retracted by an entry. */
 export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
-}
-
-/** Upstream `collapsed`: did a solve shrink a line or an arc to nothing (a degenerate way to satisfy tangency)? */
-function collapsed(before: SketchModel, after: SketchModel): boolean {
-  const size = (m: SketchModel, id: string): number | null => {
-    const c = m.curves.find((x) => x.id === id);
-    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
-  };
-  return before.curves.some((c) => {
-    const b = size(before, c.id), a = size(after, c.id);
-    return b !== null && a !== null && b > 1e-6 && a < b * 1e-3;
-  });
 }
 
 /** An edge reference: exactly `{step, role}` or `{step, index}` (a non-negative integer); any other key is refused. */
