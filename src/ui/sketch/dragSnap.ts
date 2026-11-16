@@ -87,6 +87,10 @@ export function movingPoints(sk: SketchView, entities: readonly string[]): { own
     const pts = curvePoints(c);
     if (pts.some((q) => moved.has(q))) pts.forEach((q) => exclude.add(q));
   }
+  // An end joined by a Coincident to an excluded one is the same corner (upstream shares the point), so it and the
+  // curves on it are no targets either: a dragged line's free end let go there would squash the line.
+  const corners = new Set([...exclude].map((q) => groups.get(q) ?? q));
+  for (const p of sk.points) if (corners.has(groups.get(p.id) ?? p.id)) exclude.add(p.id);
   for (const k of sk.constraints) if (!k.driven && k.kind.kind === "point_on_curve" && own.has(k.kind.point)) exclude.add(k.kind.curve);
   return { own: sk.points.filter((p) => own.has(p.id)).map((p) => p.id), exclude };
 }

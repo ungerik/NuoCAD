@@ -136,6 +136,21 @@ describe("sketch drag snapping", () => {
     expect(drag(free, [free.points.at(-1)!.id], [15, 5.01])?.target).toEqual({ kind: "on", id: "l1" });
   });
 
+  // Value: protects=a dragged line's free end is offered no snap onto the corner its other end is joined at (the end tied
+  // there by a Coincident, its line's middle or edge), as upstream's shared point is no target; fails_when=movingPoints
+  // excludes only the coincident partners of moving points, not of the ends their curves hold, so the release squashes the
+  // line and the snap is refused as collapsing; why_new=/ship red-team note; seam=none; no_claim=none.
+  it("offers no snap onto the corner a dragged line's other end is joined at", () => {
+    const sk = drawn((ops) => {
+      must(ops.sketch.line({ points: [[5, 5], [15, 5]], connect: false }, meta(ops, "l1")));
+      must(ops.sketch.line({ points: [[15, 5], [15, 15]] }, meta(ops, "l2")));
+    });
+    expect(sk.constraints.some((k) => k.kind.kind === "coincident")).toBe(true);
+    const snap = drag(sk, ["l1.start"], [14.7, 5.2]);
+    expect(snap?.target.kind === "point" ? snap.target.id : null).not.toBe("l2.start");
+    expect(snap && "id" in snap.target ? snap.target.id : null).not.toBe("l2");
+  });
+
   // Value: protects=lining up moves the point level with another but names no constraint, draws one dashed guide per
   // axis, and nothing snaps beyond 6 px; fails_when=alignment adds a constraint or the guide does not end at the snapped
   // point; why_new=drag snapping is new; seam=none; no_claim=suppression (the gesture test).
