@@ -212,6 +212,20 @@ def ui_commits(g, ledger, head, ui_out):
 def units(g, ledger, pin, head):
     groups, notes = {}, []
     checked = changed = skipped = 0
+    # Units share source files (23 on sketch.rs at 22aa00d0): ask git once per (path, baseline).
+    has_commit, verdicts = {}, {}
+
+    def verdict(path, frm):
+        """("missing" | "diverged" | "log", commit lines since frm) for one source file and baseline."""
+        if (path, frm) not in verdicts:
+            if not g.exists(head, path):
+                verdicts[(path, frm)] = ("missing", [])
+            elif not g.is_ancestor(frm, head):
+                verdicts[(path, frm)] = ("diverged", [])
+            else:
+                verdicts[(path, frm)] = ("log", g.lines("log", "--format=    - %h %ad %s", "--date=short", f"{frm}..{head}", "--", path))
+        return verdicts[(path, frm)]
+
     for u in ledger.get("units", []):
         if u["status"] not in ("ported", "reconciled"):
             continue
@@ -223,30 +237,32 @@ def units(g, ledger, pin, head):
             continue
         path = source.split(":")[0]
         frm = base or pin
-        if not g.has_commit(frm):
+        if frm not in has_commit:
+            has_commit[frm] = g.has_commit(frm)
+        if not has_commit[frm]:
             notes.append(f"- `{unit}`: skipped (lastReconciled {short(frm)} not in the checkout)")
             skipped += 1
             continue
         checked += 1
         # A path that is not there (a typo, or deleted upstream) or a baseline head does not descend from
         # would count zero commits and read as unchanged: report both instead.
-        if not g.exists(head, path):
+        state, log = verdict(path, frm)
+        if state == "missing":
             notes.append(f"- `{unit}`: **source `{path}` does not exist at `{short(head)}`**: fix the ledger row or find where it moved")
             changed += 1
             continue
-        if not g.is_ancestor(frm, head):
+        if state == "diverged":
             notes.append(f"- `{unit}`: **lastReconciled `{short(frm)}` is not an ancestor of `{short(head)}`**: compare by hand (git diff {short(frm)} {short(head)} -- {path})")
             changed += 1
             continue
-        n = g.count(f"{frm}..{head}", path)
-        if n:
+        if log:
             groups.setdefault((path, frm), []).append(unit)
             changed += 1
     out = ["### Ported units against their own baseline\n"]
     if groups:
         out.append("One entry per source file and baseline; read each file's commits once for all the units under it.\n")
     for (path, frm), us in sorted(groups.items()):
-        log = g.lines("log", "--format=    - %h %ad %s", "--date=short", f"{frm}..{head}", "--", path)
+        log = verdicts[(path, frm)][1]
         out.append(f"- `{path}` since `{short(frm)}`: **{len(log)} commits**; units " + ", ".join(f"`{x}`" for x in us))
         out += log[:MAX_COMMITS_PER_FILE]
         if len(log) > MAX_COMMITS_PER_FILE:

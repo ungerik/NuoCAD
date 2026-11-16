@@ -10,8 +10,9 @@ paste-ready markdown on stdout and a one-line JSON summary on stderr:
 A rename is reported only when the ledger's `renames` map names it (upstream keeps no alias
 table); otherwise a removed id plus an added id. A params-doc change is type-level when the set of
 `name:` / `name?:` keys differs (the `?` counts: a param turning required or optional is type-level),
-wording-only otherwise. A key starts a clause at bracket depth 0 (the doc's start, or after `,` `;` `|`,
-optionally after "or "): a `word:` inside parentheses or mid-sentence is prose, not a key. Lists put ported
+wording-only otherwise. A `name?:` is a key wherever it stands (prose never writes `word?:`); a `name:` is
+a key when it starts a clause at bracket depth 0 (the doc's start, or after `,` `;` `|` or a sentence's `. `,
+optionally after "or "): a plain `word:` inside parentheses or mid-sentence is prose, not a key. Lists put ported
 ids first, then in-scope ones, then out-of-scope ones on one line; each ported id with a changed params doc
 gets a word diff, and a ported command whose ledger `source` names another file than the registry at head
 is flagged. A wording-only change on a ported|reconciled unit is still an event: the prose
@@ -30,6 +31,7 @@ import re
 import sys
 
 CLAUSE_KEY_RE = re.compile(r"\s*(?:or\s+)?([a-z][a-z0-9_]*\??):(?!:)")
+OPTIONAL_KEY_RE = re.compile(r"\b([a-z][a-z0-9_]*\?):(?!:)")
 TYPE_NAME_RE = re.compile(r"\b([A-Z]\w*)\b")
 
 
@@ -39,7 +41,7 @@ def load(d, name):
 
 
 def keys(doc):
-    """The params doc's keys: a `name:` or `name?:` that starts a clause at bracket depth 0."""
+    """The params doc's keys: any `name?:`, and a `name:` that starts a clause at bracket depth 0."""
     doc = doc or ""
     starts, depth = [0], 0
     for i, ch in enumerate(doc):
@@ -47,9 +49,10 @@ def keys(doc):
             depth += 1
         elif ch in ")]}":
             depth = max(depth - 1, 0)
-        elif depth == 0 and ch in ",;|":
+        elif depth == 0 and (ch in ",;|" or (ch == "." and doc[i + 1:i + 2] == " ")):
             starts.append(i + 1)
-    return {m.group(1) for s in starts for m in [CLAUSE_KEY_RE.match(doc, s)] if m}
+    clause_keys = {m.group(1) for s in starts for m in [CLAUSE_KEY_RE.match(doc, s)] if m}
+    return clause_keys | set(OPTIONAL_KEY_RE.findall(doc))
 
 
 def word_diff(a, b, context=6, limit=1500):
@@ -204,7 +207,7 @@ def main():
     out.append(f"| What | Count |\n|---|---|\n| ids added | {len(added)} |\n| ids removed | {len(removed)} |\n| renamed (per `renames`) | {len(renamed)} |\n| params changed, type-level | {len(type_level)} |\n| params changed, wording only | {len(wording)} |\n| label/tab/panel changed | {len(meta_changed)} |\n| variants added | {len(v_added)} |\n| variants removed | {len(v_removed)} |\n| variants with field changes | {len(fields_changed)} |\n| referenced types changed | {len(changed_types)} |\n")
     if added:
         out.append("**Added ids:**\n")
-        out += tiered(added, lambda i: f"- `{i}` (in scope)")
+        out += tiered(added, lambda i: f"- `{i}`" + (" **(ported)**" if tier(i) == 0 else " (in scope)"))
         out.append("")
     if removed:
         out.append("**Removed ids:** " + ", ".join(f"`{i}`" + (" **(in scope)**" if in_scope(scope, i) else "") for i in removed) + "\n")

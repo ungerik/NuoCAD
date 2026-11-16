@@ -189,9 +189,11 @@ So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits 
 **solidcraft commit:** none ported; the pin stays `122f1135701134e609d6a87ed8f47fd69d85ec53`. The changes come
 from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 sync runs:
 
-- **Fewer false params changes.** A params key now starts a clause at bracket depth 0. Prose such as
-  `(positive: outward)` counted as a key before: at the 0.42 pin move, 143 type-level changes drop to 98, and
-  every event names real parameters. Each ported id with a changed params doc gets a word diff, ported ids come
+- **Fewer false params changes.** A plain `name:` is a params key only where it starts a clause at bracket
+  depth 0 (after `,` `;` `|` or a sentence's `. `); a `name?:` is a key wherever it stands. Prose such as
+  `(positive: outward)` counted as a key before: at the 0.42 pin move, 143 type-level changes drop to 104, and
+  every event names real parameters (a clause-start-only rule gave 98, but read six real new optional keys, such
+  as `sketch.cancel`'s `restore_marker?`, as wording). Each ported id with a changed params doc gets a word diff, ported ids come
   first, and out-of-scope ids share one line.
 - **The report needs no build to start.** The git-only sections print in seconds, before the head-side
   build. They are watched areas; build inputs (`rust-version`, `build.rs` files, external crates the

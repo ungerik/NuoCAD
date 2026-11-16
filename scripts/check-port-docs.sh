@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --root) [ $# -ge 2 ] || { printf 'usage: scripts/check-port-docs.sh [--root <dir>] [--quiet]\n' >&2; exit 2; }; ROOT=$(cd "$2" && pwd); shift 2 ;;
     --quiet) QUIET=yes; shift ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown argument: %s\nusage: scripts/check-port-docs.sh [--root <dir>] [--quiet]\n' "$1" >&2; exit 2 ;;
   esac
 done
@@ -203,27 +203,27 @@ want = {"pin": ledger["pin"][:8], "pinfull": ledger["pin"], "cmds": str(manifest
         "scope": str(len(load("docs/cad-catalogue.overlay.json")["entries"])), "kinds": str(len(ledger["scope"]["featureKinds"])),
         "variants": str(manifest["featureCount"]), "types": str(len(features.get("types", {}))),
         "disabled": str(sum(1 for c in commands if c.get("enabled") is False)), "tools": tools}
-# (file, pattern, check every match or the first): each named group must equal want[group].
+# (file, pattern): every match's named groups must equal want[group], so a repeated count cannot go stale.
 FACTS = [
-    ("docs/solidcraft-porting-guide.md", r"(?P<scope>\d+) of upstream's (?P<cmds>\d+)\s+command ids at `(?P<pin>[0-9a-f]{8})`", False),
-    ("docs/solidcraft-porting-guide.md", r"and (?P<kinds>\d+) of its (?P<variants>\d+) `FeatureKind`\s+variants", False),
-    ("docs/solidcraft-porting-guide.md", r"command specs at the first pin, (?P<cmds>\d+) at (?P<pin>[0-9a-f]{8})\)", False),
-    ("docs/solidcraft-porting-guide.md", r"(?P<disabled>\d+) of (?P<cmds>\d+) false at `(?P<pin>[0-9a-f]{8})`", False),
-    ("docs/solidcraft-porting-guide.md", r"(?P<variants>\d+) variants and (?P<types>\d+) same-file types at `(?P<pin>[0-9a-f]{8})`", False),
-    ("docs/solidcraft-porting-guide.md", r"\((?P<cmds>\d+) rows at `(?P<pin>[0-9a-f]{8})`", False),
-    ("docs/cad-api.md", r"(?P<cmds>\d+) commands at the pin\)", False),
-    ("docs/cad-api.md", r"filtered by the ledger's `scope` block \((?P<scope>\d+) ids\)", False),
-    ("docs/cad-api.md", r"at the `(?P<pin>[0-9a-f]{8})` pin[^:]*: (?P<tools>\d+) tools \((?P<scope>\d+) catalogue", False),
-    ("ATTRIBUTION.md", r"^\| `docs/generated/[^\n]*?\| `(?P<pinfull>[0-9a-f]{40})`", True),
+    ("docs/solidcraft-porting-guide.md", r"(?P<scope>\d+) of upstream's (?P<cmds>\d+)\s+command ids at `(?P<pin>[0-9a-f]{8})`"),
+    ("docs/solidcraft-porting-guide.md", r"and (?P<kinds>\d+) of its (?P<variants>\d+) `FeatureKind`\s+variants"),
+    ("docs/solidcraft-porting-guide.md", r"command specs at the first pin, (?P<cmds>\d+) at (?P<pin>[0-9a-f]{8})\)"),
+    ("docs/solidcraft-porting-guide.md", r"(?P<disabled>\d+) of (?P<cmds>\d+) false at `(?P<pin>[0-9a-f]{8})`"),
+    ("docs/solidcraft-porting-guide.md", r"(?P<variants>\d+) variants and (?P<types>\d+) same-file types at `(?P<pin>[0-9a-f]{8})`"),
+    ("docs/solidcraft-porting-guide.md", r"\((?P<cmds>\d+) rows at `(?P<pin>[0-9a-f]{8})`"),
+    ("docs/cad-api.md", r"(?P<cmds>\d+) commands at the pin\)"),
+    ("docs/cad-api.md", r"filtered by the ledger's `scope` block \((?P<scope>\d+) ids\)"),
+    ("docs/cad-api.md", r"at the `(?P<pin>[0-9a-f]{8})` pin[^:]*: (?P<tools>\d+) tools \((?P<scope>\d+) catalogue"),
+    ("ATTRIBUTION.md", r"^\| `docs/generated/[^\n]*?\| `(?P<pinfull>[0-9a-f]{40})`"),
 ]
 bad = 0
-for doc, pattern, every in FACTS:
+for doc, pattern in FACTS:
     text = open(os.path.join(root, doc), encoding="utf-8").read()
     matches = list(re.finditer(pattern, text, re.M))
     if not matches:
         print(f"{doc}: pin fact not found (/{pattern}/): the sentence changed; update it or FACTS in scripts/check-port-docs.sh [E_STALE_PIN_FACT]"); bad += 1
         continue
-    for m in matches if every else matches[:1]:
+    for m in matches:
         line = text.count("\n", 0, m.start()) + 1
         for name, got in m.groupdict().items():
             if want[name] and got != want[name]:

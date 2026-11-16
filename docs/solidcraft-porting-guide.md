@@ -625,8 +625,9 @@ event, because the prose carries units and conventions. Each `ported | reconcile
 is compared against the unit's **own** `lastReconciled`, so advancing the global pin never hides an
 outstanding change to that file (a change elsewhere, say in `eval.rs`, shows only in the watched-area
 table); a `source` path that does not exist at head, or a `lastReconciled` head does not descend from,
-is reported as changed rather than counted as zero commits. Params keys are the `name:` / `name?:`
-that start a clause at bracket depth 0, so prose such as `(positive: outward)` is wording; lists put
+is reported as changed rather than counted as zero commits. Params keys are every `name?:`, and a
+`name:` that starts a clause at bracket depth 0 (after `,` `;` `|` or a sentence's `. `), so prose such
+as `(positive: outward)` is wording; lists put
 ported ids first with a word diff of their params doc, and flag a ported command whose ledger `source`
 names another file than the registry. The git-only sections come first and print before any build:
 watched areas, **build inputs** (`rust-version`, toolchain file, `build.rs` files, external crates in

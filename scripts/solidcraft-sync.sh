@@ -120,13 +120,15 @@ fi
 PARAMS=0 WORDING=0 NEW_EVENTS=0
 if [ "$CATALOGUE" = yes ]; then
   # Head-side snapshot: the committed JSON when head is the pin; a kept snapshot of this head from an earlier
-  # run (same extractor version); else a fresh extraction.
+  # run (same extractor version, and the CLI this run would use: a stub's snapshot only under NUOCAD_FAKE_CLI, so
+  # a real run never diffs a fixture registry); else a fresh extraction.
   EXTRACTOR_VERSION=$(sed -n 's/^EXTRACTOR_VERSION=\([0-9]*\)$/\1/p' "$HERE/solidcraft-extract.sh")
+  if [ -n "${NUOCAD_FAKE_CLI:-}" ]; then WANT_CLI=stub; else WANT_CLI="cargo build"; fi
   if [ "$HEAD_SHA" = "$PIN" ]; then
     HEAD_DIR="$GEN"
   else
     HEAD_DIR="${KEEP:+$KEEP/head}"; HEAD_DIR="${HEAD_DIR:-$TMP/head}"
-    if [ -n "$KEEP" ] && [ "$(jq -r '.sha + " " + (.extractorVersion | tostring)' "$HEAD_DIR/manifest.json" 2>/dev/null)" = "$HEAD_SHA $EXTRACTOR_VERSION" ]; then
+    if [ -n "$KEEP" ] && [ "$(jq -r '.sha + " " + (.extractorVersion | tostring) + " " + (.cli // "")' "$HEAD_DIR/manifest.json" 2>/dev/null)" = "$HEAD_SHA $EXTRACTOR_VERSION $WANT_CLI" ]; then # pregate-literal: EXTRACTOR_VERSION=2 the 2 is 2>/dev/null; the version is read from solidcraft-extract.sh
       printf 'reusing the head-side snapshot in %s (extracted at %s)\n' "$HEAD_DIR" "${HEAD_SHA:0:12}" >&2
     else
       rm -rf "$HEAD_DIR"

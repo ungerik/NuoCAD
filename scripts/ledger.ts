@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Reads and edits docs/solidcraft-port-ledger.json for the sync and port steps (guide §13.3–13.4), so no run
-// edits the JSON by hand. Every write keeps the file's formatting and re-renders docs/solidcraft-port-ledger.md.
+// edits the JSON by hand. Every write keeps the file's formatting, validates the result (scripts/lib/validate-ledger.ts)
+// and re-renders docs/solidcraft-port-ledger.md; both files are written to temp files first and renamed into place
+// only when both succeed.
 //
 //   status                                             pin, UI baseline, pending events, status counts, ported rows
 //   set-pin <sha> --date <YYYY-MM-DD> --version <v>    after solidcraft-extract.sh --publish (§13.4 step 5)
@@ -22,6 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LEDGER = path.join(ROOT, "docs/solidcraft-port-ledger.json");
+const LEDGER_MD = path.join(ROOT, "docs/solidcraft-port-ledger.md");
 const USAGE = `usage: bun scripts/ledger.ts status
        bun scripts/ledger.ts set-pin <sha> --date <YYYY-MM-DD> --version <version>
        bun scripts/ledger.ts set-ui-baseline <sha>
@@ -80,14 +83,28 @@ function find(spec: string): Unit {
   if (hits.length > 1) refuse(`${spec} names ${hits.length} rows (${hits.map((u) => `${u.kind}:${u.id}`).join(", ")})`, "name the row as kind:id");
   return hits[0]!;
 }
+// The rows the arguments name, each once: `sketch.finish command:sketch.finish` is one row.
+function findAll(specs: string[]): Unit[] {
+  return [...new Set(specs.map(find))];
+}
 function appendNote(u: Unit, head: string, note: string): void {
   const entry = `${head.slice(0, 12)}: ${note.trim()}`;
   u.notes = u.notes ? `${u.notes.replace(/[;\s]+$/, "")}; ${entry}` : entry;
 }
 function write(what: string): void {
-  fs.writeFileSync(LEDGER, JSON.stringify(ledger, null, 2) + "\n");
-  const r = spawnSync(path.join(ROOT, "scripts/solidcraft-sync.sh"), ["--render"], { stdio: ["ignore", "ignore", "pipe"] });
-  if (r.status !== 0) { process.stderr.write(r.stderr.toString()); process.exit(1); }
+  const tmpJson = `${LEDGER}.${process.pid}.tmp`, tmpMd = `${LEDGER_MD}.${process.pid}.tmp`;
+  const fail = (step: string, r: ReturnType<typeof spawnSync>): never => {
+    fs.rmSync(tmpJson, { force: true }); fs.rmSync(tmpMd, { force: true });
+    process.stderr.write(`${r.stderr?.toString() ?? ""}${r.error ? `${r.error.message}\n` : ""}${step} failed; the ledger and its render are unchanged\n`);
+    process.exit(1);
+  };
+  fs.writeFileSync(tmpJson, JSON.stringify(ledger, null, 2) + "\n");
+  const v = spawnSync("bun", [path.join(ROOT, "scripts/lib/validate-ledger.ts"), tmpJson, "--root", ROOT], { stdio: ["ignore", "ignore", "pipe"] });
+  if (v.status !== 0) fail("validating the edited ledger", v);
+  const r = spawnSync("bash", ["-c", '. "$1" && render_ledger "$2" "$3"', "render", path.join(ROOT, "scripts/lib/render.sh"), tmpJson, tmpMd], { stdio: ["ignore", "ignore", "pipe"] });
+  if (r.status !== 0) fail("rendering docs/solidcraft-port-ledger.md", r);
+  fs.renameSync(tmpMd, LEDGER_MD);
+  fs.renameSync(tmpJson, LEDGER);
   process.stderr.write(`${what}; docs/solidcraft-port-ledger.md re-rendered\n`);
 }
 function git(repo: string, ...args: string[]): { ok: boolean; out: string } {
@@ -141,7 +158,7 @@ switch (cmd) {
     if (!pos.length) usage("reconcile needs at least one unit");
     const head = sha(need(flags, "head"), "--head");
     const note = need(flags, "note");
-    const rows = pos.map(find);
+    const rows = findAll(pos);
     for (const u of rows) {
       if (u.status !== "ported" && u.status !== "reconciled") refuse(`${u.kind}:${u.id} is ${u.status}`, "reconcile only ported or reconciled rows; a not_started row is ported with `port`");
     }
@@ -154,12 +171,14 @@ switch (cmd) {
     if (!pos.length) usage("advance needs at least one unit");
     const head = sha(need(flags, "head"), "--head");
     const repo = need(flags, "repo");
-    const rows = pos.map(find);
+    const rows = findAll(pos);
     const problems: string[] = [];
     for (const u of rows) {
       if (u.status !== "ported" && u.status !== "reconciled") { problems.push(`${u.kind}:${u.id} is ${u.status}`); continue; }
       if (!u.source || !u.lastReconciled) { problems.push(`${u.kind}:${u.id} has no source or lastReconciled to compare`); continue; }
       const file = u.source.replace(/:\d+$/, "");
+      // A missing path counts zero commits and would read as unchanged (a typo, or a file moved upstream).
+      if (!git(repo, "cat-file", "-e", `${head}:${file}`).ok) { problems.push(`${u.kind}:${u.id}: source ${file} does not exist at ${head.slice(0, 12)} in ${repo}`); continue; }
       if (!git(repo, "merge-base", "--is-ancestor", u.lastReconciled, head).ok) { problems.push(`${u.kind}:${u.id}: ${u.lastReconciled.slice(0, 12)} is not an ancestor of ${head.slice(0, 12)} in ${repo}`); continue; }
       const n = Number(git(repo, "rev-list", "--count", `${u.lastReconciled}..${head}`, "--", file).out || "0");
       if (n > 0) problems.push(`${u.kind}:${u.id}: ${n} commits touch ${file} since ${u.lastReconciled.slice(0, 12)}`);
