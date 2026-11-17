@@ -63,6 +63,8 @@ interface Carrier {
   readonly ends: readonly [string, string] | null;
   readonly box: Box;
   readonly cuts: { at: number; v: string; by: string }[];
+  /** The vertices it is cut at, each once (several curves may cut it at one place). */
+  readonly cutAt: Set<string>;
 }
 
 export interface ProfileResult {
@@ -118,23 +120,24 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       const [a, b] = lineEnds(m, c);
       const u = vertex(c.start), v = vertex(c.end);
       if (u === v) continue; // a line whose ends are tied: no boundary
-      carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [] });
+      carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set() });
     } else if (c.type === "circle") {
       const ctr = pointById(m, c.center).pos;
-      carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [] });
+      carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [], cutAt: new Set() });
     } else {
       const ctr = pointById(m, c.center).pos, s = pointById(m, c.start).pos;
       const r = dist(s, ctr);
       const [a0, a1] = arcAngles(m, c);
       const u = vertex(c.start), v = vertex(c.end);
       // An arc whose ends are tied is a whole circle.
-      carriers.push({ id: c.id, round: { c: ctr, r, a0, sweep: u === v ? TAU : a1 - a0 }, ends: u === v ? null : [u, v], box: roundBox(ctr, r), cuts: [] });
+      carriers.push({ id: c.id, round: { c: ctr, r, a0, sweep: u === v ? TAU : a1 - a0 }, ends: u === v ? null : [u, v], box: roundBox(ctr, r), cuts: [], cutAt: new Set() });
     }
   }
 
   // Cut every pair of curves where they meet.
-  // `cuts`: a loose bound on the cuts collected (each piece but a curve's first starts at one, and a circle's lone touch
-  // is dropped later), so a grid far past MAX_PIECES stops comparing early.
+  // `cuts`: a bound on the places curves are cut at (each starts a piece; a circle's lone touch is dropped later, hence
+  // twice the cap), so a grid far past MAX_PIECES stops comparing early. Curves that only share ends, or meet one
+  // another at one place, count once per curve and place.
   const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   try {
     for (let i = 0; i < carriers.length; i++) {
@@ -540,11 +543,13 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
     if (paramOn(a, p) === null || paramOn(b, p) === null) continue;
     found.add(ends.find((v) => dist(at.get(v)!, p) <= ON) ?? crossing(p));
   }
-  if ((work.cuts -= 2 * found.size) < 0) throw new TooManyCuts();
   for (const v of found) {
     const p = at.get(v)!;
-    if (!a.ends?.includes(v)) a.cuts.push({ at: paramOf(a, p), v, by: b.id });
-    if (!b.ends?.includes(v)) b.cuts.push({ at: paramOf(b, p), v, by: a.id });
+    for (const [k, other] of [[a, b], [b, a]] as const) {
+      if (k.ends?.includes(v)) continue;
+      k.cuts.push({ at: paramOf(k, p), v, by: other.id });
+      if (!k.cutAt.has(v) && (k.cutAt.add(v), --work.cuts < 0)) throw new TooManyCuts();
+    }
   }
 }
 
