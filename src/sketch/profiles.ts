@@ -346,8 +346,8 @@ function leaving(e: Edge, forward: boolean): { angle: number; bend: number } {
 
 /**
  * The pieces leaving one vertex, counter-clockwise. Pieces leaving along one tangent are ordered by how they bend
- * (upstream leave_same_way): the one turning left more lies further counter-clockwise; equal ones by curve, so tracing
- * is deterministic. The order starts after the widest gap between directions, so no fixed angle (atan2's seam at -x)
+ * (upstream leave_same_way): the one turning left more lies further counter-clockwise; equal ones by direction, then
+ * curve, so tracing is deterministic. The order starts after the widest gap between directions, so no fixed angle (atan2's seam at -x)
  * splits pieces whose tangents differ by solver noise; a gap that wide is far above TANGENT_ANGLE for any vertex.
  */
 function aroundVertex(list: readonly HalfEdge[]): HalfEdge[] {
@@ -358,8 +358,12 @@ function aroundVertex(list: readonly HalfEdge[]): HalfEdge[] {
     const gap = raw[i]!.angle - raw[i - 1]!.angle;
     if (gap > widest) (widest = gap), (cut = i);
   }
-  const turned = raw.map((h, i) => ({ h, angle: i < cut ? h.angle + 2 * Math.PI : h.angle }));
-  turned.sort((a, b) => (Math.abs(a.angle - b.angle) > TANGENT_ANGLE ? a.angle - b.angle : a.h.bend - b.h.bend) || a.h.edge.curveId.localeCompare(b.h.edge.curveId) || Number(a.h.forward) - Number(b.h.forward));
+  const turned = raw.map((h, i) => ({ h, angle: i < cut ? h.angle + 2 * Math.PI : h.angle, group: 0 }));
+  turned.sort((a, b) => a.angle - b.angle);
+  // One direction is a run whose neighbours are within TANGENT_ANGLE (a comparator with the tolerance in it would not be
+  // transitive, and ids would reorder nearly parallel lines); inside it by bend, then angle, then curve and direction.
+  turned.forEach((x, i) => (x.group = i && x.angle - turned[i - 1]!.angle > TANGENT_ANGLE ? turned[i - 1]!.group + 1 : i ? turned[i - 1]!.group : 0));
+  turned.sort((a, b) => a.group - b.group || a.h.bend - b.h.bend || a.angle - b.angle || a.h.edge.curveId.localeCompare(b.h.edge.curveId) || Number(a.h.forward) - Number(b.h.forward));
   return turned.map((x) => x.h);
 }
 

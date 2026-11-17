@@ -282,6 +282,27 @@ describe("profiles where curves cross", () => {
     }
   });
 
+  // Value: protects=lines leaving one vertex a hair apart (chained within TANGENT_ANGLE of each other, the ends of the
+  // chain not) keep their geometric order whatever their ids; fails_when=the tolerance comparator is non-transitive, so
+  // curve ids reorder nearly parallel rays and regions merge (Codex review 2026-11-17: 2 profiles for 4 with ids z, a,
+  // m); why_new=the tie-break only had pieces of equal bend in mind; seam=none.
+  it("orders lines leaving a vertex a hair apart by direction, whatever their ids", () => {
+    for (const ids of [["z", "a", "m"], ["a", "m", "z"], ["m", "z", "a"]]) {
+      const m = emptySketch();
+      polygon(m, [[0, -10], [10000, -10], [10000, 10], [0, 10]]);
+      const o = addPoint(m, [0, 0]).id;
+      // Three rays from the left side's midpoint to the right side, 0.75e-6 rad apart (7.5 mm apart there, far beyond the
+      // end tolerance): neighbours tie at the left, the outer two do not.
+      [0, 0.75e-6, 1.5e-6].forEach((a, k) => {
+        const end = addPoint(m, [10000, 10000 * Math.tan(a)]).id;
+        const l = addLine(m, o, end);
+        const curve = m.curves.find((c) => c.id === l.id)!;
+        (curve as { id: string }).id = ids[k]!;
+      });
+      expect(findProfiles(m).profiles, `ids ${ids.join(",")}`).toHaveLength(4);
+    }
+  });
+
   // Value: protects=an arc whose two ends are one point is a whole circle: alone it is a disc, crossed by a line it is
   // cut into two halves from wherever it starts; fails_when=a tied arc is kept as an arc from its end to itself (no
   // piece, the disc is lost) or its pieces ignore its start angle; why_new=the old loop branch for tied arcs was replaced
