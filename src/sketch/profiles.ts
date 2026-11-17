@@ -331,19 +331,36 @@ function rejoined(edges: readonly Edge[]): { edges: Edge[]; closed: Carrier[] } 
  *  orders (upstream's TANGENT_ANGLE_TOL: curves the solver holds tangent differ by about 1e-7). */
 const TANGENT_ANGLE = 1e-6;
 
-/** The direction a piece leaves its start (or, run backward, its end) and how it bends there. The angle runs from just
- *  past -π to just past π, so two tangents either side of atan2's seam at -x (solver noise) are one direction. */
+/** The direction a piece leaves its start (or, run backward, its end) and how it bends there. */
 function leaving(e: Edge, forward: boolean): { angle: number; bend: number } {
-  const unwrap = (angle: number) => (angle < -Math.PI + TANGENT_ANGLE ? angle + 2 * Math.PI : angle);
   const k = e.carrier;
   if (k.line) {
     const [a, b] = forward ? [e.poly[0]!, e.poly.at(-1)!] : [e.poly.at(-1)!, e.poly[0]!];
-    return { angle: unwrap(Math.atan2(b[1] - a[1], b[0] - a[0])), bend: 0 };
+    return { angle: Math.atan2(b[1] - a[1], b[0] - a[0]), bend: 0 };
   }
   const { r, a0 } = k.round!;
   const th = a0 + (forward ? e.t0 : e.t1);
   // Counter-clockwise along the circle forward, clockwise backward.
-  return forward ? { angle: unwrap(Math.atan2(Math.cos(th), -Math.sin(th))), bend: 1 / r } : { angle: unwrap(Math.atan2(-Math.cos(th), Math.sin(th))), bend: -1 / r };
+  return forward ? { angle: Math.atan2(Math.cos(th), -Math.sin(th)), bend: 1 / r } : { angle: Math.atan2(-Math.cos(th), Math.sin(th)), bend: -1 / r };
+}
+
+/**
+ * The pieces leaving one vertex, counter-clockwise. Pieces leaving along one tangent are ordered by how they bend
+ * (upstream leave_same_way): the one turning left more lies further counter-clockwise; equal ones by curve, so tracing
+ * is deterministic. The order starts after the widest gap between directions, so no fixed angle (atan2's seam at -x)
+ * splits pieces whose tangents differ by solver noise; a gap that wide is far above TANGENT_ANGLE for any vertex.
+ */
+function aroundVertex(list: readonly HalfEdge[]): HalfEdge[] {
+  const raw = [...list].sort((a, b) => a.angle - b.angle);
+  let cut = 0;
+  let widest = raw[0]!.angle + 2 * Math.PI - raw.at(-1)!.angle;
+  for (let i = 1; i < raw.length; i++) {
+    const gap = raw[i]!.angle - raw[i - 1]!.angle;
+    if (gap > widest) (widest = gap), (cut = i);
+  }
+  const turned = raw.map((h, i) => ({ h, angle: i < cut ? h.angle + 2 * Math.PI : h.angle }));
+  turned.sort((a, b) => (Math.abs(a.angle - b.angle) > TANGENT_ANGLE ? a.angle - b.angle : a.h.bend - b.h.bend) || a.h.edge.curveId.localeCompare(b.h.edge.curveId) || Number(a.h.forward) - Number(b.h.forward));
+  return turned.map((x) => x.h);
 }
 
 /** Edges without dangling chains: a vertex with one edge bounds no region. */
@@ -372,11 +389,7 @@ function traceFaces(live: readonly Edge[]): { halves: HalfEdge[]; poly: Vec2[]; 
       out.set(h.from, list);
     }
   }
-  // Pieces leaving one vertex along one tangent are ordered by how they bend (upstream leave_same_way): the one turning
-  // left more lies further counter-clockwise. Equal ones are ordered by curve, so tracing is deterministic.
-  for (const list of out.values()) {
-    list.sort((a, b) => (Math.abs(a.angle - b.angle) > TANGENT_ANGLE ? a.angle - b.angle : a.bend - b.bend) || a.edge.curveId.localeCompare(b.edge.curveId) || Number(a.forward) - Number(b.forward));
-  }
+  for (const [v, list] of out) out.set(v, aroundVertex(list));
   const used = new Set<HalfEdge>();
   const faces: { halves: HalfEdge[]; poly: Vec2[]; area: number }[] = [];
   for (const start of halves) {
