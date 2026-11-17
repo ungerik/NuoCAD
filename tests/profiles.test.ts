@@ -253,8 +253,8 @@ describe("profiles where curves cross", () => {
   // lines (22,201 regions) traces inside this test's 5 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
   // cap (50,000) reports that it is too large instead of holding the worker, while many curves through one point are
   // not; fails_when=the component union-find walks its chains again (~15 s for this grid), the cap is not checked (a
-  // 640 x 640 grid took 5 s and 1.4 GB), or the early bound counts shared ends and repeated meetings (a 400-spoke fan
-  // was refused);
+  // 640 x 640 grid took 5 s and 1.4 GB), or the early bound counts shared ends, repeated meetings or touches a circle
+  // drops (a 400-spoke fan, and 317 stacked lines over 317 circles, were refused), or never counts circles' cuts;
   // why_new=/ship review passes 1 and 2 (specialists, Red Team, QA); seam=none; no_claim=the exact cap.
   it("traces a large crossing grid quickly and refuses one past the piece cap", () => {
     const grid = (n: number) => {
@@ -287,6 +287,17 @@ describe("profiles where curves cross", () => {
       line(wheel, [10 * Math.cos(t), 10 * Math.sin(t)], [-10 * Math.cos(t), -10 * Math.sin(t)]);
     }
     expect(findProfiles(wheel).profiles).toHaveLength(800);
+    // Touches a circle keeps whole do not count: 317 copies of one line, each touching 317 separate circles once, leave
+    // the 317 discs (the early stop once counted the 100,489 touches and refused the sketch).
+    const stacked = emptySketch();
+    for (let i = 0; i < 317; i++) addCircle(stacked, at([3 * i, 0]), 1);
+    for (let i = 0; i < 317; i++) line(stacked, [-1, 1], [3 * 317, 1]);
+    expect(findProfiles(stacked).profiles).toHaveLength(317);
+    // Circles that do cut one another still count: 2,000 circles all crossing one another stop early, not after
+    // millions of cuts.
+    const crowd = emptySketch();
+    for (let i = 0; i < 2000; i++) addCircle(crowd, at([Math.cos(i), Math.sin(i)]), 10);
+    expect(findProfiles(crowd).error).toContain(`more than ${MAX_PIECES} pieces`);
     // gstack-timing-ok: the bound sits ~30x above the fixed run (0.16 s) and ~4x below the unfixed one (18 s).
   }, 5_000);
 

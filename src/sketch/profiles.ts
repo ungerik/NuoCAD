@@ -65,6 +65,10 @@ interface Carrier {
   readonly cuts: { at: number; v: string; by: string }[];
   /** The vertices it is cut at, each once (several curves may cut it at one place). */
   readonly cutAt: Set<string>;
+  /** A whole circle's cuts the early stop holds back until it is cut at two places (`sure`): one met at fewer stays
+   *  whole and cuts nothing. */
+  pending: number;
+  sure: boolean;
 }
 
 export interface ProfileResult {
@@ -120,24 +124,24 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       const [a, b] = lineEnds(m, c);
       const u = vertex(c.start), v = vertex(c.end);
       if (u === v) continue; // a line whose ends are tied: no boundary
-      carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set() });
+      carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else if (c.type === "circle") {
       const ctr = pointById(m, c.center).pos;
-      carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [], cutAt: new Set() });
+      carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else {
       const ctr = pointById(m, c.center).pos, s = pointById(m, c.start).pos;
       const r = dist(s, ctr);
       const [a0, a1] = arcAngles(m, c);
       const u = vertex(c.start), v = vertex(c.end);
       // An arc whose ends are tied is a whole circle.
-      carriers.push({ id: c.id, round: { c: ctr, r, a0, sweep: u === v ? TAU : a1 - a0 }, ends: u === v ? null : [u, v], box: roundBox(ctr, r), cuts: [], cutAt: new Set() });
+      carriers.push({ id: c.id, round: { c: ctr, r, a0, sweep: u === v ? TAU : a1 - a0 }, ends: u === v ? null : [u, v], box: roundBox(ctr, r), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     }
   }
 
   // Cut every pair of curves where they meet.
-  // `cuts`: a bound on the places curves are cut at (each starts a piece; a circle's lone touch is dropped later, hence
-  // twice the cap), so a grid far past MAX_PIECES stops comparing early. Curves that only share ends, or meet one
-  // another at one place, count once per curve and place.
+  // `cuts`: a bound on the places curves are cut at (each starts a piece; twice the cap, for circles a lonely partner
+  // leaves whole), so a grid far past MAX_PIECES stops comparing early. Curves that only share ends, or meet one another
+  // at one place, count once per curve and place, and cuts on or by a whole circle count once it is cut at two places.
   const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   try {
     for (let i = 0; i < carriers.length; i++) {
@@ -548,9 +552,19 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
     for (const [k, other] of [[a, b], [b, a]] as const) {
       if (k.ends?.includes(v)) continue;
       k.cuts.push({ at: paramOf(k, p), v, by: other.id });
-      if (!k.cutAt.has(v) && (k.cutAt.add(v), --work.cuts < 0)) throw new TooManyCuts();
+      if (k.cutAt.has(v)) continue;
+      k.cutAt.add(v);
+      // A cut on or by a whole circle counts once that circle is cut at two places: one met at fewer cuts nothing.
+      const circle = !k.ends ? k : !other.ends ? other : null;
+      if (!circle || circle.sure) spend(work, 1);
+      else circle.pending++;
+      if (!k.ends && !k.sure && k.cutAt.size >= 2) (k.sure = true), spend(work, k.pending), (k.pending = 0);
     }
   }
+}
+
+function spend(work: { cuts: number }, n: number): void {
+  if ((work.cuts -= n) < 0) throw new TooManyCuts();
 }
 
 /** Where the curves' carriers (a line's infinite line, an arc's circle) meet: none, one where they touch, or two. */
