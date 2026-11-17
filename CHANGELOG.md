@@ -4,6 +4,49 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: profiles where curves cross, ported from 122f1135 (2026-11-17)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `crates/sketch/src/profiles.rs`
+(the splitting, `profile_by_curves`, `profile_at_point`) and `ProfileSel::Points`, with upstream's split cases as tests
+in `tests/profiles.test.ts`:
+
+- **Curves that cross make profiles.** Lines, arcs and circles are cut where they cross, where they touch (a line
+  tangent to two circles closes the band between them), and where one ends on another's interior. The regions they
+  bound are profiles. Before, such a sketch had none, and `profileError` named the crossing curves. A line across a
+  circle gives two half discs, and two rectangles drawn across each other give three regions. A circle met at only one
+  point stays whole (a circle touching its plate is still the plate's hole), and a line bridging a ring to the
+  rectangle round it bounds nothing, so the ring stays a hole. Pieces leaving a corner along one tangent are ordered
+  by how they bend, as upstream orders them.
+  Pieces of one curve that nothing else meets any more (where a dangling or bridging line cut it) are joined again, so
+  the side keeps one wall when extruded.
+- **A bound on the work.** A sketch whose curves cut each other into more than 50,000 pieces (upstream's `MAX_EDGES`)
+  has no profiles, and `profileError` says it is too large, rather than holding the worker: a 150 x 150 grid of
+  crossing lines still traces in about 0.2 s.
+- **Exact areas.** A profile's area is summed from its lines and arcs. Before, it came from 0.01 mm polylines, about
+  0.2% off for a small circle.
+- **Picking a region of crossing curves.** A `{curves}` pick names a region by its curves as a set, and a piece of a cut
+  curve counts as the curve. Where two regions have the same curves, as the two halves of a disc do, the curve listed
+  as often as the region has pieces of it decides. Failing that, the step fails and says to pick by a point.
+  `solid.extrude` now also takes `{point: [x, y]}`, the innermost profile whose material holds the point. Index and
+  point picks are recorded by their curves when those name one region each.
+- **An extrude naming no profiles** builds the regions the default rule makes material directly. It no longer falls
+  back to every profile where two of those regions share their curves.
+- **The app** keeps each picked region by the pick that names it alone (`pick` on a sketch view's profile), so a click on
+  either half of a cut disc extrudes that half, and Edit Extrude lights the regions a step's picks name. A sketch
+  view's profile also says whether the default takes it (`material`), so the Extrude dialog shows the regions the
+  step builds.
+
+**In the app:** draw a circle and a line across it, finish the sketch, and Extrude: click one half, and only that half
+is extruded.
+
+**NuoCAD deviations:**
+- Not ported: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256), and
+  `exact_regions`.
+- Curves on top of each other are cut by each other's ends, and the pieces kept once (`without_overlaps`). Before, a
+  rectangle standing on part of another's side was refused as a crossing.
+- Two whole circles closer than the joining tolerance (8e-6 mm apart in upstream's
+  `near_overlaps_that_are_not_one_path_keep_their_regions`) stay two overlapping discs; upstream makes them one region.
+
 ## Unreleased: Extend for arcs, two curves and into empty space, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`line_aim`, `grow_line`, `arc_aim`,

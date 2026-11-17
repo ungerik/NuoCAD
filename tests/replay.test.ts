@@ -188,17 +188,55 @@ describe("refusals that keep the log clean", () => {
     }
   });
 
-  it("refuses crossing outlines' extrude by evaluation, and a used body name by amend", () => {
+  // Value: protects=crossing outlines extrude as the regions they cut each other into (upstream profiles.rs), a {curves}
+  // pick two regions share fails the step by evaluation and says to pick by a point, a {point} pick builds the region
+  // holding it and is recorded by its curves where they name it alone, a point in no region fails naming it, a point and
+  // curves naming one region fail as a double pick, and an explicit name is held by a step that did not build;
+  // fails_when=crossings are refused again, an ambiguous pick builds one of the regions by guess, a point pick is recorded
+  // as curves that name two regions, or a missed point builds the region nearest it; why_new=the profiles.rs port;
+  // seam=none.
+  it("extrudes crossing outlines, fails an ambiguous pick by evaluation, and refuses a used body name by amend", () => {
     const ops = new PilotCadOps(kernel, solver);
-    must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines")));
+    const outlines = must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines"))).feature;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
     expect(ops.getState().steps.at(-1)!.sketch!.report).toMatchObject({ status: "ok", dof: 6 }); // every sketch edit solves: 2 for the rectangle on the origin, 4 for the free one
     must(ops.sketch.finish({}, meta(ops, "done")));
     const two = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "extrude both")));
-    expect(two.evaluation.status).toBe("failed");
-    expect(two.evaluation.error!.what).toContain("cross");
-    expect(two.name).toBe("Plate"); // a landed extrude reports its name even when it did not build
+    expect(two.evaluation.status).toBe("ok");
+    expectClose(ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3, (1200 + 1200 - 400) * 5, 1e-6); // three regions, fused
+    // A point in the overlap names it, and is recorded by the four pieces round it, which name it alone.
+    const overlap = must(ops.solid.extrude({ sketch: outlines, distance: 2, profiles: [{ point: [30, 20] }], name: "Overlap" }, meta(ops, "the overlap, by a point")));
+    expectClose(ops.getState().bodies.find((b) => b.name === "Overlap")!.measures.volume_mm3, 400 * 2, 1e-6);
+    const recorded = ops.foldedSteps().find((x) => x.stepId === overlap.feature)!.picks as { curves: string[] }[];
+    expect(recorded.map((r) => [...r.curves].sort())).toEqual([["l2", "l3", "l5", "l8"]]);
+
+    must(ops.sketch.create({ plane: { origin: [0, 0, 100], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a halved disc")));
+    const disc = must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a disc"))).created!.curves[0]!;
+    const cut = must(ops.sketch.line({ points: [[-15, 0], [15, 0]] }, meta(ops, "across it"))).created!.curves[0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const either = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: [disc, cut] }], name: "Half" }, meta(ops, "one half, by curves")));
+    expect(either.evaluation.status).toBe("failed");
+    expect(either.evaluation.error!.what).toContain("2 profiles are bounded by");
+    expect(either.evaluation.error!.what).toContain("by a point");
+    expect(either.name).toBe("Half"); // a landed extrude reports its name even when it did not build
+    const upper = must(ops.solid.extrude({ distance: 5, profiles: [{ point: [0, 5] }], name: "Upper" }, meta(ops, "the upper half, by a point")));
+    expect(upper.evaluation.status).toBe("ok");
+    const half = ops.getState().bodies.find((b) => b.name === "Upper")!.measures;
+    expectClose(half.volume_mm3, 50 * Math.PI * 5, 1e-6);
+    expectClose(half.bbox.min[1], 0, 1e-9);
+    // Both halves share their curves, so the point pick cannot be recorded by them: it keeps deciding by its point.
+    const step = ops.foldedSteps().find((x) => x.stepId === upper.feature)!;
+    expect(step.picks).toBeUndefined();
+    // A point outside every region fails the step by evaluation, naming the point; a point and the curves of the region
+    // holding it name one region twice.
+    const discSketch = String(step.params["sketch"]);
+    const miss = must(ops.solid.extrude({ sketch: discSketch, distance: 5, profiles: [{ point: [0, 20] }], name: "Miss" }, meta(ops, "a point outside the disc")));
+    expect(miss.evaluation.status).toBe("failed");
+    expect(miss.evaluation.error!.what).toContain("no profile holds the point [0, 20]");
+    const plate = must(ops.solid.extrude({ sketch: outlines, distance: 1, profiles: [{ point: [30, 20] }, { curves: ["l2", "l3", "l5", "l8"] }], name: "Twice" }, meta(ops, "the overlap by a point and by its curves")));
+    expect(plate.evaluation.status).toBe("failed");
+    expect(plate.evaluation.error!.what).toContain("profiles[1] picks profile");
 
     const named = new PilotCadOps(kernel, solver);
     const a = box(named, { plane: "XY", distance: 20, name: "Box" }).extrude;
@@ -207,6 +245,30 @@ describe("refusals that keep the log clean", () => {
     refused(named.amend(a.feature, { name: "Other" }, meta(named, "rename the earlier one onto a later name")), "BadParams");
     expect(status(named, a.feature)).toBe("ok");
     expect(status(named, b.feature)).toBe("ok");
+  });
+});
+
+describe("the default regions of crossing curves", () => {
+  // Value: protects=an extrude naming no profiles builds the regions the default rule makes material (even-odd nesting,
+  // upstream #5172), and the sketch view marks those very regions `material` for the Extrude dialog, also where two of
+  // them share their curves (both halves of a disc cut by a line, two levels down); fails_when=replay round-trips the
+  // material through {curves} picks, finds them ambiguous and extrudes every profile (filling the ring's hole) while the
+  // dialog shows three regions; why_new=/code-review findings 3 and 10 (2026-11-17); seam=none.
+  it("builds the nested material the sketch view marks, halves of a cut disc included", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [100, 100] }, meta(ops, "the plate")));
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 30 }, meta(ops, "a ring's outside")));
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 10 }, meta(ops, "a boss in it")));
+    must(ops.sketch.line({ points: [[35, 50], [65, 50]] }, meta(ops, "across the boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const view = ops.sketches().at(-1)!;
+    expect(view.profiles).toHaveLength(4);
+    expect(view.profiles.map((p) => p.area).filter((_, i) => view.profiles[i]!.material)).toEqual(
+      [10000 - 900 * Math.PI, 50 * Math.PI, 50 * Math.PI].map((a) => expect.closeTo(a, 9)),
+    );
+    must(ops.solid.extrude({ distance: 2, name: "Plate" }, meta(ops, "the default")));
+    expectClose(ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3, (10000 - 900 * Math.PI + 100 * Math.PI) * 2, 1e-6);
   });
 });
 

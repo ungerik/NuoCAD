@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { BodyMesh } from "../kernel/types";
 import type { EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
+import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase } from "../ops/errors";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, Response, Snapshot } from "../runtime/protocol";
@@ -60,13 +61,14 @@ export type Dialog =
       readonly distance: string;
       readonly direction: "one" | "symmetric";
       readonly reverse: boolean;
-      /** Picked profiles, each named by the curves of its outer loop (the `{curves}` pick the command takes). */
-      readonly profiles: readonly (readonly string[])[];
+      /** Picked profiles, each by the pick that names it alone (SketchView profiles' `pick`: its curves, or a point
+       *  inside it where another region has the same curves), as the command takes them. */
+      readonly profiles: readonly ProfilePick[];
       /** The extrude step being edited (timeline double-click), else a new extrude. */
       readonly editing?: string;
       /** The regions the default takes on the sketch (loops inside a region are its holes): a selection equal to them is
        *  sent as the default, so the step records the rule and follows Edit Sketch (calls.ts extrudeCall). */
-      readonly defaults?: readonly (readonly string[])[];
+      readonly defaults?: readonly ProfilePick[];
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] };

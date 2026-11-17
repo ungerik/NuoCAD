@@ -1166,8 +1166,9 @@ would silently mean something else.
 So an `op` or `amend` entry carries `decided`: what the step decided when it landed. A sketch edit's
 append runs the step on a copy of the log first (the dry run sketch edits already need, to refuse an
 edit that would fail) and records what that run made: the points, curves and constraints under their
-ids (`sketch`). An extrude's or fillet's append reads its index picks from the document as it stands
-and records the `{curves}` (`profiles`) or roles (`edges`) they name; a `resolution` that rebinds by
+ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
+the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
+(`edges`) they name; a `resolution` that rebinds by
 index records the role (`decided` on the resolution entry). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
 choice, made once from the same replay state the dry run reads, not execution state captured for
@@ -1188,8 +1189,8 @@ The rules that follow:
   sketch; a fillet's picks it already had keep the edges they recorded (or the edge a rebind
   answering them names), they are checked as such, and only new index picks are read as the
   document stands. The edit dialogs show what the picks mean (`picks` on the folded steps): the
-  fillet dialog sends its picks back as they are, the extrude dialog sends the recorded regions as
-  `{curves}` picks; OK commits only once the preview of the current fields on the current design
+  fillet dialog sends its picks back as they are, the extrude dialog sends each region by the pick that
+  names it alone (its `{curves}`, or a `{point}` inside it where another region has the same curves); OK commits only once the preview of the current fields on the current design
   has answered without an error (pressed earlier, it waits visibly), and a preview whose current
   fields fail shows nothing.
 - A recorded entity on something that is gone: a curve on a gone point, the constraint a

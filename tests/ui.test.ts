@@ -339,7 +339,7 @@ describe("sketch tool logic", () => {
     closed: false,
     finished: false,
     report: { status: "ok", dof: 2, redundant: [], conflicting: [], solver: "planegcs" },
-    profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], area: 96 }],
+    profiles: [{ outer: [[-5, -5], [5, -5], [5, 5], [-5, 5]], holes: [[[-1, -1], [1, -1], [1, 1], [-1, 1]]], curves: ["a"], pick: { curves: ["a"] }, material: true, area: 96 }],
   };
   const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
 
@@ -565,7 +565,7 @@ describe("icons", () => {
 });
 
 describe("dialog calls", () => {
-  const extrude = { kind: "extrude" as const, sketch: "S1", profiles: [["l1", "l2", "l3", "l4"]], distance: "10 mm", direction: "one" as const, reverse: false };
+  const extrude = { kind: "extrude" as const, sketch: "S1", profiles: [{ curves: ["l1", "l2", "l3", "l4"] }], distance: "10 mm", direction: "one" as const, reverse: false };
   const profiles = [{ curves: ["l1", "l2", "l3", "l4"] }];
   // Value: protects=the op each dialog state produces (upstream's apply_commands): symmetric and reversed extents, a
   // negative distance flips the side, the picked profiles go as {curves} picks, an edit amends and clears dropped keys
@@ -2183,7 +2183,7 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "amend", stepId: b.feature, params: { p1: [200, 100] } }, "B grows past A");
     await editFeature(e.feature);
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(d.profiles.map((c) => [...c].sort())).toEqual([["l1", "l2", "l3", "l4"]]);
+    expect(d.profiles.map((c) => ("curves" in c ? [...c.curves].sort() : c))).toEqual([["l1", "l2", "l3", "l4"]]);
     await mutated(extrudeCall({ ...d, distance: "12 mm" }) as OpCall, "thicker, from the dialog");
     const volume = () => useStore.getState().snapshot!.state.bodies.find((x) => x.name === "X")!.measures.volume_mm3;
     expect(volume()).toBeCloseTo(40 * 30 * 12, 6);
@@ -3275,15 +3275,15 @@ describe("the Extrude dialog sends the default as the default", () => {
     await finishSketch();
     await start("solid.extrude");
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(d.defaults).toEqual([["l1", "l2", "l3", "l4"]]);
-    const call = extrudeCall({ ...d, profiles: [["l4", "l3", "l2", "l1"]] }) as { op: string; params: Record<string, unknown> };
+    expect(d.defaults).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    const call = extrudeCall({ ...d, profiles: [{ curves: ["l4", "l3", "l2", "l1"] }] }) as { op: string; params: Record<string, unknown> };
     expect(call.params["profiles"]).toBeUndefined(); // the plate region, picked by hand, is the default
-    expect((extrudeCall({ ...d, profiles: [["c1"]] }) as { params: Record<string, unknown> }).params["profiles"]).toEqual([{ curves: ["c1"] }]);
+    expect((extrudeCall({ ...d, profiles: [{ curves: ["c1"] }] }) as { params: Record<string, unknown> }).params["profiles"]).toEqual([{ curves: ["c1"] }]);
     const made = await mutated(call as OpCall, "the plate");
     useStore.getState().openDialog(null);
     await editFeature(made.feature);
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(e.profiles).toEqual([["l1", "l2", "l3", "l4"]]); // the recorded "nested" rule: the hole is not selected
+    expect(e.profiles).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]); // the recorded "nested" rule: the hole is not selected
     const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
     expect(amend.params["profiles"]).toBeNull();
     await mutated(amend as OpCall, "thicker");
@@ -3321,7 +3321,7 @@ describe("Edit Extrude of an older extrude that recorded no default", () => {
     useStore.setState({ snapshot: { ...snap, steps: older } });
     await editFeature(made.feature);
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
-    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => [...p.curves]));
+    expect(e.profiles).toEqual(snap.sketches[0]!.profiles.map((p) => p.pick));
     expect(e.profiles).toHaveLength(2);
     useStore.getState().openDialog(null);
   });
@@ -3343,6 +3343,46 @@ describe("Edit Extrude keeps a selection that is not the default", () => {
     expect(e.defaults).toBeUndefined();
     const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
     expect(amend.params["profiles"]).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    useStore.getState().openDialog(null);
+  });
+});
+
+describe("the Extrude dialog on regions that share their curves", () => {
+  // Value: protects=both halves of a disc cut by a line are picked by a point (sketch view `pick`): the dialog's defaults
+  // are those points and a hand selection of both goes as the default; Edit Extrude of a step picked by a point lights
+  // the region holding it (its own pick) and OK rebuilds that half; a point naming no region is kept as sent;
+  // fails_when=Edit Extrude drops point picks (OK then says "select a profile"), keeps the raw point (no region lights),
+  // or sameRegions compares curves only; why_new=point picks are new (profiles.rs port); seam=none; no_claim=the viewport.
+  it("edits a half disc picked by a point and sends both halves as the default", async () => {
+    await connected();
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 10 } }, "a disc");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-15, 0], [15, 0]] } }, "across it");
+    await finishSketch();
+    await start("solid.extrude");
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.profiles).toEqual([]); // two regions: none until picked
+    expect(d.defaults).toHaveLength(2);
+    expect(d.defaults!.every((p) => "point" in p)).toBe(true);
+    const both = extrudeCall({ ...d, profiles: [...d.defaults!].reverse() }) as { params: Record<string, unknown> };
+    expect(both.params["profiles"]).toBeUndefined();
+    useStore.getState().openDialog(null);
+
+    const regions = useStore.getState().snapshot!.sketches.find((k) => k.stepId === sketch)!.profiles;
+    const upper = regions.find((r) => r.outer.every((q) => q[1] >= -1e-9))!;
+    const made = await mutated({ op: "solid.extrude", params: { sketch, distance: 5, profiles: [{ point: [0, 5] }], name: "Upper" } }, "the upper half");
+    await editFeature(made.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(e.profiles).toEqual([upper.pick]);
+    await mutated(extrudeCall({ ...e, distance: "12 mm" }) as OpCall, "thicker, from the dialog");
+    const body = useStore.getState().snapshot!.state.bodies.find((x) => x.name === "Upper")!.measures;
+    expect(body.volume_mm3).toBeCloseTo(50 * Math.PI * 12, 6);
+    expect(body.bbox.min[1]).toBeCloseTo(0, 9);
+    useStore.getState().openDialog(null);
+
+    const miss = await mutated({ op: "solid.extrude", params: { sketch, distance: 5, profiles: [{ point: [0, 20] }], name: "Miss" } }, "outside the disc");
+    await editFeature(miss.feature);
+    expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).profiles).toEqual([{ point: [0, 20] }]);
     useStore.getState().openDialog(null);
   });
 });

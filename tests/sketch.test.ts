@@ -355,9 +355,10 @@ describe("drawing", () => {
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [2], name: "Past" }, meta(ops, "a third profile")), "BadParams").what).toContain("below 2");
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [1, 1], name: "Again" }, meta(ops, "the tab twice")), "BadParams").what).toContain("profile 1 is listed twice");
     expect(refused(ops.solid.extrude({ distance: 5, profiles: [0, 1, { curves: ["l1", "l2", "l3", "l4"] }], name: "Many" }, meta(ops, "three picks of two")), "BadParams").what).toContain("at most 2 picks");
-    for (const bad of [-1, 0.5, "0", null, {}, { curves: "l1" }, { curves: [] }, { curves: [1] }, { curves: ["l1", "l2", "l3", "l4"], extra: true }]) {
+    const odd = [{ point: [1] }, { point: [1, "2"] }, { point: [1, 2, 3] }, { point: "1,2" }, { point: [1, 2], curves: ["l1"] }];
+    for (const bad of [-1, 0.5, "0", null, {}, { curves: "l1" }, { curves: [] }, { curves: [1] }, { curves: ["l1", "l2", "l3", "l4"], extra: true }, ...odd]) {
       const r = refused(ops.solid.extrude({ distance: 5, profiles: [0, bad] as never, name: "Odd" }, meta(ops, "an odd pick")), "BadParams");
-      expect([r.context["pointer"], r.what.includes("a profile index (0, 1, …) or {curves: [curve ids]}")]).toEqual(["/profiles/1", true]);
+      expect([r.context["pointer"], r.what.includes("a profile index (0, 1, …), {curves: [curve ids]} or {point: [x, y]}")]).toEqual(["/profiles/1", true]);
     }
     expect(ops.getState().revision).toBe(rev);
     const none = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: ["l1", "l2"] }], name: "None" }, meta(ops, "an open pick")));
@@ -1638,10 +1639,11 @@ describe("editing", () => {
     expect(ops.getState().revision).toBe(rev);
   });
 
-  // Value: protects=profile finding refuses crossing curves with their ids, and a T-junction's dangling line bounds
-  // nothing while a splitting line makes two regions; fails_when=crossings build garbage or dangling chains break the
-  // loop; why_new=profiles.ts is new; seam=none.
-  it("splits regions at shared vertices and names crossing curves", () => {
+  // Value: protects=a splitting line makes two regions whether it meets the outline at shared vertices or crosses it, and a
+  // line ending on another's interior (a T-junction) or crossing it with a free end dangles and bounds nothing;
+  // fails_when=crossings build garbage, a cut is missed, or dangling chains break the loop; why_new=profiles.ts is new
+  // (crossings: the profiles.rs port); seam=none.
+  it("splits regions at shared vertices and at crossings", () => {
     const m = emptySketch();
     const pts = ([[0, 0], [20, 0], [20, 10], [0, 10], [10, 0], [10, 10]] as const).map((p) => addPoint(m, p).id);
     const [a, b, c, d, e, f] = pts as [string, string, string, string, string, string];
@@ -1659,24 +1661,28 @@ describe("editing", () => {
     const ta = addPoint(t, [-8, 5]).id, tb = addPoint(t, [8, 5]).id;
     addLine(t, ta, tb);
     expect(findProfiles(t).profiles.map((p) => p.outer.segments[0]!.curveId)).toEqual([disc.id]);
-    // A line ending on another's interior (a T-junction) and one crossing it are both named.
+    // A line ending on another's interior (a T-junction) with its other end free bounds nothing.
     const tj = addPoint(m, [5, 5]).id, tk = addPoint(m, [5, 0]).id;
     addLine(m, tj, tk); // ends on the bottom edge between its vertices
-    expect(findProfiles(m).error).toContain("cross");
+    expect(findProfiles(m).profiles.map((p) => p.area)).toEqual([100, 100]);
     const n = emptySketch();
     const nq = ([[0, 0], [10, 0], [10, 10], [0, 10]] as const).map((q) => addPoint(n, q).id);
     nq.forEach((q, k) => addLine(n, q, nq[(k + 1) % 4]!));
-    addLine(n, addPoint(n, [5, -5]).id, addPoint(n, [5, 5]).id); // crosses the bottom edge
-    expect(findProfiles(n).error).toContain("cross");
+    addLine(n, addPoint(n, [5, -5]).id, addPoint(n, [5, 5]).id); // crosses the bottom edge, ends inside
+    expect(findProfiles(n).profiles.map((p) => p.area)).toEqual([100]);
+    const across = addLine(n, addPoint(n, [5, 5]).id, addPoint(n, [5, 15]).id); // carries on across the top edge
+    const halves = findProfiles(n).profiles;
+    expect(halves.map((p) => p.area)).toEqual([50, 50]);
+    expect(halves.every((p) => p.outer.segments.some((x) => x.curveId === across.id))).toBe(true);
   });
 
   // Value: protects=upstream's without_overlaps: a rectangle drawn onto another's side (the two sides on top of each
   // other, tied at both corners) gives two profiles that share the earlier side, and they extrude as one fused body; a
-  // rectangle whose side lies partly along another's ends on its interior and is named (a crossing), while a line
-  // folded back along a side dangles and leaves the square's profile; fails_when=both coincident sides are traced (one
-  // 200 mm² region over ten curve uses, QA ISSUE-001), a partial overlap passes unreported, or a dangling fold-back
-  // costs the profile; why_new=pre-landing QA; seam=none; no_claim=splitting overlapping curves (not ported).
-  it("gives a rectangle drawn onto another's side two profiles and names partial overlaps", () => {
+  // rectangle whose side lies partly along another's cuts that side at its corners and shares the piece between, while
+  // a line folded back along a side dangles and leaves the square's profile; fails_when=both coincident sides are
+  // traced (one 200 mm² region over ten curve uses, QA ISSUE-001), a partial overlap is traced twice or not cut, or a
+  // dangling fold-back costs the profile; why_new=pre-landing QA (partial overlaps: the profiles.rs port); seam=none.
+  it("gives a rectangle drawn onto another's side two profiles, also where it covers part of the side", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a")));
@@ -1694,9 +1700,10 @@ describe("editing", () => {
     sq.forEach((q, k) => addLine(m, q, sq[(k + 1) % 4]!));
     const side = ([[10, 2], [20, 2], [20, 8], [10, 8]] as const).map((q) => addPoint(m, q).id);
     side.forEach((q, k) => addLine(m, q, side[(k + 1) % 4]!)); // its left side runs along part of the square's right side
-    const found = findProfiles(m);
-    expect(found.profiles).toEqual([]);
-    expect(found.error).toContain("cross");
+    const found = findProfiles(m).profiles;
+    expect(found.map((p) => p.area)).toEqual([100, 60]);
+    // The piece of the square's side between the corners bounds both; the side rectangle's own left side is on top of it.
+    expect(found.map((p) => [...new Set(p.outer.segments.map((x) => x.curveId))].sort())).toEqual([["l1", "l2", "l3", "l4"], ["l2", "l5", "l6", "l7"]]);
     const f = emptySketch();
     const fq = ([[0, 0], [10, 0], [10, 10], [0, 10]] as const).map((q) => addPoint(f, q).id);
     fq.forEach((q, k) => addLine(f, q, fq[(k + 1) % 4]!));
@@ -1863,11 +1870,12 @@ describe("editing", () => {
     expect(must(am.sketch.line({ points: [[0, 40], [10, 40]] }, meta(am, "another"))).created!.curves).toEqual(["l6"]);
   });
 
-  // Value: protects=profile finding stays cheap and bounded: circles that cannot meet (concentric rings) cost no segment
+  // Value: protects=profile finding stays cheap and bounded: circles that cannot meet (concentric rings) cost no pair
   // comparisons (they trace within a budget of zero), and a sketch past the work budget reports that it is too large
-  // instead of holding the worker; fails_when=40 concentric circles are compared segment by segment (review pass 3
-  // measured 2.4 s per snapshot) or a huge sketch traces without bound; why_new=pre-landing review pass 3 (performance,
-  // security); seam=findProfiles' work option; no_claim=the budget's exact size.
+  // instead of holding the worker; fails_when=40 concentric circles are compared pair by pair (review pass 3 measured
+  // 2.4 s per snapshot when they were compared segment by segment) or a huge sketch traces without bound;
+  // why_new=pre-landing review pass 3 (performance, security); seam=findProfiles' work option; no_claim=the budget's
+  // exact size.
   it("traces concentric circles without comparing them and stops at its work budget", () => {
     const m = emptySketch();
     for (let i = 0; i < 40; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 2000 + 10 * i);
@@ -1880,7 +1888,8 @@ describe("editing", () => {
     q.forEach((a, k) => addLine(r, a, q[(k + 1) % 4]!));
     addCircle(r, { pos: [5, 5] }, 6); // crosses the square: segments must be compared
     expect(findProfiles(r, { work: 0 }).error).toContain("too large to find its profiles");
-    expect(findProfiles(r).error).toContain("cross");
+    expect(findProfiles(r, { work: 4 }).error).toContain("too large to find its profiles"); // the circle meets four sides
+    expect(findProfiles(r, { work: 8 }).profiles).toHaveLength(9); // and each side meets two others
   });
 
   // Value: protects=an extrude's index pick, a fillet's index pick, a rebind by index and the ties a drawing made are

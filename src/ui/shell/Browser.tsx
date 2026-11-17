@@ -9,6 +9,8 @@ import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { featureFolder } from "./features";
+import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
+import type { Vec2 } from "../../kernel/types";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -234,14 +236,26 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.extrude") {
     const p = params.params;
     const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: the regions its index picks or its default recorded, its {curves} picks, the default rule's
-    // regions on the sketch as it stands (a step that recorded "nested": loops inside are holes), or (a log written before
-    // defaults recorded, naming none) every profile of its sketch. An index is read in the current order only for a step
-    // that recorded none.
+    // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
+    // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
+    // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
+    // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
+    // pick, so the region lights; one that names none is kept as it is.
     const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
-    const listed = (named ?? sketch?.profiles.map((_, i) => i) ?? []).flatMap((x): string[][] =>
-      typeof x === "number" ? (sketch?.profiles[x] ? [[...sketch.profiles[x].curves]] : []) : Array.isArray((x as { curves?: unknown }).curves) ? [(x as { curves: string[] }).curves] : [],
-    );
+    const regions = sketch?.profiles ?? [];
+    const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
+      if (typeof x === "number") return regions[x] ? [regions[x].pick] : [];
+      const curves = (x as { curves?: unknown }).curves, point = (x as { point?: unknown }).point;
+      if (Array.isArray(curves)) {
+        const hit = profileByCurves(regions.map((r) => r.curves), curves.map(String));
+        return ["index" in hit ? regions[hit.index]!.pick : { curves: curves.map(String) }];
+      }
+      if (Array.isArray(point) && point.length === 2) {
+        const at: Vec2 = [Number(point[0]), Number(point[1])], i = profileAtPoint(regions, at);
+        return [i >= 0 ? regions[i]!.pick : { point: at }];
+      }
+      return [];
+    });
     const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
     const profiles = !named && params.nested && defaults ? defaults : listed;
     s.openDialog({
