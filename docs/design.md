@@ -1167,7 +1167,8 @@ So an `op` or `amend` entry carries `decided`: what the step decided when it lan
 append runs the step on a copy of the log first (the dry run sketch edits already need, to refuse an
 edit that would fail) and records what that run made: the points, curves and constraints under their
 ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
-the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
+the document as it stands and records, for each region, its `{curves}` where those name it alone, else a `{point}`
+inside it (`profiles`: both halves of a disc cut by a line), or roles
 (`edges`) they name; a `resolution` that rebinds by
 index records the role (`decided` on the resolution entry). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
