@@ -1,12 +1,12 @@
 // Trim, Break and Extend, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (cut_points, add_cut, pin,
-// split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, break_cmd, line_aim, grow_line) onto the
-// sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
+// split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, break_cmd, line_aim, grow_line, arc_aim,
+// grow_arc, extend_pair) onto the sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
 // where they were cut (coincident with the cutting curve's end there, else on that curve), and the pieces of one curve
 // stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { addArc, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, fresh, mapConstraintRefs, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -384,66 +384,420 @@ function holds(k: SketchModel["constraints"][number]["kind"], p: string): boolea
   }
 }
 
-/**
- * Upstream extend for a line (line_aim, grow_line): its end nearest `at` runs on along the line to the nearest curve in
- * the way and is held there. An end another curve shares, one a constraint holds (a coincident, fix, point on a curve,
- * midpoint, symmetry, or horizontal or vertical points), or one lying on a circle or at an arc's end, is refused: it
- * would drag that geometry along. With `solve`, the move is tried on a copy with every other point held, as upstream
- * does, and refused when the sketch's constraints (the line's own length, say) would not let the end go there. Arcs, and
- * a line with nothing in the way, are refused (NuoCAD does not grow arcs, extend into empty space, or add a new line
- * from a held end yet).
- */
-export function extendLine(m: SketchModel, id: string, at: Vec2, solve?: Solve): { end: string; to: Vec2; by: string } {
+/** How far a line with nothing in its way extends (upstream EXTEND_REACH): the reach its preview draws and the length
+ *  Extend adds, so a click on a preview that runs into empty space adds that line instead of nothing. */
+export const EXTEND_REACH = 50;
+/** Upstream sketch_modify.rs TOL: two stops nearer than this along the way are one. */
+const TOL = 1e-7;
+
+const pos = (m: SketchModel, id: string): Vec2 => pointById(m, id).pos;
+
+/** One end of a line growing along its own line, and what stops it (upstream LineAim): the point it stops at (the first
+ *  geometry on the way, else the reach into empty space), the curve that stops it there, and the stop as the sketch's own
+ *  point when the sketch already has one there. */
+interface LineAim {
+  readonly end: string;
+  readonly hit: Vec2;
+  readonly cutter: string | null;
+  readonly stop: string | null;
+}
+
+/** The end of line `id` a growth starts from, the end nearest `toward` (upstream line_end); null for a curve that is not
+ *  a line. Refused when a line joined at that end runs on the way the growth would go: it has nowhere to go. */
+function lineEnd(m: SketchModel, id: string, toward: Vec2): { end: string; atB: boolean; endPt: Vec2; dir: Vec2; length: number; sh: Shape } | null {
   const c = curveById(m, id);
-  if (c.type !== "line") throw new RangeError("only lines extend in NuoCAD so far");
-  const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
-  const fromEnd = dist(at, b) <= dist(at, a);
-  const end = fromEnd ? c.end : c.start, from = fromEnd ? b : a, back = fromEnd ? a : b;
-  if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) throw new RangeError("that end is shared with another curve");
-  if (m.constraints.some((k) => holds(k.kind, end))) throw new RangeError("that end is held to another point");
-  const onRound = m.curves.some((o) => {
-    if (o.type === "line" || o.id === id) return false;
-    if (o.type === "circle") return Math.abs(dist(pointById(m, o.center).pos, from) - o.r) < CUT_TOL;
-    return [o.start, o.end].some((q) => dist(pointById(m, q).pos, from) < CUT_TOL);
-  });
-  if (onRound) throw new RangeError("that end lies on a circle or arc");
-  const len = dist(back, from);
-  if (!(len > 0)) throw new RangeError("the line has no length");
-  const u: Vec2 = [(from[0] - back[0]) / len, (from[1] - back[1]) / len];
-  const ray: Shape = { kind: "line", a: back, b: from };
-  let best: { s: number; q: Vec2; by: string } | null = null;
+  if (c.type !== "line") return null;
+  const qa = pos(m, c.start), qb = pos(m, c.end);
+  const atB = dist(toward, qb) <= dist(toward, qa);
+  const [end, endPt, back] = atB ? [c.end, qb, qa] : [c.start, qa, qb];
+  const length = dist(qa, qb);
+  if (!(length > 0)) throw new RangeError("a line with no length has no direction to extend");
+  const dir: Vec2 = [(endPt[0] - back[0]) / length, (endPt[1] - back[1]) / length];
+  // A line joined at that end, by a shared point or (NuoCAD's usual join of lines drawn one by one) a coincident, counts.
+  const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p, at = root(end);
+  for (const o of m.curves) {
+    if (o.id === id || o.type !== "line" || (root(o.start) !== at && root(o.end) !== at)) continue;
+    // Arcs do not block a line: it runs past the point they share. A line running on the same way does.
+    const v = sub(pos(m, root(o.start) === at ? o.end : o.start), endPt);
+    if (Math.abs(v[0] * dir[1] - v[1] * dir[0]) < 1e-6 && v[0] * dir[0] + v[1] * dir[1] > 1e-6) throw new RangeError("that end is connected to other geometry: a line runs on from it the same way");
+  }
+  return { end, atB, endPt, dir, length, sh: { kind: "line", a: qa, b: qb } };
+}
+
+/** The first geometry line `id` meets growing past its end nearest `at`, or the reach past that end when nothing is in
+ *  the way (upstream line_aim). Two curves stopping it equally far are one stop: the first is taken. */
+function lineAim(m: SketchModel, id: string, at: Vec2): LineAim | null {
+  const le = lineEnd(m, id, at);
+  if (!le) return null;
+  let best: { travel: number; q: Vec2; by: string } | null = null;
   for (const o of m.curves) {
     if (o.id === id) continue;
     const other = shapeOf(m, o);
-    for (const q of crossings(ray, other)) {
+    for (const q of crossings(le.sh, other)) {
       if (onBounded(other, q) === null) continue;
-      const s = (q[0] - from[0]) * u[0] + (q[1] - from[1]) * u[1];
-      if (s > CUT_TOL && (!best || s < best.s)) best = { s, q, by: o.id };
+      const t = paramOf(le.sh, q);
+      const travel = le.atB ? (t - 1) * le.length : -t * le.length;
+      if (travel <= CUT_TOL) continue;
+      if (!best || travel < best.travel - TOL) best = { travel, q, by: o.id };
     }
   }
-  if (!best) throw new RangeError("nothing to extend to: no curve lies ahead of that end");
-  // The sketch as it solves now, so the attempt below tells the move's own effect apart from a sketch already unsolved.
-  const solves = solve !== undefined && trySolve(solve, structuredClone(m), {}) !== null;
-  pointById(m, end).pos = best.q;
-  pin(m, end, best.by);
-  if (solves) {
-    const attempt = structuredClone(m);
-    const hold = attempt.points.filter((q) => q.id !== end).map((q) => q.id);
-    const holdRadii = attempt.curves.filter((c) => c.type === "circle").map((c) => c.id);
-    const solved = trySolve(solve, attempt, { hold, holdRadii });
-    const stays = solved !== null && dist(pointById(solved, end).pos, best.q) <= CUT_TOL && solved.points.every((q) => q.id === end || dist(q.pos, pointById(m, q.id).pos) <= CUT_TOL);
-    if (!stays) throw new RangeError("the sketch's constraints do not let that end move there (a length or another constraint holds the line)");
-  }
-  return { end, to: best.q, by: best.by };
+  if (!best) return { end: le.end, hit: [le.endPt[0] + le.dir[0] * EXTEND_REACH, le.endPt[1] + le.dir[1] * EXTEND_REACH], cutter: null, stop: null };
+  return { end: le.end, hit: best.q, cutter: best.by, stop: stopPoint(m, id, best.q) };
 }
 
-/** `m` solved in place with `options`, or null when the solve fails or the solver aborts. */
-function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchModel | null {
+/** An end of a curve other than `id` at `q`, if one is there. */
+function endAt(m: SketchModel, id: string, q: Vec2): string | null {
+  for (const o of m.curves) {
+    if (o.id === id) continue;
+    const e = endsOf(o).find((p) => dist(pos(m, p), q) <= CUT_TOL);
+    if (e !== undefined) return e;
+  }
+  return null;
+}
+
+/** The point an extension of `id` stops at when the sketch already has one at `q` (upstream stop_point): another curve's
+ *  end there, or a point held at another line's middle (a center rectangle's centre). Null when the stop needs a new
+ *  point. */
+function stopPoint(m: SketchModel, id: string, q: Vec2): string | null {
+  const end = endAt(m, id, q);
+  if (end !== null) return end;
+  const mid = m.constraints.find((k) => k.kind.kind === "midpoint" && k.kind.curve !== id && dist(pos(m, k.kind.point), q) < CUT_TOL);
+  return mid?.kind.kind === "midpoint" ? mid.kind.point : null;
+}
+
+/** The line an extension adds from `end` to the stop (upstream add_line_extension): the sketch's own point when the stop
+ *  is one, else a new point, held on the curve it stops on. Returns the line's far end. */
+function addLineExtension(m: SketchModel, end: string, q: Vec2, stop: string | null, cutter: string | null): string {
+  const l = addLineAt(m, { pos: pos(m, end), ref: end }, stop !== null ? { pos: q, ref: stop } : { pos: q });
+  if (stop === null && cutter !== null) pin(m, l.end, cutter);
+  return l.end;
+}
+
+/** Upstream extend's first check: the sketch must solve as it stands, or the test solve below could not tell the move's
+ *  own effect from what was already wrong (a free end would then move against a length that holds it). */
+function requireSolved(m: SketchModel, solve: Solve | undefined): void {
+  if (solve && trySolve(solve, structuredClone(m), {}) === null) throw new RangeError("solve the existing sketch constraints before extending");
+}
+
+const inRange = (q: Vec2): boolean => Math.abs(q[0]) <= MODEL_RANGE_MM && Math.abs(q[1]) <= MODEL_RANGE_MM;
+
+/** An extension stops inside the model range, as every drawn point does. */
+function requireInRange(q: Vec2): void {
+  if (!inRange(q)) throw new RangeError(`the extension would end outside the model range (±${MODEL_RANGE_MM} mm)`);
+}
+
+/** Moves free end `end` to `q` in place, held to the point (`stop`) or curve (`cutter`) that stopped it, if the sketch's
+ *  constraints let it: upstream's test solve with every other point held, which must leave them all where they are and
+ *  `end` at `q` (within upstream's TOL). False, with `m` unchanged, when they do not. Without a solver the move is
+ *  taken. The hold goes in before the solve, as upstream grow_line does (grow_arc adds it after; both land the same). */
+function moveEndInPlace(m: SketchModel, end: string, q: Vec2, stop: string | null, cutter: string | null, solve: Solve | undefined): boolean {
+  const attempt = structuredClone(m);
+  pointById(attempt, end).pos = [q[0], q[1]];
+  if (stop !== null) {
+    if (stop !== end) addConstraint(attempt, { kind: "coincident", a: end, b: stop });
+  } else if (cutter !== null) pin(attempt, end, cutter);
+  if (solve) {
+    const before = new Map(m.points.map((p) => [p.id, p.pos] as const));
+    const hold = attempt.points.filter((p) => p.id !== end).map((p) => p.id);
+    const holdRadii = attempt.curves.filter((c) => c.type === "circle").map((c) => c.id);
+    if (!trySolve(solve, attempt, { hold, holdRadii })) return false;
+    const stays = (p: { id: string; pos: Vec2 }) => {
+      const was = before.get(p.id);
+      return was === undefined || dist(p.pos, was) <= TOL;
+    };
+    if (dist(pos(attempt, end), q) > TOL || !attempt.points.every((p) => p.id === end || stays(p))) return false;
+  }
+  Object.assign(m, attempt);
+  return true;
+}
+
+/** Grows line `id` past the end `aim` names, to `aim.hit` (upstream grow_line). An end another curve shares, one a
+ *  constraint holds (a coincident, fix, point on a curve, midpoint, symmetry, horizontal or vertical points), or one on a
+ *  circle or at an arc's end stays where it is: the extension is a new line from it. A free end moves there, held to the
+ *  point or curve that stops it, if the sketch's constraints let it (upstream's test solve with every other point held);
+ *  else the extension is a new line too. Returns the point at the stop. */
+function growLine(m: SketchModel, id: string, aim: LineAim, solve: Solve | undefined): string {
+  const { end, hit: q, cutter, stop } = aim;
+  requireInRange(q);
+  const ep = pos(m, end);
+  const held =
+    m.curves.some((o) => o.id !== id && curvePoints(o).includes(end)) ||
+    m.constraints.some((k) => holds(k.kind, end)) ||
+    m.curves.some((o) => {
+      // On a circle means as far from its centre as its radius: an end inside it is not held (#9731).
+      if (o.type === "circle") return Math.abs(dist(pos(m, o.center), ep) - o.r) < TOL;
+      return o.type === "arc" && [o.start, o.end].some((p) => dist(pos(m, p), ep) < CUT_TOL);
+    });
+  if (held || !moveEndInPlace(m, end, q, stop, cutter, solve)) return addLineExtension(m, end, q, stop, cutter);
+  return end;
+}
+
+/** One end of an arc growing along its own circle, and what stops it (upstream ArcAim): the end that grows and the far
+ *  end it must not pass, whether the growing end is the arc's `end` (which grows counter-clockwise; `start` grows
+ *  clockwise), the circle, the angle the growing end sits at, how far round the extension travels, the point it stops
+ *  at and the curve that stops it there (none for a meeting point the caller chose). */
+interface ArcAim {
+  readonly end: string;
+  readonly far: string;
+  readonly atB: boolean;
+  readonly c: Vec2;
+  readonly r: number;
+  readonly endAngle: number;
+  readonly travel: number;
+  readonly hit: Vec2;
+  readonly cutter: string | null;
+}
+
+/** The end of arc `id` a growth starts from, the end nearest `toward`, and how far round it may travel: up to the far
+ *  end, where the arc begins again (upstream arc_end). Null for a curve that is not an arc, or a whole circle. */
+function arcEnd(m: SketchModel, id: string, toward: Vec2) {
+  const c = curveById(m, id);
+  if (c.type !== "arc") return null;
+  const sh = shapeOf(m, c);
+  if (sh.kind !== "round" || isFull(sh)) return null;
+  if (!(sh.r > 0 && Number.isFinite(sh.r))) throw new RangeError("the arc's circle is not usable");
+  const qa = pos(m, c.start), qb = pos(m, c.end);
+  const atB = dist(toward, qb) <= dist(toward, qa);
+  return { end: atB ? c.end : c.start, far: atB ? c.start : c.end, farPt: atB ? qa : qb, atB, c: sh.c, r: sh.r, endAngle: atB ? sh.a0 + sh.sweep : sh.a0, reach: TAU - sh.sweep, angleTol: TOL / sh.r, farTol: CUT_TOL / sh.r };
+}
+
+/** The first geometry arc `id` meets growing from its end nearest `at`: past its `end` counter-clockwise, past its
+ *  `start` clockwise (upstream arc_aim). With nothing in the way it runs round to its own far end, closing into a whole
+ *  circle. An arc on the same circle stops it where that arc begins along the way; the arc already running on into one
+ *  is refused. */
+function arcAim(m: SketchModel, id: string, at: Vec2): ArcAim | null {
+  const ae = arcEnd(m, id, at);
+  if (!ae) return null;
+  const { atB, c, r, endAngle, reach, angleTol, farTol } = ae;
+  const circle: Shape = { kind: "round", c, r, a0: 0, sweep: TAU };
+  let best: { travel: number; q: Vec2; by: string } | null = null;
+  const keep = (travel: number, q: Vec2, by: string) => {
+    if (!best || travel < best.travel - angleTol) best = { travel, q, by };
+  };
+  for (const o of m.curves) {
+    if (o.id === id) continue;
+    const other = shapeOf(m, o);
+    if (o.type === "arc" && other.kind === "round" && dist(other.c, c) <= CUT_TOL && Math.abs(other.r - r) <= CUT_TOL) {
+      // A circle passes over arcs lying on it, so no crossing reports them: one stops the extension where it begins.
+      const os = other.a0, ow = other.sweep;
+      const travel = atB ? norm(os - endAngle) : norm(endAngle - os - ow);
+      const into = atB ? norm(endAngle - os) : norm(os + ow - endAngle);
+      if (travel <= angleTol || into <= angleTol || into < ow - angleTol) throw new RangeError("the arc already continues into another arc on its circle");
+      if (travel > reach + farTol) continue;
+      const entry = atB ? os : os + ow;
+      keep(travel, [c[0] + r * Math.cos(entry), c[1] + r * Math.sin(entry)], o.id);
+      continue;
+    }
+    for (const q of crossings(circle, other)) {
+      if (onBounded(other, q) === null) continue;
+      const angle = Math.atan2(q[1] - c[1], q[0] - c[0]);
+      const travel = norm(atB ? angle - endAngle : endAngle - angle);
+      // The growing end itself (a curve ending there touches the circle a hair beyond it), or past the far end.
+      if (travel <= farTol || travel > reach + farTol) continue;
+      keep(travel, q, o.id);
+    }
+  }
+  const found = best as { travel: number; q: Vec2; by: string } | null;
+  return { end: ae.end, far: ae.far, atB, c, r, endAngle, travel: found ? found.travel : reach, hit: found ? found.q : ae.farPt, cutter: found ? found.by : id };
+}
+
+/** The extension as points along the circle, the growing end first (upstream ArcAim::points). */
+function arcAimPoints(a: ArcAim): Vec2[] {
+  const n = 64, s = a.atB ? 1 : -1;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = a.endAngle + (s * a.travel * i) / n;
+    return [a.c[0] + a.r * Math.cos(t), a.c[1] + a.r * Math.sin(t)] as Vec2;
+  });
+}
+
+/** The point an arc's extension ends at when the sketch already has one there (upstream arc_stop): the arc's own far end
+ *  (closing the gap between its ends), or another curve's end. Null when the stop needs a new point. */
+function arcStop(m: SketchModel, id: string, a: ArcAim): string | null {
+  return dist(pos(m, a.far), a.hit) <= CUT_TOL ? a.far : endAt(m, id, a.hit);
+}
+
+/** A new arc on arc `id`'s circle, from the growing end to the stop, sweeping the way the extension went (upstream
+ *  add_arc_extension): the arc being extended keeps its geometry and its constraints; a new point at the stop is held on
+ *  the curve it stops on. Returns the point at the stop. */
+function addArcExtension(m: SketchModel, id: string, a: ArcAim, stop: string | null): string {
+  const arc = curveById(m, id) as SketchArc;
+  const center = { pos: pos(m, arc.center), ref: arc.center };
+  const from = { pos: pos(m, a.end), ref: a.end };
+  const to = stop !== null ? { pos: pos(m, stop), ref: stop } : { pos: a.hit };
+  // Arcs run counter-clockwise from start to end: growing the end runs from it to the stop, growing the start runs from
+  // the stop back to it.
+  const made = a.atB ? addArc(m, center, from, to) : addArc(m, center, to, from);
+  const far = a.atB ? made.end : made.start;
+  // A new point stopped on another curve is held on it, as a line's extension holds its new end (upstream leaves it
+  // loose, so a later drag of that curve leaves the arc's end behind).
+  if (stop === null && a.cutter !== null && a.cutter !== id) pin(m, far, a.cutter);
+  return far;
+}
+
+/** Grows arc `id` from the end `a` names, to `a.hit` (upstream grow_arc). A free end moves along in place, held to the
+ *  point or curve that stops it, if the sketch's constraints let it; an end another curve shares or a constraint holds,
+ *  a stop at the arc's own far end, or an end the solve will not move, is joined by a new arc instead. Returns the point
+ *  at the stop. */
+function growArc(m: SketchModel, id: string, a: ArcAim, solve: Solve | undefined): string {
+  requireInRange(a.hit);
+  const stop = arcStop(m, id, a);
+  const held = m.curves.some((o) => o.id !== id && curvePoints(o).includes(a.end)) || m.constraints.some((k) => holds(k.kind, a.end));
+  if (stop === a.far || held || !moveEndInPlace(m, a.end, a.hit, stop, a.cutter, solve)) return addArcExtension(m, id, a, stop);
+  return a.end;
+}
+
+/**
+ * Upstream sketch.extend for one curve: a line grows past its end nearest `at` to the first curve on the way, or
+ * EXTEND_REACH into empty space; an arc grows along its circle, either way round, to the first curve on the way, or
+ * round to its own far end, closing into a whole circle. A free end moves there in place; an end that carries other
+ * geometry or a constraint stays, and the extension is a new line or arc from it. Returns the point at the stop.
+ */
+export function extendCurve(m: SketchModel, id: string, at: Vec2, solve?: Solve): string {
+  const c = curveById(m, id);
+  requireSolved(m, solve);
+  if (c.type === "arc") {
+    const aim = arcAim(m, id, at);
+    if (!aim) throw new RangeError("an arc that is already a whole circle has no end to extend");
+    return growArc(m, id, aim, solve);
+  }
+  const aim = lineAim(m, id, at);
+  if (!aim) throw new RangeError("only lines and arcs can be extended");
+  return growLine(m, id, aim, solve);
+}
+
+/** Which end of line or arc `id` an Extend at `at` grows: true for its `end` (upstream extend_end_at). The preview
+ *  depends on `at` only through this choice, so a hover may keep its preview while the cursor stays nearer that end. */
+export function extendEndAt(m: SketchModel, id: string, at: Vec2): boolean | null {
+  const c = m.curves.find((x) => x.id === id);
+  if (!c || c.type === "circle") return null;
+  return dist(at, pos(m, c.end)) <= dist(at, pos(m, c.start));
+}
+
+/** What Extend at `at` would add to curve `id`, as a polyline from the growing end (upstream extend_preview and
+ *  extend_arc_preview, which the click takes the same aim as); null when the curve cannot grow. */
+export function extendPreview(m: SketchModel, id: string, at: Vec2): Vec2[] | null {
   try {
-    return solve(m, options).status === "ok" ? m : null;
+    const c = curveById(m, id);
+    if (c.type === "arc") {
+      const aim = arcAim(m, id, at);
+      return aim ? arcAimPoints(aim) : null;
+    }
+    const aim = lineAim(m, id, at);
+    return aim ? [pos(m, aim.end), aim.hit] : null;
   } catch {
     return null;
   }
+}
+
+/** The line or circle a curve of the two-curve form lies on (upstream support). */
+type Support = { readonly kind: "line"; readonly p: Vec2; readonly d: Vec2 } | { readonly kind: "circle"; readonly c: Vec2; readonly r: number };
+
+function supportOf(m: SketchModel, id: string): Support {
+  const c = curveById(m, id);
+  if (c.type === "circle") throw new RangeError("only lines and arcs can be extended: a circle has no end");
+  const sh = shapeOf(m, c);
+  if (sh.kind === "line") {
+    const d = sub(sh.b, sh.a);
+    if (!(Math.hypot(...d) > TOL)) throw new RangeError("a line with no length has no direction to extend");
+    return { kind: "line", p: sh.a, d };
+  }
+  if (!(sh.r > 0 && Number.isFinite(sh.r))) throw new RangeError("the curve's geometry is not usable");
+  return { kind: "circle", c: sh.c, r: sh.r };
+}
+
+/** Where two supports meet (upstream support_meets, a near-touch counted once); parallel and collinear lines and arcs on
+ *  one circle are refused. */
+function supportMeets(a: Support, b: Support): Vec2[] {
+  const cross = (u: Vec2, v: Vec2) => u[0] * v[1] - u[1] * v[0];
+  if (a.kind === "line" && b.kind === "line") {
+    const den = cross(a.d, b.d), la = Math.hypot(...a.d);
+    if (Math.abs(den) <= 1e-12 * la * Math.hypot(...b.d)) {
+      if (Math.abs(cross(sub(b.p, a.p), a.d)) / la <= CUT_TOL) throw new RangeError("these lines are collinear: they lie on one line and never meet at a point");
+      throw new RangeError("these lines are parallel: they never meet");
+    }
+    const s = cross(sub(b.p, a.p), b.d) / den;
+    return [[a.p[0] + a.d[0] * s, a.p[1] + a.d[1] * s]];
+  }
+  if (a.kind === "circle" && b.kind === "circle" && dist(a.c, b.c) <= TOL && Math.abs(a.r - b.r) <= CUT_TOL) throw new RangeError("these arcs lie on one circle: they do not meet at a point");
+  // A line or circle the solver made tangent touches within rounding noise: one meeting point, as crossings() counts it
+  // (upstream support_meets has no tolerance there, and refuses a solver-tangent pair).
+  const shape = (x: Support): Shape => (x.kind === "line" ? { kind: "line", a: x.p, b: [x.p[0] + x.d[0], x.p[1] + x.d[1]] } : { kind: "round", c: x.c, r: x.r, a0: 0, sweep: TAU });
+  return crossings(shape(a), shape(b));
+}
+
+type Grow = { readonly kind: "line"; readonly aim: LineAim } | { readonly kind: "arc"; readonly aim: ArcAim };
+
+/** How line or arc `id` reaches the meeting point `q` from its end nearest `toward`, and how far it grows (upstream
+ *  reach_to); null when `q` lies behind that end (the growth would shorten the curve) or past an arc's far end. */
+function reachTo(m: SketchModel, id: string, toward: Vec2, q: Vec2): { grow: Grow; length: number } | null {
+  const c = curveById(m, id);
+  if (c.type === "line") {
+    const le = lineEnd(m, id, toward);
+    if (!le) return null;
+    const t = paramOf(le.sh, q);
+    const travel = le.atB ? (t - 1) * le.length : -t * le.length;
+    if (travel < -CUT_TOL) return null;
+    return { grow: { kind: "line", aim: { end: le.end, hit: q, cutter: null, stop: stopPoint(m, id, q) } }, length: Math.max(travel, 0) };
+  }
+  const ae = arcEnd(m, id, toward);
+  if (!ae) return null;
+  let travel = norm(ae.atB ? Math.atan2(q[1] - ae.c[1], q[0] - ae.c[0]) - ae.endAngle : ae.endAngle - Math.atan2(q[1] - ae.c[1], q[0] - ae.c[0]));
+  // Just behind the growing end is the end itself, not a whole turn round.
+  if (travel >= TAU - ae.angleTol) travel = 0;
+  if (travel > ae.reach + ae.farTol) return null;
+  return { grow: { kind: "arc", aim: { end: ae.end, far: ae.far, atB: ae.atB, c: ae.c, r: ae.r, endAngle: ae.endAngle, travel, hit: q, cutter: null } }, length: travel * ae.r };
+}
+
+/**
+ * Upstream extend_pair: two lines or arcs (`ids`, resolved) grown until they meet, and joined there. Each grows from the end `ats` names
+ * for it (the end nearest that point), else from its end nearest the meeting point; of several meeting points, the one
+ * with the least growth in all wins, and two with the same growth are refused. A curve that already reaches the point
+ * does not grow. Returns the joined end's id.
+ */
+export function extendPair(m: SketchModel, ids: readonly [string, string], ats: readonly [Vec2, Vec2] | null, solve?: Solve): string {
+  const cs = ids;
+  if (cs[0] === cs[1]) throw new RangeError("`curves` names the same curve twice: give two different curves");
+  requireSolved(m, solve);
+  const meets = supportMeets(supportOf(m, cs[0]), supportOf(m, cs[1])).filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]));
+  const cands = meets.filter(inRange);
+  if (!cands.length) throw new RangeError(meets.length ? `these curves meet only outside the model range (±${MODEL_RANGE_MM} mm)` : "these curves do not meet: there is no point to extend them to");
+  const toward = (i: 0 | 1, q: Vec2) => (ats ? ats[i] : q);
+  const valid: { q: Vec2; length: number }[] = [];
+  let firstError: unknown = null;
+  for (const q of cands) {
+    try {
+      const r0 = reachTo(m, cs[0], toward(0, q), q), r1 = reachTo(m, cs[1], toward(1, q), q);
+      if (r0 && r1 && valid.every((v) => dist(v.q, q) > CUT_TOL)) valid.push({ q, length: r0.length + r1.length });
+    } catch (e) {
+      firstError ??= e;
+    }
+  }
+  if (!valid.length) {
+    if (firstError) throw firstError;
+    throw new RangeError("the curves meet only where growing one would shorten it: the meeting point lies on a curve's body or behind its chosen end; pick the other end with `at`, or extend one curve to the point by hand");
+  }
+  const least = Math.min(...valid.map((v) => v.length));
+  const best = valid.filter((v) => v.length - least <= CUT_TOL);
+  if (best.length !== 1) throw new RangeError("the curves meet at two points that take the same growth: extend one of them by hand");
+  if (least <= CUT_TOL) throw new RangeError("the two curves already meet there: nothing to extend");
+  const q = best[0]!.q;
+  // The first grown end becomes the second's stop, so the second joins it; each reach is taken from the sketch as it is
+  // by then.
+  let joined = "";
+  for (const i of [0, 1] as const) {
+    const r = reachTo(m, cs[i], toward(i, q), q);
+    if (!r) throw new RangeError("the curves do not meet beyond their ends");
+    if (r.length <= CUT_TOL) joined = r.grow.aim.end;
+    else joined = r.grow.kind === "line" ? growLine(m, cs[i], r.grow.aim, solve) : growArc(m, cs[i], r.grow.aim, solve);
+  }
+  return joined;
+}
+
+/** `m` solved in place with `options`, or null when the solve fails; a solver abort throws. */
+function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchModel | null {
+  // A solver that throws aborted: that fails the step (the replay retries it), never reads as a move refused, which
+  // would quietly add a new curve instead.
+  return solve(m, options).status === "ok" ? m : null;
 }
 
 /** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */

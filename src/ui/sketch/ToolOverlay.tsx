@@ -5,6 +5,7 @@
 // the text follows the pointer, over it once a click pins it (dim_view.rs edit_box).
 
 import { useEffect, useMemo, useRef } from "react";
+import type { Vec2 } from "../../kernel/types";
 import { useThree } from "@react-three/fiber";
 import { escapeTwice } from "../actions";
 import { useStore } from "../store";
@@ -17,7 +18,7 @@ import type { SketchModel } from "../../sketch/model";
 import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
-import { trimPiece } from "../../sketch/modify";
+import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
@@ -85,9 +86,10 @@ export function ToolPreview() {
   const st = useTool();
   const invalidate = useThree((s) => s.invalidate);
   const sk = activeSketch();
-  // Only the tangent arc's preview and Trim's removed piece read the sketch as a model: built once per sketch, not on
-  // every pointer move, and not at all for the other tools.
-  const model = useMemo(() => (sk && (cmd === "sketch.arc.tangent" || cmd === "sketch.trim") ? asModel(sk) : null), [sk, cmd]);
+  // Only the tangent arc's preview, Trim's removed piece and Extend's growth read the sketch as a model: built once per
+  // sketch, not on every pointer move, and not at all for the other tools.
+  const model = useMemo(() => (sk && (cmd === "sketch.arc.tangent" || cmd === "sketch.trim" || cmd === "sketch.extend") ? asModel(sk) : null), [sk, cmd]);
+  const extendCache = useRef<{ model: SketchModel; id: string; atB: boolean | null; piece: Vec2[] | null } | null>(null);
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
     const e = shownPoint(cmd, st);
@@ -108,6 +110,17 @@ export function ToolPreview() {
       } catch {
         // A curve the last edit removed: nothing to show until the next move.
       }
+    }
+    // Extend shows the line or arc a click adds, or the way its end moves (sketch_tools.rs extend_preview_piece, in
+    // preview_new at 2 px); a pending Shift pick of the two-curve form hides it.
+    const reach = cmd === "sketch.extend" && !st.picks.length && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
+    if (reach && st.hoverHit && model) {
+      // Worked out once per sketch, curve and growing end (sketch_tools.rs ExtendPreviewCache), not on every move.
+      const atB = extendEndAt(model, st.hoverHit.id, reach), c = extendCache.current;
+      const hit = c && c.model === model && c.id === st.hoverHit.id && c.atB === atB;
+      const grown = hit ? c.piece : extendPreview(model, st.hoverHit.id, reach);
+      if (!hit) extendCache.current = { model, id: st.hoverHit.id, atB, piece: grown };
+      if (grown) out.push(lineSegments(segs(grown), { color: THEMES[theme].preview_new, width: 2, depthTest: false }));
     }
     if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
