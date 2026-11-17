@@ -3087,6 +3087,55 @@ describe("the MODIFY tools Trim, Extend and Break", () => {
     expect(useStore.getState().tool).toBe("sketch.trim");
     expect(IMPLEMENTED.has("sketch.extend") && IMPLEMENTED.has("sketch.break")).toBe(true);
   });
+
+  // Value: protects=Extend's pair chord (sketch_tools.rs EXTEND_PAIR): a Shift-click remembers the first curve and where
+  // it was clicked, a second Shift-click on another curve sends the two-curve form with one point per curve, and a plain
+  // click extends one curve; fails_when=the first Shift-click runs a one-curve extend, the pair loses its points, or a
+  // pending pick survives a plain click; why_new=the two-curve form is new; seam=an in-process runtime; no_claim=the
+  // hover preview's drawing (extendPreview is tested in sketch-modify.test.ts).
+  it("extends two curves to where they meet with Shift, and one with a plain click", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [8, 0]], connect: false, infer: false } }, "a");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[12, 6], [12, 2]], connect: false, infer: false } }, "b");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -5], [30, 5]], connect: false, infer: false } }, "a wall");
+    startTool("sketch.extend");
+    const sk = activeSketch()!;
+    const shift = { ctrl: false, alt: false, shift: true };
+    const onA = projector(sk)([7, 0])!, onB = projector(sk)([12, 3])!;
+    toolMove(onA.x, onA.y, shift);
+    await toolClick(onA.x, onA.y, false, { shift: true });
+    expect(useTool.getState().picks).toEqual(["l1"]);
+    // A second Shift-click on the same curve says why nothing happens (it starts no pair).
+    await toolClick(onA.x, onA.y, false, { shift: true });
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Extend: Shift-click a different curve" });
+    expect(useTool.getState().picks).toEqual(["l1"]);
+    expect(activeSketch()!.curves.find((c) => c.id === "l1")).toBeDefined();
+    const end = (id: string) => activeSketch()!.points.find((p) => p.id === (activeSketch()!.curves.find((c) => c.id === id) as { end: string }).end)!.pos;
+    expect(end("l1")).toEqual([8, 0]); // nothing ran yet
+    toolMove(onB.x, onB.y, shift);
+    await toolClick(onB.x, onB.y, false, { shift: true });
+    expect(end("l1")[0]).toBeCloseTo(12, 6);
+    expect(end("l2")[1]).toBeCloseTo(0, 6);
+    expect(useTool.getState().picks).toEqual([]);
+
+    // A plain click on a line extends it alone, to the wall, and drops a pending Shift pick (added by the /ship coverage
+    // audit: the pick above was already spent, so a stale one surviving a plain click went unchecked). A second
+    // Shift-click on the picked curve itself is no pair.
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, 3], [24, 3]], connect: false, infer: false } }, "c");
+    const onWall = projector(activeSketch()!)([30, -3])!;
+    toolMove(onWall.x, onWall.y, shift);
+    await toolClick(onWall.x, onWall.y, false, { shift: true });
+    await toolClick(onWall.x, onWall.y, false, { shift: true });
+    expect(useTool.getState().picks).toEqual(["l3"]);
+    const onC = projector(activeSketch()!)([23, 3])!;
+    toolMove(onC.x, onC.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(onC.x, onC.y, false);
+    expect(end("l4")[0]).toBeCloseTo(30, 6);
+    expect(end("l3")).toEqual([30, 5]); // the wall was never extended
+    expect(useTool.getState().picks).toEqual([]);
+    expect(useStore.getState().tool).toBe("sketch.extend");
+  });
 });
 
 describe("the corner tools and the rounded rectangle", () => {

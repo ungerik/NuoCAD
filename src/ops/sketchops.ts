@@ -13,7 +13,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
-import { breakCurve, chamferCorner, cornerOf, extendLine, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
+import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import {
   addArc,
@@ -83,6 +83,9 @@ export interface SketchEdit {
   readonly incidental?: readonly string[];
   /** How far a sketch.drag got toward the cursor, and where its grab ended up. */
   readonly dragged?: Dragged;
+  /** sketch.extend: the point at the extension's stop (the grown end, or the far end of what it added; the joined end of
+   *  the two-curve form). */
+  readonly moved?: string;
   /** The solve of the sketch as the edit left it, when the edit already ran one (a drag's snap): replay reuses it rather
    *  than solving the same model again. */
   readonly solved?: SolveReport;
@@ -127,7 +130,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
   "sketch.trim": ["curve", "at", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
-  "sketch.extend": ["curve", "at", "sketch"],
+  "sketch.extend": ["curve", "curves", "at", "sketch"],
   "sketch.fillet": ["point", "points", "a", "b", "radius", "sketch"],
   "sketch.chamfer.equal_distance": ["point", "points", "a", "b", "distance", "sketch"],
   "sketch.chamfer.two_distance": ["point", "points", "a", "b", "distance", "distance2", "sketch"],
@@ -428,6 +431,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(edit.incidental ? { incidental: edit.incidental.map(id) } : {}),
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
+    ...(edit.moved ? { moved: id(edit.moved) } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
 }
@@ -793,8 +797,18 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return { created: created(), strict: false };
     }
     case "sketch.extend": {
-      extendLine(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
-      return { created: created(), strict: false };
+      // One curve grown from its end nearest `at`, or two (`curves`) grown until they meet, `at` then one point per curve.
+      let moved: string;
+      if (p["curves"] === undefined) moved = extendCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
+      else {
+        // The pair's shape is checked with the params (cadops editParamsError); a log written by hand still fails here
+        // on a bad id or point, as each of these lookups throws.
+        const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+        const cs = list(p["curves"]), at = p["at"] === undefined ? null : list(p["at"]);
+        const ats = at === null ? null : ([vec2(at[0], "at[0]"), vec2(at[1], "at[1]")] as const);
+        moved = extendPair(m, [curveRef(m, cs[0], "curves[0]"), curveRef(m, cs[1], "curves[1]")], ats, solve);
+      }
+      return { created: created(), strict: false, moved };
     }
     case "sketch.fillet": {
       // Upstream fillet: every corner rounded alike, the first arc carrying the radius dimension and the rest equal to it.

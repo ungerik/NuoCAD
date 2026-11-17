@@ -4,6 +4,50 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Extend for arcs, two curves and into empty space, ported from 122f1135 (2026-11-17)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`line_aim`, `grow_line`, `arc_aim`,
+`grow_arc`, `extend_pair` and the previews in `sketch_modify.rs`; the Extend tool's preview and pair chord in
+`sketch_tools.rs`), with upstream's tests in `tests/sketch-modify.test.ts` and the tool's in `tests/ui.test.ts`:
+
+- **A line with nothing in its way runs 50 mm on** (upstream EXTEND_REACH), the length the preview draws, where it was
+  refused before.
+- **An end that is held stays, and the extension is a new line from it.** Before, Extend refused such an end. An end is
+  held when it is shared with another curve, held by a constraint, on a circle or at an arc's end, or when the sketch's
+  constraints would not let it move (the line's own length, say). The new line's far end is held on the curve it stops
+  on. An extension that stops on another curve's end, or on a center rectangle's centre, joins that point instead of
+  laying a second one over it. A line joined at that end and running on the same way is refused: it has nowhere to go.
+- **Arcs extend along their circle**, past their end counter-clockwise and past their start clockwise, to the first curve
+  on the way. With nothing in the way, an arc runs round to its own far end and closes into a whole circle. An arc on the
+  same circle stops it where that arc begins. A free end grows in place; a held end, or a stop at the arc's own far end,
+  gets a new arc instead.
+- **Two curves grow until they meet** (`curves: [a, b]`, `at?: [[x,y],[x,y]]`, one point per curve naming the end to
+  grow) and are joined there by one Coincident. Of two meeting points, the one with less growth in all wins; two equal
+  ones are refused, and so are parallel or collinear lines, arcs on one circle and a meeting that would shorten a curve.
+  A curve that already reaches the point does not grow.
+- **The reply's `moved`** names the point at the stop: the grown end, the far end of what Extend added, or the joined end
+  of two curves.
+
+**In the app:** with Extend on, hovering a line or arc shows in yellow what a click adds. Shift-click two curves to grow
+both to where they meet.
+
+- **A sketch that does not solve as it stands is refused**, as upstream refuses it. Before, NuoCAD's Extend skipped its
+  test solve then, so a free end could move against a length that held it.
+
+**NuoCAD deviations:**
+- Splines, ellipses, conics, offsets and infinite lines are not in NuoCAD's sketch yet, so their cases are not ported.
+- A new arc's new end point is held on the curve it stops on, as a new line's is. Upstream leaves it loose, so a later
+  drag of that curve leaves the arc's end behind.
+- A collinear line joined at the growing end by a Coincident (how NuoCAD joins lines drawn one by one) refuses the
+  extension, as a line sharing that end does. Upstream checks shared points only, so it lays a 50 mm line over the next
+  one.
+- In the two-curve form, a line tangent to an arc within rounding noise (as the solver leaves a Tangent) meets it once.
+  Upstream solves for two points there and refuses them as "the same growth".
+- An extension that would end outside the model range (±1,000,000 mm) is refused, as every drawn point is. Upstream has
+  no such limit.
+- A solver that aborts during Extend's test solve fails the step, and the next replay tries again. Upstream reads a
+  solver error there as "the end may not move" (`solve_with(…).ok()`) and adds a new line instead.
+
 ## Unreleased: grabbing a sketch line by the spot you pressed, ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`LineGrab` in `sketch_drag.rs`

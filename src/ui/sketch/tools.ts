@@ -120,7 +120,7 @@ export function hint(id: string): string {
     case "sketch.chamfer.two_distance":
     case "sketch.chamfer.distance_angle": return "Chamfer: click a corner where two lines meet, type the values, Enter";
     case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
-    case "sketch.extend": return "Extend: click a line near the end to run on to the next curve";
+    case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
@@ -424,6 +424,20 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
       await edit({ op: "sketch.edit", command: "sketch.mirror", params: { entities, line: hit.id } }, `mirror ${entities.join(", ")} about ${hit.id}`);
       return;
     }
+    if (cmd === "sketch.extend" && mods.shift) {
+      // The pair chord (sketch_tools.rs EXTEND_PAIR): the first Shift-click remembers its curve and point, the second runs
+      // the two-curve form with both, each growing from the end nearest the point clicked on it.
+      const first = st.picks[0], firstAt = st.pts[0]?.pos;
+      if (first === undefined || !firstAt) {
+        useTool.setState({ picks: [hit.id], pts: [{ pos: at }] });
+        return useStore.getState().say("Extend: Shift-click the second curve");
+      }
+      if (first === hit.id) return useStore.getState().say("Extend: Shift-click a different curve", true);
+      useTool.setState({ picks: [], pts: [], hoverHit: null });
+      await edit({ op: "sketch.edit", command: "sketch.extend", params: { curves: [first, hit.id], at: [[firstAt[0], firstAt[1]], [at[0], at[1]]] } }, `extend ${first} and ${hit.id} to meet`);
+      return;
+    }
+    if (cmd === "sketch.extend") useTool.setState({ picks: [], pts: [] });
     const verb = cmd === "sketch.trim" ? "trim" : cmd === "sketch.extend" ? "extend" : "break";
     await edit({ op: "sketch.edit", command: cmd as "sketch.trim", params: { curve: hit.id, at: [at[0], at[1]] } }, `${verb} ${hit.id}`);
     useTool.setState({ hoverHit: null });

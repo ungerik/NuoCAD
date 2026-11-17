@@ -4,8 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { crossings, onBounded, shapeOf, trimPiece } from "../src/sketch/modify.js";
-import { addCircle, addLine, addPoint, emptySketch } from "../src/sketch/model.js";
+import { crossings, EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, onBounded, shapeOf, trimPiece } from "../src/sketch/modify.js";
+import { addArc, addCircle, addLine, addPoint, emptySketch } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -17,6 +17,8 @@ function open(): PilotCadOps {
 const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
 const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
 const curve = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id);
+/** The open sketch as a model, for the geometry helpers. */
+const model = (ops: PilotCadOps) => ({ points: view(ops).points.map((p) => ({ ...p, pos: [...p.pos] as [number, number] })), curves: [...view(ops).curves], constraints: [...view(ops).constraints], counters: {} }) as never;
 
 describe("curve geometry", () => {
   it("finds crossings of lines and circles, and a touch within the tolerance", () => {
@@ -160,25 +162,602 @@ describe("sketch.break", () => {
   });
 });
 
-describe("sketch.extend", () => {
+describe("sketch.extend: a line", () => {
   it("runs a line's nearer end on to the nearest curve and holds it there", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a short line")));
     must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a wall")));
     must(ops.sketch.line({ points: [[30, -5], [30, 5]] }, meta(ops, "a far wall")));
-    must(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "to the wall")));
+    const r = must(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "to the wall")));
     expectClose(pos(ops, "l1.end"), [20, 0], 1e-6);
+    expect(r.moved).toBe("l1.end");
     expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve" && c.kind.point === "l1.end" && c.kind.curve === "l2")).toBe(true);
-    expect(refused(ops.sketch.extend({ curve: "l3", at: [30, 5] }, meta(ops, "into nothing")), "BadParams").what).toContain("nothing to extend to");
   });
 
-  it("refuses an end shared with another curve, and arcs", () => {
+  // Upstream extend_with_nothing_in_the_way_adds_the_line_the_preview_shows.
+  it("with nothing in the way adds the line the preview shows, EXTEND_REACH past the end", () => {
     const ops = open();
-    must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, 10]] }, meta(ops, "a corner")));
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false, infer: false }, meta(ops, "a lone line")));
+    expect(extendPreview(model(ops), "l1", [10, 0])).toEqual([[10, 0], [10 + EXTEND_REACH, 0]]);
+    must(ops.sketch.extend({ curve: "l1", at: [10, 0] }, meta(ops, "into empty space")));
+    expect(view(ops).curves).toHaveLength(1); // a free end moves out there
+    expectClose(pos(ops, "l1.end"), [60, 0], 1e-6);
+
+    // An end joined to other geometry stays where it is: the same click adds a new line out to the preview's end.
+    const corner = open();
+    must(corner.sketch.line({ points: [[0, 0], [10, 0], [10, 10]], connect: false, infer: false }, meta(corner, "a corner")));
+    const r = must(corner.sketch.extend({ curve: "l1", at: [10, 0] }, meta(corner, "past the corner")));
+    expect(view(corner).curves).toHaveLength(3);
+    const added = view(corner).curves.at(-1) as { start: string; end: string };
+    expect(added.start).toBe("l1.end");
+    expectClose(pos(corner, added.end), [60, 0], 1e-6);
+    expect(r.moved).toBe(added.end);
+    expectClose(pos(corner, "l1.end"), [10, 0], 1e-9); // the line being extended stays put
+  });
+
+  // Upstream line_extend_joins_a_stop_that_is_another_curves_end.
+  it("joins a stop that is another curve's end instead of laying a second point over it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [0, 45], [15, 45]], connect: false, infer: false }, meta(ops, "an L")));
+    must(ops.sketch.line({ points: [[0, 47], [10, 47]], connect: false, infer: false }, meta(ops, "a top line")));
+    const before = view(ops);
+    expectClose(extendPreview(model(ops), "l1", [0, 45])!.at(-1)!, [0, 47], 1e-6);
+    must(ops.sketch.extend({ curve: "l1", at: [0, 45] }, meta(ops, "up to the top line")));
+    expect(view(ops).curves).toHaveLength(before.curves.length + 1); // the end carries l2, so the extension is a new line
+    expect(view(ops).points).toHaveLength(before.points.length);
+    expect((view(ops).curves.at(-1) as { end: string }).end).toBe("l3.start");
+
+    // A free end moves onto the point that is there, and is held to it.
+    const free = open();
+    must(free.sketch.line({ points: [[0, 0], [0, 45]], connect: false, infer: false }, meta(free, "a line")));
+    must(free.sketch.line({ points: [[0, 47], [10, 47]], connect: false, infer: false }, meta(free, "a top line")));
+    const n = view(free).points.length;
+    must(free.sketch.extend({ curve: "l1", at: [0, 45] }, meta(free, "up to the top line")));
+    expect(view(free).points).toHaveLength(n);
+    expectClose(pos(free, "l1.end"), [0, 47], 1e-9);
+    expect(view(free).constraints.some((c) => c.kind.kind === "coincident" && [c.kind.a, c.kind.b].sort().join() === "l1.end,l2.start")).toBe(true);
+  });
+
+  // Upstream exact_extend_takes_one_of_two_stops_at_the_same_distance.
+  it("takes one of two stops at the same distance", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [5, 0]], connect: false, infer: false }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]], connect: false, infer: false }, meta(ops, "a wall")));
+    must(ops.sketch.line({ points: [[8, -2], [12, 2]], connect: false, infer: false }, meta(ops, "a diagonal through the same point")));
+    expectClose(extendPreview(model(ops), "l1", [5, 0])!.at(-1)!, [10, 0], 1e-9);
+    must(ops.sketch.extend({ curve: "l1", at: [5, 0] }, meta(ops, "to both")));
+    expectClose(pos(ops, "l1.end"), [10, 0], 1e-6);
+  });
+
+  // Upstream extend_does_not_treat_a_line_end_inside_a_circle_as_lying_on_it (#9731).
+  it("treats an end on a circle as held, but not one inside it", () => {
+    const inside = open();
+    must(inside.sketch.line({ points: [[0, 5], [10, 5]], connect: false, infer: false }, meta(inside, "a line")));
+    must(inside.sketch.line({ points: [[20, -10], [20, 20]], connect: false, infer: false }, meta(inside, "a wall")));
+    must(inside.sketch.circleCenter({ center: [5, 5], radius: 60 }, meta(inside, "a circle around the drawing")));
+    must(inside.sketch.extend({ curve: "l1", at: [9, 5] }, meta(inside, "to the wall")));
+    expect(view(inside).curves).toHaveLength(3);
+    expectClose(pos(inside, "l1.end"), [20, 5], 1e-6);
+
+    const on = open();
+    must(on.sketch.line({ points: [[0, 5], [10, 5]], connect: false, infer: false }, meta(on, "a line")));
+    must(on.sketch.line({ points: [[20, -10], [20, 20]], connect: false, infer: false }, meta(on, "a wall")));
+    must(on.sketch.circleCenter({ center: [5, 5], radius: 5 }, meta(on, "a circle through its end")));
+    must(on.sketch.extend({ curve: "l1", at: [9, 5] }, meta(on, "to the wall")));
+    expect(view(on).curves).toHaveLength(4); // the end on the circle stays put and gains a new line
+    expectClose(pos(on, "l1.end"), [10, 5], 1e-6);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=grow_line's end_is_held for a line end lying at an arc's end (no shared point, no constraint): it
+  // stays and gains a new line; fails_when=growLine drops the arc-end check, so the end slides off the arc's end;
+  // why_new=only circles and shared ends were tested as holding; seam=none; no_claim=ends near but off an arc's end.
+  it("adds a new line from an end lying at an arc's end", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], connect: false }, meta(ops, "a quarter arc")));
+    must(ops.sketch.line({ points: [[0, 20], [0, 10]], connect: false, infer: false }, meta(ops, "a line ending on the arc's end")));
+    must(ops.sketch.line({ points: [[-5, -5], [5, -5]], connect: false, infer: false }, meta(ops, "a wall below")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false); // the ends are only at one place
+    const n = view(ops).curves.length;
+    const r = must(ops.sketch.extend({ curve: "l1", at: [0, 11] }, meta(ops, "down to the wall")));
+    expectClose(pos(ops, "l1.end"), [0, 10], 1e-9); // the end at the arc's end stays put
+    expect(view(ops).curves).toHaveLength(n + 1);
+    const added = view(ops).curves.at(-1) as { start: string; end: string };
+    expect(added.start).toBe("l1.end");
+    expectClose(pos(ops, added.end), [0, -5], 1e-6);
+    expect(r.moved).toBe(added.end);
+    expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve" && c.kind.point === added.end && c.kind.curve === "l2")).toBe(true);
+  });
+
+  // Upstream extend_from_a_held_end_is_pinned_to_the_curve_it_stops_on.
+  it("pins a new line from a held end to the curve it stops on", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, 10]], connect: false, infer: false }, meta(ops, "a corner")));
+    must(ops.sketch.line({ points: [[20, -10], [20, 10]], connect: false, infer: false }, meta(ops, "a wall")));
+    must(ops.sketch.extend({ curve: "l1", at: [10, 0] }, meta(ops, "past the corner")));
+    expect(view(ops).curves).toHaveLength(4);
+    const added = view(ops).curves.at(-1) as { end: string };
+    expectClose(pos(ops, added.end), [20, 0], 1e-6);
+    expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve" && c.kind.point === added.end && c.kind.curve === "l3")).toBe(true);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Upstream grow_line's end_is_held and its test solve: an end a constraint holds, or one the line's own length holds,
+  // stays where it is, and the extension is a new line from it.
+  it.each([
+    ["the line's own length", (ops: PilotCadOps) => must(ops.sketch.dimension({ entities: ["l1"], value: 9 }, meta(ops, "9 long")))],
+    ["a coincident", (ops: PilotCadOps) => {
+      must(ops.sketch.point({ point: [10, 0], connect: false }, meta(ops, "a point at its end")));
+      must(ops.sketch.constraintCoincident({ a: "l1.end", b: view(ops).points.at(-1)!.id }, meta(ops, "held")));
+    }],
+    ["a point on a curve", (ops: PilotCadOps) => {
+      must(ops.sketch.line({ points: [[10, -10], [10, 10]], connect: false, infer: false }, meta(ops, "a guide through its end")));
+      must(ops.sketch.constraintCoincident({ a: "l1.end", b: "l3" }, meta(ops, "the end on the guide")));
+    }],
+    ["a midpoint", (ops: PilotCadOps) => {
+      must(ops.sketch.line({ points: [[8, -3], [12, 3]] }, meta(ops, "a crossing line")));
+      must(ops.sketch.constraintMidpoint({ point: "l1.end", line: "l3" }, meta(ops, "the end at its middle")));
+    }],
+    ["a symmetry", (ops: PilotCadOps) => {
+      must(ops.sketch.line({ points: [[0, 5], [0, 15]] }, meta(ops, "a mirror line")));
+      must(ops.sketch.point({ point: [-10, 0] }, meta(ops, "a mirror image")));
+      must(ops.sketch.constraintSymmetry({ a: view(ops).points.at(-1)!.id, b: "l1.end", line: "l3" }, meta(ops, "mirrored")));
+    }],
+    ["horizontal points", (ops: PilotCadOps) => {
+      must(ops.sketch.point({ point: [40, 0] }, meta(ops, "a level point")));
+      must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"] }, meta(ops, "level")));
+    }],
+    ["vertical points", (ops: PilotCadOps) => {
+      must(ops.sketch.point({ point: [10, 30] }, meta(ops, "a point above")));
+      must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"], mode: "vertical" }, meta(ops, "above it")));
+    }],
+  ])("adds a new line from an end %s holds", (_, hold) => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[1, 0], [10, 0]] }, meta(ops, "a line")));
     must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a wall")));
-    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "the corner end")), "BadParams").what).toContain("shared");
-    must(ops.sketch.arcThreePoint({ start: [40, 0], end: [50, 0], through: [45, 5] }, meta(ops, "an arc")));
-    expect(refused(ops.sketch.extend({ curve: "a1", at: [50, 0] }, meta(ops, "the arc")), "BadParams").what).toContain("only lines");
+    hold(ops);
+    const before = pos(ops, "l1.end"), n = view(ops).curves.length;
+    must(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "to the wall")));
+    expectClose(pos(ops, "l1.end"), before, 1e-9);
+    const added = view(ops).curves.at(-1) as { start: string; end: string };
+    expect(view(ops).curves).toHaveLength(n + 1);
+    expect(added.start).toBe("l1.end");
+    expectClose(pos(ops, added.end), [20, 0], 1e-6);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Upstream line_end: a line joined at that end and running on the same way leaves the extension nowhere to go.
+  it("refuses an end a line runs on from the same way, and a circle", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0], [20, 0]], connect: false, infer: false }, meta(ops, "two lines in a row")));
+    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "into the next line")), "BadParams").what).toContain("connected to other geometry");
+    expect(extendPreview(model(ops), "l1", [9, 0])).toBeNull();
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 3 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.extend({ curve: "c1", at: [53, 50] }, meta(ops, "a circle")), "BadParams").what).toContain("only lines and arcs");
+  });
+
+  // Upstream extending_a_line_to_a_center_rectangle_centre_ends_it_on_the_centre.
+  it("ends on a center rectangle's centre, not on one diagonal", () => {
+    const ops = open();
+    must(ops.sketch.rectangleCenter({ center: [3, 2], corner: [12, 6.5] }, meta(ops, "a center rectangle")));
+    must(ops.sketch.line({ points: [[3, -1], [3, 0]], connect: false, infer: false }, meta(ops, "a stub below the centre")));
+    const stub = view(ops).curves.at(-1)!.id;
+    const dof = view(ops).report.dof;
+    must(ops.sketch.extend({ curve: stub, at: [3, -0.1] }, meta(ops, "up to the centre")));
+    expect(view(ops).report.dof).toBe(dof - 2); // held at the centre, not free to slide along a diagonal
+    const centre = view(ops).constraints.find((c) => c.kind.kind === "midpoint")!.kind as { point: string };
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident" && [c.kind.a, c.kind.b].includes(centre.point) && [c.kind.a, c.kind.b].includes(`${stub}.end`))).toBe(true);
+  });
+
+  // Value: protects=upstream extend's first check: a sketch that does not solve as it stands is refused and left as it
+  // was, so a free end held by a length never moves against it; fails_when=the solve check is skipped for such a sketch
+  // and the end runs to the wall; why_new=/code-review found the skipped test solve; seam=a solver that fails every
+  // solve; no_claim=how a real sketch comes to not solve.
+  it("refuses a sketch that does not solve as it stands, changing nothing", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false, infer: false }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[20, -5], [20, 5]], connect: false, infer: false }, meta(ops, "a wall")));
+    const m = model(ops) as { points: { id: string; pos: [number, number] }[]; curves: unknown[] };
+    const failing = () => ({ status: "failed" }) as never;
+    expect(() => extendCurve(m as never, "l1", [9, 0], failing)).toThrow("solve the existing sketch constraints before extending");
+    expect(m.points.find((p) => p.id === "l1.end")!.pos).toEqual([10, 0]);
+    expect(m.curves).toHaveLength(2);
+  });
+
+  // Value: protects=upstream's TOL (1e-7) for an end on a circle: an end 5e-7 mm inside a circle is free and grows in
+  // place, as upstream grows it; fails_when=the on-circle test uses CUT_TOL (1e-6) and adds a new line instead;
+  // why_new=/code-review found the looser tolerance; seam=none; no_claim=ends between the two tolerances on an arc's end.
+  it("grows an end 5e-7 mm off a circle in place, as upstream's tolerance has it", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 5, connect: false }, meta(ops, "a ring")));
+    must(ops.sketch.line({ points: [[1, 0], [15 + 5e-7, 0]], connect: false, infer: false }, meta(ops, "a line just inside the ring")));
+    must(ops.sketch.extend({ curve: "l1", at: [14, 0] }, meta(ops, "through the ring")));
+    expect(view(ops).curves).toHaveLength(2);
+    expectClose(pos(ops, "l1.end"), [25, 0], 1e-6);
+  });
+
+  // Value: protects=the preview cache's key: the end Extend grows depends only on which end the cursor is nearer;
+  // fails_when=extendEndAt disagrees with the end the click grows, so a cached preview shows the other end's growth;
+  // why_new=the preview is now cached per growing end; seam=none; no_claim=the overlay's drawing.
+  it("names the end the preview and the click grow", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false, infer: false }, meta(ops, "a line")));
+    expect(extendEndAt(model(ops), "l1", [9, 1])).toBe(true);
+    expect(extendEndAt(model(ops), "l1", [1, 1])).toBe(false);
+    expectClose(extendPreview(model(ops), "l1", [1, 1])!.at(-1)!, [-EXTEND_REACH, 0], 1e-9);
+    expect(extendEndAt(model(ops), "nothing", [1, 1])).toBeNull();
+  });
+
+  // Value: protects=upstream line_end's "a line runs on from that end" refusal for lines drawn one by one, which NuoCAD
+  // joins by a coincident rather than a shared point; fails_when=lineEnd checks shared point ids only, so Extend lays a
+  // 50 mm line over the next one; why_new=Step 11 review (Codex) found the overlap; seam=none; no_claim=upstream (its
+  // uses() check has the same gap: a recorded NuoCAD deviation).
+  it("refuses an end where a collinear line drawn on from it is joined by a coincident", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]], infer: false }, meta(ops, "the next line, drawn from its end")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(true); // joined, not one shared point
+    const n = view(ops).curves.length;
+    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "into the next line")), "BadParams").what).toContain("a line runs on from it");
+    expect(view(ops).curves).toHaveLength(n);
+  });
+
+  // Value: protects=every extension stops inside MODEL_RANGE_MM, as every drawn point does; fails_when=the 50 mm reach
+  // or a near-parallel pair's far meeting point is committed outside the kernel's range; why_new=Step 11 review (Codex)
+  // committed a point near -1e7 mm; seam=none; no_claim=arcs whose circle leaves the range between their ends.
+  it("refuses an extension that would end outside the model range", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[999_960, 0], [999_990, 0]], connect: false, infer: false }, meta(ops, "a line near the edge")));
+    expect(refused(ops.sketch.extend({ curve: "l1", at: [999_990, 0] }, meta(ops, "past the edge")), "BadParams").what).toContain("outside the model range");
+    expectClose(pos(ops, "l1.end"), [999_990, 0], 1e-9);
+    must(ops.sketch.line({ points: [[0, 10], [10, 10]], connect: false, infer: false }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[0, 20], [10, 20 + 1e-4]], connect: false, infer: false }, meta(ops, "b, nearly parallel")));
+    const [a, b] = view(ops).curves.slice(-2).map((c) => c.id);
+    expect(refused(ops.sketch.extend({ curves: [a!, b!] }, meta(ops, "meet a million millimetres away")), "BadParams").what).toContain("meet only outside the model range");
+  });
+
+  // Value: protects=a solver that throws fails the extend instead of reading as "the end may not move", which would add
+  // a new line now and move the end on a later replay (different ids); fails_when=trySolve swallows the exception again;
+  // why_new=Step 11 review (Claude and Codex) found the swallowed abort; seam=a solve that throws; no_claim=which planegcs
+  // inputs throw.
+  it("lets a solver abort fail the extend rather than add a different shape", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false, infer: false }, meta(ops, "a line")));
+    const m = model(ops) as { curves: unknown[] };
+    let calls = 0;
+    const flaky = () => {
+      if (++calls > 1) throw new Error("planegcs aborted");
+      return { status: "ok" } as never;
+    };
+    expect(() => extendCurve(m as never, "l1", [10, 0], flaky)).toThrow("planegcs aborted");
+    expect(m.curves).toHaveLength(1);
+  });
+
+  it("replays after an earlier amend, from the sketch as it then stands", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], connect: false, infer: false }, meta(ops, "a line")));
+    const wall = must(ops.sketch.line({ points: [[20, -5], [20, 5]], connect: false, infer: false }, meta(ops, "a wall")));
+    must(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "to the wall")));
+    must(ops.amend(wall.feature!, { points: [[30, -5], [30, 5]], connect: false, infer: false }, meta(ops, "the wall further out")));
+    expectClose(pos(ops, "l1.end"), [30, 0], 1e-6);
+  });
+});
+
+describe("sketch.extend: an arc", () => {
+  const quarter = (ops: PilotCadOps) => must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], connect: false }, meta(ops, "a quarter arc")));
+  const deg = (ops: PilotCadOps, id: string) => {
+    const sh = shapeOf(model(ops), curve(ops, id)!) as { a0: number; sweep: number };
+    return [(((sh.a0 * 180) / Math.PI) % 360 + 360) % 360, (sh.sweep * 180) / Math.PI];
+  };
+  /** A line crossing the radius-10 circle at `d` degrees, 2 mm either side of it. */
+  const cutAt = (ops: PilotCadOps, d: number) => {
+    const u = [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)] as const;
+    must(ops.sketch.line({ points: [[8 * u[0], 8 * u[1]], [12 * u[0], 12 * u[1]]], connect: false, infer: false }, meta(ops, `a cutter at ${d}°`)));
+  };
+
+  // Upstream arc_extend_with_nothing_in_the_way_closes_into_a_full_circle.
+  it("with nothing in the way closes into a whole circle, joining its own far end", () => {
+    const ops = open();
+    quarter(ops);
+    const before = view(ops);
+    expect(before.profiles).toHaveLength(0);
+    const preview = extendPreview(model(ops), "a1", [10, 0])!;
+    expectClose(preview[0]!, [10, 0], 1e-6);
+    expectClose(preview.at(-1)!, [0, 10], 1e-6);
+    must(ops.sketch.extend({ curve: "a1", at: [10, 0] }, meta(ops, "close it")));
+    expect(view(ops).curves).toHaveLength(2);
+    expect(view(ops).points).toHaveLength(before.points.length); // it joins the arc's own far end
+    expect(view(ops).profiles).toHaveLength(1);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, Math.PI * 100, 1e-6); // the two arcs bound one disc
+  });
+
+  // Upstream arc_extend_grows_a_free_end_in_place_to_the_first_geometry.
+  it("grows a free end in place to the first geometry, either way round", () => {
+    const ops = open();
+    quarter(ops);
+    cutAt(ops, 200);
+    cutAt(ops, 260);
+    const n = [view(ops).curves.length, view(ops).points.length];
+    must(ops.sketch.extend({ curve: "a1", at: [0, 10] }, meta(ops, "counter-clockwise")));
+    expect([view(ops).curves.length, view(ops).points.length]).toEqual(n);
+    const [s0, w0] = deg(ops, "a1");
+    expectClose([s0!, w0!], [0, 200], 1e-6);
+    cutAt(ops, 300);
+    must(ops.sketch.extend({ curve: "a1", at: [10, 0] }, meta(ops, "clockwise")));
+    const [s1, w1] = deg(ops, "a1");
+    expectClose([s1!, w1!], [300, 260], 1e-6);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Upstream arc_extend_joins_an_end_that_already_carries_geometry_with_a_new_arc.
+  it("joins an end that carries geometry with a new arc", () => {
+    const ops = open();
+    quarter(ops);
+    must(ops.sketch.line({ points: [[0, 10], [0, 20]], infer: false }, meta(ops, "a line on from its end")));
+    must(ops.sketch.circleCenter({ center: [12, 0], radius: 10, connect: false }, meta(ops, "a crossing circle")));
+    const n = view(ops).points.length;
+    must(ops.sketch.extend({ curve: "a1", at: [0, 10] }, meta(ops, "on round")));
+    expectClose(deg(ops, "a1"), [0, 90], 1e-9); // the arc keeps its geometry
+    const grown = view(ops).curves.at(-1)!;
+    expect(grown.type).toBe("arc");
+    const g = grown as { start: string; end: string };
+    expectClose(pos(ops, g.start), [0, 10], 1e-6);
+    expectClose(pos(ops, g.end), [6, -8], 1e-6);
+    expect(view(ops).points).toHaveLength(n + 1); // the crossing point is new
+    // ...and held on the circle it stops on, so a later drag of the circle keeps the arc's end on it.
+    expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve" && c.kind.point === g.end && c.kind.curve === "c1")).toBe(true);
+  });
+
+  // Upstream arc_extend_closes_the_gap_onto_the_arcs_own_far_end.
+  it("closes the gap onto its own far end when the only geometry touches there", () => {
+    const ops = open();
+    quarter(ops);
+    must(ops.sketch.line({ points: [[-3, 10], [3, 10]], connect: false, infer: false }, meta(ops, "a line touching at the far end")));
+    const n = view(ops).points.length;
+    must(ops.sketch.extend({ curve: "a1", at: [10, 0] }, meta(ops, "clockwise round")));
+    expectClose(deg(ops, "a1"), [0, 90], 1e-9);
+    const closed = view(ops).curves.at(-1)!.id;
+    expectClose(deg(ops, closed)[1]!, 270, 1e-6);
+    expect(view(ops).points).toHaveLength(n);
+  });
+
+  // Upstream exact_extend_arc_closes_round_a_cutter_inside_its_own_sweep.
+  it("passes over a cutter inside its own sweep", () => {
+    const ops = open();
+    quarter(ops);
+    cutAt(ops, 45);
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "fix the cutter")));
+    must(ops.sketch.extend({ curve: "a1", at: [10, 0] }, meta(ops, "the other way round")));
+    expectClose(deg(ops, "a1"), [0, 90], 1e-9);
+    expectClose(deg(ops, view(ops).curves.at(-1)!.id)[1]!, 270, 1e-6);
+  });
+
+  // Upstream arc_extend_stops_on_another_circle_or_arc.
+  it("stops on another circle, and joins another arc's end there", () => {
+    const ops = open();
+    quarter(ops);
+    must(ops.sketch.circleCenter({ center: [12, 0], radius: 10, connect: false }, meta(ops, "a crossing circle")));
+    const n = [view(ops).curves.length, view(ops).points.length];
+    must(ops.sketch.extend({ curve: "a1", at: [0, 10] }, meta(ops, "to the circle")));
+    expect([view(ops).curves.length, view(ops).points.length]).toEqual(n);
+    expectClose(deg(ops, "a1")[1]!, 90 + 216.869897, 1e-5);
+    expectClose(pos(ops, "a1.end"), [6, -8], 1e-6);
+
+    const joined = open();
+    quarter(joined);
+    must(joined.sketch.arcCenterPoint({ center: [12, 0], start: [2, 0], end: [6, -8], connect: false }, meta(joined, "an arc ending on the crossing")));
+    const m = [view(joined).curves.length, view(joined).points.length];
+    must(joined.sketch.extend({ curve: "a1", at: [0, 10] }, meta(joined, "to the other arc's end")));
+    expect([view(joined).curves.length, view(joined).points.length]).toEqual(m);
+    expectClose(pos(joined, "a1.end"), [6, -8], 1e-6);
+    expect(view(joined).constraints.some((c) => c.kind.kind === "coincident" && [c.kind.a, c.kind.b].includes("a1.end"))).toBe(true);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=upstream arc_aim's same-circle stop: an arc on the extended arc's circle stops it where that arc
+  // begins, either way round, and the two close one disc; fails_when=arcAim drops the same-circle branch (no crossing
+  // reports it) and the arc runs on over the other; why_new=only the refusal of that branch was tested; seam=none;
+  // no_claim=a same-circle arc past the far end.
+  it("stops where another arc on its circle begins, either way round", () => {
+    const ops = open();
+    quarter(ops);
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [-10, 0], end: [0, -10], connect: false }, meta(ops, "the opposite quarter")));
+    const n = [view(ops).curves.length, view(ops).points.length];
+    const ccw = must(ops.sketch.extend({ curve: "a1", at: [0, 10] }, meta(ops, "counter-clockwise to the other arc")));
+    expect([view(ops).curves.length, view(ops).points.length]).toEqual(n);
+    expectClose(deg(ops, "a1"), [0, 180], 1e-6);
+    expect(ccw.moved).toBe("a1.end");
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident" && [c.kind.a, c.kind.b].sort().join() === "a1.end,a2.start")).toBe(true);
+    must(ops.sketch.extend({ curve: "a1", at: [10, 0] }, meta(ops, "clockwise to the other arc's end")));
+    expectClose(deg(ops, "a1"), [270, 270], 1e-6);
+    expectClose(deg(ops, "a2"), [180, 90], 1e-9); // the other arc stays as drawn
+    expect(view(ops).profiles.map((p) => p.curves)).toEqual([["a1", "a2"]]);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 1 }, meta(ops, "1 mm")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, Math.PI * 100, 1e-6); // the two arcs bound one disc
+  });
+
+  it("refuses an arc that already runs on into another arc on its circle", () => {
+    const ops = open();
+    quarter(ops);
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [0, 10], end: [-10, 0], connect: false }, meta(ops, "the next quarter")));
+    expect(refused(ops.sketch.extend({ curve: "a1", at: [0, 10] }, meta(ops, "into it")), "BadParams").what).toContain("already continues");
+  });
+});
+
+describe("sketch.extend: two curves", () => {
+  const line = (ops: PilotCadOps, points: [number, number][]) => must(ops.sketch.line({ points, connect: false, infer: false }, meta(ops, "a line"))).created!.curves;
+  const coincidents = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "coincident").length;
+
+  // Upstream extend_two_lines_meet_in_an_open_l_and_close_into_one_profile.
+  it("grows two lines to where they meet and joins them: an open L closes into a profile", () => {
+    const ops = open();
+    const [a] = line(ops, [[0, 0], [8, 0]]), [b] = line(ops, [[12, 6], [12, 2]]);
+    const n = [view(ops).curves.length, view(ops).points.length, coincidents(ops)];
+    const r = must(ops.sketch.extend({ curves: [a!, b!] }, meta(ops, "meet")));
+    expect([view(ops).curves.length, view(ops).points.length, coincidents(ops)]).toEqual([n[0], n[1], n[2]! + 1]);
+    expectClose(pos(ops, `${a}.end`), [12, 0], 1e-6);
+    expectClose(pos(ops, `${b}.end`), [12, 0], 1e-6);
+    expectClose(pos(ops, r.moved!), [12, 0], 1e-6);
+    must(ops.sketch.line({ points: [[12, 6], [0, 0]] }, meta(ops, "the closing line")));
+    expect(view(ops).profiles.some((p) => Math.abs(p.area - 36) < 1e-6)).toBe(true);
+  });
+
+  // Upstream extend_a_line_and_an_arc_meet_at_the_point_both_reach.
+  it("grows a line and an arc to the point both reach", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [0, 5], end: [-5, 0], connect: false }, meta(ops, "an arc")));
+    const [l] = line(ops, [[-3, -1], [-3, -2]]);
+    must(ops.sketch.extend({ curves: ["a1", l!], at: [[-5, 0], [-3, -2]] }, meta(ops, "meet")));
+    expectClose(pos(ops, "a1.end"), [-3, -4], 1e-6);
+    expectClose(pos(ops, `${l}.end`), [-3, -4], 1e-6);
+    expect(coincidents(ops)).toBe(1);
+  });
+
+  // Upstream extend_two_lines_grows_only_the_one_that_does_not_reach.
+  it("grows only the curve that does not reach", () => {
+    const ops = open();
+    const [a] = line(ops, [[0, 0], [12, 0]]), [b] = line(ops, [[12, 6], [12, 2]]);
+    const n = view(ops).points.length;
+    must(ops.sketch.extend({ curves: [a!, b!] }, meta(ops, "meet")));
+    expectClose(pos(ops, `${a}.end`), [12, 0], 1e-12);
+    expectClose(pos(ops, `${b}.end`), [12, 0], 1e-6);
+    expect(view(ops).points).toHaveLength(n);
+  });
+
+  // Upstream extend_two_lines_adds_a_line_when_an_end_is_held_by_other_geometry.
+  it("adds a line from an end held by other geometry", () => {
+    const ops = open();
+    const [a] = line(ops, [[0, 0], [8, 0]]), [b] = line(ops, [[12, 6], [12, 2], [14, 2]]);
+    const n = [view(ops).curves.length, view(ops).points.length];
+    must(ops.sketch.extend({ curves: [a!, b!] }, meta(ops, "meet")));
+    expect([view(ops).curves.length, view(ops).points.length]).toEqual([n[0]! + 1, n[1]]);
+    expectClose(pos(ops, `${b}.end`), [12, 2], 1e-9);
+    const added = view(ops).curves.at(-1) as { start: string; end: string };
+    expect([added.start, added.end]).toEqual([`${b}.end`, `${a}.end`]);
+  });
+
+  // Generated by /ship coverage audit.
+  // Value: protects=upstream extend_pair's dedupe of meeting points: a line tangent to an arc's circle meets it once,
+  // and both grow there; fails_when=the double root is kept twice and refused as "two points that take the same growth";
+  // why_new=no pair test had a tangent; seam=none; no_claim=near-tangent lines whose roots split past TOL * 10.
+  it("grows a line tangent to an arc's circle and the arc to the one point they touch", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [5, 0], end: [0, 5], connect: false }, meta(ops, "an arc")));
+    const [l] = line(ops, [[-10, -5], [-8, -5]]);
+    must(ops.sketch.extend({ curves: ["a1", l!] }, meta(ops, "meet at the tangent point")));
+    expectClose(pos(ops, "a1.start"), [0, -5], 1e-6);
+    expectClose(pos(ops, `${l}.end`), [0, -5], 1e-6);
+    expectClose(pos(ops, "a1.end"), [0, 5], 1e-9);
+    expect(coincidents(ops)).toBe(1);
+  });
+
+  // Upstream extend_two_curves_refuses_what_cannot_meet_and_changes_nothing, _refuses_a_spline_and_an_infinite_line (the
+  // circle stands in for curves NuoCAD lacks) and extend_two_collinear_lines_are_refused_as_collinear. The rows from
+  // "do not meet" on were added by the /ship coverage audit: supportMeets' empty and same-circle results, a pair already
+  // meeting, and a reach error (a line running on from the chosen end) reported over the generic "shorten".
+  it("refuses what cannot meet, and changes nothing", () => {
+    const ops = open();
+    const [a] = line(ops, [[0, 0], [8, 0]]), [b] = line(ops, [[12, 6], [12, 2]]), [p] = line(ops, [[0, 5], [8, 5]]), [c] = line(ops, [[12, 0], [16, 0]]);
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 3, connect: false }, meta(ops, "a circle")));
+    must(ops.sketch.arcCenterPoint({ center: [-50, -50], start: [-45, -50], end: [-50, -45], connect: false }, meta(ops, "an arc far off")));
+    must(ops.sketch.arcCenterPoint({ center: [-50, -50], start: [-55, -50], end: [-50, -55], connect: false }, meta(ops, "an arc on its circle")));
+    must(ops.sketch.arcCenterPoint({ center: [-50, -50], start: [-42, -50], end: [-50, -42], connect: false }, meta(ops, "a concentric arc")));
+    const [d] = line(ops, [[20, -10], [25, -10]]), [e] = line(ops, [[25, -5], [25, -10]]);
+    const [r1] = line(ops, [[0, 20], [10, 20], [20, 20]]);
+    const before = JSON.stringify(view(ops));
+    const cases: [Record<string, unknown>, string][] = [
+      [{ curves: [a, p] }, "parallel"],
+      [{ curves: [a, c] }, "collinear"],
+      [{ curves: [a, a] }, "twice"],
+      [{ curves: [a, "l99"] }, "no sketch curve"],
+      [{ curves: [a, "c1"] }, "only lines and arcs"],
+      [{ curve: a, at: [8, 0], curves: [a, b] }, "not both"],
+      [{ curves: [a] }, "exactly two"],
+      [{ curves: [a, b], at: [[0, 0], [12, 6]] }, "shorten"],
+      [{ curves: [a, b], at: [8, 0] }, "one point per curve"],
+      [{ curves: [a, "a1"] }, "do not meet"],
+      [{ curves: ["a1", "a2"] }, "one circle"],
+      [{ curves: ["a1", "a3"] }, "do not meet"],
+      [{ curves: [d, e] }, "already meet"],
+      [{ curves: [r1, b] }, "connected to other geometry"],
+    ];
+    for (const [params, expected] of cases) expect(refused(ops.sketch.extend(params as never, meta(ops, "refused")), "BadParams").what).toContain(expected);
+    expect(JSON.stringify(view(ops))).toBe(before);
+  });
+
+  // Upstream extend_two_curves_is_one_undo_step and extend_two_curves_meeting_at_the_origin_returns_the_joined_end.
+  it("is one undo step, and returns the joined end rather than the origin it meets at", () => {
+    const ops = open();
+    const [a] = line(ops, [[-8, 0], [-4, 0]]), [b] = line(ops, [[0, 4], [0, 2]]);
+    const before = JSON.stringify(view(ops).points);
+    const r = must(ops.sketch.extend({ curves: [a!, b!] }, meta(ops, "meet at the origin")));
+    expect(r.moved).not.toBe("origin");
+    expect([`${a}.end`, `${b}.end`]).toContain(r.moved);
+    expectClose(pos(ops, r.moved!), [0, 0], 1e-6);
+    must(ops.undo(meta(ops, "undo")));
+    expect(JSON.stringify(view(ops).points)).toBe(before);
+  });
+
+  // Value: protects=a line tangent to an arc within rounding noise meets it once in the two-curve form (crossings()'
+  // tolerance); fails_when=supportMeets solves the quadratic with no tolerance, finds two roots ~3e-6 mm apart and refuses
+  // with "same growth"; why_new=Step 11 review (Claude) found the refusal; seam=none; no_claim=circle-circle tangency.
+  it("joins a line tangent to an arc within rounding noise", () => {
+    const m = emptySketch();
+    addArc(m, { pos: [0, 0] }, { pos: [5, 0] }, { pos: [0, 5] });
+    const l = addLine(m, addPoint(m, [-10, -5 + 1e-12]).id, addPoint(m, [-8, -5 + 1e-12]).id);
+    const moved = extendPair(m, ["a1", l.id], null);
+    expectClose(m.points.find((q) => q.id === moved)!.pos, [0, -5], 1e-5);
+    expect(m.constraints.filter((k) => k.kind.kind === "coincident")).toHaveLength(1);
+  });
+
+  // Upstream extend_two_arcs_meet_at_the_one_point_both_reach.
+  it("grows two arcs to the one point both reach", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [5, 0], end: [0, 5], connect: false }, meta(ops, "arc 1")));
+    must(ops.sketch.arcCenterPoint({ center: [6, 0], start: [11, 0], end: [6, 5], connect: false }, meta(ops, "arc 2")));
+    must(ops.sketch.extend({ curves: ["a1", "a2"] }, meta(ops, "meet")));
+    expectClose(pos(ops, "a1.start"), [3, -4], 1e-6);
+    expectClose(pos(ops, "a2.start"), [3, -4], 1e-6);
+    expect(coincidents(ops)).toBe(1);
+  });
+
+  // Upstream extend_two_arcs_take_the_meeting_point_with_the_least_growth.
+  it("takes the meeting point with the least growth", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [4.330127, -2.5], end: [4.698463, 1.710101], connect: false }, meta(ops, "arc 1")));
+    must(ops.sketch.arcCenterPoint({ center: [6, 0], start: [1.669873, 2.5], end: [1.669873, -2.5], connect: false }, meta(ops, "arc 2")));
+    const end = pos(ops, "a1.end");
+    must(ops.sketch.extend({ curves: ["a1", "a2"] }, meta(ops, "meet")));
+    expectClose(pos(ops, "a1.start"), [3, -4], 1e-5);
+    expectClose(pos(ops, "a2.end"), [3, -4], 1e-5);
+    expectClose(pos(ops, "a1.end"), end, 1e-9);
+  });
+
+  // Upstream extend_two_arcs_with_two_equal_meeting_points_is_refused.
+  it("refuses two meeting points that take the same growth", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [4.330127, -2.5], end: [4.330127, 2.5], connect: false }, meta(ops, "arc 1")));
+    must(ops.sketch.arcCenterPoint({ center: [6, 0], start: [1.669873, 2.5], end: [1.669873, -2.5], connect: false }, meta(ops, "arc 2")));
+    expect(refused(ops.sketch.extend({ curves: ["a1", "a2"] }, meta(ops, "meet")), "BadParams").what).toContain("same growth");
+  });
+
+  // Upstream extend_a_held_arc_end_adds_a_new_arc_and_the_line_joins_it.
+  it("adds a new arc from a held arc end, and the line joins it", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [0, 5], end: [-5, 0], connect: false }, meta(ops, "an arc")));
+    must(ops.sketch.line({ points: [[-5, 0], [-5, -3]], infer: false }, meta(ops, "a line down from its end")));
+    const [l] = line(ops, [[-3, -1], [-3, -2]]);
+    const n = [view(ops).curves.length, coincidents(ops)];
+    must(ops.sketch.extend({ curves: ["a1", l!], at: [[-5, 0], [-3, -2]] }, meta(ops, "meet")));
+    expect([view(ops).curves.length, coincidents(ops)]).toEqual([n[0]! + 1, n[1]! + 1]);
+    expectClose(pos(ops, "a1.end"), [-5, 0], 1e-9);
+    expectClose(pos(ops, `${l}.end`), [-3, -4], 1e-6);
+    const added = view(ops).curves.at(-1)!;
+    expect(added.type).toBe("arc");
+    expectClose(pos(ops, (added as { end: string }).end), [-3, -4], 1e-6);
   });
 });
 
@@ -381,22 +960,15 @@ describe("sketch.move", () => {
 
 describe("sketch modify refusals", () => {
   // Generated by /ship coverage audit.
-  // Value: protects=break, extend, fillet and chamfer refuse bad picks with BadParams and no side effects;
+  // Value: protects=break, fillet and chamfer refuse bad picks with BadParams and no side effects;
   // fails_when=a guard in modify.ts is dropped or its message changes meaning; why_new=these refusal branches had no
   // test; seam=none; no_claim=UI presentation of the refusals
-  it("refuses a break where the curve is already broken and an extend of an end held by a constraint", () => {
+  it("refuses a break where the curve is already broken", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "a line")));
     must(ops.sketch.break({ curve: "l1", points: [[10, 0]] }, meta(ops, "break once")));
     // A cut inside the line but within BREAK_GAP of its end (the earlier break) is no new break.
     expect(refused(ops.sketch.break({ curve: "l1", points: [[10 - 5e-7, 0]] }, meta(ops, "at the break again")), "BadParams").what).toContain("already broken");
-    must(ops.sketch.line({ points: [[50, 0], [60, 0]] }, meta(ops, "a short line")));
-    must(ops.sketch.line({ points: [[70, -5], [70, 5]] }, meta(ops, "a wall")));
-    must(ops.sketch.point({ point: [80, 20] }, meta(ops, "a point")));
-    const short = view(ops).curves.filter((c) => c.type === "line").at(-2)!.id;
-    const pt = view(ops).points.at(-1)!.id;
-    must(ops.sketch.constraintCoincident({ a: `${short}.end`, b: pt }, meta(ops, "hold the end")));
-    expect(refused(ops.sketch.extend({ curve: short, at: [59, 0] }, meta(ops, "held end")), "BadParams").what).toContain("held to another point");
   });
 
   it("refuses a fillet of one line with itself", () => {
@@ -404,73 +976,6 @@ describe("sketch modify refusals", () => {
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a")));
     must(ops.sketch.line({ points: [[20, 5], [20, 15]] }, meta(ops, "b")));
     expect(refused(ops.sketch.fillet({ a: "l1", b: "l1", radius: 1 }, meta(ops, "same")), "BadParams").what).toContain("distinct");
-  });
-
-  // Value: protects=upstream grow_line's held ends: an end a point-on-curve holds, or one the line's own length
-  // dimension holds, stays where it is rather than being moved and pinned against the constraint; fails_when=extendLine
-  // checks only coincident and fix, or skips the test solve, so the edit lands and the sketch stops solving;
-  // why_new=/code-review found the moved held ends; seam=the solver passed through applySketchEdit; no_claim=upstream's
-  // new-line fallback from a held end (not ported).
-  it("refuses an extend of an end a point-on-curve or the line's own length holds", () => {
-    const ops = open();
-    must(ops.sketch.line({ points: [[1, 0], [10, 0]] }, meta(ops, "a line")));
-    must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a wall")));
-    must(ops.sketch.dimension({ entities: ["l1"], value: 9 }, meta(ops, "9 long")));
-    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "past its length")), "BadParams").what).toContain("do not let that end move");
-    expectClose(pos(ops, "l1.end"), [10, 0], 1e-6);
-    expect(view(ops).report.status).toBe("ok");
-    must(ops.sketch.line({ points: [[50, 0], [60, 0]] }, meta(ops, "another line")));
-    must(ops.sketch.line({ points: [[70, -5], [70, 5]] }, meta(ops, "another wall")));
-    must(ops.sketch.line({ points: [[60, -10], [60, 10]] }, meta(ops, "a guide through its end")));
-    must(ops.sketch.constraintCoincident({ a: "l3.end", b: "l5" }, meta(ops, "the end on the guide")));
-    expect(refused(ops.sketch.extend({ curve: "l3", at: [59, 0] }, meta(ops, "off the guide")), "BadParams").what).toContain("held to another point");
-  });
-
-  // Generated by /ship coverage audit.
-  // Value: protects=upstream grow_line's end_is_held for the constraint kinds the earlier tests do not reach: a midpoint,
-  // a symmetry, horizontal points and vertical points each hold `l1.end`, so Extend refuses it and leaves it in place;
-  // fails_when=a case drops out of holds() in modify.ts and Extend moves the end against the constraint; why_new=only
-  // coincident, fix and point_on_curve had a test; seam=none; no_claim=the test solve's refusal (tested above).
-  it.each([
-    ["a midpoint", (ops: PilotCadOps) => {
-      must(ops.sketch.line({ points: [[8, -3], [12, 3]] }, meta(ops, "a crossing line")));
-      must(ops.sketch.constraintMidpoint({ point: "l1.end", line: "l3" }, meta(ops, "the end at its middle")));
-    }],
-    ["a symmetry", (ops: PilotCadOps) => {
-      must(ops.sketch.line({ points: [[0, 5], [0, 15]] }, meta(ops, "a mirror line")));
-      must(ops.sketch.point({ point: [-10, 0] }, meta(ops, "a mirror image")));
-      must(ops.sketch.constraintSymmetry({ a: view(ops).points.at(-1)!.id, b: "l1.end", line: "l3" }, meta(ops, "mirrored")));
-    }],
-    ["horizontal points", (ops: PilotCadOps) => {
-      must(ops.sketch.point({ point: [40, 0] }, meta(ops, "a level point")));
-      must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"] }, meta(ops, "level")));
-    }],
-    ["vertical points", (ops: PilotCadOps) => {
-      must(ops.sketch.point({ point: [10, 30] }, meta(ops, "a point above")));
-      must(ops.sketch.constraintHorizontalVertical({ points: [view(ops).points.at(-1)!.id, "l1.end"], mode: "vertical" }, meta(ops, "above it")));
-    }],
-  ])("refuses an extend of an end %s holds", (_, hold) => {
-    const ops = open();
-    must(ops.sketch.line({ points: [[1, 0], [10, 0]] }, meta(ops, "a line")));
-    must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a wall")));
-    hold(ops);
-    const before = pos(ops, "l1.end");
-    expect(refused(ops.sketch.extend({ curve: "l1", at: [9, 0] }, meta(ops, "to the wall")), "BadParams").what).toContain("held to another point");
-    expectClose(pos(ops, "l1.end"), before, 1e-12);
-  });
-
-  // Generated by /ship coverage audit.
-  // Value: protects=Extend refuses a line end that lies on a circle (no constraint ties it there), since moving it would
-  // leave the circle it touches; fails_when=the onRound check in extendLine is dropped and the end runs on to the next
-  // curve; why_new=the "lies on a circle or arc" refusal had no test; seam=none; no_claim=an end at an arc's end point.
-  it("refuses an extend of an end lying on a circle", () => {
-    const ops = open();
-    must(ops.sketch.circleCenter({ center: [20, 0], radius: 5 }, meta(ops, "a ring")));
-    must(ops.sketch.line({ points: [[1, 0], [15, 0]] }, meta(ops, "a line touching the ring")));
-    must(ops.sketch.line({ points: [[40, -5], [40, 5]] }, meta(ops, "a far wall")));
-    expect(view(ops).constraints.some((c) => (c.kind as { point?: string }).point === "l1.end" || (c.kind as { a?: string }).a === "l1.end" || (c.kind as { b?: string }).b === "l1.end")).toBe(false);
-    expect(refused(ops.sketch.extend({ curve: "l1", at: [14, 0] }, meta(ops, "through the ring")), "BadParams").what).toContain("lies on a circle or arc");
-    expectClose(pos(ops, "l1.end"), [15, 0], 1e-12);
   });
 
   // Generated by /ship coverage audit.

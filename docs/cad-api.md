@@ -213,7 +213,8 @@ the path (undo and retract reopen it), `sketch.cancel` taking the open sketch aw
 constraints), so replay drags again from the sketch as it then stands, its reply naming how far the grab got
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
-2026-11-16), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer

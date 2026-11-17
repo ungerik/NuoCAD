@@ -37,6 +37,9 @@ export interface OpResult {
   readonly edges?: readonly { index: number; role: string }[];
   /** sketch.drag: the part of the way to `to` the grab followed (0..1), where it ended up, and its snap constraint. */
   readonly dragged?: Dragged;
+  /** sketch.extend: the point at the extension's stop (upstream ExtendResult.moved): the grown end, the far end of the
+   *  line or arc it added, or the joined end of two curves. */
+  readonly moved?: string;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -164,8 +167,11 @@ export interface SketchEditParams {
   "sketch.trim": { curve: string; at: [number, number]; sketch?: string };
   /** `at`: break at the crossings around it; or `points` projected onto the curve. */
   "sketch.break": { curve: string; at?: [number, number]; points?: [number, number][]; sketch?: string };
-  /** `at`: near the end of the line to run on to the nearest curve. */
-  "sketch.extend": { curve: string; at: [number, number]; sketch?: string };
+  /** One curve: `curve` (a line or arc) and `at`, near the end to grow: a line runs on to the nearest curve, or 50 mm
+   *  into empty space; an arc grows along its circle, closing into a whole circle when nothing stops it. Or two:
+   *  `curves`, grown until they meet and joined there, with `at` one point per curve (the end to grow; default the end
+   *  nearest the meeting point). The reply's `moved` names the point at the stop. */
+  "sketch.extend": { curve: string; at: [number, number]; sketch?: string } | { curves: [string, string]; at?: [[number, number], [number, number]]; sketch?: string };
   /** A corner of two lines: `point`, `a` and `b`, or `points` (each a point id, {point} or {a, b}), rounded alike. */
   "sketch.fillet": CornerParams & { radius: number };
   "sketch.chamfer.equal_distance": CornerParams & { distance: number };
@@ -1132,6 +1138,7 @@ export class PilotCadOps implements CadOps {
         ? { faces: step.topology.faces.map((f) => ({ index: f.index, role: f.role })), edges: step.topology.edges.map((e) => ({ index: e.index, role: e.role })) }
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
+      ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1440,8 +1447,16 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.construction": return ids("curves") ?? flag("value");
     case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
     case "sketch.delete": return ids("entities");
-    case "sketch.trim":
-    case "sketch.extend": return ref("curve") ?? vec("at");
+    case "sketch.trim": return ref("curve") ?? vec("at");
+    case "sketch.extend": {
+      if (p["curves"] === undefined) return ref("curve") ?? vec("at");
+      if (p["curve"] !== undefined) return badParams(id, "/curve", "give `curve` with `at` (one curve) or `curves` (two curves), not both", p["curve"]);
+      const cs = p["curves"];
+      if (!(Array.isArray(cs) && cs.length === 2 && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", "`curves` must be a list of exactly two curve ids", cs);
+      const at = p["at"];
+      if (at !== undefined && !(Array.isArray(at) && at.length === 2 && at.every((q) => inRangeVec(q, 2)))) return badParams(id, "/at", `with \`curves\`, \`at\` is one point per curve: [[x,y],[x,y]] in mm within ±${MODEL_RANGE_MM}`, at);
+      return null;
+    }
     case "sketch.fillet": return corners() ?? length("radius");
     case "sketch.chamfer.equal_distance": return corners() ?? length("distance");
     case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
