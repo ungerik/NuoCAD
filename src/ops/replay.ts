@@ -11,7 +11,7 @@
 // appends (profileDecision, edgeDecision).
 
 import { dist, emptySketch, isDimension, lineEnds, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, loopPolyline, namingPicks, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
@@ -749,11 +749,7 @@ export function resolveFrame(plane: unknown): Frame | null {
  * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile.
  */
 export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
-  return selectFrom(findProfiles(model), sel);
-}
-
-/** selectProfiles on profiles already found, so a caller comparing what two selections pick sees the same objects. */
-function selectFrom(found: ProfileResult, sel: unknown): Profile[] {
+  const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   if (sel === undefined || sel === "all") return [...found.profiles];
   if (sel === NESTED) return nestedMaterial(found.profiles) ?? [...found.profiles];
@@ -798,22 +794,17 @@ export function pointPick(x: unknown): Vec2 | null {
 export const NESTED = "nested";
 
 /**
- * The regions an extrude's index and point picks name now, for the step to record (upstream stores picks by their curves
- * when that finds the same profile): profiles are numbered by area, so a replay after an earlier amend could hand an
- * index another region. Each picked region is recorded by its own pick (profiles.ts namingPicks): its curves where no
- * other region has the same, else a point inside it (both halves of a disc cut by a line), so an Edit Sketch that moves
- * the line keeps the half that holds the point. Undefined when nothing is picked by index or point, or when the picks do
- * not find the same regions again: the step then decides on every replay.
+ * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
+ * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
+ * amend could hand an index another region. Undefined when nothing is picked by index or point, or when the picks or
+ * their curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
  */
-export function profileDecision(model: SketchModel, sel: unknown): ProfilePick[] | undefined {
+export function profileDecision(model: SketchModel, sel: unknown): { curves: string[] }[] | undefined {
   if (!Array.isArray(sel) || !sel.some((x) => Number.isInteger(x) || pointPick(x))) return undefined;
   try {
-    const found = findProfiles(model);
-    const named = namingPicks(found.profiles);
-    const chosen = selectFrom(found, sel);
-    const picks = chosen.map((p) => named[found.profiles.indexOf(p)]!);
-    const again = selectFrom(found, picks);
-    return again.every((p, i) => p === chosen[i]) ? picks : undefined;
+    const picks = selectProfiles(model, sel).map((p) => ({ curves: outerCurves(p) }));
+    selectProfiles(model, picks);
+    return picks;
   } catch {
     return undefined;
   }

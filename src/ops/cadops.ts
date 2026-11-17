@@ -882,7 +882,7 @@ export class PilotCadOps implements CadOps {
     }
   }
 
-  /** What an extrude's index and point picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
+  /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
    *  NESTED, the default rule (profiles.ts nestedMaterial: nested loops are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
@@ -1537,13 +1537,13 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
   return v === undefined || values.includes(v as string) ? null : badParams(id, `/${key}`, `one of ${values.join(", ")}`, v);
 }
 
-/** The regions an extrude recorded (for its index and point picks, by curves or a point, or its default) or the edges a fillet's index picks recorded,
+/** The regions an extrude recorded (for its index picks or its default) or the edges a fillet's index picks recorded,
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
   const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
   const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
-  const recorded = Array.isArray(picks) && (s.command === "solid.extrude" ? picks.every((x) => isCurvesPick(x) || pointPick(x) !== null) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  const recorded = Array.isArray(picks) && (s.command === "solid.extrude" ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   let rebound = false;
   const meant = refs.refs.map((r, i) => {

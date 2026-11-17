@@ -190,35 +190,11 @@ describe("refusals that keep the log clean", () => {
 
   // Value: protects=crossing outlines extrude as the regions they cut each other into (upstream profiles.rs), a {curves}
   // pick two regions share fails the step by evaluation and says to pick by a point, a {point} pick builds the region
-  // holding it and is recorded by its curves where they name it alone, else by a point inside it, a point in no region fails naming it, a point and
+  // holding it and is recorded by its curves where they name it alone, a point in no region fails naming it, a point and
   // curves naming one region fail as a double pick, and an explicit name is held by a step that did not build;
   // fails_when=crossings are refused again, an ambiguous pick builds one of the regions by guess, a point pick is recorded
   // as curves that name two regions, or a missed point builds the region nearest it; why_new=the profiles.rs port;
   // seam=none.
-  // Value: protects=an index pick of a region whose curves another region shares (a cap of a disc cut by a line) is
-  // recorded by a point inside it, so Edit Sketch moving the line keeps the side that was picked; fails_when=such a pick
-  // records nothing and its index is read again by area order, silently building the other cap (pre-landing adversarial
-  // review of #11 reproduced it); why_new=profileDecision recorded curves only; seam=none; no_claim=a point the edit leaves
-  // outside every region (the step then fails, naming the point).
-  it("keeps an index-picked half of a cut disc on its side when Edit Sketch moves the cut", () => {
-    const ops = new PilotCadOps(kernel, solver);
-    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a cut disc")));
-    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a disc")));
-    const cut = must(ops.sketch.line({ points: [[-15, 4], [15, 4]] }, meta(ops, "across it, above the middle")));
-    must(ops.sketch.finish({}, meta(ops, "done")));
-    const cap = must(ops.solid.extrude({ distance: 5, profiles: [1], name: "Cap" }, meta(ops, "the smaller cap, by index")));
-    const box = () => ops.getState().bodies.find((b) => b.name === "Cap")!.measures.bbox;
-    expectClose(box().min[1], 4, 1e-6);
-    const recorded = ops.foldedSteps().find((x) => x.stepId === cap.feature)!.picks as { point: [number, number] }[];
-    expect(recorded).toHaveLength(1);
-    expect(recorded[0]!.point[1]).toBeGreaterThan(4);
-    // The cut moves below the middle: the smaller cap is now the lower one, but the step keeps the side it picked.
-    must(ops.amend(cut.feature, { points: [[-15, -4], [15, -4]] }, meta(ops, "the cut moved down")));
-    expect(status(ops, cap.feature)).toBe("ok");
-    expectClose(box().min[1], -4, 1e-6);
-    expectClose(box().max[1], 10, 1e-6);
-  });
-
   it("extrudes crossing outlines, fails an ambiguous pick by evaluation, and refuses a used body name by amend", () => {
     const ops = new PilotCadOps(kernel, solver);
     const outlines = must(ops.sketch.create({ plane: "XY" }, meta(ops, "two outlines"))).feature;
@@ -249,11 +225,9 @@ describe("refusals that keep the log clean", () => {
     const half = ops.getState().bodies.find((b) => b.name === "Upper")!.measures;
     expectClose(half.volume_mm3, 50 * Math.PI * 5, 1e-6);
     expectClose(half.bbox.min[1], 0, 1e-9);
-    // Both halves share their curves, so the point pick is recorded by a point inside the half it named.
+    // Both halves share their curves, so the point pick cannot be recorded by them: it keeps deciding by its point.
     const step = ops.foldedSteps().find((x) => x.stepId === upper.feature)!;
-    const kept = step.picks as { point: [number, number] }[];
-    expect(kept).toHaveLength(1);
-    expect(kept[0]!.point[1]).toBeGreaterThan(0);
+    expect(step.picks).toBeUndefined();
     // A point outside every region fails the step by evaluation, naming the point; a point and the curves of the region
     // holding it name one region twice.
     const discSketch = String(step.params["sketch"]);

@@ -99,7 +99,7 @@ that exist). A reference that stops resolving on replay is a **conflict** on the
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
 `resolve(conflictKey, { rebind } | { retract })`, an entry on the path. There is no geometric
 fallback. An index is read when its step lands and recorded as what it named (an edge's role, a
-profile's bounding curves where those name one region, else a point inside it, as a profile point pick is; a rebind by index
+profile's bounding curves where those name one region, as a profile point pick's are; a rebind by index
 likewise), and a sketch edit records the ids it minted
 (`p1`, `l1`, `k1`, never minted again) and the ties and constraints it inferred: a replay after an
 earlier amend or retract applies the record instead of deciding again, so later steps keep what they
