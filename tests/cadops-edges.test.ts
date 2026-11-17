@@ -692,7 +692,7 @@ describe("pass-3 review fixes", () => {
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "one")));
     must(ops.sketch.rectangleTwoPoint({ p0: [20, 10], p1: [60, 40] }, meta(ops, "two, across the first")));
     must(ops.sketch.finish({}, meta(ops, "done")));
-    const two = must(ops.solid.extrude({ distance: 5, name: "Two" }, meta(ops, "extrude both")));
+    const two = must(ops.solid.extrude({ distance: 5, profiles: [{ curves: ["l1"] }], name: "Two" }, meta(ops, "a region l1 alone does not bound")));
     expect(two.evaluation.status).toBe("failed");
     expect(two).toMatchObject({ faces: [], edges: [] });
   });

@@ -11,9 +11,9 @@ import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type En
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
-import { loopPolyline } from "../sketch/profiles.js";
+import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type ProfilePick } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, defaultProfileDecision, NESTED, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS } from "../sketch/modify.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
@@ -73,8 +73,14 @@ export interface DisplayBody {
 export interface ProfileView {
   readonly outer: readonly Vec2[];
   readonly holes: readonly (readonly Vec2[])[];
-  /** The curves of the outer loop: the `{curves}` pick that names this profile. */
+  /** The curves of the outer loop, a curve cut into pieces once for each. */
   readonly curves: readonly string[];
+  /** The pick that names this profile alone (profiles.ts namingPicks): its curves where no other region has the same,
+   *  else a point inside it. The UI's Extrude dialog keeps and sends these. */
+  readonly pick: ProfilePick;
+  /** Whether an extrude naming no profiles takes it (the default rule, profiles.ts nestedMaterial: a loop inside another
+   *  is its hole, a loop inside that hole material again). */
+  readonly material: boolean;
   readonly area: number;
 }
 
@@ -92,7 +98,7 @@ export interface SketchView {
   /** For the sketch being edited: the points and curves the constraints determine (drawn in the fixed colour). */
   readonly determined?: { readonly points: readonly string[]; readonly curves: readonly string[] };
   readonly profiles: readonly ProfileView[];
-  /** Why the sketch has no profiles although it has curves (crossing curves). */
+  /** Why the sketch has no profiles although it has curves (too large to trace). */
   readonly profileError?: string;
 }
 
@@ -261,7 +267,7 @@ export interface CadOps {
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
   };
   readonly solid: {
-    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string }, meta: Meta): Result<OpResult>;
+    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -435,7 +441,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] })[]; name?: string }, meta: Meta): Result<OpResult> =>
+    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -877,7 +883,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
-   *  NESTED, the default rule (defaultProfileDecision: nested loops are holes), which replay runs again on the sketch as it
+   *  NESTED, the default rule (profiles.ts nestedMaterial: nested loops are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
@@ -1285,13 +1291,15 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   }
 }
 
-/** A profile pick that is neither an index (0, 1, …) nor exactly {curves: [ids]} (upstream #5023 reads picks with the
- *  params; another key would be stored in the log as sent). */
+/** A profile pick that is neither an index (0, 1, …), exactly {curves: [ids]} nor exactly {point: [x, y]} (upstream
+ *  #5023 reads picks with the params; another key would be stored in the log as sent). */
 function pickShapeError(id: string, profiles: unknown): ErrorBase | null {
   if (!Array.isArray(profiles)) return null;
-  const curvesOnly = (x: unknown) => isCurvesPick(x) && Object.keys(x as object).length === 1 && (x as { curves: unknown[] }).curves.length > 0;
-  const i = profiles.findIndex((x) => !((Number.isInteger(x) && (x as number) >= 0) || curvesOnly(x)));
-  return i < 0 ? null : badParams(id, `/profiles/${i}`, "a profile index (0, 1, …) or {curves: [curve ids]}", profiles[i]);
+  const only = (x: unknown, key: string) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length === 1 && key in x;
+  const curvesOnly = (x: unknown) => only(x, "curves") && isCurvesPick(x) && (x as { curves: unknown[] }).curves.length > 0;
+  const pointOnly = (x: unknown) => only(x, "point") && pointPick(x) !== null;
+  const i = profiles.findIndex((x) => !((Number.isInteger(x) && (x as number) >= 0) || curvesOnly(x) || pointOnly(x)));
+  return i < 0 ? null : badParams(id, `/profiles/${i}`, "a profile index (0, 1, …), {curves: [curve ids]} or {point: [x, y]}", profiles[i]);
 }
 
 /** A profile index listed twice (upstream #5023: refused while the params are read, not built once per copy). */
@@ -1642,6 +1650,9 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
 function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
     const found = replayer.profiles(s);
+    const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+    const picks = namingPicks(found.profiles, shapes);
+    const material = nestedMaterial(found.profiles);
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,
@@ -1653,7 +1664,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
       finished: s.finished,
       report: structuredClone(s.report),
       ...(determined ? { determined: { points: [...determined.points], curves: [...determined.curves] } } : {}),
-      profiles: found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), curves: p.outer.segments.map((x) => x.curveId), area: p.area })),
+      profiles: found.profiles.map((p, i) => ({ ...shapes[i]!, curves: outerCurves(p), pick: picks[i]!, material: !material || material.includes(p) })),
       ...(found.error ? { profileError: found.error } : {}),
     };
   });

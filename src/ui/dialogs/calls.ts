@@ -4,6 +4,7 @@
 import type { OpCall } from "../../runtime/protocol";
 import { parseLength } from "../sketch/snap";
 import type { Dialog } from "../store";
+import { pickKey, type ProfilePick } from "../../sketch/profiles";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
   const distance = parseLength(d.distance);
@@ -14,7 +15,7 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   if (d.direction === "symmetric") params["extent"] = "symmetric";
   else if (reverse) params["direction"] = "negative";
   if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
-  const profiles = d.profiles.map((curves) => ({ curves: [...curves] }));
+  const profiles = d.profiles.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] as [number, number] }));
   // The selection the default takes goes as the default (no profiles), so the step records the rule and keeps following
   // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
@@ -26,10 +27,9 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
 }
 
-/** Whether two region selections name the same regions (each by its outer curves), in any order. */
-function sameRegions(a: readonly (readonly string[])[], b: readonly (readonly string[])[]): boolean {
-  const key = (r: readonly string[]) => [...r].sort().join(",");
-  const ka = a.map(key).sort(), kb = b.map(key).sort();
+/** Whether two region selections name the same regions (each by its pick), in any order. */
+function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): boolean {
+  const ka = a.map(pickKey).sort(), kb = b.map(pickKey).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }
 

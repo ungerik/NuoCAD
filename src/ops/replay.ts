@@ -8,13 +8,13 @@
 // inferred constraints, an extrude's regions, a fillet's edges) is replayed from that record. A sketch edit without
 // one is decided here, and what it decided is handed back (ReplayState.decided) for its append to record; an
 // extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
-// appends (profileDecision, defaultProfileDecision, edgeDecision).
+// appends (profileDecision, edgeDecision).
 
 import { dist, emptySketch, isDimension, lineEnds, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, nestedMaterial, type Profile, type ProfileResult } from "../sketch/profiles.js";
+import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
@@ -305,7 +305,7 @@ export class Replayer {
         const recorded = step.decided?.["profiles"] ?? p["profiles"];
         const nested = recorded === NESTED;
         const key = hash([step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""]);
-        return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, nested ? (defaultProfileDecision(target.model) ?? "all") : recorded), target.frame, extent));
+        return this.buildBody(step, ctx, key, name, () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent));
       }
       case "solid.fillet": {
         const radius = p["radius"];
@@ -741,31 +741,52 @@ export function resolveFrame(plane: unknown): Frame | null {
 }
 
 /**
- * The profiles an extrude builds from (upstream ProfileSel): all of them by default, or `profiles` as indices into
- * the sketch's profile list or `{curves: [ids]}` picks (the profile whose outer loop is made of exactly these curves).
- * Throws when the sketch has none, a pick matches none, or two picks name the same profile.
+ * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
+ * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
+ * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), or `profiles` as indices into
+ * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
+ * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
+ * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile.
  */
 export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
   if (sel === undefined || sel === "all") return [...found.profiles];
-  if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices or a list of {curves: [ids]}");
+  if (sel === NESTED) return nestedMaterial(found.profiles) ?? [...found.profiles];
+  if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
+  const outers = found.profiles.map(outerCurves);
+  let shapes: RegionOutline[] | undefined;
   const picked = sel.map((x) => {
     if (Number.isInteger(x)) {
       const p = found.profiles[x as number];
       if (!p) throw new RangeError(`profile ${x as number} of ${found.profiles.length}`);
       return p;
     }
+    const point = pointPick(x);
+    if (point) {
+      shapes ??= found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+      const i = profileAtPoint(shapes, point);
+      if (i < 0) throw new RangeError(`no profile holds the point [${point.join(", ")}]`);
+      return found.profiles[i]!;
+    }
     const want = (x as { curves?: unknown })?.curves;
-    if (!Array.isArray(want)) throw new RangeError("a profile pick is an index or {curves: [ids]}");
-    const key = [...want].map(String).sort().join(",");
-    const hits = found.profiles.filter((p) => p.outer.segments.map((s) => s.curveId).sort().join(",") === key);
-    if (hits.length !== 1) throw new RangeError(hits.length ? `several profiles are bounded by ${key}` : `no profile is bounded by exactly ${key}`);
-    return hits[0]!;
+    if (!Array.isArray(want)) throw new RangeError("a profile pick is an index, {curves: [ids]} or {point: [x, y]}");
+    const ids = want.map(String);
+    const hit = profileByCurves(outers, ids);
+    const key = [...new Set(ids)].sort().join(",");
+    if ("several" in hit) throw new RangeError(`${hit.several} profiles are bounded by ${key}: pick one by a point inside it`);
+    if ("missing" in hit) throw new RangeError(`no profile is bounded by exactly ${key}`);
+    return found.profiles[hit.index]!;
   });
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+/** A `{point: [x, y]}` pick's point, when `x` is one (two finite numbers; cadops.ts refuses any other key with it). */
+export function pointPick(x: unknown): Vec2 | null {
+  const p = x !== null && typeof x === "object" ? (x as { point?: unknown }).point : undefined;
+  return Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v)) ? [p[0] as number, p[1] as number] : null;
 }
 
 /** What an extrude that names no profiles records: the default rule, which replay runs again on the sketch as it then
@@ -773,34 +794,15 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
 export const NESTED = "nested";
 
 /**
- * The regions an extrude without `profiles` takes (upstream default_extrude_profiles, #5172), as `{curves}` picks: every
- * profile, except that a loop inside another is its hole and a loop inside that hole is material
- * again, so circles drawn in a plate are its holes. Undefined when nothing is nested (every profile is taken), or when
- * the picks would not find the same regions again (two regions bounded by the same curves): every profile then too, as
- * upstream. A step records NESTED rather than these picks, and replay runs this on the sketch as it stands; a step that
- * recorded {curves} picks (a log from before) keeps them, and one that recorded nothing keeps taking every profile.
- */
-export function defaultProfileDecision(model: SketchModel): { curves: string[] }[] | undefined {
-  const material = nestedMaterial(findProfiles(model).profiles);
-  if (!material) return undefined;
-  const picks = material.map((p) => ({ curves: p.outer.segments.map((s) => s.curveId) }));
-  try {
-    selectProfiles(model, picks);
-    return picks;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The regions an extrude's index picks name now, as `{curves}` picks, for the step to record: profiles are numbered by
- * area, so a replay after an earlier amend could hand an index another region. Undefined when nothing is picked by
- * index, or when the picks or their curves do not name one region each (the step then decides on every replay).
+ * The regions an extrude's index and point picks name now, as `{curves}` picks, for the step to record (upstream stores
+ * them by their curves when that finds the same profile): profiles are numbered by area, so a replay after an earlier
+ * amend could hand an index another region. Undefined when nothing is picked by index or point, or when the picks or
+ * their curves do not name one region each (both halves of a disc cut by a line): the step then decides on every replay.
  */
 export function profileDecision(model: SketchModel, sel: unknown): { curves: string[] }[] | undefined {
-  if (!Array.isArray(sel) || !sel.some(Number.isInteger)) return undefined;
+  if (!Array.isArray(sel) || !sel.some((x) => Number.isInteger(x) || pointPick(x))) return undefined;
   try {
-    const picks = selectProfiles(model, sel).map((p) => ({ curves: p.outer.segments.map((s) => s.curveId) }));
+    const picks = selectProfiles(model, sel).map((p) => ({ curves: outerCurves(p) }));
     selectProfiles(model, picks);
     return picks;
   } catch {

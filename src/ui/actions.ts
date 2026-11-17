@@ -1,7 +1,7 @@
 // Starting commands, as ui-egui lib.rs `start()` does: a command opens its dialog, starts its sketch tool, or runs at
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
-import { defaultProfileDecision } from "../ops/replay";
+import type { ProfilePick } from "../sketch/profiles";
 import { asModel } from "./sketch/geom";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
@@ -48,18 +48,17 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
-/** The regions an extrude without profiles takes on the sketch, by their outer curves: every profile, except that a loop
- *  inside another is its hole (replay.ts defaultProfileDecision). */
-export function defaultRegions(snap: Snapshot, sketch: string | null): string[][] {
+/** The regions an extrude without profiles takes on the sketch, by their picks: every profile, except that a loop
+ *  inside another is its hole (the sketch view's `material`, as replay builds the default). */
+export function defaultRegions(snap: Snapshot, sketch: string | null): ProfilePick[] {
   const sk = snap.sketches.find((k) => k.stepId === sketch);
-  if (!sk) return [];
-  return defaultProfileDecision(asModel(sk))?.map((p) => p.curves) ?? sk.profiles.map((p) => [...p.curves]);
+  return sk ? sk.profiles.filter((p) => p.material).map((p) => p.pick) : [];
 }
 
 /** The profiles an extrude starts with: the sketch's only profile, else none until picked (dialogs.rs default_profiles). */
-export function defaultProfiles(snap: Snapshot, sketch: string | null): string[][] {
+export function defaultProfiles(snap: Snapshot, sketch: string | null): ProfilePick[] {
   const sk = snap.sketches.find((k) => k.stepId === sketch);
-  return sk && sk.profiles.length === 1 ? [[...sk.profiles[0]!.curves]] : [];
+  return sk && sk.profiles.length === 1 ? [sk.profiles[0]!.pick] : [];
 }
 
 /** Why a command cannot start now, or null when it can. */

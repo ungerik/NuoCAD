@@ -226,6 +226,15 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-11-17, solidcraft `122f1135` (following upstream `profiles.rs`): curves that cross, touch or end on each other's
+  interior are cut there, and the regions they bound are profiles; such a sketch had none before (`profileError` named
+  the crossing curves), so an extrude of it failed where it now builds. A `{curves}` pick matches the curves round a
+  region as a set, pieces of a cut curve counting as the curve; where several regions match (both halves of a disc cut
+  by a line), exact repeats decide, else the step fails and says to pick by a point. `profiles` also takes
+  `{point: [x, y]}` (the innermost profile whose material holds the point), recorded by its curves when those name one
+  region. A sketch view's profile carries `pick`, the pick that names it alone, and `material`, whether an extrude naming
+  no profiles takes it.
+
 - 2026-11-14, solidcraft `22aa00d0` (following upstream): the first length dimension of an unsized sketch
   (`sketch.dimension` with `scale_sketch`) scales a drawing that nothing ties to the origin about the middle of its
   points, so it keeps its place (#11043); a drawing tied to the origin (joined to it by a curve or a driving

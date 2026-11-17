@@ -12,6 +12,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
+import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
@@ -113,7 +114,6 @@ function profileUnder(x: number, y: number): { sketch: SketchView; index: number
   return index === null ? null : { sketch: sk, index };
 }
 
-const curveKey = (curves: readonly string[]) => [...curves].sort().join(",");
 
 function sceneBounds(): { min: V3; max: V3 } | null {
   const s = useStore.getState();
@@ -292,8 +292,8 @@ export function Viewport() {
   const profileLit = useMemo((): SketchLit | undefined => {
     if (dialog?.kind !== "extrude") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
-    const picked = new Set(dialog.profiles.map(curveKey));
-    const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(curveKey(p.curves)) ? [i] : [])));
+    const picked = new Set(dialog.profiles.map(pickKey));
+    const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
   }, [dialog, sketches, dialogSketch, profileHover]);
 
@@ -382,10 +382,10 @@ export function Viewport() {
       if (dlg?.kind === "extrude") {
         const p = profileUnder(x, y);
         if (p) {
-          const curves = [...p.sketch.profiles[p.index]!.curves];
-          const key = curveKey(curves);
-          const has = dlg.profiles.some((c) => curveKey(c) === key);
-          s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => curveKey(c) !== key) : [...dlg.profiles, curves] });
+          const pick = p.sketch.profiles[p.index]!.pick;
+          const key = pickKey(pick);
+          const has = dlg.profiles.some((c) => pickKey(c) === key);
+          s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => pickKey(c) !== key) : [...dlg.profiles, pick] });
         }
         return;
       }
