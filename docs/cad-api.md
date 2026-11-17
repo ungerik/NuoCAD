@@ -99,7 +99,8 @@ that exist). A reference that stops resolving on replay is a **conflict** on the
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
 `resolve(conflictKey, { rebind } | { retract })`, an entry on the path. There is no geometric
 fallback. An index is read when its step lands and recorded as what it named (an edge's role, a
-profile's bounding curves; a rebind by index likewise), and a sketch edit records the ids it minted
+profile's bounding curves where those name one region, as a profile point pick's are; a rebind by index
+likewise), and a sketch edit records the ids it minted
 (`p1`, `l1`, `k1`, never minted again) and the ties and constraints it inferred: a replay after an
 earlier amend or retract applies the record instead of deciding again, so later steps keep what they
 named. Trim, Break, Extend, the sketch fillet and chamfers and the rounded rectangle are the exception
@@ -135,10 +136,10 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-16 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-17 with `--dry-run`
 at the `122f1135` pin (no API key was available in the implementation session): 189 tools (183 catalogue
 + 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (198
-params were opaque and carry only a description; every draft validates as JSON Schema), 167,868 bytes of
+params were opaque and carry only a description; every draft validates as JSON Schema), 168,236 bytes of
 serialised tool definitions (142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
