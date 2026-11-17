@@ -76,6 +76,12 @@ export interface ProfileResult {
  *  rings), cost nothing. */
 export const PROFILE_WORK = 4_000_000;
 
+/** The most pieces the cut curves may make (upstream profiles.rs MAX_EDGES): crossings, not pairs, set the cost of
+ *  tracing, so a grid of crossing lines well inside PROFILE_WORK is refused here rather than holding the worker. */
+export const MAX_PIECES = 50_000;
+
+const tooManyPieces = `the sketch is too large to find its profiles (its curves cut each other into more than ${MAX_PIECES} pieces)`;
+
 export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
   const groups = coincidentGroups(m);
   const curves = m.curves.filter((c) => !c.construction);
@@ -127,12 +133,15 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   }
 
   // Cut every pair of curves where they meet.
-  const work = { left: opts.work ?? PROFILE_WORK };
+  // `cuts`: a loose bound on the cuts collected (each piece but a curve's first starts at one, and a circle's lone touch
+  // is dropped later), so a grid far past MAX_PIECES stops comparing early.
+  const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   try {
     for (let i = 0; i < carriers.length; i++) {
       for (let j = i + 1; j < carriers.length; j++) cutPair(carriers[i]!, carriers[j]!, at, crossing, work);
     }
   } catch (e) {
+    if (e instanceof TooManyCuts) return { profiles: [], error: tooManyPieces };
     if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} curve pairs to compare)` };
     throw e;
   }
@@ -150,8 +159,11 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   for (const k of carriers) {
     const cuts = k.cuts.filter((x) => !lonely.has(x.by) && !lonely.has(k.id)).sort((a, b) => a.at - b.at);
     k.cuts.length = 0;
-    for (const x of cuts) if (!k.cuts.some((y) => y.v === x.v)) k.cuts.push(x);
+    const seen = new Set<string>();
+    for (const x of cuts) if (!seen.has(x.v)) seen.add(x.v), k.cuts.push(x);
   }
+  const pieces = carriers.reduce((n, k) => n + (lonely.has(k.id) ? 0 : k.cuts.length + (k.ends ? 1 : 0)), 0);
+  if (pieces > MAX_PIECES) return { profiles: [], error: tooManyPieces };
 
   const edges: Edge[] = [];
   const loops: { curveId: string; poly: Vec2[]; seg: ProfileSegment & { kind: "circle" } }[] = [];
@@ -197,6 +209,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   const find = (x: string): string => {
     let r = x;
     while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    // Path compression: every vertex on the way points at the root, so a component of many vertices is not walked
+    // again for each of them.
+    for (let y = x; y !== r; ) {
+      const next = parent.get(y)!;
+      parent.set(y, r);
+      y = next;
+    }
     return r;
   };
   for (const e of live) {
@@ -489,6 +508,7 @@ function inside(p: Vec2, poly: readonly Vec2[]): boolean {
 
 
 class OutOfWork extends Error {}
+class TooManyCuts extends Error {}
 
 type Box = readonly [number, number, number, number];
 const boxOf = (poly: readonly Vec2[]): Box => poly.reduce<Box>((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -506,7 +526,7 @@ function centroid(poly: readonly Vec2[]): Vec2 {
 /** Cuts two curves where they meet: each one's ends that lie on the other, and the points where they cross or touch.
  *  A crossing within ON of an end of either curve is that end, so a curve stopping just short of another, or just
  *  past it, ends on it. */
-function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing: (p: Vec2) => string, work: { left: number }): void {
+function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing: (p: Vec2) => string, work: { left: number; cuts: number }): void {
   if (apart(a.box, b.box)) return;
   if (a.round && b.round) {
     const d = dist(a.round.c, b.round.c);
@@ -520,6 +540,7 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
     if (paramOn(a, p) === null || paramOn(b, p) === null) continue;
     found.add(ends.find((v) => dist(at.get(v)!, p) <= ON) ?? crossing(p));
   }
+  if ((work.cuts -= 2 * found.size) < 0) throw new TooManyCuts();
   for (const v of found) {
     const p = at.get(v)!;
     if (!a.ends?.includes(v)) a.cuts.push({ at: paramOf(a, p), v, by: b.id });

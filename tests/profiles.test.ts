@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { addArc, addCircle, addLine, addLineAt, addPoint, emptySketch, type SketchModel } from "../src/sketch/model.js";
-import { findProfiles, loopPolyline, namingPicks, outerCurves, profileAtPoint, profileByCurves } from "../src/sketch/profiles.js";
+import { findProfiles, loopPolyline, MAX_PIECES, namingPicks, outerCurves, profileAtPoint, profileByCurves } from "../src/sketch/profiles.js";
 import { expectClose } from "./support.js";
 
 const at = (pos: Vec2) => ({ pos });
@@ -248,6 +248,31 @@ describe("profiles where curves cross", () => {
     expect(halves).toHaveLength(2);
     [cap, 100 * Math.PI - cap].forEach((w, k) => expectClose(halves[k]!, w, 1e-9));
   });
+
+  // Value: protects=tracing stays bounded by what crossings cost, not only by curve pairs: a 150 x 150 grid of crossing
+  // lines (22,201 regions) traces inside this test's 5 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
+  // cap (50,000) reports that it is too large instead of holding the worker; fails_when=the component union-find walks
+  // its chains again (~15 s for this grid) or the cap is not checked (a 640 x 640 grid took 5 s and 1.4 GB);
+  // why_new=/ship review pass 1 (batched specialist, Red Team, QA ISSUE-001); seam=none; no_claim=the exact cap.
+  it("traces a large crossing grid quickly and refuses one past the piece cap", () => {
+    const grid = (n: number) => {
+      const m = emptySketch();
+      for (let i = 0; i < n; i++) {
+        line(m, [-1, i + 0.5], [n + 1, i + 0.5]);
+        line(m, [i + 0.5, -1], [i + 0.5, n + 1]);
+      }
+      return findProfiles(m);
+    };
+    const big = grid(150);
+    expect(big.error).toBeUndefined();
+    expect(big.profiles).toHaveLength(149 * 149);
+    for (const n of [160, 640]) {
+      const past = grid(n);
+      expect(past.profiles).toEqual([]);
+      expect(past.error).toContain(`more than ${MAX_PIECES} pieces`);
+    }
+    // gstack-timing-ok: the bound sits ~30x above the fixed run (0.16 s) and ~4x below the unfixed one (18 s).
+  }, 5_000);
 
   // Value: protects=upstream profile_by_curves and profile_at_point: a {curves} pick matches by the set of curves, pieces
   // included; where several regions match, exact repeats decide, else the pick is ambiguous; a point names the innermost
