@@ -154,13 +154,16 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   }
   // A whole circle met at fewer than two points stays a loop, and does not cut what it touches. Its cuts dropped, another
   // circle may be met at fewer than two (the middle ball of a snowman), so this runs until none is left.
+  // A worklist: a circle that turns lonely sends only the circles it cut to be counted again.
   const lonely = new Set<string>();
-  for (let more = true; more; ) {
-    more = false;
-    for (const k of carriers) {
-      if (k.ends || lonely.has(k.id) || new Set(k.cuts.filter((x) => !lonely.has(x.by)).map((x) => x.v)).size >= 2) continue;
-      lonely.add(k.id);
-      more = true;
+  const byId = new Map(carriers.map((k) => [k.id, k]));
+  const queue = carriers.filter((k) => !k.ends);
+  for (let k = queue.pop(); k; k = queue.pop()) {
+    if (lonely.has(k.id) || new Set(k.cuts.filter((x) => !lonely.has(x.by)).map((x) => x.v)).size >= 2) continue;
+    lonely.add(k.id);
+    for (const x of k.cuts) {
+      const other = byId.get(x.by);
+      if (other && !other.ends && !lonely.has(other.id)) queue.push(other);
     }
   }
   for (const k of carriers) {
@@ -328,17 +331,19 @@ function rejoined(edges: readonly Edge[]): { edges: Edge[]; closed: Carrier[] } 
  *  orders (upstream's TANGENT_ANGLE_TOL: curves the solver holds tangent differ by about 1e-7). */
 const TANGENT_ANGLE = 1e-6;
 
-/** The direction a piece leaves its start (or, run backward, its end) and how it bends there. */
+/** The direction a piece leaves its start (or, run backward, its end) and how it bends there. The angle runs from just
+ *  past -π to just past π, so two tangents either side of atan2's seam at -x (solver noise) are one direction. */
 function leaving(e: Edge, forward: boolean): { angle: number; bend: number } {
+  const unwrap = (angle: number) => (angle < -Math.PI + TANGENT_ANGLE ? angle + 2 * Math.PI : angle);
   const k = e.carrier;
   if (k.line) {
     const [a, b] = forward ? [e.poly[0]!, e.poly.at(-1)!] : [e.poly.at(-1)!, e.poly[0]!];
-    return { angle: Math.atan2(b[1] - a[1], b[0] - a[0]), bend: 0 };
+    return { angle: unwrap(Math.atan2(b[1] - a[1], b[0] - a[0])), bend: 0 };
   }
   const { r, a0 } = k.round!;
   const th = a0 + (forward ? e.t0 : e.t1);
   // Counter-clockwise along the circle forward, clockwise backward.
-  return forward ? { angle: Math.atan2(Math.cos(th), -Math.sin(th)), bend: 1 / r } : { angle: Math.atan2(-Math.cos(th), Math.sin(th)), bend: -1 / r };
+  return forward ? { angle: unwrap(Math.atan2(Math.cos(th), -Math.sin(th))), bend: 1 / r } : { angle: unwrap(Math.atan2(-Math.cos(th), Math.sin(th))), bend: -1 / r };
 }
 
 /** Edges without dangling chains: a vertex with one edge bounds no region. */

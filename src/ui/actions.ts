@@ -2,7 +2,6 @@
 // once. A command the core does not implement yet says so instead. Also the enabled state the toolbar shows.
 
 import type { ProfilePick } from "../sketch/profiles";
-import { asModel } from "./sketch/geom";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";

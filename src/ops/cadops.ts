@@ -11,7 +11,7 @@ import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type En
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
-import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type ProfilePick } from "../sketch/profiles.js";
+import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -1647,12 +1647,25 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
 }
 
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
+/** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
+ *  regions), kept per profile result: the replayer caches that by the sketch's hash, so a sketch that did not change
+ *  costs nothing on the next snapshot or preview. */
+const profileViews = new WeakMap<ProfileResult, { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null }>();
+function profileViewParts(found: ProfileResult): { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null } {
+  let parts = profileViews.get(found);
+  if (!parts) {
+    const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+    const material = nestedMaterial(found.profiles);
+    parts = { shapes, picks: namingPicks(found.profiles, shapes), material: material && new Set(material) };
+    profileViews.set(found, parts);
+  }
+  return parts;
+}
+
 function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
     const found = replayer.profiles(s);
-    const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
-    const picks = namingPicks(found.profiles, shapes);
-    const material = nestedMaterial(found.profiles);
+    const { shapes, picks, material } = profileViewParts(found);
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,
@@ -1664,7 +1677,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
       finished: s.finished,
       report: structuredClone(s.report),
       ...(determined ? { determined: { points: [...determined.points], curves: [...determined.curves] } } : {}),
-      profiles: found.profiles.map((p, i) => ({ ...shapes[i]!, curves: outerCurves(p), pick: picks[i]!, material: !material || material.includes(p) })),
+      profiles: found.profiles.map((p, i) => ({ ...shapes[i]!, curves: outerCurves(p), pick: picks[i]!, material: !material || material.has(p) })),
       ...(found.error ? { profileError: found.error } : {}),
     };
   });

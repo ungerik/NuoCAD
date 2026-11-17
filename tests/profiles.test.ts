@@ -252,6 +252,23 @@ describe("profiles where curves cross", () => {
     }
   });
 
+  // Value: protects=pieces leaving a vertex along one tangent that points in -x are ordered by their bend too, whichever
+  // way solver noise tilts the line: their angles sit either side of atan2's ±π seam; fails_when=the tie-break compares
+  // raw angles, so a line at -π+ε and a circle's piece at +π sort to opposite ends and regions are lost without an error;
+  // why_new=pre-landing red team (2026-11-17) reproduced 2 profiles for 4 at dy -1e-12; seam=none; no_claim=junctions
+  // whose tangent points in another direction (no seam there).
+  it("keeps every region where a line and a circle touch heading -x, whichever way noise tilts the line", () => {
+    for (const dy of [0, 1e-12, -1e-12, 1e-9, -1e-9, -1e-7]) {
+      const m = emptySketch();
+      polygon(m, [[-20, -15], [20, -15], [20, 10], [-20, 10 + dy]]); // its top edge touches the circle at (0, 10)
+      addCircle(m, at([0, 0]), 10);
+      line(m, [0, -15], [0, 10]); // up through the circle to the touch point
+      const a = areas(m);
+      expect(a, `dy ${dy}`).toHaveLength(4);
+      expectClose(a.reduce((s, x) => s + x, 0), 40 * 25 + 20 * dy, 1e-6);
+    }
+  });
+
   // Value: protects=an arc whose two ends are one point is a whole circle: alone it is a disc, crossed by a line it is
   // cut into two halves from wherever it starts; fails_when=a tied arc is kept as an arc from its end to itself (no
   // piece, the disc is lost) or its pieces ignore its start angle; why_new=the old loop branch for tied arcs was replaced
