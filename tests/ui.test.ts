@@ -3385,4 +3385,33 @@ describe("the Extrude dialog on regions that share their curves", () => {
     expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).profiles).toEqual([{ point: [0, 20] }]);
     useStore.getState().openDialog(null);
   });
+
+  // Value: protects=Edit Extrude of a cap of a cut disc picked by index, after Edit Sketch moved the cut so the area order
+  // swapped, lights the cap the step builds (the point it recorded, replay.ts profileDecision) and OK keeps that side;
+  // fails_when=the dialog reads the index in the current area order (recordedPicks drops point records, or editFeature
+  // prefers the raw index) and OK silently switches the body to the lower cap; why_new=the replay test checks the
+  // foldedSteps record and the replayed body only, and the test above picks by a point whose raw params already name the
+  // region, so no test runs the user's flow (index pick, Edit Sketch, Edit Extrude, OK) end to end; red against main's
+  // sources; seam=none (in-process runtime); no_claim=the viewport's highlight drawing.
+  it("edits an index-picked cap of a cut disc on the side it recorded after Edit Sketch moves the cut", async () => {
+    await connected();
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 10 } }, "a disc");
+    const cut = await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-15, 4], [15, 4]] } }, "across it, above the middle");
+    await finishSketch();
+    const cap = await mutated({ op: "solid.extrude", params: { sketch, distance: 5, profiles: [1], name: "Cap" } }, "the smaller cap, by index");
+    await mutated({ op: "amend", stepId: cut.feature, params: { points: [[-15, -4], [15, -4]] } }, "the cut moved down");
+    await editFeature(cap.feature);
+    const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
+    const regions = useStore.getState().snapshot!.sketches.find((k) => k.stepId === sketch)!.profiles;
+    const upper = regions.find((r) => r.outer.every((q) => q[1] >= -4 - 1e-9))!;
+    expect(e.profiles).toEqual([upper.pick]);
+    await mutated(extrudeCall({ ...e, distance: "12 mm" }) as OpCall, "thicker, from the dialog");
+    const body = useStore.getState().snapshot!.state.bodies.find((x) => x.name === "Cap")!.measures;
+    // The disc above y = -4: the whole disc less the cap below the cut (r² acos(d/r) - d √(r² - d²), d = 4).
+    expect(body.volume_mm3).toBeCloseTo((100 * Math.PI - (100 * Math.acos(0.4) - 4 * Math.sqrt(84))) * 12, 6);
+    expect(body.bbox.min[1]).toBeCloseTo(-4, 9);
+    expect(body.bbox.max[1]).toBeCloseTo(10, 9);
+    useStore.getState().openDialog(null);
+  });
 });
