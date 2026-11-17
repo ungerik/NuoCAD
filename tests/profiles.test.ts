@@ -61,6 +61,28 @@ describe("profiles where curves cross", () => {
     expectClose(belt.reduce((s, a) => s + a, 0), hull(20, 10, 50), 1e-6 * hull(20, 10, 50));
   });
 
+  // Value: protects=upstream near_overlaps_that_are_not_one_path_keep_their_regions (its whole-circle cases at d 1e-3 and
+  // 1e-4): two whole circles that cross are cut into a lens and two crescents of exact area, each bounded by arcs (no
+  // whole-circle loop); fails_when=meetPoints' circle-circle branch places its two points off either circle (the cuts
+  // are dropped and both discs stay whole, overlapping) or loses precision for a nearly coincident pair; why_new=only the
+  // 2,000-circle crowd (its error) and tangent circles exercised two circles crossing, no region's area; seam=none;
+  // no_claim=circles closer than the merge tolerance (upstream merges them into one disc, NuoCAD keeps two).
+  it("cuts two crossing circles into a lens and two crescents", () => {
+    const r = 10;
+    for (const d of [10, 1e-3, 1e-4]) {
+      const m = emptySketch();
+      addCircle(m, at([0, 0]), r);
+      addCircle(m, at([d, 0]), r);
+      const found = findProfiles(m).profiles;
+      const lens = 2 * r * r * Math.acos(d / (2 * r)) - (d / 2) * Math.sqrt(4 * r * r - d * d);
+      const crescent = Math.PI * r * r - lens;
+      const want = [lens, crescent, crescent].sort((a, b) => a - b);
+      expect(found, `d ${d}`).toHaveLength(3);
+      found.map((p) => p.area).sort((a, b) => a - b).forEach((a, k) => expectClose(a, want[k]!, 1e-9));
+      for (const p of found) expect(p.outer.segments.every((x) => x.kind === "arc"), `d ${d}`).toBe(true);
+    }
+  });
+
   // Value: protects=upstream solver_tangencies_split_profiles: lines tangent to two circles, a solver's rounding either
   // side of exact, still cut them, and lines running past their tangent points close the band; a square's side tangent
   // to a circle closes the square off from the disc; fails_when=a touch is taken as no contact (the band stays open),
@@ -249,6 +271,28 @@ describe("profiles where curves cross", () => {
     [cap, 100 * Math.PI - cap].forEach((w, k) => expectClose(halves[k]!, w, 1e-9));
   });
 
+  // Value: protects=a circle's pieces that a pruned spoke cut are joined again across the circle's start angle (rejoined's
+  // full-turn shift): a disc halved by a diameter, with a dangling spoke crossing its rim at, before or after angle 0,
+  // keeps two exact half discs, each one arc and the diameter; fails_when=the second piece's angles are not carried past
+  // the full turn (the joined arc runs backwards: wrong area) or the pieces are not joined (three segments);
+  // why_new=no test cut a circle's rim with a dangling curve across its start angle (rejoined only ran without the
+  // shift); seam=none.
+  it("joins a circle's pieces again across its start angle where a dangling spoke cut it", () => {
+    for (const deg of [30, 0, -30]) {
+      const m = emptySketch();
+      const disc = addCircle(m, at([0, 0]), 10).id;
+      const diameter = line(m, [0, -15], [0, 15]).id;
+      const t = (deg * Math.PI) / 180;
+      line(m, [5 * Math.cos(t), 5 * Math.sin(t)], [15 * Math.cos(t), 15 * Math.sin(t)]); // crosses the rim, both ends free
+      const halves = findProfiles(m).profiles;
+      expect(halves, `${deg}°`).toHaveLength(2);
+      for (const p of halves) {
+        expectClose(p.area, 50 * Math.PI, 1e-9);
+        expect(outerCurves(p).sort(), `${deg}°`).toEqual([disc, diameter].sort());
+      }
+    }
+  });
+
   // Value: protects=tracing stays bounded by what crossings cost, not only by curve pairs: a 150 x 150 grid of crossing
   // lines (22,201 regions) traces inside this test's 5 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
   // cap (50,000) reports that it is too large instead of holding the worker, while many curves through one point are
@@ -332,6 +376,24 @@ describe("profiles where curves cross", () => {
     const middle = bands.findIndex((p) => outerCurves(p).filter((x) => x === bc).length === 2);
     expect(profileByCurves(bands.map(outerCurves), [bc, b1, bc, b2])).toEqual({ index: middle });
     expect(namingPicks(bands)[middle]).toEqual({ curves: outerCurves(bands[middle]!) });
+
+    // Value: protects=upstream profile_by_curves' tie-break: where two regions have the same set of curves, the one whose
+    // loop has exactly the listed pieces wins; fails_when=the exact-pieces filter is dropped or compares sets (both
+    // picks below come back {several: 2}, and namingPicks hands both regions a point); why_new=the band above matches
+    // one region by its set, so the tie-break never ran; seam=none.
+    // Two chords that meet beyond the disc: the band inside it (the circle twice) and the wedge outside (the circle once)
+    // are both bounded by the circle and the two chords.
+    const wedge = emptySketch();
+    const wc = addCircle(wedge, at([0, 0]), 10).id;
+    const [w1, w2] = [line(wedge, [-15, 4], [25, 0]).id, line(wedge, [-15, -4], [25, 0]).id];
+    const wf = findProfiles(wedge).profiles;
+    const wo = wf.map(outerCurves);
+    const ws = wf.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+    const inner = profileAtPoint(ws, [0, 0]), outer = profileAtPoint(ws, [20, 0]);
+    expect([inner, outer].every((i) => i >= 0) && inner !== outer).toBe(true);
+    expect(profileByCurves(wo, [wc, w1, w2])).toEqual({ index: outer });
+    expect(profileByCurves(wo, [w2, wc, w1, wc])).toEqual({ index: inner });
+    expect([namingPicks(wf)[inner], namingPicks(wf)[outer]]).toEqual([{ curves: wo[inner] }, { curves: wo[outer] }]);
 
     // A disc inside a plate: a point in the disc names the disc, not the plate round it.
     const plate = emptySketch();
