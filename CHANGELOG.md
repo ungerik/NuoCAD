@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: tangent order at a corner, ported from 122f1135 (2026-11-17)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Follow-ups to the profiles.rs port below, from
+its pre-landing review:
+
+- **Pieces leaving a corner along one tangent keep their order in every direction.** The pieces at a vertex are now
+  ordered from the widest gap between their directions, so no fixed angle splits two tangents that differ by solver
+  noise. Before, a line and a circle touching heading -x (or, after the first fix, about 1e-6 rad off it) could lose
+  regions without an error. Upstream measures each turn from the incoming piece, which has the same effect.
+- **Nearly parallel lines at a corner keep their order whatever their ids.** Directions within the tangent tolerance
+  of their neighbour form one group, ordered inside by bend and then by direction, so three lines 0.75e-6 rad apart no
+  longer chain into one tie ordered by curve id (four regions became two).
+
+**NuoCAD deviations:** a piece leaving a corner the same way as the piece just arrived on, with no difference in bend,
+keeps its true angle; upstream (`profiles.rs` around line 1835) moves it a full turn round. Not checked against
+upstream on the three-line case above.
+
+Still open: an index pick of one of two regions bounded by the same curves (a half of a cut disc) records nothing, so
+after Edit Sketch swaps their order by area the index names the other one. Recording a point inside the region was
+tried and dropped: an edit that moves or scales the geometry carries the region away from any fixed point.
+
 ## Unreleased: profiles where curves cross, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `crates/sketch/src/profiles.rs`
