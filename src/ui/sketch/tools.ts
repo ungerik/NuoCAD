@@ -389,7 +389,10 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
     const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
-    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered };
+    // Every tool tracks the snapped point under the pointer, for its ring, snap label and coordinates (tools.rs on_hover):
+    // with Shift, Horizontal/Vertical's offered midpoint.
+    const hover: Snapped | null = kind.kind === "hv" && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
+    const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered, hover };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
       if (at) {

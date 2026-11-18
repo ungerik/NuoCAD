@@ -21,6 +21,8 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/Sketch
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
+import { IdleReadout } from "../sketch/IdleReadout";
+import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
@@ -338,6 +340,8 @@ export function Viewport() {
     const s = useStore.getState();
     const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
     if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
+    // The idle readout follows the pointer over the model, not over a dialog or a panel on top of it.
+    useIdlePointer.setState({ at: (e.target as Element).tagName === "CANVAS" ? { x, y } : null });
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
       if (d.kind === "click" && d.button === 0 && d.moved) recorder.moveTo(x, y);
@@ -523,7 +527,7 @@ export function Viewport() {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onLostPointerCapture}
-      onPointerLeave={() => useStore.getState().setHover(null)}
+      onPointerLeave={() => (useStore.getState().setHover(null), useIdlePointer.setState({ at: null }))}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).
         const sk = activeSketch();
@@ -562,6 +566,7 @@ export function Viewport() {
       )}
       <SketchOverlay />
       <ToolOverlay />
+      <IdleReadout />
       <ReplayOverlay />
       <DragSnapOverlay />
       <SketchPalette />

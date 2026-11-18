@@ -6,9 +6,10 @@ import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, preselectionCall, startTool, toolClick, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, preselectionCall, projector, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
+import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 
@@ -169,5 +170,35 @@ describe("Select All and Esc", () => {
     const name = snap.bodies[0]!.name;
     expect(selectAllItems(snap, new Set())).toEqual([{ kind: "body", body: name }]);
     expect(selectAllItems(snap, new Set([name]))).toEqual([]);
+  });
+});
+
+describe("the cursor's coordinates", () => {
+  // Value: protects=upstream tools.rs preview (every tool's ring and readout), 64b506dcc (#9480) and 4f7ca2c6b (#11070):
+  // every sketch tool tracks the snapped point under the pointer, constraint and Dimension tools too; with no tool the
+  // readout is the nearest point's exact place within 10 px, else the plane under the pointer; it reads "x mm, y mm";
+  // fails_when=a pick tool has no hover (no ring or readout), the idle readout ignores a point within reach or takes one
+  // past it, or the text drops its unit; why_new=package 7 (the "Upstream behaviour NuoCAD's sketch tools lack" TODO);
+  // seam=toolMove and the readout helpers (the overlay itself is React).
+  it("follows every tool and the idle pointer", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [10.04, 4.98] } }, "a point");
+    const sk = activeSketch()!;
+    const pt = screenOf([10.04, 4.98]);
+    for (const tool of ["sketch.constraint.coincident", "sketch.dimension", "sketch.trim", "sketch.fillet"]) {
+      startTool(tool);
+      toolMove(pt.x + 3, pt.y, { ctrl: false, alt: false, shift: false });
+      const h = useTool.getState().hover;
+      expect(h, tool).not.toBeNull();
+      expect(h!.pos[0]).toBeCloseTo(10.04, 9); // snapped onto the point
+    }
+    expect(readoutText([10.04, -4.5])).toBe("10.04 mm, -4.50 mm");
+    // Idle: within reach the point's exact place, past it the plane under the pointer.
+    const p = projector(sk);
+    for (const d of [7.5, 9.75]) expect(idlePoint(sk, p, pt.x + d, pt.y, toSketch(sk, pt.x + d, pt.y))).toEqual([10.04, 4.98]);
+    const past = idlePoint(sk, p, pt.x + POINT_REACH + 0.25, pt.y, toSketch(sk, pt.x + POINT_REACH + 0.25, pt.y))!;
+    expect(Math.hypot(past[0] - 10.04, past[1] - 4.98)).toBeGreaterThan(0.01);
+    expect(idlePoint(sk, p, pt.x, pt.y, null)).toEqual([10.04, 4.98]);
+    expect(idlePoint(sk, p, pt.x + 50, pt.y, null)).toBeNull();
   });
 });

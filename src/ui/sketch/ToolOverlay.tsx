@@ -1,7 +1,7 @@
 // What a sketch tool draws, ported from ui-egui tools.rs preview (812-906) and sketch_dims.rs show (425-493): the shape
 // being drawn as a 1.5 px `rubber_band` curve in the scene, the dashed inference guide, and over the canvas the cursor
-// ring (r 3, r 6 when snapped), the coordinate label at +(10,10), the snap glyph at +(12,-24), the "H"/"V" hint of an
-// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
+// ring (r 3, r 6 when snapped) and the snap label at +(12,-24) for every tool, the coordinates at the pointer + (26,10)
+// (readout.ts), the "H"/"V" hint of an axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
 // the text follows the pointer, over it once a click pins it (dim_view.rs edit_box).
 
 import { useEffect, useMemo, useRef } from "react";
@@ -15,12 +15,14 @@ import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
 import { view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
+import { axisAligned, live, lockedValue, polygonSides, roundedRadius, VALUE_BOX, valueBoxAt } from "./dims";
+import { READOUT, readoutText } from "./readout";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -200,10 +202,13 @@ export function ToolOverlay() {
   if (!cmd || !sk || !st.cursorPx) return null;
   const scr = projector(sk);
   const at = (p: P2) => scr(p) ?? { x: 0, y: 0 };
-  const e = shownPoint(cmd, st);
+  // The point a drawing tool would place, else the snapped point under the pointer (every tool shows it, tools.rs preview).
+  const e = TOOLS[cmd]?.kind === "draw" ? shownPoint(cmd, st) : (st.hover?.pos ?? null);
   const cursor = e ? at(e) : st.cursorPx;
   const drawing = cmd !== "sketch.dimension" && !cmd.startsWith("sketch.constraint.");
   const ring = st.hover?.label ? 6 : 3;
+  // The ring stays off the Dimension tool's value box, so it never covers the value being placed (pointer_ring_shown).
+  const ringShown = e !== null && !(st.dim && overDraft(st.dim, st.cursorPx, cursor, at));
   // Line exactly horizontal or vertical: "H"/"V" 12 px off the segment's midpoint (tools.rs:885-895).
   let hv: React.ReactNode = null;
   const last = st.pts.at(-1)?.pos;
@@ -260,33 +265,29 @@ export function ToolOverlay() {
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
           {/* tools.rs preview: Horizontal/Vertical's Shift midpoint gets the 8 px accent ring; the Dimension tool's "Mid"
           snap is an ordinary snapped hover (the r 6 rubber-band ring). */}
-          {offered &&
-            (cmd === "sketch.dimension" ? (
-              <circle cx={offered.x} cy={offered.y} r={6} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
-            ) : (
-              <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />
-            ))}
+          {offered && cmd !== "sketch.dimension" && <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />}
           {mids.map((m, i) => (
             <circle key={i} cx={m.x} cy={m.y} r={6} fill="none" stroke="var(--accent)" strokeWidth={2} />
           ))}
         </svg>
       )}
-      {offered && (
+      {offered && cmd !== "sketch.dimension" && (
         <div className="snaplabel" style={{ left: offered.x + 12, top: offered.y - 24 }}>
-          {cmd === "sketch.dimension" ? "Mid" : "Midpoint"}
+          Midpoint
         </div>
       )}
-      {drawing && (
+      {ringShown && (
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
           <circle cx={cursor.x} cy={cursor.y} r={ring} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
         </svg>
       )}
-      {drawing && e && (
-        <div className="coords" style={{ left: cursor.x + 10, top: cursor.y + 10 }}>
-          {e[0].toFixed(2)}, {e[1].toFixed(2)}
+      {/* The coordinates start READOUT from the pointer, clear of the arrow (tool_cursor.rs readout_at, upstream #9480). */}
+      {e && (
+        <div className="coords" style={{ left: st.cursorPx.x + READOUT.x, top: st.cursorPx.y + READOUT.y }}>
+          {readoutText(e)}
         </div>
       )}
-      {drawing && st.hover?.label && (
+      {st.hover?.label && !(cmd === "sketch.constraint.horizontal_vertical" && offered) && (
         <div className="snaplabel" style={{ left: cursor.x + 12, top: cursor.y - 24 }}>
           {st.hover.label}
         </div>
@@ -309,6 +310,14 @@ export function ToolOverlay() {
       )}
     </>
   );
+}
+
+/** Whether the pointer (or the ring at `ring`) is on the Dimension tool's value box, grown by the ring's reach (6 px and
+ *  half its 1.5 px stroke, tools.rs pointer_ring_shown). */
+function overDraft(dim: LiveDimension, pointer: { x: number; y: number }, ring: { x: number; y: number }, at: (p: P2) => { x: number; y: number }): boolean {
+  const reach = 6 + 1.5 / 2;
+  const { left, top } = valueBoxAt(dim.at ? at(dim.at) : pointer, !dim.pinned, view, pointer);
+  return ring.x >= left - reach && ring.x <= left + VALUE_BOX.width + reach && ring.y >= top - reach && ring.y <= top + VALUE_BOX.height + reach;
 }
 
 /** Where each value box sits (sketch coordinates), from dims.ts live. */
