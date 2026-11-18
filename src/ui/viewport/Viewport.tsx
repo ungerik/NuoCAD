@@ -19,7 +19,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/Sketch
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { glyphDeletion } from "../sketch/annotate";
-import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, useTool } from "../sketch/tools";
+import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
@@ -333,6 +333,8 @@ export function Viewport() {
       if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
+      // A Trim press that moves draws a path across the pieces to remove (sketch_tools.rs trim_drag_*).
+      else if (d.kind === "click" && s.tool === "sketch.trim" && d.button === 0 && d.moved) trimDragTo(x, y);
       else if (d.kind === "click" && s.tool) toolMove(x, y, mods);
       else if (d.kind === "click" && d.moved) dragMove(x, y, mods);
       return;
@@ -357,6 +359,7 @@ export function Viewport() {
     if (drag.current && drag.current.pointerId !== e.pointerId) return;
     drag.current = null;
     dragCancel();
+    trimDragCancel();
   };
 
   // The browser took the gesture's pointer away without a release reaching the viewport: the gesture ends, as a cancel,

@@ -15,7 +15,7 @@ import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -60,8 +60,8 @@ export interface StepResult {
   readonly topology?: Topology;
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
-   *  on a sketch.drag. */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string };
+   *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed"> };
   readonly memoHit: boolean;
 }
 
@@ -75,6 +75,9 @@ export interface ReplayState {
   readonly sketches: ReadonlyMap<string, Readonly<SketchState>>;
   /** What this pass decided for steps whose entries record no decision, by step: what an append records. */
   readonly decided: ReadonlyMap<string, Decided>;
+  /** Per sketch.trim.path step that trimmed on this pass, the pieces it removed as polylines: its reply only
+   *  (OpResult.removed), kept out of the steps so a document's state does not carry every past path's polylines. */
+  readonly removed: ReadonlyMap<string, TrimmedPath["removed"]>;
 }
 
 export interface SketchState {
@@ -98,6 +101,10 @@ interface Memo {
   model?: SketchModel;
   /** A sketch edit decided on that pass: what its append records. */
   decided?: SketchDecision;
+  /** A sketch.trim.path: the curves it trimmed or deleted that were there before it (trimmedBefore), and the pieces it
+   *  removed (the reply of an append that finds the run its preview built). */
+  trimmed?: readonly string[];
+  removed?: TrimmedPath["removed"];
   /** The replay that last used the entry. */
   gen: number;
 }
@@ -116,6 +123,11 @@ interface Ctx {
   floors: Map<string, Record<string, number>>;
   /** Per step without a record of its own, the counters past every id the steps before it on its sketch recorded. */
   floorsBefore: Map<string, Record<string, number>>;
+  /** Per sketch, the curves edits that record no decision made on this pass (a trim's pieces, a fillet's arc): their ids
+   *  change when an earlier amend mints above the path's floor, so a trim along a path neither records nor compares them. */
+  unstable: Map<string, Set<string>>;
+  /** ReplayState.removed. */
+  removed: Map<string, TrimmedPath["removed"]>;
 }
 
 export class Replayer {
@@ -136,7 +148,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -175,7 +187,7 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -393,8 +405,34 @@ export class Replayer {
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
     const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted]);
+    // A trim along a path records the curves it trimmed when it landed; one that now trims others fails rather than cut
+    // whatever an earlier change moved under its path. The check is not memoised: the memo keeps the run itself.
+    const unstable = ctx.unstable.get(target.stepId) ?? new Set<string>();
+    ctx.unstable.set(target.stepId, unstable);
+    const stable = (ids: readonly string[]) => ids.filter((id) => !unstable.has(id));
+    const recordedAll = trimmedRecord(step.decided?.["trimmed"]);
+    const recorded = recordedAll && stable(recordedAll);
+    const retrimmed = (all: readonly string[] | undefined): string | null => {
+      const now = all && stable(all);
+      return recorded && now && canonical([...recorded].sort()) !== canonical([...now].sort())
+        ? `the path now trims ${now.join(", ") || "no curve that was there before it"} where it trimmed ${recorded.join(", ") || "only pieces other edits cut"} when it landed: an earlier change moved the sketch under it; amend its points or retract it`
+        : null;
+    };
+    // What an edit with no decision made is renumbered by an earlier amend (see Ctx.unstable).
+    const markUnstable = (r: StepResult, d: SketchDecision | undefined) => {
+      if (r.status === "ok" && !d) for (const id of r.sketch?.created?.curves ?? []) unstable.add(id);
+    };
     const hit = this.memoGet(step.stepId, key);
+    const hitWrong = hit && hit.result.status === "ok" ? retrimmed(hit.trimmed) : null;
+    if (hit && hitWrong) {
+      target.hash = chain(decided, "failed", false);
+      ctx.stepHash.set(target.stepId, target.hash);
+      return { result: { ...base, status: "failed", error: hitWrong, memoHit: true } };
+    }
     if (hit) {
+      if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
+      if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
+      markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
       if (hit.decided && !decided) ctx.decided.set(step.stepId, { sketch: hit.decided });
@@ -425,12 +463,12 @@ export class Replayer {
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
-    const settle = (result: StepResult): { result: StepResult } => {
+    const settle = (result: StepResult, trim?: Pick<Memo, "trimmed" | "removed">): { result: StepResult } => {
       const ok = result.status === "ok";
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
       if (!aborted) {
-        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), gen: this.gen };
+        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
         this.memoSet(step.stepId, key, memo);
         // The append that records the decision replays it on this same sketch, and finds what this run built.
         if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);
@@ -491,8 +529,27 @@ export class Replayer {
       }
     }
     // Geometry that does not solve is kept where it was drawn (the solver leaves positions unchanged on failure).
+    const path = edit.trimmedPath;
+    const trimmed = path ? trimmedBefore(path, before) : undefined;
+    const trim = path && trimmed ? { trimmed, removed: path.removed } : undefined;
+    const trimmedPath = path ? { trimmed: path.trimmed, skipped: path.skipped } : undefined;
+    const wrong = retrimmed(trimmed);
+    if (wrong) {
+      // The run is memoised as it went, so a replay whose record matches it reuses it; this pass fails the step.
+      const kept = target.report;
+      target.report = report;
+      settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(trimmedPath ? { trimmedPath } : {}) }, memoHit: false }, trim);
+      target.model = before;
+      target.report = kept;
+      target.hash = chain(decided, "failed", aborted);
+      ctx.stepHash.set(target.stepId, target.hash);
+      return { result: { ...base, status: "failed", error: wrong, memoHit: false } };
+    }
+    if (trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(trimmed) });
+    if (path) ctx.removed.set(step.stepId, path.removed);
     target.report = report;
-    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}) }, memoHit: false });
+    markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
+    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}) }, memoHit: false }, trim);
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
@@ -867,4 +924,16 @@ export function canonical(value: unknown, round = false): string {
  *  second and get the previous body back with status ok (/ship adversarial review, 2026-10-19). */
 export function hash(value: unknown): string {
   return sha256(canonical(value, true));
+}
+
+/** The curves a sketch.trim.path trimmed or deleted that were in the sketch before it (`before`), each once, in the order
+ *  it reached them: what its step records (`decided.trimmed`), as the pieces it cut itself get ids only on that run. */
+function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
+  const was = new Set(before.curves.map((c) => c.id));
+  return [...new Set(t.trimmed.map((x) => ("trimmed" in x ? x.trimmed : x.deleted)))].filter((id) => was.has(id));
+}
+
+/** A recorded `decided.trimmed`, when it has that shape (a log written by hand may hold anything). */
+function trimmedRecord(v: unknown): readonly string[] | undefined {
+  return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined;
 }

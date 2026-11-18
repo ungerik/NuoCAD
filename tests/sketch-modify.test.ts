@@ -1,11 +1,14 @@
-// Trim, Break and Extend, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (remove_piece, break_cmd,
-// grow_line), called through PilotCadOps as an agent would. Each closed result is extruded to check that it makes the
+// Trim, Trim Along Path, Break and Extend, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (remove_piece,
+// trim_path, break_cmd, grow_line), called through PilotCadOps as an agent would. Each closed result is extruded to check that it makes the
 // profile expected.
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { crossings, EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, onBounded, shapeOf, trimPiece } from "../src/sketch/modify.js";
-import { addArc, addCircle, addLine, addPoint, emptySketch } from "../src/sketch/model.js";
+import { DocumentLog } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
+import { crossings, EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, onBounded, shapeOf, sharedEndAt, trimAlong, trimPath, trimPathRun, trimPiece } from "../src/sketch/modify.js";
+import { addArc, addCircle, addLine, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES, resolvePoint, type SketchModel } from "../src/sketch/model.js";
+import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -118,6 +121,295 @@ describe("sketch.trim", () => {
   });
 });
 
+describe("sketch.trim.path", () => {
+  /** The sketch as compared between two ways of building it: points, curves and constraints. */
+  const shape = (ops: PilotCadOps) => {
+    const v = view(ops);
+    return { points: v.points.map((p) => ({ id: p.id, pos: p.pos.map((x) => Math.round(x * 1e6) / 1e6) })), curves: v.curves, constraints: v.constraints.map((c) => ({ id: c.id, kind: c.kind })) };
+  };
+
+  /** Upstream square_with_step: a 40 x 40 square with a step cut across its top right corner, the right side
+   *  dimensioned; its curves are l1…l4 (bottom, right, top, left) and the step l5, l6. */
+  function squareWithStep(): PilotCadOps {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [40, 0], [40, 40], [0, 40]], closed: true, infer: true }, meta(ops, "a square")));
+    must(ops.sketch.dimension({ entities: ["l2"] }, meta(ops, "the right side")));
+    must(ops.sketch.line({ points: [[23, 40], [23, 23], [40, 23]], infer: true }, meta(ops, "a step")));
+    must(ops.sketch.constraintCoincident({ a: "l5.start", b: "l3" }, meta(ops, "the step on the top")));
+    must(ops.sketch.constraintCoincident({ a: "l6.end", b: "l2" }, meta(ops, "the step on the right")));
+    return ops;
+  }
+
+  // Upstream a_path_trims_what_clicking_each_crossed_piece_would.
+  it("trims what clicking each crossed piece would, in one undo step", () => {
+    const clicked = squareWithStep();
+    must(clicked.sketch.trim({ curve: "l2", at: [40, 30] }, meta(clicked, "the right side above the step")));
+    must(clicked.sketch.trim({ curve: "l3", at: [30, 40] }, meta(clicked, "the top right of it")));
+
+    const dragged = squareWithStep();
+    const before = shape(dragged);
+    const r = must(dragged.sketch.trimPath({ points: [[45, 30], [30, 30], [30, 45]] }, meta(dragged, "across the corner")));
+    expect(r.trimmed).toEqual([{ trimmed: "l2" }, { trimmed: "l3" }]);
+    expect(r.removed).toHaveLength(2);
+    expectClose(r.removed![0]![0]!, [40, 23], 1e-6); // the right side's piece above the step
+    expectClose(r.removed![0]!.at(-1)!, [40, 40], 1e-6);
+    expect(r.skipped).toEqual([]);
+    expect(shape(dragged)).toEqual(shape(clicked));
+    // The removed pieces are the reply only: State keeps the trims and leaves the polylines out.
+    expect(dragged.getState().steps.at(-1)!.sketch!.trimmedPath).toEqual({ trimmed: r.trimmed, skipped: [] });
+
+    must(dragged.undo(meta(dragged, "undo")));
+    expect(shape(dragged)).toEqual(before);
+  });
+
+  // Value: protects=the Trim drag's preview, continued with each new point of the path, ends as one run over the whole
+  // path: the same trims, removed pieces and sketch; fails_when=a continued run re-searches or skips a segment (a piece
+  // trimmed twice or missed) or loses the trims so far; why_new=the resumable run is new (/ship review: the preview reran
+  // the whole path on every move); seam=none; no_claim=the UI's drawing of the pieces.
+  it("ends a run continued point by point as one run over the whole path", () => {
+    const ladder = () => {
+      const m = emptySketch();
+      for (const [a, b] of [[[0, 0], [20, 0]], [[0, 10], [20, 10]], [[10, -5], [10, 15]]] as [Vec2, Vec2][]) addLine(m, addPoint(m, a).id, addPoint(m, b).id);
+      addCircle(m, { pos: [16, 5] }, 3);
+      return m;
+    };
+    const path: Vec2[] = [[5, 8], [15, 7], [5, 5], [15, -3], [19, 4], [12, 6]];
+    const whole = ladder(), once = trimPath(whole, path);
+    const stepwise = ladder(), run = trimPathRun();
+    for (let k = 1; k <= path.length; k++) trimAlong(stepwise, path.slice(0, k), run);
+    expect(once.trimmed.length).toBeGreaterThan(2);
+    expect(run.trimmed).toEqual(once.trimmed);
+    expect(run.skipped).toEqual(once.skipped);
+    expect(stepwise).toEqual(whole);
+  });
+
+  // Upstream a_piece_crossed_twice_is_trimmed_once.
+  it("trims a piece crossed twice once", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "lower")));
+    must(ops.sketch.line({ points: [[0, 10], [20, 10]] }, meta(ops, "upper")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 15]] }, meta(ops, "across both")));
+    const r = must(ops.sketch.trimPath({ points: [[5, 3], [15, 4], [5, 5], [15, 6]] }, meta(ops, "a zigzag over the middle piece")));
+    expect(r.trimmed).toEqual([{ trimmed: "l3" }]);
+    const ends = [r.removed![0]![0]!, r.removed![0]!.at(-1)!];
+    expect(ends.some((q) => Math.hypot(q[0] - 10, q[1]) < 1e-6) && ends.some((q) => Math.hypot(q[0] - 10, q[1] - 10) < 1e-6)).toBe(true);
+    // The two outer pieces stay, the original id on the lower one.
+    expect(view(ops).curves).toHaveLength(4);
+    const l3 = curve(ops, "l3") as { start: string; end: string };
+    expectClose(pos(ops, l3.start), [10, -5], 1e-6);
+    expectClose(pos(ops, l3.end), [10, 0], 1e-6);
+  });
+
+  /** A scene built twice, trimmed once along `path` and once by clicking each `clicks` in turn: the same sketch. */
+  function sameAsClicks(build: (ops: PilotCadOps) => void, path: [number, number][], clicks: { curve: string; at: [number, number] }[]) {
+    const clicked = open();
+    build(clicked);
+    for (const c of clicks) must(clicked.sketch.trim(c, meta(clicked, `trim ${c.curve}`)));
+    const dragged = open();
+    build(dragged);
+    const r = must(dragged.sketch.trimPath({ points: path }, meta(dragged, "along a path")));
+    expect(r.trimmed).toHaveLength(clicks.length);
+    expect(r.removed!.every((piece) => piece.length >= 2)).toBe(true);
+    expect(shape(dragged)).toEqual(shape(clicked));
+  }
+
+  // Upstream circles_arcs_and_splines_trim_along_a_path (NuoCAD has no splines).
+  it("trims circles and arcs along a path", () => {
+    sameAsClicks(
+      (ops) => {
+        must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+        must(ops.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(ops, "across it")));
+      },
+      [[0, -15], [0, -5]],
+      [{ curve: "c1", at: [0, -10] }],
+    );
+    sameAsClicks(
+      (ops) => {
+        must(ops.sketch.arcThreePoint({ start: [-10, 0], through: [0, 10], end: [10, 0] }, meta(ops, "an arc")));
+        must(ops.sketch.line({ points: [[0, -5], [0, 15]] }, meta(ops, "through its middle")));
+      },
+      [[-10, 8], [-3, 8]],
+      [{ curve: "a1", at: [-6, 8] }],
+    );
+  });
+
+  // Upstream hostile_paths_fail_cleanly.
+  it("refuses hostile paths and a path that crosses nothing, changing nothing", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    const before = shape(ops), revision = ops.getState().revision;
+    const long = Array.from({ length: 2001 }, (_, i) => [i, 1]);
+    for (const p of [{}, { points: [] }, { points: [[0, 1]] }, { points: "x" }, { points: [[0, 1], ["a", 2]] }, { points: long }, { points: [[1e308, -1e308], [-1e308, 1e308]] }, { points: [[0, 1], [0, -1]], dry_run: true }]) {
+      refused(ops.sketch.trimPath(p as never, meta(ops, "hostile")), "BadParams");
+    }
+    for (const points of [[[50, 50], [60, 60]], [[5, 1], [5, 1]]] as [number, number][][]) {
+      expect(refused(ops.sketch.trimPath({ points }, meta(ops, "crosses nothing")), "BadParams").what).toContain("crosses no curve");
+    }
+    expect(shape(ops)).toEqual(before);
+    expect(ops.getState().revision).toBe(revision);
+    // Outside a sketch.
+    const none = new PilotCadOps(kernel, solver);
+    expect(none.sketch.trimPath({ points: [[0, -1], [0, 1]] }, meta(none, "no sketch")).ok).toBe(false);
+  });
+
+  // Porting guide §10: a step whose reply is new is checked after an earlier amend and replayed from its log.
+  it("trims again after an earlier amend, and replays from the log", () => {
+    const ops = open();
+    const first = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trimPath({ points: [[25, 3], [25, -3]] }, meta(ops, "the right end")));
+    expectClose(pos(ops, (curve(ops, "l1") as { end: string }).end), [10, 0], 1e-6);
+    // A longer line: the path still crosses the piece right of the cutter, which is cut back to it again.
+    must(ops.amend(first.feature, { points: [[0, 0], [40, 0]] }, meta(ops, "longer")));
+    expectClose(pos(ops, (curve(ops, "l1") as { end: string }).end), [10, 0], 1e-6);
+    const log = new DocumentLog();
+    for (const e of ops.entries()) log.append(e.entry);
+    const replayed = new Replayer(kernel, solver).replay(log.fold());
+    const fresh = [...replayed.sketches.values()][0]!;
+    expect(fresh.model.curves).toEqual(view(ops).curves);
+    expect(fresh.model.constraints.map((c) => c.id)).toEqual(view(ops).constraints.map((c) => c.id));
+    // Value (extension, /ship coverage audit of 2bf5065): protects=a replay with no memo (a fresh Replayer) still hands
+    // the trim its removed pieces (ReplayState.removed) and keeps them out of its step; fails_when=only a memo hit fills
+    // ReplayState.removed, so a cold replay's reply has none; why_new=every op reply hits the trial's memo, so the cold
+    // path went unchecked; seam=none; no_claim=memo eviction inside PilotCadOps.
+    const trimStep = ops.getState().steps.at(-1)!.stepId;
+    const removed = replayed.removed.get(trimStep)!;
+    expect(removed).toHaveLength(1);
+    expectClose(removed[0]![0]!, [10, 0], 1e-6); // the piece right of the cutter, out to the amended end
+    expectClose(removed[0]!.at(-1)!, [40, 0], 1e-6);
+    expect(replayed.steps.at(-1)!.sketch!.trimmedPath).toEqual({ trimmed: [{ trimmed: "l1" }], skipped: [] });
+  });
+
+  // Value: protects=a trim along a path records the curves it trimmed, and a replay that would trim others (an earlier
+  // amend moved another curve under the path) fails the step with why, leaving that curve whole; undoing the amend and
+  // amending the path itself trim again; fails_when=the rerun silently trims whatever lies under the path, or the record
+  // is lost or never checked; why_new=/ship review (owner decision 2A); seam=none; no_claim=a conflict entry with
+  // resolution choices (a sketch edit that no longer applies is a failed step, as a trim naming a removed curve is).
+  it("fails a replay that would trim other curves than it recorded, and trims again when the path matches", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]], connect: false }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]], connect: false }, meta(ops, "a cutter")));
+    const far = must(ops.sketch.line({ points: [[50, -5], [50, 5]], connect: false }, meta(ops, "a line away from the path")));
+    const r = must(ops.sketch.trimPath({ points: [[25, 3], [25, -3]] }, meta(ops, "the right end of l1")));
+    expect(r.trimmed).toEqual([{ trimmed: "l1" }]);
+    const trimStep = ops.entries().at(-1)!.entry as { decided?: Record<string, unknown> };
+    expect(trimStep.decided).toEqual({ trimmed: ["l1"] });
+
+    // Move l3 under the path: on replay the path would cut l3 instead of only l1.
+    must(ops.amend(far.feature, { points: [[20, 2], [30, 2]] }, meta(ops, "l3 across the path")));
+    const step = ops.getState().steps.at(-1)!;
+    expect(step.status).toBe("failed");
+    expect(step.error).toContain("the path now trims l3, l1 where it trimmed l1");
+    expect(curve(ops, "l3")).toMatchObject({ type: "line" });
+    expectClose(pos(ops, (curve(ops, "l3") as { start: string }).start), [20, 2], 1e-9); // l3 whole
+    expectClose(pos(ops, (curve(ops, "l3") as { end: string }).end), [30, 2], 1e-9);
+    expectClose(pos(ops, (curve(ops, "l1") as { end: string }).end), [30, 0], 1e-9); // the failed step trims nothing
+    const fresh = new DocumentLog();
+    for (const e of ops.entries()) fresh.append(e.entry);
+    expect(new Replayer(kernel, solver).replay(fresh.fold()).steps.at(-1)!.status).toBe("failed");
+
+    // Undo the amend: the path crosses what it recorded again.
+    must(ops.undo(meta(ops, "undo")));
+    expect(ops.getState().steps.at(-1)!.status).toBe("ok");
+    expectClose(pos(ops, (curve(ops, "l1") as { end: string }).end), [10, 0], 1e-6);
+
+    // Amending the trim's own points records what the new path trims.
+    const trimId = ops.getState().steps.at(-1)!.stepId;
+    must(ops.amend(trimId, { points: [[5, 3], [5, -3]] }, meta(ops, "the left end instead")));
+    expect((ops.entries().at(-1)!.entry as { decided?: Record<string, unknown> }).decided).toEqual({ trimmed: ["l1"] });
+    expectClose(pos(ops, (curve(ops, "l1") as { start: string }).start), [10, 0], 1e-6);
+  });
+
+  // Value: protects=a trim along a path that cuts a piece an earlier Trim made keeps working after an unrelated earlier
+  // amend renumbers that piece (re-running edits mint above the path's floor), so the record never fails a trim that
+  // still cuts the same piece; fails_when=the record holds or compares the piece's raw id; why_new=/ship review pass 2
+  // (red team reproduced l5 replaying as l8 and the step failing); seam=none; no_claim=pieces cut by re-running edits are
+  // not checked at all (only curves drawn by recorded steps are).
+  it("keeps trimming a piece an earlier trim made after an unrelated earlier amend renumbers it", () => {
+    const ops = open();
+    const first = must(ops.sketch.line({ points: [[0, 0], [30, 0]], connect: false }, meta(ops, "l1")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]], connect: false }, meta(ops, "l2")));
+    must(ops.sketch.line({ points: [[20, -5], [20, 5]], connect: false }, meta(ops, "l3")));
+    must(ops.sketch.trim({ curve: "l1", at: [15, 0] }, meta(ops, "the middle of l1")));
+    must(ops.sketch.trimPath({ points: [[25, 3], [25, -3]] }, meta(ops, "the right piece")));
+    expect((ops.entries().at(-1)!.entry as { decided?: Record<string, unknown> }).decided).toEqual({ trimmed: [] });
+    must(ops.sketch.line({ points: [[50, -5], [50, 5]], connect: false }, meta(ops, "a later line")));
+    must(ops.amend(first.feature, { points: [[-5, 0], [30, 0]] }, meta(ops, "start further left")));
+    const trim = ops.getState().steps.find((x) => x.command === "sketch.trim.path")!;
+    expect(trim.status).toBe("ok");
+    // The right piece is still cut back to l3: nothing of l1 lies right of x = 20.
+    for (const c of view(ops).curves.filter((c) => c.type === "line")) {
+      const xs = [(c as { start: string }).start, (c as { end: string }).end].map((q) => pos(ops, q)[0]);
+      if (xs.some((x) => x > 20 + 1e-6)) expect(Math.min(...xs)).toBeGreaterThan(19);
+    }
+    expect(view(ops).curves.some((c) => c.type === "line" && [(c as { start: string }).start, (c as { end: string }).end].every((q) => pos(ops, q)[1] === 0 && pos(ops, q)[0] > 20.5))).toBe(false);
+  });
+
+  // Value: protects=trimPath passes over a crossing whose trim throws part way: that curve and the ids it minted are
+  // left exactly as they were, the reason is named once in `skipped`, the rest of the path still trims, and a path
+  // where every trim fails refuses with that reason; fails_when=the rollback is dropped (a stray point or half-split
+  // curve stays) or the reason is lost; why_new=the other trim.path tests only see skipped=[]; seam=none;
+  // no_claim=other reasons a trim refuses (the entity cap stands in for any of them; model level, not through PilotCadOps).
+  it("passes over a crossing it cannot trim, leaving that curve as it was", () => {
+    /** Upstream's ladder (l1, l2 crossed by l3) and a lone line l4, filled to one below the entity cap: cutting out
+     *  l3's middle piece needs two new points, so its trim fails after the first. */
+    const ladder = (): SketchModel => {
+      const m = emptySketch();
+      const line = (a: Vec2, b: Vec2) => addLine(m, addPoint(m, a).id, addPoint(m, b).id);
+      line([0, 0], [20, 0]);
+      line([0, 10], [20, 10]);
+      line([10, -5], [10, 15]);
+      line([30, -5], [30, 15]);
+      for (let i = 0; m.points.length + m.curves.length + m.constraints.length < MAX_ENTITIES - 1; i++) m.points.push({ id: `f${i}`, pos: [100, i], fixed: false });
+      return m;
+    };
+    const full = `a sketch holds at most ${MAX_ENTITIES} entities`;
+
+    const m = ladder();
+    const before = structuredClone({ points: m.points, curves: m.curves, constraints: m.constraints, counters: m.counters });
+    const out = trimPath(m, [[5, 5], [35, 5]]);
+    expect(out.trimmed.map((t) => ("deleted" in t ? { deleted: t.deleted } : { trimmed: t.trimmed }))).toEqual([{ deleted: "l4" }]);
+    expect(out.skipped).toEqual([full]);
+    const l4 = before.curves.find((c) => c.id === "l4") as { start: string; end: string };
+    expect(m.curves).toEqual(before.curves.filter((c) => c.id !== "l4"));
+    expect(m.points).toEqual(before.points.filter((p) => p.id !== l4.start && p.id !== l4.end));
+    expect(m.constraints).toEqual(before.constraints);
+    expect(m.counters).toEqual(before.counters);
+
+    // Crossing only the piece it cannot trim: refused with why, the model as it was.
+    const only = ladder();
+    const kept = structuredClone({ points: only.points, curves: only.curves, constraints: only.constraints });
+    expect(() => trimPath(only, [[5, 5], [15, 5]])).toThrow(full);
+    expect({ points: only.points, curves: only.curves, constraints: only.constraints }).toEqual(kept);
+  });
+
+  // Value: protects=a path visits at most upstream's MAX_PATH_TRIMS (500) crossings, refused ones included, so a
+  // hostile path zigzagging over a piece it cannot trim stops there; fails_when=the cap goes, is raised or lowered, or
+  // only counts trims that land; why_new=no test reached 500 crossings; seam=none; no_claim=the time a capped path takes.
+  it("visits at most 500 crossings along a path, refused ones included", () => {
+    /** The ladder at one below the entity cap (as above): l3's middle piece cannot be trimmed, the lone l4 at x = 30 can. */
+    const ladder = (): SketchModel => {
+      const m = emptySketch();
+      const line = (a: Vec2, b: Vec2) => addLine(m, addPoint(m, a).id, addPoint(m, b).id);
+      line([0, 0], [20, 0]);
+      line([0, 10], [20, 10]);
+      line([10, -5], [10, 15]);
+      line([30, -5], [30, 15]);
+      for (let i = 0; m.points.length + m.curves.length + m.constraints.length < MAX_ENTITIES - 1; i++) m.points.push({ id: `f${i}`, pos: [100, i], fixed: false });
+      return m;
+    };
+    /** `n` (odd) zigzags across l3's middle piece, then on to the right across l4. */
+    const zigzag = (n: number): Vec2[] => [[5, 4], ...Array.from({ length: n }, (_, i): Vec2 => (i % 2 ? [5, 4] : [15, 6])), [35, 5]];
+    // l4 is the 500th crossing: still trimmed.
+    const reached = trimPath(ladder(), zigzag(499));
+    expect(reached.trimmed.map((t) => ("deleted" in t ? t.deleted : t.trimmed))).toEqual(["l4"]);
+    // l4 would be the 502nd: the path stops at 500 refused crossings and trims nothing.
+    const capped = ladder();
+    expect(() => trimPath(capped, zigzag(501))).toThrow(`a sketch holds at most ${MAX_ENTITIES} entities`);
+    expect(capped.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
+});
+
 describe("sketch.break", () => {
   it("splits a line at the crossings around the click into collinear pieces", () => {
     const ops = open();
@@ -149,6 +441,163 @@ describe("sketch.break", () => {
     must(ops.sketch.constraintCoincident({ a: "l1.end", b: pt }, meta(ops, "l1's end, at the cut")));
     const k = view(ops).constraints.at(-1)!.kind as { a: string; b: string };
     expect(k.a).toBe((curve(ops, "l1") as { end: string }).end);
+  });
+
+  // Upstream break_at_a_shared_point_separates_the_curves_that_meet_there (#7410).
+  it("separates two lines that share their corner point, giving the picked one its own end", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10]] }, meta(ops, "a chain")));
+    const shared = (curve(ops, "l1") as { end: string }).end;
+    expect((curve(ops, "l2") as { start: string }).start).toBe(shared);
+    const points = view(ops).points.length;
+    const r = must(ops.sketch.break({ curve: "l2", at: [20, 0] }, meta(ops, "pull the corner apart")));
+    expect(r.created!.points).toEqual(["l2.start"]);
+    expect((curve(ops, "l1") as { end: string }).end).toBe(shared); // the first line keeps the point
+    expect((curve(ops, "l2") as { start: string }).start).toBe("l2.start");
+    expect(view(ops).points).toHaveLength(points + 1);
+    expectClose(pos(ops, "l2.start"), [20, 0], 1e-9);
+    expectClose(pos(ops, (curve(ops, "l2") as { end: string }).end), [20, 10], 1e-9);
+    // Moving the second line's new end leaves the first line where it was.
+    must(ops.sketch.drag({ entity: "l2.start", to: [25, 0] }, meta(ops, "move it away")));
+    expectClose(pos(ops, shared), [20, 0], 1e-9);
+    // A point only one curve ends at has nothing to separate: Break there still refuses.
+    expect(refused(ops.sketch.break({ curve: "l2", at: [20, 10] }, meta(ops, "a lone end")), "BadParams").what).toContain("nothing to break");
+  });
+
+  // Value: protects=Break at the shared start of a clockwise (reversed) arc names the freed end `a1.start`, the role it
+  // plays, so `a1.start` and `a1.end` stay two different points; fails_when=the name follows the stored field (a reversed
+  // arc keeps its role start in `end`) and both names resolve to one point; why_new=/ship adversarial review; seam=none;
+  // no_claim=counter-clockwise arcs (the field and the role agree there, covered by the line cases).
+  it("names the freed end of a clockwise arc by the role it plays", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcThreePoint({ start: "l1.end", through: [15, 5], end: [20, 0] }, meta(ops, "a clockwise arc on from it")));
+    const arc = curve(ops, "a1") as { reversed: boolean };
+    expect(arc.reversed).toBe(true);
+    must(ops.sketch.break({ curve: "a1", at: [10, 0] }, meta(ops, "pull the arc off the line")));
+    const m = model(ops);
+    const start = resolvePoint(m, "a1.start"), end = resolvePoint(m, "a1.end");
+    expect(start).not.toBe(end);
+    expectClose(pos(ops, start!), [10, 0], 1e-9);
+    expectClose(pos(ops, end!), [20, 0], 1e-9);
+    expect(start).toBe(curveRolePoint(curve(ops, "a1")!, "start"));
+    expect(start).not.toBe((curve(ops, "l1") as { end: string }).end); // the line keeps the shared point
+  });
+
+  // Value: protects=Break at a tangent corner leaves the two curves free of each other: the Tangent that held them at
+  // their shared end goes with the corner, so a drag of one no longer turns or shrinks the other; fails_when=the Tangent
+  // stays and the solver takes it as tangency to the whole circle (tangent_la), coupling the curves and letting the arc
+  // collapse; why_new=/code-review; seam=planegcs sharedEnd; no_claim=a Tangent between curves that still meet at
+  // their other ends (it stays, still an endpoint tangency there).
+  it("lets go of a Tangent held at the corner it separates", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcTangent({ start: "l1.end", end: [20, 20] }, meta(ops, "a tangent arc on from it")));
+    const tangent = () => view(ops).constraints.some((c) => c.kind.kind === "tangent");
+    expect(tangent()).toBe(true);
+    must(ops.sketch.break({ curve: "l1", at: [20, 0] }, meta(ops, "pull the line off the arc")));
+    expect(tangent()).toBe(false);
+    // The line turns about its start; the arc stays where it was drawn.
+    const arcEnds = ["a1.start", "a1.end", "a1.center"].map((q) => pos(ops, resolvePoint(model(ops), q)!));
+    must(ops.sketch.drag({ entity: "l1.end", to: [18, -6] }, meta(ops, "turn the line away")));
+    ["a1.start", "a1.end", "a1.center"].forEach((q, i) => expectClose(pos(ops, resolvePoint(model(ops), q)!), arcEnds[i]!, 1e-6));
+
+    // Value (extension, /ship coverage audit of 2bf5065): protects=the Tangent also goes when a Coincident, not a shared
+    // point, held the corner; fails_when=meetAtEnds compares raw point ids and misses ends tied by a Coincident;
+    // why_new=the case above shares the point; seam=none; no_claim=the drag behaviour (as above).
+    const tied = open();
+    must(tied.sketch.line({ points: [[0, 0], [20, 0]] }, meta(tied, "a line")));
+    must(tied.sketch.arcThreePoint({ start: [20, 0], through: [30, 10], end: [20, 20] }, meta(tied, "an arc from its end, tied by a Coincident")));
+    must(tied.sketch.constraintTangent({ a: "l1", b: "a1" }, meta(tied, "tangent there")));
+    const kinds = () => view(tied).constraints.map((c) => c.kind.kind);
+    expect(kinds()).toContain("tangent");
+    expect((curve(tied, "l1") as { end: string }).end).not.toBe((curve(tied, "a1") as { start: string }).start);
+    must(tied.sketch.break({ curve: "l1", at: [20, 0] }, meta(tied, "pull the line off the arc")));
+    expect(kinds()).not.toContain("tangent");
+  });
+
+  // Value: protects=Break at a corner keeps a Tangent the corner did not hold: one the curve keeps with a curve it still
+  // meets at its other end, and one to a circle it never met at an end; fails_when=the Tangent cleanup drops every
+  // Tangent naming the curve, or one whose curves still meet; why_new=the case above only sees a Tangent go;
+  // seam=none; no_claim=two curves that meet at both ends.
+  it("keeps the Tangents a corner it separates did not hold", () => {
+    const tangents = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "tangent").map((c) => c.kind);
+    // l1 up the y axis, l2 along x, and an arc on from l2's far end tangent to it; Break pulls l2 off l1 at the origin.
+    const chain = open();
+    must(chain.sketch.line({ points: [[0, 10], [0, 0], [20, 0]] }, meta(chain, "a chain")));
+    must(chain.sketch.arcTangent({ start: "l2.end", end: [20, 20] }, meta(chain, "a tangent arc on from it")));
+    expect(tangents(chain)).toEqual([{ kind: "tangent", a: "l2", b: "a1" }]);
+    must(chain.sketch.break({ curve: "l2", at: [0, 0] }, meta(chain, "pull l2 off l1")));
+    expect((curve(chain, "l2") as { start: string }).start).not.toBe((curve(chain, "l1") as { end: string }).end);
+    expect(tangents(chain)).toEqual([{ kind: "tangent", a: "l2", b: "a1" }]);
+
+    // A line resting on a circle, part of a chain: Break at the chain's corner leaves the line on the circle.
+    const resting = open();
+    must(resting.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(resting, "a circle")));
+    must(resting.sketch.line({ points: [[-10, 5], [10, 5], [10, -10]] }, meta(resting, "a chain over it")));
+    must(resting.sketch.constraintTangent({ a: "l1", b: "c1" }, meta(resting, "the top line on the circle")));
+    must(resting.sketch.break({ curve: "l1", at: [10, 5] }, meta(resting, "pull l1 off l2")));
+    expect((curve(resting, "l1") as { end: string }).end).not.toBe((curve(resting, "l2") as { start: string }).start);
+    expect(tangents(resting)).toEqual([{ kind: "tangent", a: "l1", b: "c1" }]);
+  });
+
+  // The shared point carried the picked curve's own name (`l1.end`): it is renamed, so `l1.end` names l1's new end.
+  it("hands the curve's own name to its new end when the shared point carried it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10]] }, meta(ops, "a chain")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 0] }, meta(ops, "pull l1 off the corner")));
+    const l1 = curve(ops, "l1") as { end: string }, l2 = curve(ops, "l2") as { start: string };
+    expect(l1.end).toBe("l1.end");
+    expect(l2.start).not.toBe("l1.end");
+    expectClose(pos(ops, l2.start), [20, 0], 1e-9);
+  });
+
+  // NuoCAD ties curves drawn one after another with a Coincident where upstream shares the point: Break lets the tie go.
+  it("lets go of a Coincident that ties the end to another curve's, keeping the others tied", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[20, 0], [20, 10]] }, meta(ops, "on from its end")));
+    must(ops.sketch.line({ points: [[20, 0], [30, -10]] }, meta(ops, "a third from the same corner")));
+    const ties = () => view(ops).constraints.filter((c) => c.kind.kind === "coincident").map((c) => c.kind as { a: string; b: string });
+    expect(ties().length).toBeGreaterThanOrEqual(2);
+    must(ops.sketch.break({ curve: "l1", at: [20, 0] }, meta(ops, "pull l1 off the corner")));
+    expect(ties().some((k) => k.a === "l1.end" || k.b === "l1.end")).toBe(false);
+    // l2 and l3 still meet: dragging l2's start takes l3's start along, and leaves l1's end.
+    must(ops.sketch.drag({ entity: "l2.start", to: [22, 2] }, meta(ops, "move the corner")));
+    expectClose(pos(ops, "l3.start"), pos(ops, "l2.start"), 1e-6);
+    expectClose(pos(ops, "l1.end"), [20, 0], 1e-6);
+  });
+
+  it("finds a shared end only within the cut tolerance of the end", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 5] }, meta(ops, "a rectangle")));
+    const m = model(ops);
+    expect(sharedEndAt(m, "l1", [10, 0])).not.toBeNull();
+    expect(sharedEndAt(m, "l1", [10 - 1e-3, 0])).toBeNull();
+    must(ops.sketch.break({ curve: "l2", at: [10, 0] }, meta(ops, "open the corner")));
+    expect(sharedEndAt(model(ops), "l2", [10, 0])).toBeNull();
+  });
+
+  // Value: protects=a Break that separates a corner re-runs after an earlier amend that keeps the corner (the new end
+  // again `l2.start`, at the corner, the far end following the amend) and replays from its log to the same sketch;
+  // fails_when=the re-run breaks at crossings or refuses, mints another id for the new end, or replay diverges;
+  // why_new=porting guide §10 asks it of a step whose reply is new, and only trim.path had it; seam=none;
+  // no_claim=an amend that moves the corner away (Break there then refuses as before).
+  it("separates the corner again after an earlier amend, and replays from the log", () => {
+    const ops = open();
+    const chain = must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10]] }, meta(ops, "a chain")));
+    must(ops.sketch.break({ curve: "l2", at: [20, 0] }, meta(ops, "pull the corner apart")));
+    must(ops.amend(chain.feature!, { points: [[-5, 0], [20, 0], [20, 15]] }, meta(ops, "longer sides")));
+    const l1 = curve(ops, "l1") as { end: string }, l2 = curve(ops, "l2") as { start: string; end: string };
+    expect(l2.start).toBe("l2.start");
+    expect(l1.end).not.toBe(l2.start);
+    expectClose(pos(ops, l2.start), [20, 0], 1e-9);
+    expectClose(pos(ops, l2.end), [20, 15], 1e-9);
+    const log = new DocumentLog();
+    for (const e of ops.entries()) log.append(e.entry);
+    const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
+    expect(fresh.model.curves).toEqual(view(ops).curves);
+    expect(fresh.model.points.map((p) => p.id)).toEqual(view(ops).points.map((p) => p.id));
   });
 
   it("splits at given points, and a circle at two into arcs", () => {

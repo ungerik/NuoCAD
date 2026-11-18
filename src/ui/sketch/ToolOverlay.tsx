@@ -101,8 +101,15 @@ export function ToolPreview() {
     const boxes = [...st.history, ...st.boxes];
     const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
     const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
+    // A Trim drag shows the pieces letting go removes, then its path (sketch_tools.rs show: 4 px `error` at 0.8, the path
+    // 1.5 px `sketch_accent`).
+    if (cmd === "sketch.trim" && st.trimPath) {
+      const pieces = st.trimRemoved.flatMap(segs);
+      if (pieces.length) out.push(lineSegments(pieces, { color: THEMES[theme].error, width: 4, opacity: 0.8, depthTest: false }));
+      if (st.trimPath.length > 1) out.push(lineSegments(segs(st.trimPath), { color: THEMES[theme].sketch_accent, width: 1.5, depthTest: false }));
+    }
     // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
-    const at = cmd === "sketch.trim" && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
+    const at = cmd === "sketch.trim" && !st.trimPath && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
     if (at && st.hoverHit && model) {
       try {
         const piece = trimPiece(model, st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));

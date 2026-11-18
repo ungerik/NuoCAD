@@ -15,8 +15,8 @@ import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, t
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
-import { MAX_BREAK_POINTS } from "../sketch/modify.js";
-import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand } from "./sketchops.js";
+import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
+import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
   readonly intent: string;
@@ -40,6 +40,12 @@ export interface OpResult {
   /** sketch.extend: the point at the extension's stop (upstream ExtendResult.moved): the grown end, the far end of the
    *  line or arc it added, or the joined end of two curves. */
   readonly moved?: string;
+  /** sketch.trim.path (upstream TrimPathResult): each trim in the order the path crossed the pieces (`trimmed`: the curve
+   *  cut back, or `deleted`: one nothing else crossed), each removed piece as a polyline in the same order, and why
+   *  crossings were passed over. */
+  readonly trimmed?: TrimmedPath["trimmed"];
+  readonly removed?: TrimmedPath["removed"];
+  readonly skipped?: TrimmedPath["skipped"];
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -171,6 +177,9 @@ export interface SketchEditParams {
   "sketch.drag": { entity: string; from?: [number, number]; to: [number, number]; with?: string[]; constraint?: { command: string; params: Record<string, unknown> } | null; sketch?: string };
   /** `at`: a place on the piece of `curve` to remove (between the nearest crossings around it). */
   "sketch.trim": { curve: string; at: [number, number]; sketch?: string };
+  /** `points`: a path drawn across the sketch (2 to 2000 [x, y]); every piece it crosses is trimmed as sketch.trim at that
+   *  crossing, in the order the path crosses them, in one step. */
+  "sketch.trim.path": { points: [number, number][]; sketch?: string };
   /** `at`: break at the crossings around it; or `points` projected onto the curve. */
   "sketch.break": { curve: string; at?: [number, number]; points?: [number, number][]; sketch?: string };
   /** One curve: `curve` (a line or arc) and `at`, near the end to grow: a line runs on to the nearest curve, or 50 mm
@@ -253,6 +262,7 @@ export interface CadOps {
     delete: Edit<"sketch.delete">;
     drag: Edit<"sketch.drag">;
     trim: Edit<"sketch.trim">;
+    trimPath: Edit<"sketch.trim.path">;
     break: Edit<"sketch.break">;
     extend: Edit<"sketch.extend">;
     fillet: Edit<"sketch.fillet">;
@@ -326,7 +336,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   private undone: number[] = []; // entry indices moved off by undo, for redo
@@ -383,6 +393,7 @@ export class PilotCadOps implements CadOps {
     delete: this.editOp("sketch.delete"),
     drag: this.editOp("sketch.drag"),
     trim: this.editOp("sketch.trim"),
+    trimPath: this.editOp("sketch.trim.path"),
     break: this.editOp("sketch.break"),
     extend: this.editOp("sketch.extend"),
     fillet: this.editOp("sketch.fillet"),
@@ -1145,6 +1156,8 @@ export class PilotCadOps implements CadOps {
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
+      // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
+      ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1252,6 +1265,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.delete":
     case "sketch.drag":
     case "sketch.trim":
+    case "sketch.trim.path":
     case "sketch.break":
     case "sketch.extend":
     case "sketch.fillet":
@@ -1456,6 +1470,12 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
     case "sketch.delete": return ids("entities");
     case "sketch.trim": return ref("curve") ?? vec("at");
+    case "sketch.trim.path": {
+      const pts = p["points"];
+      if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_PATH_POINTS) return badParams(id, "/points", `2 to ${MAX_PATH_POINTS} [x, y] in mm: a path drawn across the sketch`, brief(pts));
+      const bad = pts.findIndex((q) => !inRangeVec(q, 2));
+      return bad >= 0 ? badParams(id, `/points/${bad}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, pts[bad]) : null;
+    }
     case "sketch.extend": {
       if (p["curves"] === undefined) return ref("curve") ?? vec("at");
       if (p["curve"] !== undefined) return badParams(id, "/curve", "give `curve` with `at` (one curve) or `curves` (two curves), not both", p["curve"]);

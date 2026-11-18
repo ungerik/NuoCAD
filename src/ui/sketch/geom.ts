@@ -90,17 +90,23 @@ export function polylineDistance(pts: readonly P2[], project: Projector, x: numb
   return best;
 }
 
-/** The sketch entity under (x, y): the nearest point within 8 px, else the nearest curve within 6 px (each 2 px
- *  more on the sketch being edited, viewport.rs pick). `points: false` leaves points out (curve-only picks). */
+/** Screen distances (px) a pick reaches: a point, a curve, and the bonus on the sketch being edited (viewport.rs pick). */
+export const POINT_PICK_PX = 8;
+const CURVE_PICK_PX = 6;
+export const ACTIVE_PICK_BONUS_PX = 2;
+
+/** The sketch entity under (x, y): the nearest point within POINT_PICK_PX, else the nearest curve within CURVE_PICK_PX
+ *  (each ACTIVE_PICK_BONUS_PX more on the sketch being edited, viewport.rs pick). `points: false` leaves points out
+ *  (curve-only picks). */
 export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean } = {}): SketchHit | null {
-  const bonus = opts.active === false ? 0 : 2;
+  const bonus = opts.active === false ? 0 : ACTIVE_PICK_BONUS_PX;
   if (opts.points !== false) {
     let best: { id: string; d: number } | null = null;
     for (const p of sk.points) {
       const s = project(p.pos);
       if (!s) continue;
       const d = Math.hypot(s.x - x, s.y - y);
-      if (d <= 8 + bonus && (!best || d < best.d)) best = { id: p.id, d };
+      if (d <= POINT_PICK_PX + bonus && (!best || d < best.d)) best = { id: p.id, d };
     }
     if (best) return { kind: "point", id: best.id };
   }
@@ -108,7 +114,7 @@ export function pickSketch(sk: SketchView, project: Projector, x: number, y: num
     let best: { id: string; d: number } | null = null;
     for (const c of sk.curves) {
       const d = polylineDistance(curvePolyline(sk, c), project, x, y);
-      if (d <= 6 + bonus && (!best || d < best.d)) best = { id: c.id, d };
+      if (d <= CURVE_PICK_PX + bonus && (!best || d < best.d)) best = { id: c.id, d };
     }
     if (best) return { kind: "curve", id: best.id };
   }

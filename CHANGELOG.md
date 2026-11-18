@@ -4,6 +4,46 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Trim along a path and Break at a corner, ported from 122f1135 (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `sketch_modify.rs` (`trim_path`,
+`next_crossing`, `shared_end`, `separate_end`) and the Trim drag in `sketch_tools.rs` and `viewport.rs`, with upstream's
+tests in `tests/sketch-modify.test.ts` and `tests/ui.test.ts`:
+
+- **Trim along a path (`sketch.trim.path`).** With Trim on, press and drag across the pieces to remove: the pieces the
+  path crosses light up, and letting go trims them all in one undo step, each as a click on it would. A piece crossed
+  twice is trimmed once. The path runs on to where it is let go, so a last flick across a piece counts. A drag that
+  crosses nothing is a click where it is let go, and Esc drops the path. Agents call
+  `ops.sketch.trimPath({points})`; the reply lists each trim (`trimmed`), each removed piece (`removed`) and why
+  crossings were passed over (`skipped`).
+- **A trim along a path keeps to the curves it trimmed.** The step records the drawn curves it cut. If an earlier change
+  later moves another drawn curve under the path, the step fails and says which curves it would trim now, instead of
+  cutting them. Undo the change, or amend the path, and it trims again. Curves that an earlier Trim, Break, Extend,
+  fillet, chamfer or rounded rectangle made are not checked, because an earlier amend renumbers them.
+- **Dragging Trim over a large sketch keeps up with the pointer.** Each move trims only the new end of the path, where
+  it reran the whole path before (a 150-point drag over 200 lines took 22.6 s, now 0.4 s).
+- **Break at a corner pulls its curves apart (#7410).** Before, Break where two curves meet said there was nothing to
+  break. Now the picked curve gets its own end there, both curves stay where they are, and each moves without the other:
+  a Tangent that held them at that corner goes with it. The Break tool takes a click near the corner as a click on it.
+
+**In the app:** draw a cross of lines, pick Trim and drag across two of the arms; let go, and both arms are gone. Undo
+brings both back. Draw a two-segment line, pick Break and click its corner; drag either end point away, and the other
+segment stays.
+
+**NuoCAD deviations:**
+- `dry_run` is not a parameter: `preview` dry-runs any mutation. The app lights the pieces by trimming a copy of the
+  sketch on screen, not through the runtime.
+- The recorded curves and the failed replay are NuoCAD's, and upstream reruns the path as the sketch stands. A sketch edit
+  that no longer applies fails as a step here (as a Trim naming a removed curve does); it is not a conflict entry.
+- Break also separates an end tied by a Coincident to another curve's end. NuoCAD ties curves drawn one after another
+  that way, where upstream shares the point. The other points that tie held together stay tied.
+- Break at a corner removes a Tangent between the two curves once they no longer meet at any end. Upstream keeps it,
+  but NuoCAD's solver would then hold the line tangent to the arc's whole circle, which couples the curves and can
+  shrink the arc onto the line.
+- The Trim drag's path ends at the release point, where upstream's ends at its last 4 px step. If lighting the pieces up
+  fails part way, the release still sends the path, where upstream treats it as crossing nothing and clicks. A drag that
+  reaches the 2000-point limit says so.
+
 ## Unreleased: tangent order at a corner, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Follow-ups to the profiles.rs port below, from

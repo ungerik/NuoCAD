@@ -2158,7 +2158,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "dry_run (NuoCAD previews any mutation with `preview`)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,

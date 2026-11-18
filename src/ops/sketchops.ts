@@ -13,7 +13,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
-import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, trimCurve } from "../sketch/modify.js";
+import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import {
   addArc,
@@ -86,9 +86,19 @@ export interface SketchEdit {
   /** sketch.extend: the point at the extension's stop (the grown end, or the far end of what it added; the joined end of
    *  the two-curve form). */
   readonly moved?: string;
+  /** sketch.trim.path: each trim in the order the path crossed the pieces, and why crossings were passed over. */
+  readonly trimmedPath?: TrimmedPath;
   /** The solve of the sketch as the edit left it, when the edit already ran one (a drag's snap): replay reuses it rather
    *  than solving the same model again. */
   readonly solved?: SolveReport;
+}
+
+/** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
+ *  else crossed), `removed` each removed piece as a polyline, in the same order. */
+export interface TrimmedPath {
+  readonly trimmed: readonly ({ readonly trimmed: string } | { readonly deleted: string })[];
+  readonly removed: readonly (readonly Vec2[])[];
+  readonly skipped: readonly string[];
 }
 
 /** The commands that edit an open sketch, with the keys each takes (`sketch` names the open sketch). */
@@ -129,6 +139,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
   "sketch.trim": ["curve", "at", "sketch"],
+  "sketch.trim.path": ["points", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
   "sketch.extend": ["curve", "curves", "at", "sketch"],
   "sketch.fillet": ["point", "points", "a", "b", "radius", "sketch"],
@@ -225,7 +236,7 @@ export function mints(command: SketchEditCommand, p: Record<string, unknown>): b
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
-const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded"]);
+const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded"]);
 
 /** Whether the edit records a decision: one that mints, except a fix that toggles (no `fixed`, a log written by hand),
  *  which may unfix and so decides on every replay, and Trim, Break and Extend, which change and remove what is there (a
@@ -788,6 +799,13 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.trim": {
       trimCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
       return { created: created(), strict: false };
+    }
+    case "sketch.trim.path": {
+      const pts = p["points"];
+      if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_PATH_POINTS) throw new RangeError(`points must list 2 to ${MAX_PATH_POINTS} [x, y]`);
+      const out = trimPath(m, pts.map((q, i) => vec2(q, `points[${i}]`)));
+      const named = (t: TrimOutcome) => ("trimmed" in t ? { trimmed: t.trimmed } : { deleted: t.deleted });
+      return { created: created(), strict: false, trimmedPath: { trimmed: out.trimmed.map(named), removed: out.trimmed.map((t) => t.removed), skipped: out.skipped } };
     }
     case "sketch.break": {
       const pts = p["points"];

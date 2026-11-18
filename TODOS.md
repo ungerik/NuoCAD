@@ -9,7 +9,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17): Break at a shared end and Trim along a path (`sketch.trim.path`) (Trim, Break and line Extend landed 2026-11-16), fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
@@ -63,6 +63,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **The UI triage for this pin is not done:** 82 commits touched `crates/ui-egui/src` since `22aa00d0`; triage them with the `22aa00d0` window's.
 - **Why:** Behaviour inside ported commands and UI commits are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage. **Priority:** P2. **Depends on:** nothing.
+
+## P2 — Name a clockwise three-point arc's own points by role
+
+- **What:** `sketch.arc.three_point` builds a clockwise arc with `addArc(m, {pos: o}, s, e, !ccw)` and `[s, e] = [b, a]`,
+  so its own points are named after the stored fields: drawn from `[0,0]` through `[5,5]` to `[10,0]`, `a1.start` names
+  `[10,0]`, and with a shared start `a1.start` and `a1.end` name one point. Build it with `addArcReversed`, as
+  `sketch.arc.center_point` with a negative sweep does, and test that `a1.start` resolves to the point the user started at.
+- **Why:** A constraint, dimension or Break that names `a1.start` of such an arc acts on the other end, silently.
+- **Context:** Found by the /ship fix-check of the reversed-arc Break fix (2026-11-18); older than that branch
+  (`src/ops/sketchops.ts` around line 535). Break now names a freed end by role (`curveRolePoint`).
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 

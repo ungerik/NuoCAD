@@ -11,7 +11,8 @@ import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
-import { arcAngles, isAngle } from "../../sketch/model";
+import { arcAngles, isAngle, type SketchModel } from "../../sketch/model";
+import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
@@ -19,7 +20,7 @@ import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
 import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
-import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
+import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
@@ -112,7 +113,7 @@ export function hint(id: string): string {
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
-    case "sketch.trim": return "Trim: click the piece of a curve to remove";
+    case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
     case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
     case "sketch.fillet": return "Fillet: click a corner where two lines meet, type the radius, Enter";
@@ -121,7 +122,7 @@ export function hint(id: string): string {
     case "sketch.chamfer.distance_angle": return "Chamfer: click a corner where two lines meet, type the values, Enter";
     case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
-    case "sketch.break": return "Break: click a curve where it crosses another to split it there";
+    case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
@@ -167,9 +168,13 @@ export interface ToolState {
   /** The Dimension tool's first pick was a line's midpoint snap ("mid:<line>"): one pick measures the line, and a second
    *  measures from its midpoint (tools.rs point_picks). */
   readonly midSnap: string | null;
+  /** A Trim drag's path so far (sketch coordinates), and the pieces letting go would remove (sketch_tools.rs
+   *  trim_drag_*, TRIM_REMOVED). */
+  readonly trimPath: readonly P2[] | null;
+  readonly trimRemoved: readonly (readonly P2[])[];
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [] };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -242,6 +247,7 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
 
 export function startTool(cmd: string): void {
   session++;
+  dropTrimDryRun();
   useStore.getState().setTool(cmd);
   useTool.setState({ ...initial, cursorPx: useTool.getState().cursorPx });
   useStore.getState().say(hint(cmd));
@@ -249,6 +255,7 @@ export function startTool(cmd: string): void {
 
 export function endTool(): void {
   session++;
+  dropTrimDryRun();
   useStore.getState().setTool(null);
   useTool.setState(initial);
 }
@@ -257,7 +264,8 @@ export function endTool(): void {
  *  starts from or a pick names. */
 export function resetToolPending(): void {
   session++;
-  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null });
+  dropTrimDryRun();
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [] });
 }
 
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
@@ -385,6 +393,95 @@ export function toolPress(x: number, y: number): void {
   useTool.setState({ pressAt: { x, y } });
 }
 
+/** Screen distance the pointer moves before a Trim drag's path takes another point (sketch_tools.rs TRIM_STEP_PX). */
+const TRIM_STEP_PX = 4;
+/** Where the Trim drag's path took its last point, on screen. */
+let trimLast: { x: number; y: number } | null = null;
+
+/** The Trim drag's dry run: a copy of the sketch on screen, trimmed along the path so far. Each move continues it with
+ *  the new end of the path only (upstream reruns the whole path on every move, which lags on a large sketch). `failed`:
+ *  the copy threw part way, so the preview stops where it got to and the release leaves the path to sketch.trim.path. */
+let dryRun: { readonly sketch: SketchView; readonly start: P2; readonly model: SketchModel; readonly run: TrimPathRun; failed: boolean } | null = null;
+
+/** Forgets the Trim drag's last point and dry run (with the copy of the sketch it holds). */
+function dropTrimDryRun(): void {
+  trimLast = null;
+  dryRun = null;
+}
+
+/** The pieces a Trim along `path` removes from the sketch on screen (upstream's dry run): a new sketch on screen or a new
+ *  path starts the dry run again on a copy. A dry run that threw keeps the pieces it found and goes no further: rerunning
+ *  the whole path on every move would throw again, and lag. */
+function trimmedAlong(sk: SketchView, path: readonly P2[]): P2[][] {
+  if (!dryRun || dryRun.sketch !== sk || dryRun.start !== path[0]) {
+    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves] }, run: trimPathRun(), failed: false };
+  }
+  if (!dryRun.failed) {
+    try {
+      trimAlong(dryRun.model, path, dryRun.run);
+    } catch {
+      dryRun.failed = true;
+    }
+  }
+  return dryRun.run.trimmed.map((t) => t.removed);
+}
+
+/** With Trim, a press that moves draws a path from the press to (x, y), and the pieces it crosses light up; letting go
+ *  trims them all in one step (sketch_tools.rs trim_drag_start, trim_drag_to). */
+export function trimDragTo(x: number, y: number): void {
+  const sk = activeSketch();
+  if (!sk || useStore.getState().tool !== "sketch.trim") return;
+  const st = useTool.getState();
+  let path = st.trimPath;
+  if (!path) {
+    const a = st.pressAt && toSketch(sk, st.pressAt.x, st.pressAt.y);
+    if (!a) return;
+    path = [a];
+    trimLast = st.pressAt;
+  }
+  const patch: Partial<ToolState> = { trimPath: path, hoverHit: null, cursorPx: { x, y } };
+  const q = toSketch(sk, x, y);
+  if (q && path.length < MAX_PATH_POINTS && (!trimLast || Math.hypot(x - trimLast.x, y - trimLast.y) >= TRIM_STEP_PX)) {
+    path = [...path, q];
+    trimLast = { x, y };
+    Object.assign(patch, { trimPath: path, trimRemoved: trimmedAlong(sk, path) });
+    if (path.length === MAX_PATH_POINTS) useStore.getState().say(`Trim: the path holds at most ${MAX_PATH_POINTS} points; let go to trim what it has crossed`, true);
+  }
+  useTool.setState(patch);
+}
+
+/** The Trim drag's path with the release point (x, y) as its last, when the pointer moved since the path took its last
+ *  point and the path has room: a flick across a curve under TRIM_STEP_PX before the release still crosses it (NuoCAD's:
+ *  upstream's path ends at its last step). */
+function trimPathTo(sk: SketchView, path: readonly P2[], x: number, y: number): readonly P2[] {
+  const q = toSketch(sk, x, y);
+  const moved = !trimLast || trimLast.x !== x || trimLast.y !== y;
+  return q && moved && path.length < MAX_PATH_POINTS ? [...path, q] : path;
+}
+
+/** The browser took the pointer away during a press (viewport onPointerCancel): a Trim drag's path is dropped and nothing
+ *  is trimmed, so a later click does not commit it. */
+export function trimDragCancel(): void {
+  dropTrimDryRun();
+  useTool.setState({ trimPath: null, trimRemoved: [], pressAt: null });
+}
+
+/** The Break tool's point for a click on curve `id`: an end of it within the point pick radius that another curve meets
+ *  there, which Break separates (upstream #7410 snaps the click to it), else where the click landed. */
+function breakAt(sk: SketchView, id: string, x: number, y: number, at: P2): P2 {
+  const c = sk.curves.find((k) => k.id === id);
+  if (!c || c.type === "circle") return at;
+  const m = asModel(sk), scr = projector(sk);
+  let best: { pos: P2; d: number } | null = null;
+  for (const e of [c.start, c.end]) {
+    const pos = sk.points.find((p) => p.id === e)?.pos;
+    const s = pos && scr(pos);
+    const d = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
+    if (pos && d <= POINT_PICK_PX + ACTIVE_PICK_BONUS_PX && (!best || d < best.d) && sharedEndAt(m, id, pos) !== null) best = { pos, d };
+  }
+  return best?.pos ?? at;
+}
+
 /** Two-point tools also take press, drag and release; a release within 24 px of its press is the click itself. Other
  *  tools take a press that became a drag as a click at the release (viewport.rs:408, 2537-2548). */
 export async function toolClick(x: number, y: number, released: boolean, mods: Partial<Mods> = {}): Promise<void> {
@@ -392,6 +489,23 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const press = st.pressAt;
   useTool.setState({ pressAt: null });
   const cmd = useStore.getState().tool;
+  if (st.trimPath) {
+    // A Trim drag is let go: every piece its path, run on to the release, crossed is trimmed in one step. A path that
+    // crossed nothing was a click that moved on the way (#2448): the release clicks (viewport.rs trim_drag_end). A dry
+    // run that threw cannot tell: the path goes to sketch.trim.path, which refuses one that crosses nothing.
+    const sk = cmd === "sketch.trim" && !useStore.getState().busy ? activeSketch() : null;
+    const path = sk ? trimPathTo(sk, st.trimPath, x, y) : st.trimPath;
+    const removed = sk && path !== st.trimPath ? trimmedAlong(sk, path) : st.trimRemoved;
+    const crossed = removed.length > 0 || dryRun?.failed === true;
+    dropTrimDryRun();
+    useTool.setState({ trimPath: null, trimRemoved: [] });
+    if (!sk) return;
+    if (crossed && path.length >= 2) {
+      await edit({ op: "sketch.edit", command: "sketch.trim.path", params: { points: path.map((q) => [q[0], q[1]] as [number, number]) } }, "trim along a path");
+      return;
+    }
+    released = false;
+  }
   const kind = toolKind();
   const sk = activeSketch();
   // While an edit is in flight the sketch on screen is the one before it: a click would build on stale geometry.
@@ -416,8 +530,9 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return;
   }
   if (kind.kind === "at") {
-    const at = toSketch(sk, x, y);
-    if (!hit || hit.kind !== "curve" || !at) return;
+    const landed = toSketch(sk, x, y);
+    if (!hit || hit.kind !== "curve" || !landed) return;
+    const at = cmd === "sketch.break" ? breakAt(sk, hit.id, x, y, landed) : landed;
     if (cmd === "sketch.mirror") {
       const entities = selectedEntities().filter((id) => id !== hit.id);
       if (!entities.length) return useStore.getState().say("Mirror: select the entities to mirror first", true);
@@ -780,7 +895,7 @@ export async function commitDimension(): Promise<void> {
  *  nothing pending, the tool ends. */
 export function toolEscape(): void {
   const st = useTool.getState();
-  if (st.dim || st.pts.length || st.picks.length) return resetToolPending();
+  if (st.dim || st.pts.length || st.picks.length || st.trimPath) return resetToolPending();
   endTool();
 }
 
