@@ -220,3 +220,22 @@ describe("the log player", () => {
     expect(compareFingerprints(golden.entries[3]!.fingerprint, near as never)).toEqual([]);
   });
 });
+
+describe("recording from a calls file", () => {
+  // Value: protects=a calls file that names what an earlier call made is refused, naming the call, when the reference
+  // points past the calls so far, at a call that was refused, or at a value its result does not have, and an expected
+  // refusal with another code is refused too; fails_when=substitute passes an unresolved `$n` on as a string or
+  // undefined (the corpus records a session that builds something other than its calls say), or any `refused` code is
+  // accepted; why_new=the re-record test and the script fixtures cover only calls whose references resolve and an unmet
+  // or plain refusal; seam=recordCalls; no_claim=writing the project and golden files (scripts/project.ts record).
+  it("refuses a reference that names no landed call or no value, and a refusal with another code", () => {
+    const sketch = { intent: "a sketch", call: { op: "sketch.create", params: { plane: "XY" } } } as const;
+    const record = (...calls: CallsFile["calls"]) => recordCalls(kernel, solver, { description: "x", calls });
+    expect(record(sketch, { intent: "finish it", call: { op: "sketch.finish", params: { sketch: "$5" } } as never })).toEqual({ ok: false, what: 'call 1 ("finish it"): $5 names call 5, which is not an earlier call that landed' });
+    expect(record(sketch, { intent: "a point", call: { op: "sketch.edit", command: "sketch.point", params: { at: "$0.created.points.9" } } as never })).toEqual({ ok: false, what: 'call 1 ("a point"): $0.created.points.9: call 0\'s result has no created.points.9' });
+    const finishNothing = { intent: "finish nothing", refused: "Disabled", call: { op: "sketch.finish", params: {} } } as const;
+    expect(record(finishNothing, { intent: "use it", call: { op: "sketch.finish", params: { sketch: "$0" } } as never })).toMatchObject({ ok: false, what: expect.stringContaining("$0 names call 0, which is not an earlier call that landed") });
+    expect(record({ ...finishNothing, refused: "BadParams" })).toMatchObject({ ok: false, what: expect.stringMatching(/^call 0 \("finish nothing"\) was refused with Disabled, not BadParams: /) });
+    expect(record(finishNothing, sketch)).toMatchObject({ ok: true });
+  });
+});

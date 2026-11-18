@@ -7,7 +7,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
@@ -31,7 +31,7 @@ import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, picksEdge, previewKey, UNTITLED, useStore, type Dialog } from "../src/ui/store.js";
+import { mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -2204,6 +2204,44 @@ describe("app state and sketch tools", () => {
     setFileIO(null);
   });
 
+  // Value: protects=a Save that did not write keeps the design marked unsaved under its old name and file: a write that
+  // throws (disk full, permission) says why, a cancelled picker says nothing, and a runtime that cannot answer the log
+  // writes nothing; fails_when=setDoc runs before the write succeeds or on a cancel (the page then closes without asking
+  // and the work is lost), or a failed fetchLog still calls the writer; why_new=the save tests' writer always succeeds;
+  // seam=src/ui/file.ts saveDesign with a stand-in FileIO over an in-process runtime whose handle is wrapped;
+  // no_claim=the browser's File System Access errors beyond Error.message.
+  it("keeps the design unsaved when Save throws, is cancelled or cannot read the log", async () => {
+    const { saveDesign, setFileIO } = await import("../src/ui/file.js");
+    let answer: "throw" | "cancel" = "throw";
+    let writes = 0;
+    setFileIO({
+      pick: async () => null,
+      save: async () => {
+        writes++;
+        if (answer === "throw") throw new Error("disk full");
+        return null;
+      },
+      confirm: () => true,
+    });
+    const rt = await connected();
+    const doc = { ...UNTITLED, name: "plate", handle: "the plate file" };
+    useStore.setState({ doc });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await saveDesign()).toBe(false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Save: disk full" });
+    expect([useStore.getState().doc, unsaved(useStore.getState())]).toEqual([doc, true]);
+    answer = "cancel";
+    useStore.setState({ status: null });
+    expect(await saveDesign(true)).toBe(false);
+    expect([useStore.getState().doc, unsaved(useStore.getState()), useStore.getState().status]).toEqual([doc, true, null]);
+    const handle = rt.handle.bind(rt);
+    rt.handle = (req) => (req.kind === "log" ? { kind: "failed", error: { code: "Internal", what: "runtime defect", recovery: "", sideEffects: "unknown", context: {} } } : handle(req));
+    expect(await saveDesign()).toBe(false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Save: runtime defect" });
+    expect([writes, useStore.getState().doc, useStore.getState().busy]).toEqual([2, doc, false]);
+    setFileIO(null);
+  });
+
   // Value: protects=a held arrow stops turning the view on the next frame once the keyboard goes elsewhere (the S box or
   // a menu opens), as upstream's view_keys_blocked ends the hold; fails_when=the frame loop's keysElsewhere check, or its
   // menu or text-field clause, goes (the view keeps spinning behind the S box, a right-click menu or while typing);
@@ -3793,7 +3831,15 @@ describe("construction replay in the app", () => {
     g.innerHeight ??= 600;
     (await import("../src/ui/keys.js")).installKeys();
     [g.addEventListener, g.removeEventListener] = saved;
-    handlers.get("keydown")!({ key: "Escape", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 1, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    const esc = () => handlers.get("keydown")!({ key: "Escape", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 1, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    // Value (extension): protects=Esc with Measure open during a replay closes Measure and leaves the replay running;
+    // fails_when=the replay's Esc branch loses its dialog guard (the first Esc ends the replay under an open dialog);
+    // why_new=the Esc below runs with no dialog; seam=the key listener; no_claim=the S box's Esc (the same guard).
+    await start("inspect.measure");
+    esc();
+    await useStore.getState().settled();
+    expect([useStore.getState().dialog, useStore.getState().replay?.at]).toEqual([null, 6]);
+    esc();
     await useStore.getState().settled(); // Esc queues the replay's end at once
     s = useStore.getState();
     expect([s.replay, s.snapshot!.state.revision, s.snapshot!.bodies.length]).toEqual([null, before.state.revision, before.bodies.length]);
@@ -3825,6 +3871,42 @@ describe("construction replay in the app", () => {
     expect(await watchRecording()).toBe(false);
     expect(useStore.getState().replay).toBeNull();
     setFileIO(null);
+  });
+
+  // Value: protects=the player's run counter and the store's show generation: a show overtaken by a later one is not
+  // adopted (the bar shows what was asked last), a pause stops a play waiting for its next step where it is, and a pace
+  // changed during a play goes on from there at the new pace to the end; fails_when=an older show's answer lands after a
+  // newer one (scrubbing shows a stale design), the loop ignores `run` after its wait (a pause keeps stepping), or
+  // setPace stops the play instead of resuming it; why_new=the replay test plays only from a standstill to the end;
+  // seam=src/ui/replay.ts and the store over an in-process runtime; no_claim=the browser's frame timing (no
+  // requestAnimationFrame here).
+  it("drops an overtaken show, stops on pause and resumes at a changed pace", async () => {
+    const { pause, play, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "thick");
+    expect(await startReplay()).toBe(true);
+    const s = useStore.getState();
+    const older = s.showReplay(1), newer = s.showReplay(3);
+    expect([await older, await newer, useStore.getState().replay!.at]).toEqual([false, true, 3]);
+    await s.showReplay(0);
+    // gstack-timing-ok: an even pace waits this long before each step; the pause lands inside that wait.
+    setPace({ mode: "even", intervalMs: 100, grow: false });
+    const stopped = play();
+    expect(useStore.getState().replay!.playing).toBe(true);
+    pause();
+    await stopped;
+    expect([useStore.getState().replay!.at, useStore.getState().replay!.playing]).toEqual([0, false]);
+    const first = play();
+    setPace({ mode: "fast" }); // restarts the play at once at the new pace
+    await first;
+    await vi.waitFor(() => expect(useStore.getState().replay!.playing).toBe(false), { timeout: 5000 });
+    expect([useStore.getState().replay!.at, useStore.getState().snapshot!.bodies.length]).toEqual([4, 1]);
+    await stopReplay();
+    setPace({ grow: true }); // later tests play with the default growth
   });
 });
 
@@ -3977,6 +4059,29 @@ describe("the replay's presentation", () => {
     expect(Math.hypot(click.at[0]!, click.at[1]!)).toBeLessThan(1e-6); // the viewport's middle is the origin here
     expect((picks[1] as unknown as { path: unknown[] }).path.length).toBeLessThanOrEqual(MAX_DRAG_POINTS + 1);
     rec.dispose();
+    // Value (extension): protects=with no sketch open a click lands on the plane through the camera's target facing the
+    // view (the viewport's middle is the target), and presses made while a replay runs are not recorded;
+    // fails_when=worldAt's camera-plane fallback goes or faces the wrong way, or pressAt loses its replay guard (a
+    // viewer's clicks become picks of the next step); why_new=the clicks above are all on an open sketch, and no press
+    // above happens during a replay; seam=TrackRecorder.pressAt/releaseAt; no_claim=an edge-on view (onPlane null).
+    await connected();
+    const free = new TrackRecorder();
+    free.start();
+    camera.set({ ...DEFAULT_CAMERA, ...lookFrom([1, -1, 1]), target: [5, -3, 2], distance: 60 });
+    syncCamera(camera.get());
+    free.pressAt(400, 300);
+    free.releaseAt(400, 300, false);
+    const freeClick = free.recorded().at(-1) as unknown as { kind: string; at: number[] };
+    expect(freeClick.kind).toBe("click");
+    freeClick.at.forEach((v, i) => expect(v).toBeCloseTo([5, -3, 2][i]!, 6));
+    const { startReplay, stopReplay } = await import("../src/ui/replay.js");
+    expect(await startReplay()).toBe(true);
+    const count = free.recorded().length;
+    free.pressAt(100, 100);
+    free.releaseAt(100, 100, false);
+    expect(free.recorded().length).toBe(count);
+    await stopReplay();
+    free.dispose();
     expect(dialogFields({ kind: "extrude", sketch: null, distance: "10 mm", direction: "symmetric", reverse: true, profiles: [{ curves: ["l1"] }] })).toEqual([["Distance", "10 mm"], ["Direction", "Symmetric"], ["Reverse", "yes"], ["Profiles", "1"]]);
     expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm" })).toEqual([["Radius", "2 mm"], ["Edges", "none"]]);
     expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");

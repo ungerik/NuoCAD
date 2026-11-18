@@ -791,6 +791,13 @@ cp "$ROOT/tests/sessions/plate.nuocad" "$P/plate.nuocad"
 sed 's/"volume":19585\.[0-9]*/"volume":19000/' "$ROOT/tests/sessions/plate.golden.json" > "$P/plate.golden.json"
 expect "project: a moved golden → E_REPLAY_DIFFERS naming the entry" 1 'entry 7 (op, "extrude 10 mm")' -- bun "$S/project.ts" replay "$P/plate.nuocad"
 expect "project: the corpus's plate replays" 0 "all 10 entries build what they recorded" -- bun "$S/project.ts" replay "$ROOT/tests/sessions/plate.nuocad"
+# Value: protects=`golden` writes <name>.golden.json beside the file, which `replay` then passes, and `replay` without a
+# golden exits 2 naming the golden command; fails_when=goldenPath strips the wrong extension or a missing golden passes;
+# why_new=the fixtures above replay existing goldens only; seam=none; no_claim=the fingerprint's tolerances.
+cp "$ROOT/tests/sessions/trim-path.nuocad" "$P/fresh.nuocad"
+expect "project: replay without a golden is usage, naming golden" 2 "project.ts golden" -- bun "$S/project.ts" replay "$P/fresh.nuocad"
+expect "project: golden writes <name>.golden.json" 0 "wrote $P/fresh.golden.json: 12 fingerprints" -- bun "$S/project.ts" golden "$P/fresh.nuocad"
+expect "project: replay passes against the golden just written" 0 "all 12 entries build what they recorded" -- bun "$S/project.ts" replay "$P/fresh.nuocad"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]
