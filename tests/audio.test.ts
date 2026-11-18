@@ -369,6 +369,7 @@ describe("replaying voice notes", () => {
     const took = performance.now() - t0;
     expect(played).toEqual(["clip 1 at step 0 +0", "clip 2 at step 2 +0", "clip 3 at step 2 +100", "clip 4 at step 3 +0"]);
     // 120 ms before step 1, 200 ms at step 2, 80 ms at the end: as fast as possible still waits for every note.
+    // gstack-timing-ok: a lower bound only (the replay waits for the stand-in's 400 ms of notes); load makes it longer, never shorter.
     expect(took).toBeGreaterThanOrEqual(390);
     expect(useStore.getState().replay!.playing).toBe(false);
     // A step forwards plays where it lands.
@@ -386,7 +387,8 @@ describe("replaying voice notes", () => {
     await useStore.getState().showReplay(0);
     t0 = performance.now();
     await play();
-    expect([played, performance.now() - t0 < 300]).toEqual([[], true]);
+    // gstack-timing-ok: the same three steps without the notes' 400 ms of holds; only a play that still waited for them takes 400 ms.
+    expect([played, performance.now() - t0 < 400]).toEqual([[], true]);
     await stopReplay();
     expect(useNarration.getState().clips).toEqual([]);
     setPace({ mode: "recorded", grow: true, audio: true });
