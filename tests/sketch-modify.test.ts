@@ -264,9 +264,20 @@ describe("sketch.trim.path", () => {
     expectClose(pos(ops, (curve(ops, "l1") as { end: string }).end), [10, 0], 1e-6);
     const log = new DocumentLog();
     for (const e of ops.entries()) log.append(e.entry);
-    const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
+    const replayed = new Replayer(kernel, solver).replay(log.fold());
+    const fresh = [...replayed.sketches.values()][0]!;
     expect(fresh.model.curves).toEqual(view(ops).curves);
     expect(fresh.model.constraints.map((c) => c.id)).toEqual(view(ops).constraints.map((c) => c.id));
+    // Value (extension, /ship coverage audit of 2bf5065): protects=a replay with no memo (a fresh Replayer) still hands
+    // the trim its removed pieces (ReplayState.removed) and keeps them out of its step; fails_when=only a memo hit fills
+    // ReplayState.removed, so a cold replay's reply has none; why_new=every op reply hits the trial's memo, so the cold
+    // path went unchecked; seam=none; no_claim=memo eviction inside PilotCadOps.
+    const trimStep = ops.getState().steps.at(-1)!.stepId;
+    const removed = replayed.removed.get(trimStep)!;
+    expect(removed).toHaveLength(1);
+    expectClose(removed[0]![0]!, [10, 0], 1e-6); // the piece right of the cutter, out to the amended end
+    expectClose(removed[0]!.at(-1)!, [40, 0], 1e-6);
+    expect(replayed.steps.at(-1)!.sketch!.trimmedPath).toEqual({ trimmed: [{ trimmed: "l1" }], skipped: [] });
   });
 
   // Value: protects=a trim along a path records the curves it trimmed, and a replay that would trim others (an earlier
@@ -371,6 +382,32 @@ describe("sketch.trim.path", () => {
     expect(() => trimPath(only, [[5, 5], [15, 5]])).toThrow(full);
     expect({ points: only.points, curves: only.curves, constraints: only.constraints }).toEqual(kept);
   });
+
+  // Value: protects=a path visits at most upstream's MAX_PATH_TRIMS (500) crossings, refused ones included, so a
+  // hostile path zigzagging over a piece it cannot trim stops there; fails_when=the cap goes, is raised or lowered, or
+  // only counts trims that land; why_new=no test reached 500 crossings; seam=none; no_claim=the time a capped path takes.
+  it("visits at most 500 crossings along a path, refused ones included", () => {
+    /** The ladder at one below the entity cap (as above): l3's middle piece cannot be trimmed, the lone l4 at x = 30 can. */
+    const ladder = (): SketchModel => {
+      const m = emptySketch();
+      const line = (a: Vec2, b: Vec2) => addLine(m, addPoint(m, a).id, addPoint(m, b).id);
+      line([0, 0], [20, 0]);
+      line([0, 10], [20, 10]);
+      line([10, -5], [10, 15]);
+      line([30, -5], [30, 15]);
+      for (let i = 0; m.points.length + m.curves.length + m.constraints.length < MAX_ENTITIES - 1; i++) m.points.push({ id: `f${i}`, pos: [100, i], fixed: false });
+      return m;
+    };
+    /** `n` (odd) zigzags across l3's middle piece, then on to the right across l4. */
+    const zigzag = (n: number): Vec2[] => [[5, 4], ...Array.from({ length: n }, (_, i): Vec2 => (i % 2 ? [5, 4] : [15, 6])), [35, 5]];
+    // l4 is the 500th crossing: still trimmed.
+    const reached = trimPath(ladder(), zigzag(499));
+    expect(reached.trimmed.map((t) => ("deleted" in t ? t.deleted : t.trimmed))).toEqual(["l4"]);
+    // l4 would be the 502nd: the path stops at 500 refused crossings and trims nothing.
+    const capped = ladder();
+    expect(() => trimPath(capped, zigzag(501))).toThrow(`a sketch holds at most ${MAX_ENTITIES} entities`);
+    expect(capped.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+  });
 });
 
 describe("sketch.break", () => {
@@ -464,6 +501,44 @@ describe("sketch.break", () => {
     const arcEnds = ["a1.start", "a1.end", "a1.center"].map((q) => pos(ops, resolvePoint(model(ops), q)!));
     must(ops.sketch.drag({ entity: "l1.end", to: [18, -6] }, meta(ops, "turn the line away")));
     ["a1.start", "a1.end", "a1.center"].forEach((q, i) => expectClose(pos(ops, resolvePoint(model(ops), q)!), arcEnds[i]!, 1e-6));
+
+    // Value (extension, /ship coverage audit of 2bf5065): protects=the Tangent also goes when a Coincident, not a shared
+    // point, held the corner; fails_when=meetAtEnds compares raw point ids and misses ends tied by a Coincident;
+    // why_new=the case above shares the point; seam=none; no_claim=the drag behaviour (as above).
+    const tied = open();
+    must(tied.sketch.line({ points: [[0, 0], [20, 0]] }, meta(tied, "a line")));
+    must(tied.sketch.arcThreePoint({ start: [20, 0], through: [30, 10], end: [20, 20] }, meta(tied, "an arc from its end, tied by a Coincident")));
+    must(tied.sketch.constraintTangent({ a: "l1", b: "a1" }, meta(tied, "tangent there")));
+    const kinds = () => view(tied).constraints.map((c) => c.kind.kind);
+    expect(kinds()).toContain("tangent");
+    expect((curve(tied, "l1") as { end: string }).end).not.toBe((curve(tied, "a1") as { start: string }).start);
+    must(tied.sketch.break({ curve: "l1", at: [20, 0] }, meta(tied, "pull the line off the arc")));
+    expect(kinds()).not.toContain("tangent");
+  });
+
+  // Value: protects=Break at a corner keeps a Tangent the corner did not hold: one the curve keeps with a curve it still
+  // meets at its other end, and one to a circle it never met at an end; fails_when=the Tangent cleanup drops every
+  // Tangent naming the curve, or one whose curves still meet; why_new=the case above only sees a Tangent go;
+  // seam=none; no_claim=two curves that meet at both ends.
+  it("keeps the Tangents a corner it separates did not hold", () => {
+    const tangents = (ops: PilotCadOps) => view(ops).constraints.filter((c) => c.kind.kind === "tangent").map((c) => c.kind);
+    // l1 up the y axis, l2 along x, and an arc on from l2's far end tangent to it; Break pulls l2 off l1 at the origin.
+    const chain = open();
+    must(chain.sketch.line({ points: [[0, 10], [0, 0], [20, 0]] }, meta(chain, "a chain")));
+    must(chain.sketch.arcTangent({ start: "l2.end", end: [20, 20] }, meta(chain, "a tangent arc on from it")));
+    expect(tangents(chain)).toEqual([{ kind: "tangent", a: "l2", b: "a1" }]);
+    must(chain.sketch.break({ curve: "l2", at: [0, 0] }, meta(chain, "pull l2 off l1")));
+    expect((curve(chain, "l2") as { start: string }).start).not.toBe((curve(chain, "l1") as { end: string }).end);
+    expect(tangents(chain)).toEqual([{ kind: "tangent", a: "l2", b: "a1" }]);
+
+    // A line resting on a circle, part of a chain: Break at the chain's corner leaves the line on the circle.
+    const resting = open();
+    must(resting.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(resting, "a circle")));
+    must(resting.sketch.line({ points: [[-10, 5], [10, 5], [10, -10]] }, meta(resting, "a chain over it")));
+    must(resting.sketch.constraintTangent({ a: "l1", b: "c1" }, meta(resting, "the top line on the circle")));
+    must(resting.sketch.break({ curve: "l1", at: [10, 5] }, meta(resting, "pull l1 off l2")));
+    expect((curve(resting, "l1") as { end: string }).end).not.toBe((curve(resting, "l2") as { start: string }).start);
+    expect(tangents(resting)).toEqual([{ kind: "tangent", a: "l1", b: "c1" }]);
   });
 
   // The shared point carried the picked curve's own name (`l1.end`): it is renamed, so `l1.end` names l1's new end.
