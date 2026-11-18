@@ -1,7 +1,7 @@
 # Plan: construction replay (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
-`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built" at the end). It is NuoCAD's own feature, not a port
+`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built"), and voice notes on top (see "Voice notes"). It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
@@ -87,8 +87,9 @@ Missing:
 ```
 manifest.json                 {"format": "nuocad-project/1"}
 log.jsonl                     line 1 the header, then one log record per line
-assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries
+assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries or audio.jsonl
 sessions/<id>.jsonl           session tracks (step 4)
+audio.jsonl                   the voice notes' index ("Voice notes", below)
 ```
 
 A log record is `LogEntry` as the code holds it: `index`, `parent`, `revision`, `entry`. Loading appends
@@ -211,7 +212,6 @@ Each step lands with its tests and ends with something a person can try.
 - **Live collaboration:** several people editing the same model at once, with an audio discussion recorded beside the
   log (see "Voice notes" below).
 - **Speech that builds the model:** a spoken request forwarded to an AI agent that makes the step (see "Voice notes").
-
 - **Re-deciding replay** (decision 2): each entry issued again as the call that made it, with its recorded
   decisions dropped and its step id kept (`appendOp` takes one already), compared against the appended
   replay's fingerprints. It is what would show a port iteration changing snapping or id assignment. It needs
@@ -303,7 +303,9 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
   (`{"kind":"audio","schema":1}`), then one clip per line with its id, revision, start time, duration, asset and MIME
   type. `src/project/audio.ts` reads it defensively (a bad line, a missing asset or a revision past the log is skipped
   with a warning; a newer schema plays nothing) and is the SDK: `addAudio`, `removeAudio`, `audioOf`, and the CLI's
-  `bun scripts/project.ts audio`.
+  `bun scripts/project.ts audio`. A line it cannot use is kept and written back, an index of a newer schema is never
+  rewritten, and `addAudio` refuses a note that would make the design too large to open (Open's bounds less 16 MiB and
+  100 parts of headroom) or one past 5,000 notes.
 - **Which step a note belongs to.** The log revision the design was at when recording started: a replay plays it once it
   shows that revision, before the step after it. A comment made after a step therefore follows that step, and narration
   spoken before a step comes before it. With only the final path shown, position k plays the notes from the revision it
@@ -325,7 +327,7 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
   duration is measured while recording, because a browser's WebM recording often names none. A press shorter than
   0.3 s is dropped; a note stops at 15 minutes; the microphone stays open a minute after a note so the next one keeps
   its first word. Typing into a field and Ctrl/Cmd/Alt chords never record; a bound side button is kept from going back
-  a page.
+  a page. A note under way when New or Open replaces the design is dropped, never added to the next one.
 - **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. Export Video
   adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
 
