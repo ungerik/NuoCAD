@@ -1463,12 +1463,12 @@
     {
       "id": "sketch.spline.control_point",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:143",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "source": "crates/engine/src/cmd/sketch_create.rs:134",
+      "target": "src/ops/sketchops.ts#drawSpline",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: spline, spline_cv3, ControlPointSplineParams: points (2 to 500, [x,y] or point refs), periodic (refused as true, Periodic<false>), construction?, connect?; a clamped uniform cubic B-spline over the points (bspline_at, bspline_beziers), its ends on its first and last points. Shares the fit point spline's model, profiles, kernel edge and refusals (sketch.spline.fit_point). The tool's preview adds the control polygon (NuoCAD's). Not ported: degree 5 (sketch.spline.control_point_5, out of scope), its own knots and weights (projected NURBS), tangency through its end legs (waits for the owner's decision); decision: adapt, ported"
     },
     {
       "id": "sketch.spline.fit_point",

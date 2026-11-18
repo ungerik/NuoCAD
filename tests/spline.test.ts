@@ -189,3 +189,47 @@ describe("sketch.spline.fit_point", () => {
     expect(fresh.model.points).toEqual(view(ops).points);
   });
 });
+
+describe("sketch.spline.control_point", () => {
+  it("upstream control_spline_is_clamped: a cubic over four control points ends on its ends and runs (5, 7.5) at its middle", () => {
+    const ops = open();
+    const r = must(ops.sketch.splineControlPoint({ points: [[0, 0], [0, 10], [10, 10], [10, 0]] }, meta(ops, "a control spline")));
+    expect(spline(ops, "s1")).toMatchObject({ control: true, degree: 3, periodic: false });
+    // The first point is the origin, tied to it: three free control points.
+    expect((r.evaluation.sketch as { dof: number }).dof).toBe(6);
+    expectClose(at(ops, "s1", 0), [0, 0]);
+    expectClose(at(ops, "s1", 0.5), [5, 7.5], 1e-9);
+    expectClose(at(ops, "s1", 1), [10, 0]);
+    // The area between the Bézier and its chord, in closed form: ∫ 30t(1−t) d(30t² − 20t³) = 60.
+    must(ops.sketch.line({ points: ["s1.end", "s1.start"] }, meta(ops, "its chord")));
+    expectClose(areas(ops)[0]!, 60, 1e-9);
+    expectClose(extrudeAll(ops), 600, 1e-6);
+  });
+
+  it("five control points are two clamped spans: the region under them, and its middle on the knot", () => {
+    const ops = open();
+    must(ops.sketch.splineControlPoint({ points: [[0, 0], [0, 10], [10, 15], [20, 10], [20, 0]], connect: false }, meta(ops, "two spans")));
+    // De Boor with knots 0,0,0,0,½,1,1,1,1 (numpy, each span's cubic integrated exactly).
+    expectClose(at(ops, "s1", 0.5), [10, 12.5], 1e-9);
+    must(ops.sketch.line({ points: ["s1.end", "s1.start"] }, meta(ops, "its chord")));
+    expectClose(areas(ops)[0]!, 207.5, 1e-9);
+  });
+
+  it("two control points are a straight piece; periodic is refused, as upstream's Periodic<false>", () => {
+    const ops = open();
+    must(ops.sketch.splineControlPoint({ points: [[0, 5], [10, 5]] }, meta(ops, "straight")));
+    expectClose(at(ops, "s1", 0.3), [3, 5], 1e-12);
+    expect(refused(ops.sketch.splineControlPoint({ points: [[0, 0], [5, 5], [10, 0], [5, -5]], periodic: true as never }, meta(ops, "closed")), "BadParams").what).toContain("only a cubic fit point spline closes smoothly");
+  });
+
+  it("joins a line end to end and takes the same refusals on its curve", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(ops, "a lead-in")));
+    must(ops.sketch.splineControlPoint({ points: ["l1.end", [10, 0], [20, 10], [20, 20]] }, meta(ops, "on from it")));
+    expect(spline(ops, "s1").points[0]).toBe("l1.end");
+    refused(ops.sketch.constraintTangent({ a: "l1", b: "s1" }, meta(ops, "tangent")), "BadParams");
+    // Nothing crosses it: Trim removes it whole, as it does any curve (upstream remove_piece).
+    must(ops.sketch.trim({ curve: "s1", at: [15, 3] }, meta(ops, "trim it")));
+    expect(view(ops).curves.map((c) => c.id)).toEqual(["l1"]);
+  });
+});

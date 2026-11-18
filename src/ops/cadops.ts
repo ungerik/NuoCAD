@@ -142,6 +142,8 @@ export interface SketchEditParams {
   "sketch.polygon.circumscribed": { center: [number, number]; radius?: number; diameter?: number; sides?: number; angle?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.polygon.edge": { p0: [number, number]; p1: [number, number]; sides?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.spline.fit_point": { points: ([number, number] | string)[]; periodic?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `periodic` is refused as true: only a cubic fit point spline closes smoothly (upstream Periodic<false>). */
+  "sketch.spline.control_point": { points: ([number, number] | string)[]; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the centres of the round ends. */
   "sketch.slot.center_to_center": { p0: [number, number]; p1: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the slot's overall ends. */
@@ -243,6 +245,7 @@ export interface CadOps {
     polygonCircumscribed: Edit<"sketch.polygon.circumscribed">;
     polygonEdge: Edit<"sketch.polygon.edge">;
     splineFitPoint: Edit<"sketch.spline.fit_point">;
+    splineControlPoint: Edit<"sketch.spline.control_point">;
     slotCenterToCenter: Edit<"sketch.slot.center_to_center">;
     slotOverall: Edit<"sketch.slot.overall">;
     slotCenterPoint: Edit<"sketch.slot.center_point">;
@@ -420,6 +423,7 @@ export class PilotCadOps implements CadOps {
     polygonCircumscribed: this.editOp("sketch.polygon.circumscribed"),
     polygonEdge: this.editOp("sketch.polygon.edge"),
     splineFitPoint: this.editOp("sketch.spline.fit_point"),
+    splineControlPoint: this.editOp("sketch.spline.control_point"),
     slotCenterToCenter: this.editOp("sketch.slot.center_to_center"),
     slotOverall: this.editOp("sketch.slot.overall"),
     slotCenterPoint: this.editOp("sketch.slot.center_point"),
@@ -1316,6 +1320,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.polygon.circumscribed":
     case "sketch.polygon.edge":
     case "sketch.spline.fit_point":
+    case "sketch.spline.control_point":
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall":
     case "sketch.slot.center_point":
@@ -1507,11 +1512,13 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return vec("center") ?? sides() ?? flags("construction", "connect");
     }
     case "sketch.polygon.edge": return vec("p0") ?? vec("p1") ?? sides() ?? flags("construction", "connect");
-    case "sketch.spline.fit_point": {
+    case "sketch.spline.fit_point":
+    case "sketch.spline.control_point": {
       const pts = p["points"];
       if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_SPLINE_POINTS) return badParams(id, "/points", `a list of 2 to ${MAX_SPLINE_POINTS} points`, pts);
       const badPoint = pts.findIndex((x) => !(inRangeVec(x, 2) || typeof x === "string"));
       if (badPoint >= 0) return badParams(id, `/points/${badPoint}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", pts[badPoint]);
+      if (id === "sketch.spline.control_point" && p["periodic"] === true) return badParams(id, "/periodic", "false or absent: only a cubic fit point spline closes smoothly (sketch.spline.fit_point)", p["periodic"]);
       return flags("periodic", "construction", "connect");
     }
     case "sketch.slot.center_to_center":

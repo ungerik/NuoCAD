@@ -48,6 +48,7 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.point": { kind: "draw", n: 1 },
   // Fit points until finished (right-click, Esc) or closed on the first (splineTool.ts).
   "sketch.spline.fit_point": { kind: "draw", n: 0 },
+  "sketch.spline.control_point": { kind: "draw", n: 0 },
   "sketch.dimension": { kind: "dimension" },
   "sketch.constraint.horizontal_vertical": { kind: "hv" },
   "sketch.constraint.fix": { kind: "pick", n: 1 },
@@ -114,6 +115,7 @@ export function hint(id: string): string {
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
     case "sketch.point": return "Point: click where it goes";
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
+    case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";

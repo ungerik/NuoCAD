@@ -121,6 +121,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.polygon.circumscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
   "sketch.spline.fit_point": ["points", "periodic", "construction", "connect", "sketch"],
+  "sketch.spline.control_point": ["points", "periodic", "construction", "connect", "sketch"],
   "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.center_point": ["center", "end", "width", "construction", "connect", "sketch"],
@@ -613,6 +614,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return draw(...regularPolygon(m, on.c, on.rv, on.start, n, true));
     }
     case "sketch.spline.fit_point": return draw([drawSpline(m, p, false)]);
+    case "sketch.spline.control_point": return draw([drawSpline(m, p, true)]);
     case "sketch.slot.center_to_center":
       return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
     case "sketch.slot.overall": {

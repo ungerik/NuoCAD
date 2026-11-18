@@ -1,5 +1,5 @@
 {
-  "description": "Fit point splines on one XY sketch: an arch closed by a line, a closed (periodic) spline, a hump a line cuts, a fit point dragged and a spline mirrored; the refused constraints and edits on a spline's curve; then an extrude of every region.",
+  "description": "Splines on one XY sketch: a fit point arch closed by a line, a closed (periodic) spline, a hump a line cuts, a fit point dragged and a spline mirrored, a control point spline closed by its chord; the refused constraints and edits on a spline's curve; then an extrude of every region.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "an arch through three points", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[0, 0], [10, 10], [20, 0]] } } },
@@ -14,6 +14,9 @@
     { "intent": "a point on the arch's curve", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "s1.p1", "b": "s2" } } },
     { "intent": "the arch tangent to its chord", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "s1", "b": "$2.created.curves.0" } } },
     { "intent": "trim the hump", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "s3", "at": [80, 4] } } },
+    { "intent": "a control point spline", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[0, 40], [0, 50], [10, 55], [20, 50], [20, 40]] } } },
+    { "intent": "its chord closes it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["$13.created.points.4", "$13.created.points.0"] } } },
+    { "intent": "a periodic control spline", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[40, 40], [50, 40], [50, 50]], "periodic": true } } },
     { "intent": "the finished splines", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "every region 4 mm", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }
   ]
