@@ -190,7 +190,11 @@ export function holdTries(h: Hold): { points: readonly string[]; radii: readonly
   if (!m) return [{ points: h.points, radii: h.radii, keep: [], sized: false }];
   const radii = [...h.radii, ...m.radii];
   const sized = m.lines.length > 0 || m.radii.length > 0;
-  const tries = [{ points: h.points, radii, keep: m.lines, sized }, { points: h.points, radii: h.radii, keep: [] as readonly string[], sized: false }];
+  const tries: { points: readonly string[]; radii: readonly string[]; keep: readonly string[]; sized: boolean }[] = [{ points: h.points, radii, keep: m.lines, sized }];
+  // A mover that both keeps lengths and holds radii (an ellipse keeps its major axis and holds its radius across) next
+  // keeps the lengths alone, so a tangency grows the ellipse across rather than stretching its axis.
+  if (m.lines.length && m.radii.length) tries.push({ points: h.points, radii: h.radii, keep: m.lines, sized: true });
+  tries.push({ points: h.points, radii: h.radii, keep: [], sized: false });
   const shared = new Set(m.points.filter((p) => h.points.includes(p)));
   if (shared.size) {
     const points = h.points.filter((p) => !shared.has(p));
@@ -1493,7 +1497,8 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
       const c = curveById(m, e.curve);
       points.push(...curvePoints(c));
       if (c.type === "circle" || c.type === "ellipse") radii.push(c.id);
-      if (c.type === "line") lines.push(c.id);
+      // A line keeps its length and an ellipse its major axis on the try that keeps the mover's size (replay.ts keep).
+      if (c.type === "line" || c.type === "ellipse") lines.push(c.id);
     }
   }
   return { points, radii, lines };

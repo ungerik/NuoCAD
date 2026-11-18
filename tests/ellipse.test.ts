@@ -47,6 +47,21 @@ describe("sketch.ellipse", () => {
     expectClose(ops.getState().bodies[0]!.measures.volume_mm3, Math.PI * 400, 1e-6);
   });
 
+  // Value: protects=a line cutting an ellipse off its axes leaves exact rational pieces, and the cap extrudes to its area;
+  // fails_when=a rational quarter cut inside its span (freeSub's homogeneous de Casteljau) or its weights in the kernel's
+  // B-spline go wrong; why_new=only whole ellipses were extruded; seam=none; no_claim=two ellipses crossing.
+  it("a line across it off the centre cuts a cap of the exact area, and the cap extrudes", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.line({ points: [[-20, 2], [20, 2]] }, meta(ops, "a line across it")));
+    // The cap above y = c is a/b times the circle of radius b's: (a/b)(b² acos(c/b) − c√(b² − c²)) = 40π/3 − 10√3.
+    const cap = (40 * Math.PI) / 3 - 10 * Math.sqrt(3);
+    expectClose(view(ops).profiles.map((p) => p.area).sort((a, b) => a - b), [cap, 40 * Math.PI - cap], 1e-9);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, profiles: [{ point: [0, 3] }] }, meta(ops, "the cap")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, cap * 10, 1e-6);
+  });
+
   it("a point constrained onto it lands on the exact curve (upstream ellipse_splines_conic)", () => {
     const ops = open();
     must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor: [0, 4] }, meta(ops, "an ellipse")));
@@ -61,6 +76,31 @@ describe("sketch.ellipse", () => {
     expect(view(ops).curves.map((c) => c.id)).toEqual(["e1"]);
     expect(dof(r)).toBe(5);
     expectClose(view(ops).profiles[0]!.area, Math.PI * Math.hypot(10, 10) * 3, 1e-9);
+  });
+
+  // Value: protects=a Tangent moves a free ellipse whole, or grows it across, keeping its major axis; fails_when=the mover's
+  // first try keeps only its radius (planegcs stretched a 10 mm half-axis to 343.6 mm); why_new=the tangent test above holds
+  // the ellipse fixed; seam=none; no_claim=least motion in general (planegcs is no least-motion solver; two cases pinned)
+  it("Tangent to a level line slides a free ellipse whole, and grows one tied to the origin across, its major axis kept", () => {
+    for (const [center, axes] of [[[5, 1], true], [[5, 1], false], [[0, 0], true]] as const) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [...center], major: [center[0] + 10, center[1]], minor_radius: 4, axes }, meta(ops, "an ellipse")));
+      const l = axes ? "l3" : "l1";
+      must(ops.sketch.line({ points: [[-15, 7], [15, 7]] }, meta(ops, "a line above")));
+      must(ops.sketch.constraintHorizontalVertical({ line: l }, meta(ops, "level")));
+      must(ops.sketch.constraintTangent({ a: l, b: "e1" }, meta(ops, "tangent")));
+      const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+      // The line stays where it was picked first; the ellipse's axis keeps its 10 mm and its direction.
+      expectClose(pos(ops, `${l}.start`), [-15, 7], 1e-9);
+      expectClose([mj[0] - c[0], mj[1] - c[1]], [10, 0], 1e-6);
+      if (center[0] === 0) {
+        expectClose(c, [0, 0], 1e-9);
+        expectClose(ellipse(ops).r, 7, 1e-6);
+      } else {
+        expectClose(ellipse(ops).r, 4, 1e-9);
+        expectClose(c[1], 3, 1e-6);
+      }
+    }
   });
 
   it("a radius dimension holds its minor radius; a line is held tangent to it", () => {

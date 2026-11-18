@@ -10,7 +10,7 @@
 // extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
 // appends (profileDecision, edgeDecision).
 
-import { dist, emptySketch, isDimension, lineEnds, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
@@ -594,7 +594,15 @@ export class Replayer {
         // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
         const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
           const c = trial.curves.find((x) => x.id === id)!;
-          return c.type === "line" ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }] : [];
+          if (c.type === "line") return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }];
+          // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
+          // held it slides whole; planegcs otherwise meets a tangency by stretching or turning the axis.
+          if (c.type !== "ellipse") return [];
+          const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
+          return [
+            { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
+            { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
+          ];
         });
         trial.constraints = [...trial.constraints, ...keep];
         const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
