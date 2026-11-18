@@ -7,7 +7,7 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { crossings, EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, onBounded, shapeOf, sharedEndAt, trimAlong, trimPath, trimPathRun, trimPiece } from "../src/sketch/modify.js";
-import { addArc, addCircle, addLine, addPoint, emptySketch, MAX_ENTITIES, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addCircle, addLine, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES, resolvePoint, type SketchModel } from "../src/sketch/model.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -425,6 +425,26 @@ describe("sketch.break", () => {
     expectClose(pos(ops, shared), [20, 0], 1e-9);
     // A point only one curve ends at has nothing to separate: Break there still refuses.
     expect(refused(ops.sketch.break({ curve: "l2", at: [20, 10] }, meta(ops, "a lone end")), "BadParams").what).toContain("nothing to break");
+  });
+
+  // Value: protects=Break at the shared start of a clockwise (reversed) arc names the freed end `a1.start`, the role it
+  // plays, so `a1.start` and `a1.end` stay two different points; fails_when=the name follows the stored field (a reversed
+  // arc keeps its role start in `end`) and both names resolve to one point; why_new=/ship adversarial review; seam=none;
+  // no_claim=counter-clockwise arcs (the field and the role agree there, covered by the line cases).
+  it("names the freed end of a clockwise arc by the role it plays", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcThreePoint({ start: "l1.end", through: [15, 5], end: [20, 0] }, meta(ops, "a clockwise arc on from it")));
+    const arc = curve(ops, "a1") as { reversed: boolean };
+    expect(arc.reversed).toBe(true);
+    must(ops.sketch.break({ curve: "a1", at: [10, 0] }, meta(ops, "pull the arc off the line")));
+    const m = model(ops);
+    const start = resolvePoint(m, "a1.start"), end = resolvePoint(m, "a1.end");
+    expect(start).not.toBe(end);
+    expectClose(pos(ops, start!), [10, 0], 1e-9);
+    expectClose(pos(ops, end!), [20, 0], 1e-9);
+    expect(start).toBe(curveRolePoint(curve(ops, "a1")!, "start"));
+    expect(start).not.toBe((curve(ops, "l1") as { end: string }).end); // the line keeps the shared point
   });
 
   // The shared point carried the picked curve's own name (`l1.end`): it is renamed, so `l1.end` names l1's new end.

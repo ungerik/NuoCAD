@@ -458,13 +458,14 @@ export function sharedEndAt(m: SketchModel, id: string, at: Vec2): string | null
  *  with the end staying together. Both curves stay where they are. */
 function separateEnd(m: SketchModel, id: string, end: string): void {
   const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" }>;
-  const role = c.start === end ? "start" : "end";
+  const field = c.start === end ? "start" : "end";
   if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) {
     const own = addPoint(m, pointById(m, end).pos).id;
-    replaceCurve(m, id, { ...c, [role]: own });
+    replaceCurve(m, id, { ...c, [field]: own });
     // The shared point may carry the curve's own name (`l1.end` of a chain l1, l2): it is the other curve's now.
     renameStrayOwnPoints(m, id);
-    const name = `${id}.${role}`;
+    // The name is the role the end plays, which a reversed arc stores in the other field (curveRolePoint).
+    const name = `${id}.${curveRolePoint(curveById(m, id), "start") === own ? "start" : "end"}`;
     if (!m.points.some((q) => q.id === name)) renamePoint(m, own, name);
     return;
   }
