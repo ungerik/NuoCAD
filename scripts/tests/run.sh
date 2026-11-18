@@ -745,6 +745,10 @@ expect "project: a record without an entry → E_LOG_LINE" 1 "E_LOG_LINE" -- bun
 printf '%s\n%s\n' "$H" "$(printf '%s' "$E0" | sed 's/"kind":"op"/"kind":"branch"/')" > "$P/entry.jsonl"
 expect "project: an unknown entry kind → E_LOG_ENTRY" 1 "E_LOG_ENTRY" -- bun "$S/project.ts" check "$P/entry.jsonl"
 printf '%s\n%s\n%s' "$H" "$E0" '{"index":1,"par' > "$P/torn.jsonl"
+# Value: protects=check reads a bare log as Open does (UTF-8 or refused); fails_when=the CLI decodes non-UTF-8 text the
+# app refuses; why_new=/ship review (Red Team); seam=readDesignFile; no_claim=other encodings.
+printf '\377\376%s\n' "$H" > "$P/latin.jsonl"
+expect "project: a log that is not UTF-8 → E_PROJECT_FORMAT, as Open refuses it" 1 "E_PROJECT_FORMAT" -- bun "$S/project.ts" check "$P/latin.jsonl"
 expect "project: a torn last line is dropped with a warning" 0 "dropped the last line" -- bun "$S/project.ts" check "$P/torn.jsonl"
 # Zips written by Python's zipfile (another writer than the app's): a good one, then each refusal.
 zipit() { # out, then name=content pairs; a content of @good is the good log

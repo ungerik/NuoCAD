@@ -1359,6 +1359,13 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
 /** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
  *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. `snaps`: the params may hold
  *  points, so an "on:" string is a point snapped onto a curve whose coordinates are bounded too (a body name is not). */
+/** What is out of bounds in a loaded entry's params, by the bounds every live mutation's params pass (finite numbers
+ *  within the model range, short ids, bounded lists and depth), or null: a log from a file is held to them too, so a
+ *  crafted one cannot hand replay what no call could. */
+export function loadedParamsError(id: string, params: Record<string, unknown>): string | null {
+  return boundedValues(id, params)?.what ?? null;
+}
+
 function boundedValues(id: string, params: Record<string, unknown>, snaps = true): ErrorBase | null {
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);

@@ -20,7 +20,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { COMMAND_IDS, PilotCadOps } from "../src/ops/cadops.js";
+import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { newProject, readProject, writeProject } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
@@ -34,7 +34,7 @@ const recordings = fs.readdirSync(SESSIONS).filter((f) => f.endsWith(".nuocad"))
 function load(file: string) {
   const r = readProject(new Uint8Array(fs.readFileSync(path.join(SESSIONS, file))));
   if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}`);
-  const parsed = parseLog(r.project.log, COMMAND_IDS);
+  const parsed = parseLog(r.project.log, COMMAND_IDS, loadedParamsError);
   if (!parsed.ok) throw new Error(`${parsed.error.code}: ${parsed.error.what}`);
   const golden = JSON.parse(fs.readFileSync(path.join(SESSIONS, file.replace(/\.nuocad$/, ".golden.json")), "utf8")) as Golden;
   return { project: r.project, log: parsed.log, entries: parsed.log.entries.map((x) => x.entry), golden };

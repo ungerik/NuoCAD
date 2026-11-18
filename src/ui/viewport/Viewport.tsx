@@ -533,7 +533,7 @@ export function Viewport() {
       onContextMenu={(e) => e.preventDefault()}
       style={{ cursor: mode && !busy ? "move" : undefined }}
     >
-      <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
+      <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
         <CameraAnimator />
         <Grid frame={activeFrame} />

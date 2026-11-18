@@ -3,7 +3,7 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { COMMAND_IDS, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { COMMAND_IDS, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import type { Entry } from "../log/document.js";
@@ -95,7 +95,7 @@ export class CadRuntime {
       case "log":
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
       case "open": {
-        const parsed = parseLog(req.log, COMMAND_IDS);
+        const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
@@ -111,7 +111,7 @@ export class CadRuntime {
         let entries = this._ops.entries();
         let warnings: readonly string[] = [];
         if (req.log !== undefined) {
-          const parsed = parseLog(req.log, COMMAND_IDS);
+          const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
           if (!parsed.ok) return { kind: "replay.begun", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
           entries = parsed.log.entries;
           warnings = parsed.log.warnings;

@@ -11,7 +11,7 @@
 // hash that does not match are refused; everything is read in memory, nothing is extracted to disk. The zip's central
 // directory is read here (fflate only inflates), so every bound is checked before a byte is expanded.
 
-import { inflateSync, zipSync, type Zippable } from "fflate";
+import { Inflate, zipSync, type Zippable } from "fflate";
 import { sha256Bytes } from "../ops/sha256.js";
 
 /** The extension a saved project gets. */
@@ -89,6 +89,22 @@ export function sessionsOf(project: Project): Map<string, string> {
     if (m) out.set(m[1]!, new TextDecoder().decode(bytes));
   }
   return out;
+}
+
+/** A design file's project, as Open and the CLI read it: a zip as it is, a bare log (UTF-8 text) wrapped in an empty
+ *  project. */
+export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project; zip: boolean } | { ok: false; code: ProjectCode; what: string } {
+  if (isZip(bytes)) {
+    const r = readProject(bytes);
+    return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, code: r.error.code, what: r.error.what };
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { ok: false, code: PROJECT_CODES.format, what: "the file is neither a NuoCAD project nor a log (it is not a zip and not UTF-8 text)" };
+  }
+  return { ok: true, project: newProject(text), zip: false };
 }
 
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
@@ -246,16 +262,39 @@ function expand(bytes: Uint8Array, e: DirEntry): Uint8Array | ProjectRefusal {
   let data: Uint8Array;
   if (e.method === 0) data = raw.slice();
   else {
-    try {
-      // One byte more than declared: an entry that expands past its length is caught, without expanding it further.
-      data = inflateSync(raw, { out: new Uint8Array(e.size + 1) });
-    } catch {
-      return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} does not inflate`);
-    }
+    const inflated = inflateBounded(raw, e.size);
+    if (inflated === "damaged") return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} does not inflate`);
+    if (inflated === "too long") return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} expands to more than ${e.size} bytes where its directory says ${e.size}`);
+    data = inflated;
   }
-  if (data.length !== e.size) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} expands to ${data.length === e.size + 1 ? `more than ${e.size}` : data.length} bytes where its directory says ${e.size}`);
+  if (data.length !== e.size) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} expands to ${data.length} bytes where its directory says ${e.size}`);
   if (crc32(data) !== e.crc) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} does not match its CRC: the file is damaged`);
   return data;
+}
+
+/** Compressed bytes inflated per step: deflate expands at most about 1032 times, so one step yields at most about 4 MiB
+ *  before the size check sees it. */
+const INFLATE_STEP = 4096;
+
+/** A deflated entry's bytes, inflated a step at a time and stopped as soon as they pass `size`: a stream that expands far
+ *  past its declared length costs one step's work, not the whole expansion. */
+function inflateBounded(raw: Uint8Array, size: number): Uint8Array | "too long" | "damaged" {
+  const out = new Uint8Array(size);
+  let n = 0;
+  let over = false;
+  const inf = new Inflate((chunk) => {
+    if (over) return;
+    if (n + chunk.length > size) return void (over = true);
+    out.set(chunk, n);
+    n += chunk.length;
+  });
+  try {
+    for (let i = 0; i < raw.length && !over; i += INFLATE_STEP) inf.push(raw.subarray(i, i + INFLATE_STEP), i + INFLATE_STEP >= raw.length);
+    if (raw.length === 0) inf.push(raw, true);
+  } catch {
+    return "damaged";
+  }
+  return over ? "too long" : out.subarray(0, n);
 }
 
 const CRC_TABLE = (() => {

@@ -15,11 +15,11 @@
 
 import fs from "node:fs";
 import { parseLog } from "../src/log/file.js";
-import { COMMAND_IDS } from "../src/ops/cadops.js";
+import { COMMAND_IDS, loadedParamsError } from "../src/ops/cadops.js";
 import { checkGolden, goldenOf, goldenText, LogPlayer, type Golden } from "../src/ops/player.js";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { isZip, newProject, readProject, sessionsOf, writeProject, type Project } from "../src/project/container.js";
+import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 
 const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json\n";
@@ -34,7 +34,7 @@ function refuse(code: string, what: string): never {
   process.exit(1);
 }
 
-/** A file's project: a zip as it is, a bare log as a project with nothing else in it. */
+/** A file's project, read as Open reads it (src/project/container.ts readDesignFile). */
 function readFile(file: string): { project: Project; zip: boolean } {
   let bytes: Uint8Array;
   try {
@@ -42,10 +42,9 @@ function readFile(file: string): { project: Project; zip: boolean } {
   } catch (e) {
     return usage(`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (!isZip(bytes)) return { project: { manifest: {}, log: new TextDecoder().decode(bytes), files: new Map() }, zip: false };
-  const r = readProject(bytes);
-  if (!r.ok) return refuse(r.error.code, r.error.what);
-  return { project: r.project, zip: true };
+  const r = readDesignFile(bytes);
+  if (!r.ok) return refuse(r.code, r.what);
+  return { project: r.project, zip: r.zip };
 }
 
 const [cmd, file, ...rest] = process.argv.slice(2);
@@ -75,7 +74,7 @@ if (cmd === "record") {
   process.exit(0);
 }
 const { project, zip } = readFile(file);
-const parsed = parseLog(project.log, COMMAND_IDS);
+const parsed = parseLog(project.log, COMMAND_IDS, loadedParamsError);
 if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
 const kinds = new Map<string, number>();
 for (const r of parsed.log.entries) kinds.set(r.entry.kind, (kinds.get(r.entry.kind) ?? 0) + 1);

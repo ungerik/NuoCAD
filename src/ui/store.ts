@@ -93,9 +93,11 @@ export interface DocFile {
 
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
-/** Whether the design has changes its file does not hold. */
-export function unsaved(s: Pick<AppState, "snapshot" | "doc">): boolean {
-  return (s.snapshot?.state.revision ?? 0) !== s.doc.savedRevision;
+/** Whether the design has changes its file does not hold. During a replay the snapshot is the prefix shown, so the open
+ *  design's revision is the one the replay began on (nothing changes it until the replay ends). */
+export function unsaved(s: Pick<AppState, "snapshot" | "doc" | "replay">): boolean {
+  const revision = s.replay ? s.replay.docRevision : (s.snapshot?.state.revision ?? 0);
+  return revision !== s.doc.savedRevision;
 }
 
 /** A replay running (docs/plans/2026-11-18-construction-replay.md step 3): what it plays, which history, how many of its
@@ -112,6 +114,8 @@ export interface Replay {
   readonly track: readonly TrackEvent[];
   /** Whether the camera and selection follow the track (a viewport gesture lets go, the bar's toggle takes it again). */
   readonly follow: boolean;
+  /** The open design's revision when the replay began: what Save and leaving the page compare while it runs. */
+  readonly docRevision: number;
 }
 
 /** Why a change to the construction is refused while a replay runs. */
@@ -209,6 +213,8 @@ let previewPending: OpCall | null | undefined;
 let previewGen = 0;
 /** Bumped by each replay show and the end: an answer to an older show is dropped. */
 let replayGen = 0;
+/** Bumped when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
+let growGen = 0;
 
 function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
@@ -519,7 +525,8 @@ export const useStore = create<AppState>()((set, get) => {
         const r = await c.request(log ? { kind: "replay.begin", log: log.text } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
-        set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false }, selection: [], hover: null, tool: null });
+        const docRevision = get().snapshot?.state.revision ?? 0;
+        set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });
         if (shown.kind === "replay.shown" && shown.ok) adopt(shown.snapshot);
         return { ok: true as const, warnings: r.warnings };
@@ -550,12 +557,14 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       const rp = get().replay;
       if (fraction === null || !c || !rp) {
+        // A growth still in flight is dropped when it answers.
+        growGen++;
         set({ preview: null, previewError: null, previewFor: null });
         return false;
       }
-      const gen = replayGen;
+      const gen = replayGen, grown = growGen;
       const r = await c.request({ kind: "replay.grow", history: rp.history, upTo, fraction });
-      if (gen !== replayGen || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
+      if (gen !== replayGen || grown !== growGen || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
       const meshes = new Map(get().meshes);
       for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
       set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: null });
@@ -574,10 +583,13 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c || !get().replay) return Promise.resolve();
       replayGen++;
+      growGen++;
       set((s) => ({ replay: s.replay && { ...s.replay, playing: false } }));
       return enqueue(async () => {
         const r = await c.request({ kind: "replay.end" });
-        set({ replay: null, selection: [], hover: null, meshes: new Map() });
+        // A Measure dialog and a growth preview belong to the prefix shown, not the open design.
+        get().openDialog(null);
+        set({ replay: null, selection: [], hover: null, meshes: new Map(), preview: null, previewError: null, previewFor: null });
         if (r.kind === "snapshot") adopt(r.snapshot);
         else {
           const fresh = await c.request({ kind: "snapshot" });

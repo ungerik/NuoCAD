@@ -63,10 +63,11 @@ export function serializeLog(entries: readonly LogEntry[], saved: string, app = 
 }
 
 /**
- * Reads a log file. `commands` are the op commands the code implements (cadops.ts COMMAND_IDS). The records are checked
+ * Reads a log file. `commands` are the op commands the code implements (cadops.ts COMMAND_IDS); `paramsError`, when given,
+ * holds an op's or amend's params to the bounds a live call's pass (cadops.ts loadedParamsError). The records are checked
  * by appending their entries to a fresh DocumentLog and comparing what it computes with what each line recorded.
  */
-export function parseLog(text: string, commands: ReadonlySet<string>): LogParse {
+export function parseLog(text: string, commands: ReadonlySet<string>, paramsError?: (id: string, params: Record<string, unknown>) => string | null): LogParse {
   const lines = text.split("\n");
   const warnings: string[] = [];
   // A file ends with a newline; a last line without one that does not parse is a write torn off mid-line.
@@ -96,6 +97,10 @@ export function parseLog(text: string, commands: ReadonlySet<string>): LogParse 
     const bad = entryError(rec["entry"], commands);
     if (bad) return refuse(bad.code, `line ${n}: ${bad.what}`, n);
     const entry = rec["entry"] as unknown as Entry;
+    if (paramsError && (entry.kind === "op" || entry.kind === "amend")) {
+      const out = paramsError(entry.kind === "op" ? entry.command : "amend", entry.params);
+      if (out) return refuse(LOG_CODES.entry, `line ${n}: ${out}`, n);
+    }
     const index = log.all().length;
     if (entry.kind === "head" && !(entry.to >= -1 && entry.to < index)) return refuse(LOG_CODES.head, `line ${n} moves the head to entry ${entry.to}, which is not an earlier entry (0..${index - 1}) or -1`, n);
     if (operations.has(entry.operationId)) return refuse(LOG_CODES.operation, `line ${n} repeats operationId ${JSON.stringify(entry.operationId)}: each mutation lands once`, n);

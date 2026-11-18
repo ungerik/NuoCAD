@@ -4180,11 +4180,154 @@ describe("the replay's presentation", () => {
       },
       frame: () => 0,
       cancelFrame: () => undefined,
+      afterRender: () => () => undefined,
+      invalidate: () => undefined,
       download: (blob, name) => (downloaded = { name, size: blob.size }),
     });
     expect([ok, log, downloaded]).toEqual([true, ["canvas 800x600", "start at 0", "stop at 2"], { name: "plate-replay.webm", size: 6 }]);
-    const refused = await exportReplayVideo({ source: null, makeCanvas: () => canvas, supported: () => false, makeRecorder: () => { throw new Error("no"); }, frame: () => 0, cancelFrame: () => undefined, download: () => undefined });
+    const refused = await exportReplayVideo({ source: null, makeCanvas: () => canvas, supported: () => false, makeRecorder: () => { throw new Error("no"); }, frame: () => 0, cancelFrame: () => undefined, afterRender: () => () => undefined, invalidate: () => undefined, download: () => undefined });
     expect([refused, useStore.getState().status?.error]).toEqual([false, true]);
     await stopReplay();
+  });
+});
+
+describe("replay edge cases found in review", () => {
+  const plate = async () => {
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "thick");
+  };
+
+  // Value: protects=leaving the page during a replay still asks while the open design is unsaved (the store shows a
+  // prefix whose revision may equal the saved one); fails_when=unsaved() reads the shown prefix again;
+  // why_new=/ship review (testing specialist: data loss); seam=unsaved over the store; no_claim=the browser's dialog.
+  it("keeps the open design unsaved while a replay shows a prefix", async () => {
+    const { startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await plate();
+    expect(unsaved(useStore.getState())).toBe(true);
+    expect(await startReplay()).toBe(true);
+    expect([useStore.getState().snapshot!.state.revision, unsaved(useStore.getState())]).toEqual([0, true]);
+    await stopReplay();
+  });
+
+  // Value: protects=a track read from a file hands the player only events of a shape it can draw: a camera without
+  // numbers, a dialog of an unknown kind or without its fields, a click without a point are skipped, and the card never
+  // throws; fails_when=parseTrack keeps any of them (the camera turns to NaN or the overlay throws and unmounts the app);
+  // why_new=/ship review (security specialist and core checklist); seam=parseTrack; no_claim=none beyond protects.
+  it("skips track events of a shape the player cannot draw", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const good = { rev: 1, t: 0, kind: "click", at: [1, 2, 3] };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [
+      good,
+      { rev: 1, t: 0, kind: "click" },
+      { rev: 1, t: 0, kind: "camera", camera: { target: [0, 0], yaw: "x" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { kind: "fillet" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { kind: "chamfer" } },
+      { rev: 1, t: 0, kind: "selection", selection: [{ kind: "nonsense" }] },
+      { rev: 1, t: 0, kind: "teleport" },
+    ] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([good]);
+    expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
+  });
+
+  // Value: protects=a growth answered after a pause, a seek or the end is dropped, and ending a replay clears its growth
+  // preview and closes a dialog opened on the prefix; fails_when=the growth generation is not bumped (a half-grown
+  // feature reappears) or endReplay keeps the preview or Measure over the real design; why_new=/ship review (testing
+  // specialist, Red Team); seam=the store over an in-process runtime; no_claim=the frames drawn.
+  it("drops a growth answered after a pause, and ending clears the preview and the dialog", async () => {
+    const { grow, pause, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await plate();
+    expect(await startReplay()).toBe(true);
+    await useStore.getState().showReplay(3);
+    const inFlight = useStore.getState().growReplay(4, 0.5);
+    pause();
+    expect(await inFlight).toBe(false);
+    expect(useStore.getState().preview).toBeNull();
+    useStore.getState().openDialog({ kind: "measure", items: [] });
+    await grow(4);
+    expect([useStore.getState().preview !== null, useStore.getState().dialog?.kind]).toEqual([true, "measure"]);
+    await stopReplay();
+    expect([useStore.getState().preview, useStore.getState().dialog, useStore.getState().replay]).toEqual([null, null, null]);
+  });
+
+  // Value: protects=the session track stays valid across a replay: ending a replay records nothing at the prefix's
+  // revision, and after a Save this sitting's track is merged once; fails_when=the recorder sees the step out of a replay
+  // (the track then names a revision outside its range and is dropped whole) or the saved copy is merged beside the
+  // live one (every click drawn twice); why_new=/ship review (Red Team, testing specialist); seam=TrackRecorder, saveDesign
+  // and startReplay with a stand-in FileIO; no_claim=the pointer's drawing.
+  it("keeps the session track valid across a replay and merges it once after a save", async () => {
+    const { logIdOf, parseTrack, recorder } = await import("../src/ui/track.js");
+    const { saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { seek, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    setFileIO({ pick: async () => null, save: async (name) => ({ name, handle: null }), confirm: () => true });
+    await plate();
+    recorder.start(); // from revision 4
+    recorder.pressAt(400, 300);
+    recorder.releaseAt(400, 300, false);
+    await mutated({ op: "undo" }, "undo");
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    await seek(1);
+    useStore.getState().select({ kind: "body", body: "Body1" });
+    await stopReplay();
+    const log = await useStore.getState().fetchLog();
+    const id = logIdOf(log.ok ? log.log : "");
+    const track = recorder.text(id.first)!;
+    expect(parseTrack(track.text, id).ok).toBe(true);
+    expect(await saveDesign()).toBe(true);
+    expect(await startReplay()).toBe(true);
+    expect(useStore.getState().replay!.track.filter((e) => e.kind === "click")).toHaveLength(1);
+    await stopReplay();
+    recorder.dispose();
+    setFileIO(null);
+  });
+
+  // Value: protects=New Design asks about unsaved work once the edits already queued have landed; fails_when=it reads
+  // the design before a queued edit lands (the edit is then replaced without a question); why_new=/ship review (Red
+  // Team); seam=newDesign with a stand-in FileIO; no_claim=the browser's confirm.
+  it("asks about an edit still on its way before New Design replaces it", async () => {
+    const { newDesign, setFileIO } = await import("../src/ui/file.js");
+    let asked = 0;
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => (asked++, false) });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    void useStore.getState().mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch"); // not awaited
+    expect(await newDesign()).toBe(false);
+    expect([asked, useStore.getState().snapshot!.state.revision]).toEqual([1, 1]);
+    setFileIO(null);
+  });
+
+  // Value: protects=an export whose replay is stopped before its end saves nothing and says so, and the export always
+  // stops copying frames; fails_when=a cut-short recording is downloaded as if complete, or the paint hook outlives the
+  // export; why_new=/ship review (Red Team); seam=VideoDeps; no_claim=the encoded pixels.
+  it("cancels a video export when the replay is stopped before its end", async () => {
+    const { exportReplayVideo } = await import("../src/ui/video.js");
+    const { setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await plate();
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => undefined) });
+    const canvas = { width: 800, height: 600, clientWidth: 800, getContext: () => ctx, captureStream: () => ({}) } as unknown as HTMLCanvasElement;
+    let painting = 0, downloaded = 0;
+    const ok = await exportReplayVideo({
+      source: canvas,
+      makeCanvas: () => canvas,
+      supported: () => true,
+      makeRecorder: () => {
+        const r = { ondataavailable: null, onstop: null as (() => void) | null, start: () => void stopReplay(), stop: () => r.onstop?.() };
+        return r;
+      },
+      frame: () => 0,
+      cancelFrame: () => undefined,
+      afterRender: () => (painting++, () => painting--),
+      invalidate: () => undefined,
+      download: () => downloaded++,
+    });
+    await useStore.getState().settled();
+    expect([ok, downloaded, painting, useStore.getState().status?.text]).toEqual([false, 0, 0, "Export Video: cancelled (the replay was stopped before its end)"]);
   });
 });

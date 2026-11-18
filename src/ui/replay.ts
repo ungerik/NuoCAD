@@ -38,7 +38,9 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
     if (own.ok) {
       const id = logIdOf(own.log);
       const live = recorder.text(id.first);
-      tracks = mergeTracks([...(s.doc.project ? sessionsOf(s.doc.project).values() : []), ...(live ? [live.text] : [])], id);
+      // A Save wrote this sitting's track into the project too: the live one supersedes it.
+      const saved = [...(s.doc.project ? sessionsOf(s.doc.project) : [])].filter(([sid]) => sid !== live?.id).map(([, text]) => text);
+      tracks = mergeTracks([...saved, ...(live ? [live.text] : [])], id);
     }
   }
   const r = await s.beginReplay(log);

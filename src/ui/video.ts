@@ -3,6 +3,7 @@
 // and the step's caption are painted onto a 2D canvas that MediaRecorder records. The file is downloaded when the replay
 // reaches its end; nothing leaves the machine unless the file is shared (a recording holds when and how someone worked).
 
+import { addAfterEffect, invalidate } from "@react-three/fiber";
 import { entryCaption } from "./shell/ReplayBar";
 import { play, seek } from "./replay";
 import { useStore } from "./store";
@@ -39,6 +40,10 @@ export interface VideoDeps {
   readonly supported: (type: string) => boolean;
   readonly frame: (f: () => void) => number;
   readonly cancelFrame: (id: number) => void;
+  /** Calls `f` right after each render of the 3D view (while its frame is still on the canvas); answers the unsubscribe. */
+  readonly afterRender: (f: () => void) => () => void;
+  /** Asks the 3D view to render a frame (it renders on demand otherwise). */
+  readonly invalidate: () => void;
   readonly download: (blob: Blob, name: string) => void;
 }
 
@@ -51,6 +56,8 @@ function browserDeps(): VideoDeps {
     supported: (t) => Boolean(MR?.isTypeSupported(t)),
     frame: (f) => requestAnimationFrame(f),
     cancelFrame: (id) => cancelAnimationFrame(id),
+    afterRender: (f) => addAfterEffect(() => f()),
+    invalidate: () => invalidate(),
     download: (blob, name) => {
       const url = URL.createObjectURL(blob);
       const a = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -72,32 +79,47 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
   const out = deps.makeCanvas(2 * Math.round((src.width * fit) / 2), 2 * Math.round((src.height * fit) / 2));
   const scale = (src.width / Math.max(1, src.clientWidth || src.width)) * fit;
   const ctx = out.getContext("2d")!;
-  const paint = () => {
+  // The 3D view is copied right after it renders (its drawing buffer is not kept past the frame), and it is asked to
+  // render every frame meanwhile, so the pointer's glide is recorded too.
+  const stopPainting = deps.afterRender(() => {
     ctx.clearRect(0, 0, out.width, out.height);
     ctx.drawImage(src, 0, 0, out.width, out.height);
     drawOverlay(ctx, scale, out.height);
-    raf = deps.frame(paint);
+  });
+  const tick = () => {
+    deps.invalidate();
+    raf = deps.frame(tick);
   };
-  let raf = deps.frame(paint);
-  const chunks: Blob[] = [];
-  const rec = deps.makeRecorder((out as unknown as { captureStream(fps: number): MediaStream }).captureStream(30), type);
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
-  await seek(0);
-  rec.start(1000);
-  s.say("Export Video: recording the replay…");
-  await play();
-  // Hold the last frame a moment, so the design is seen built.
-  await new Promise((r) => setTimeout(r, 1000));
-  rec.stop();
-  await stopped;
-  deps.cancelFrame(raf);
+  let raf = deps.frame(tick);
   // A watched recording is named after its file, the open design's own replay after the design.
-  const source = useStore.getState().replay?.source;
-  const name = videoName(source ? source.replace(/\.[^.]+$/, "") : useStore.getState().doc.name, type);
-  deps.download(new Blob(chunks, { type }), name);
-  useStore.getState().say(`Export Video: saved ${name}`);
-  return true;
+  const source = s.replay.source;
+  const name = videoName(source ? source.replace(/\.[^.]+$/, "") : s.doc.name, type);
+  try {
+    const chunks: Blob[] = [];
+    const rec = deps.makeRecorder((out as unknown as { captureStream(fps: number): MediaStream }).captureStream(30), type);
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
+    await seek(0);
+    rec.start(1000);
+    s.say("Export Video: recording the replay…");
+    await play();
+    const rp = useStore.getState().replay;
+    const finished = rp !== null && rp.at === rp.histories[rp.history].length;
+    // Hold the last frame a moment, so the design is seen built.
+    if (finished) await new Promise((r) => setTimeout(r, 1000));
+    rec.stop();
+    await stopped;
+    // A pause, a seek, Esc or End Replay during the export: the recording is incomplete and is not saved.
+    if (!finished) return useStore.getState().say("Export Video: cancelled (the replay was stopped before its end)", true), false;
+    deps.download(new Blob(chunks, { type }), name);
+    useStore.getState().say(`Export Video: saved ${name}`);
+    return true;
+  } catch (e) {
+    return useStore.getState().say(`Export Video: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  } finally {
+    deps.cancelFrame(raf);
+    stopPainting();
+  }
 }
 
 /** The overlay as the replay shows it, drawn onto the video frame (CSS pixels times `scale`). */

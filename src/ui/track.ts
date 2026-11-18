@@ -71,6 +71,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    default:
+      return [];
   }
 }
 
@@ -130,9 +132,64 @@ export function parseTrack(text: string, log: LogId): TrackParse {
       return { ok: false, what: `line ${i + 1} is not an event` };
     }
     if (!Number.isInteger(e?.rev) || e.rev < header.log.from || e.rev > header.log.to || typeof e.kind !== "string") return { ok: false, what: `line ${i + 1} is not an event within revisions ${header.log.from} to ${header.log.to}` };
-    events.push(e);
+    // A track comes from a file: an event this app cannot draw as it is (an unknown kind from a later NuoCAD, or one of
+    // the wrong shape) is skipped, never handed to the camera, the selection or the overlay.
+    if (eventShapeOk(e)) events.push(e);
   }
   return { ok: true, header, events };
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const v3 = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every(num);
+const str = (v: unknown): v is string => typeof v === "string" && v.length <= 10_000;
+const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons"]);
+
+/** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
+export function eventShapeOk(e: TrackEvent): boolean {
+  const x = e as unknown as Record<string, unknown>;
+  switch (e.kind) {
+    case "camera": {
+      const c = x["camera"];
+      return obj(c) && v3(c["target"]) && num(c["yaw"]) && num(c["pitch"]) && num(c["distance"]) && (c["distance"] as number) > 0 && typeof c["perspective"] === "boolean";
+    }
+    case "viewport":
+      return num(x["width"]) && num(x["height"]);
+    case "selection":
+      return Array.isArray(x["selection"]) && (x["selection"] as unknown[]).length <= 10_000 && (x["selection"] as unknown[]).every((s) => obj(s) && SEL_KINDS.has(s["kind"] as string));
+    case "tool":
+      return x["tool"] === null || str(x["tool"]);
+    case "tab":
+      return str(x["tab"]);
+    case "dialog":
+      return x["dialog"] === null || dialogShapeOk(x["dialog"]);
+    case "display":
+      return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean";
+    case "refused":
+      return str(x["text"]);
+    case "click":
+      return v3(x["at"]);
+    case "drag":
+      return Array.isArray(x["path"]) && (x["path"] as unknown[]).length >= 1 && (x["path"] as unknown[]).length <= MAX_DRAG_POINTS + 1 && (x["path"] as unknown[]).every(v3);
+    default:
+      return false;
+  }
+}
+
+function dialogShapeOk(d: unknown): boolean {
+  if (!obj(d)) return false;
+  switch (d["kind"]) {
+    case "createSketch":
+      return true;
+    case "extrude":
+      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && Array.isArray(d["profiles"]);
+    case "fillet":
+      return str(d["radius"]) && Array.isArray(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]));
+    case "measure":
+      return Array.isArray(d["items"]);
+    default:
+      return false;
+  }
 }
 
 /** The events of every track that belongs to the log, in revision order (a design saved and opened several times has
@@ -178,7 +235,8 @@ export class TrackRecorder {
     this.push({ kind: "camera", camera: camera.goal() });
     this.push({ kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap });
     const offStore = useStore.subscribe((n, p) => {
-      if (n.replay) return;
+      // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
+      if (n.replay || p.replay) return;
       if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
       if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
@@ -211,7 +269,8 @@ export class TrackRecorder {
   /** The track so far for a log whose first entry has `firstOperationId`, or null when nothing was recorded. */
   text(firstOperationId: string | undefined): { id: string; text: string } | null {
     if (!firstOperationId || this.events.length === 0) return null;
-    const to = Math.max(this.header.from, ...this.events.map((e) => e.rev));
+    // Revisions only grow within a sitting: the last event's is the highest.
+    const to = Math.max(this.header.from, this.events.at(-1)?.rev ?? 0);
     const { from, ...h } = this.header;
     return { id: h.id, text: serializeTrack({ ...h, log: { first: firstOperationId, from, to } }, this.events) };
   }
@@ -256,6 +315,7 @@ export class TrackRecorder {
     if (this.events.length >= MAX_TRACK_EVENTS) return;
     const last = this.events.at(-1);
     const rev = this.revision();
+    if (rev < this.header.from) return; // not this sitting's design
     const event = { rev, t: this.now() - this.t0, ...e } as TrackEvent;
     // A camera that did not move since its last event is not worth a line.
     if (e.kind === "camera" && last?.kind === "camera" && last.rev === rev && JSON.stringify(last.camera) === JSON.stringify((e as { camera: OrbitCamera }).camera)) return;

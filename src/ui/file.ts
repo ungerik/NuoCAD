@@ -4,7 +4,7 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { isZip, newProject, PROJECT_EXTENSION, readProject, sessionsOf, writeProject, type Project } from "../project/container";
+import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
 import { logIdOf, recorder } from "./track";
@@ -70,7 +70,7 @@ export async function saveDesign(as = false): Promise<boolean> {
 /** Open…: asks for a file, then opens it. */
 export async function openDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`Open: ${REPLAYING}`, true), false;
-  if (!dropChanges("Open")) return false;
+  if (!(await dropChanges("Open"))) return false;
   let picked: PickedFile | null;
   try {
     picked = await fileIO().pick();
@@ -84,7 +84,7 @@ export async function openDesign(): Promise<boolean> {
 export async function openFile(file: PickedFile): Promise<boolean> {
   const s = useStore.getState();
   const read = readDesignFile(file.bytes);
-  if (!read.ok) return s.say(`Open ${file.name}: ${read.what}`, true), false;
+  if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
@@ -97,20 +97,6 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   return true;
 }
 
-/** A design file's project: a zip as it is, a bare log wrapped in an empty project. */
-export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project; zip: boolean } | { ok: false; what: string } {
-  if (isZip(bytes)) {
-    const r = readProject(bytes);
-    return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, what: `${r.error.code}: ${r.error.what}` };
-  }
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return { ok: false, what: "the file is neither a NuoCAD project nor a log (it is not a zip and not UTF-8 text)" };
-  }
-  return { ok: true, project: newProject(text), zip: false };
-}
 
 /** Watch Recording…: asks for a project or log file and replays it without replacing the open design. */
 export async function watchRecording(): Promise<boolean> {
@@ -122,14 +108,14 @@ export async function watchRecording(): Promise<boolean> {
   }
   if (!picked) return false;
   const read = readDesignFile(picked.bytes);
-  if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.what}`, true), false;
+  if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
   return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()] });
 }
 
 /** New Design: an empty design in place of this one. */
 export async function newDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`New Design: ${REPLAYING}`, true), false;
-  if (!dropChanges("New Design")) return false;
+  if (!(await dropChanges("New Design"))) return false;
   endTool();
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
@@ -139,8 +125,10 @@ export async function newDesign(): Promise<boolean> {
   return true;
 }
 
-/** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. */
-function dropChanges(what: string): boolean {
+/** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. Asked once the edits already queued
+ *  have landed, so an edit still on its way is counted. */
+async function dropChanges(what: string): Promise<boolean> {
+  await useStore.getState().settled();
   const s = useStore.getState();
   if (!unsaved(s)) return true;
   return fileIO().confirm(`${what}: the changes to ${s.doc.name} since it was last saved will be lost. Continue?`);

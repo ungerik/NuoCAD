@@ -6,7 +6,7 @@ import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { DocumentLog } from "../src/log/document.js";
 import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
-import { COMMAND_IDS, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
+import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
 import { assetName, crc32, isZip, MAX_ENTRIES, newProject, PROJECT_CODES, readProject, sessionsOf, writeProject } from "../src/project/container.js";
 import { CadRuntime, growCall } from "../src/runtime/runtime.js";
@@ -367,5 +367,45 @@ describe("the runtime's replay growth", () => {
     rt.handle({ kind: "replay.end" });
     expect(rt.ops.getState().revision).toBe(5);
     expect(growCall({ kind: "head", to: -1, intent: "", operationId: "x", at: "" }, 0.5)).toBeNull();
+  });
+});
+
+describe("what a file may hand the app", () => {
+  // Value: protects=a deflated entry that expands far past its declared size is refused after a bounded amount of work,
+  // and an opened log's params are held to the bounds every live call's pass; fails_when=the reader inflates the whole
+  // stream before checking (a crafted file freezes the tab), or a loaded log hands replay a list or number no call could;
+  // why_new=/ship review (security specialist, 2026-11-18); seam=readProject, parseLog and CadRuntime.handle;
+  // no_claim=the exact CPU bound (one 4 KiB inflate step).
+  it("refuses an entry that expands past its size, and params out of bounds", () => {
+    const enc = new TextEncoder();
+    const zeros = new Uint8Array(32 * 2 ** 20);
+    const base = { "manifest.json": enc.encode('{"format":"nuocad-project/1"}'), "log.jsonl": enc.encode(serializeLog([], "2026-11-18T10:00:00.000Z")) };
+    const bomb = zipSync({ ...base, "notes.bin": zeros });
+    // Rewrite the entry's declared size (central directory) to 100 bytes; its CRC no longer matters.
+    const v = new DataView(bomb.buffer);
+    for (let p = bomb.length - 22 - 1; p > 0; p--) {
+      if (v.getUint32(p, true) === 0x02014b50 && new TextDecoder().decode(bomb.subarray(p + 46, p + 46 + 9)) === "notes.bin") {
+        v.setUint32(p + 24, 100, true);
+        break;
+      }
+    }
+    const t0 = performance.now();
+    const r = readProject(bomb);
+    expect(r.ok ? null : [r.error.code, r.error.what]).toEqual([PROJECT_CODES.crc, 'entry "notes.bin" expands to more than 100 bytes where its directory says 100']);
+    // gstack-timing-ok: the bound is the contract (a few inflate steps, not 32 MiB of output); generous for CI.
+    expect(performance.now() - t0).toBeLessThan(2000);
+
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    box(ops);
+    const lines = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z").trimEnd().split("\n");
+    const rec = JSON.parse(lines[2]!) as { entry: { params: Record<string, unknown> } };
+    rec.entry.params["p1"] = [1e12, 30];
+    lines[2] = JSON.stringify(rec);
+    const text = lines.join("\n") + "\n";
+    expect(parseLog(text, COMMAND_IDS).ok).toBe(true); // the shape is a log's
+    const bounded = parseLog(text, COMMAND_IDS, loadedParamsError);
+    expect(bounded.ok ? null : [bounded.error.code, bounded.error.line]).toEqual([LOG_CODES.entry, 3]);
+    const rt = new CadRuntime(kernel, solver);
+    expect(rt.handle({ kind: "open", log: text })).toMatchObject({ kind: "opened", ok: false, error: { context: { code: LOG_CODES.entry } } });
   });
 });
