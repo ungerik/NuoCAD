@@ -315,7 +315,8 @@ describe("sketch tool logic", () => {
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(VALUE_BOX);
     expect(valueBoxAt({ x: 400, y: 300 }, area)).toEqual({ left: 366, top: 289 });
-    expect(valueBoxAt({ x: 790, y: 300 }, area, { x: 760, y: 300 })).toEqual({ left: 688, top: 287 }); // mirrored
+    // Mirrored to 688, where its 110 px reach still holds the pointer: beside it on the left (off_pointer, #12208).
+    expect(valueBoxAt({ x: 790, y: 300 }, area, { x: 760, y: 300 })).toEqual({ left: 638, top: 287 });
     expect(valueBoxAt({ x: 790, y: 300 }, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
     // The Dimension tool's sits 30 px from the pointer (dim_view.rs edit_anchor, #11057), on its other side near each
     // edge, so it never covers the pointer; pinned, over its text at -(45, 11).

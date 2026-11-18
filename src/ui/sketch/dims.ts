@@ -244,7 +244,12 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
     const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
     return [{ value: 2 * Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
   }
-  if (cmd === "sketch.arc.center_point" && pts.length === 1) return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2, (a[1] + e[1]) / 2] }];
+  if (cmd === "sketch.arc.center_point" && pts.length === 1) {
+    // Out along the radius past the cursor, as the Sweep box is: on the radius it took the click meant for the start
+    // (upstream 46438b14a, #12208).
+    const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
+    return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
+  }
   if (cmd === "sketch.arc.center_point" && pts.length === 2) {
     const a0 = Math.atan2(a[1] - first[1], a[0] - first[0]);
     const sweep = (((Math.atan2(e[1] - first[1], e[0] - first[0]) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
@@ -271,12 +276,45 @@ export function valueBoxAt(at: { x: number; y: number }, area: { width: number; 
   const clamp = (x: number, y: number) => ({ left: Math.max(0, Math.min(area.width - w, x)), top: Math.max(0, Math.min(area.height - h, y)) });
   const fits = (x: number, y: number) => x >= 0 && y >= 0 && x + w <= area.width && y + h <= area.height;
   const [x, y] = [at.x - 34, at.y - 11];
-  if (fits(x, y)) return { left: x, top: y };
-  if (pointer) {
+  let placed = clamp(x, y);
+  if (fits(x, y)) placed = { left: x, top: y };
+  else if (pointer) {
     const mx = 2 * pointer.x - (x + w / 2) - w / 2, my = 2 * pointer.y - (y + h / 2) - h / 2;
-    if (fits(mx, my)) return { left: mx, top: my };
+    if (fits(mx, my)) placed = { left: mx, top: my };
   }
-  return clamp(x, y);
+  return offPointer(placed, pointer ?? null, (p) => fits(p.left, p.top));
+}
+
+/** The most a value box spans from its top left (sketch_dims.rs REACH): wider than the box, which grows with its value. */
+const BOX_REACH = { width: 110, height: VALUE_BOX.height } as const;
+/** The gap between the pointer and a box moved off it (POINTER_GAP). */
+const POINTER_GAP = 12;
+
+/** A box whose reach (grown by 2 px) holds the pointer moves beside it, right, left, below or above, the first that
+ *  fits, keeping its other coordinate: there it took the click meant for the next point (sketch_dims.rs off_pointer,
+ *  upstream 46438b14a, #12208). */
+function offPointer(p: { left: number; top: number }, c: { x: number; y: number } | null, fits: (p: { left: number; top: number }) => boolean): { left: number; top: number } {
+  if (!c || c.x < p.left - 2 || c.x > p.left + BOX_REACH.width + 2 || c.y < p.top - 2 || c.y > p.top + BOX_REACH.height + 2) return p;
+  const tries = [{ left: c.x + POINTER_GAP, top: p.top }, { left: c.x - POINTER_GAP - BOX_REACH.width, top: p.top }, { left: p.left, top: c.y + POINTER_GAP }, { left: p.left, top: c.y - POINTER_GAP - BOX_REACH.height }];
+  return tries.find(fits) ?? p;
+}
+
+/** The value boxes at `positions` with none covering another: a box that overlaps an earlier one moves 2 px below it, or
+ *  above it when below leaves `area`; the first box of an overlap keeps its place, so the one that follows the cursor
+ *  does not jump (sketch_dims.rs apart, upstream c6bd384a2, #10543). */
+export function boxesApart(positions: readonly ({ left: number; top: number } | null)[], area: { width: number; height: number }): ({ left: number; top: number } | null)[] {
+  const { width: w, height: h } = VALUE_BOX;
+  const out = [...positions];
+  const fits = (p: { left: number; top: number }) => p.left >= 0 && p.top >= 0 && p.left + w <= area.width && p.top + h <= area.height;
+  for (let j = 1; j < out.length; j++) {
+    for (let i = 0; i < j; i++) {
+      const a = out[i], b = out[j];
+      if (!a || !b || !(Math.abs(a.left - b.left) < w && Math.abs(a.top - b.top) < h)) continue;
+      const below = { left: b.left, top: a.top + h + 2 }, above = { left: b.left, top: a.top - h - 2 };
+      out[j] = fits(below) || !fits(above) ? below : above;
+    }
+  }
+  return out;
 }
 
 /** The Dimension value box (the inline editor, `.dimeditor`): one widget for a new dimension's value and for editing a

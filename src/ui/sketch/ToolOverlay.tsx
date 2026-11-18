@@ -17,7 +17,7 @@ import { useShallow } from "zustand/react/shallow";
 import { toWorld } from "../viewport/scene";
 import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
+import { axisAligned, boxesApart, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
 import { draftView } from "./draft";
 import { useDrawingLineType } from "./lineType";
 import type { DimView } from "./annotate";
@@ -194,7 +194,7 @@ export function ToolPreview() {
   );
 }
 
-function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; pos: { left: number; top: number }; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.focused && ref.current && document.activeElement !== ref.current) {
@@ -203,7 +203,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
       ref.current.scrollLeft = 0;
     }
   }, [props.focused]);
-  const { left, top } = valueBoxAt(props.at, view, props.pointer);
+  const { left, top } = props.pos;
   return (
     <input
       ref={ref}
@@ -265,17 +265,18 @@ export function ToolOverlay() {
     const c = st.pts[0]!.pos;
     // A corner tool's boxes stack beside the corner it picked.
     const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
+    // Each box off the pointer, and none on another (sketch_dims.rs in_view, apart).
+    const positions = boxesApart(st.boxes.map((_, i) => (values[i] ? valueBoxAt(at(values[i]!), view, st.cursorPx) : null)), view);
     boxes = st.boxes.map((b, i) => {
-      const p = values[i];
-      if (!p) return null;
+      const pos = positions[i];
+      if (!pos) return null;
       return (
         <ValueBox key={`${st.stage}-${i}`}
           text={b.text}
           locked={b.locked}
           focused={st.focus === i}
           title={b.label}
-          at={at(p)}
-          pointer={st.cursorPx}
+          pos={pos}
           onText={(t) => setBox(i, t)}
           onFocus={() => useTool.setState({ focus: i })}
           onTab={cycleBox}

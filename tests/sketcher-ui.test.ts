@@ -12,7 +12,7 @@ import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
-import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
+import { boxesApart, DIM_EDITOR, live, valueBoxAt } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
@@ -748,5 +748,22 @@ describe("the hovered glyph's label", () => {
     expect(glyphLabelAt({ x: 400, y: 300 }, glyph(398, 302), size, bounds)).toEqual({ left: 390.5, top: 268.5 });
     expect(glyphLabelAt({ x: 400, y: 10 }, glyph(398, 12), size, bounds)).toEqual({ left: 324.5, top: 2 });
     expect(glyphLabelAt({ x: 20, y: 10 }, glyph(22, 12), size, bounds)).toEqual({ left: 14.5, top: 48 });
+  });
+});
+
+describe("drawing tools' value boxes", () => {
+  // Value: protects=upstream 46438b14a (#12208) and c6bd384a2 (#10543): a box whose reach holds the pointer moves beside
+  // it, so the click meant for the next point reaches the sketch; boxes that overlap are set 2 px apart, below the
+  // earlier one or above it at the bottom edge; the centre arc's Radius box sits out past the cursor; fails_when=a box
+  // sits on the pointer or on another box; why_new=package 7 (sketch-tool UI triage); seam=valueBoxAt, boxesApart, live.
+  it("keep off the pointer and off each other", () => {
+    const area = { width: 800, height: 600 };
+    expect(valueBoxAt({ x: 400, y: 300 }, area, { x: 380, y: 295 })).toEqual({ left: 392, top: 289 });
+    expect(valueBoxAt({ x: 400, y: 300 }, area, { x: 600, y: 600 })).toEqual({ left: 366, top: 289 });
+    expect(boxesApart([{ left: 100, top: 100 }, { left: 120, top: 110 }, null], area)).toEqual([{ left: 100, top: 100 }, { left: 120, top: 126 }, null]);
+    expect(boxesApart([{ left: 100, top: 570 }, { left: 120, top: 576 }], area)).toEqual([{ left: 100, top: 570 }, { left: 120, top: 544 }]);
+    const [radius] = live("sketch.arc.center_point", [[0, 0]], [10, 0], 0.1);
+    expect(radius!.value).toBeCloseTo(10, 9);
+    expectClose(radius!.at, [15, 0], 1e-9); // 2.5 × 20 px past the cursor along the radius
   });
 });
