@@ -466,6 +466,12 @@ describe("recording voice notes", () => {
       handlers.get(`${type}:capture`)!({ button, pointerType: "mouse", preventDefault: () => mPrevented++, stopPropagation: () => mStopped++ });
     mouse("pointerdown", 4);
     expect([mStopped, mPrevented]).toEqual([1, 0]);
+    mouse("pointerup", 4);
+    expect(mStopped).toBe(2);
+    // A chord the left button began ends with the bound button's pointerup: that one is the viewport's (its drag ends).
+    mouse("pointerdown", 0);
+    mouse("pointerup", 4);
+    expect([mStopped, mPrevented]).toEqual([2, 0]);
     mouse("mousedown", 4);
     await vi.waitFor(() => expect(useVoice.getState().recording).toMatchObject({ by: "mouse", mode: "hold" }));
     const before = mStopped;
@@ -639,6 +645,25 @@ describe("recording voice notes", () => {
     clock.now += 1000;
     await stopVoice();
     expect(audioOf(useStore.getState().doc.project).clips.length).toBe(3);
+    // Value (extension): protects=a recorder that stopped by itself (its microphone went away mid-note) still has its
+    // note added when the note is stopped, so New Design and Open, which wait for notes under way, go on; fails_when=the
+    // stop handler is attached only by stopVoice, after the recorder's own stop event, so the note never lands and
+    // New and Open wait forever; why_new=/ship fix-check of the review fixes; seam=MicDeps; no_claim=which browsers stop
+    // a recorder when its track ends.
+    mic.makeRecorder = (st, m) => {
+      const r = made(st, m) as ReturnType<typeof made> & { state: string };
+      r.state = "recording";
+      r.stop = () => undefined; // an inactive recorder ignores stop()
+      queueMicrotask(() => (r.ondataavailable?.({ data: new Blob([new Uint8Array([9, 9])]) }), (r.state = "inactive"), r.onstop?.()));
+      return r;
+    };
+    expect(await startVoice("button", "toggle")).toBe(true);
+    await Promise.resolve();
+    clock.now += 1000;
+    const { voiceBusy } = await import("../src/ui/voice.js");
+    await stopVoice();
+    expect([voiceBusy(), audioOf(useStore.getState().doc.project).clips.length]).toEqual([false, 4]);
+    mic.makeRecorder = made;
   });
 
   // Value: protects=a start overtaken while the microphone opens (the design was replaced, and a new note started) gives

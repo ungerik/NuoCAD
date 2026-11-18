@@ -161,8 +161,8 @@ let design = 0;
 let stopWanted = false;
 /** Resolves when the note under way has been added (tests wait on it). */
 let landing: Promise<void> = Promise.resolve();
-/** Notes stopped and not yet added to the design (their bytes are still being read). */
-let pending = 0;
+/** Notes stopped and not yet added to the design (their bytes are still being read), each until it is. */
+const pending = new Set<Promise<void>>();
 
 /** Sets the browser's part (tests pass a stand-in; null: the browser's). */
 export function setMicDeps(d: MicDeps | null): void {
@@ -278,21 +278,25 @@ export function stopVoice(): Promise<void> {
   const d = deps();
   const durationMs = d.now() - t.startedAt;
   useVoice.setState({ recording: null });
-  pending++;
-  landing = new Promise<void>((resolve) => {
-    const done = () => {
-      pending--;
-      resolve();
-    };
-    t.rec.onstop = () => {
-      void land(t, durationMs).finally(done);
-    };
+  let resolve!: () => void;
+  const added = new Promise<void>((r) => (resolve = r));
+  pending.add(added);
+  landing = added;
+  const done = () => {
+    pending.delete(added);
+    resolve();
+  };
+  // A recorder that stopped by itself (its microphone went away) has fired its stop event already and ignores stop():
+  // what it recorded is added now.
+  if (t.rec.state === "inactive") void land(t, durationMs).finally(done);
+  else {
+    t.rec.onstop = () => void land(t, durationMs).finally(done);
     try {
       t.rec.stop();
     } catch {
       done();
     }
-  });
+  }
   releaseLater();
   return landing;
 }
@@ -318,13 +322,13 @@ async function land(t: NonNullable<typeof take>, durationMs: number): Promise<vo
 /** Whether a note is being recorded, or was stopped and is not yet part of the design: the design has a change its file
  *  does not hold yet (New Design, Open and leaving the page count it). */
 export function voiceBusy(): boolean {
-  return useVoice.getState().recording !== null || take !== null || pending > 0;
+  return useVoice.getState().recording !== null || take !== null || pending.size > 0;
 }
 
 /** Ends the note under way, if any, and waits until it is part of the design (a change Save keeps). */
 export async function settleVoice(): Promise<void> {
   if (useVoice.getState().recording || take) await stopVoice();
-  await landing;
+  await Promise.all(pending);
 }
 
 /** Drops the note under way without adding it anywhere (the design it belonged to is being closed). */
@@ -401,9 +405,16 @@ export function installVoice(): () => void {
     if (voiceInput({ kind: "mouse", button: e.button, down })) e.preventDefault(), e.stopPropagation();
     else if (bound(e)) e.preventDefault(), e.stopPropagation();
   };
-  // The bound button's pointer events stay away from the viewport (not prevented: that would cancel its mouse events).
-  const pointer = (e: PointerEvent) => {
-    if ((!e.pointerType || e.pointerType === "mouse") && bound(e)) e.stopPropagation();
+  // The bound button's pointer events stay away from the viewport (not prevented: that would cancel its mouse events). A
+  // pointerup is kept only when its pointerdown was: one that ends a chord the left button began is the viewport's.
+  let downKept = false;
+  const pointerDown = (e: PointerEvent) => {
+    downKept = (!e.pointerType || e.pointerType === "mouse") && bound(e);
+    if (downKept) e.stopPropagation();
+  };
+  const pointerUp = (e: PointerEvent) => {
+    if (downKept && bound(e)) e.stopPropagation();
+    downKept = false;
   };
   // The side buttons go back and forward in the page's history on their mouseup (Chromium) or auxclick: a bound one is
   // kept from it.
@@ -420,8 +431,8 @@ export function installVoice(): () => void {
   addEventListener("keyup", keyUp, true);
   addEventListener("mousedown", down, true);
   addEventListener("mouseup", up, true);
-  addEventListener("pointerdown", pointer, true);
-  addEventListener("pointerup", pointer, true);
+  addEventListener("pointerdown", pointerDown, true);
+  addEventListener("pointerup", pointerUp, true);
   addEventListener("auxclick", nav, true);
   addEventListener("blur", blur);
   return () => {
@@ -429,8 +440,8 @@ export function installVoice(): () => void {
     removeEventListener("keyup", keyUp, true);
     removeEventListener("mousedown", down, true);
     removeEventListener("mouseup", up, true);
-    removeEventListener("pointerdown", pointer, true);
-    removeEventListener("pointerup", pointer, true);
+    removeEventListener("pointerdown", pointerDown, true);
+    removeEventListener("pointerup", pointerUp, true);
     removeEventListener("auxclick", nav, true);
     removeEventListener("blur", blur);
     releaseMic();
