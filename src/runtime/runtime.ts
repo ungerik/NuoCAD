@@ -24,7 +24,7 @@ export class CadRuntime {
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
-  private readonly session: string;
+  private readonly opPrefix: string;
   /** The replay running, if any: its histories, the player whose memo serves every prefix, and the prefix shown. */
   private replay: { histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
 
@@ -34,7 +34,7 @@ export class CadRuntime {
     private readonly options: OpsOptions = {},
   ) {
     this._ops = new PilotCadOps(kernel, solver, options);
-    this.session = (options.random ?? Math.random)().toString(36).slice(2, 8);
+    this.opPrefix = (options.random ?? Math.random)().toString(36).slice(2, 8);
   }
 
   /** The open document (Open and New Design replace it). */
@@ -186,7 +186,7 @@ export class CadRuntime {
   }
 
   private operationId(): string {
-    return `ui-${this.session}-${++this.nextOp}`;
+    return `ui-${this.opPrefix}-${++this.nextOp}`;
   }
 
   /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the client's held set. */

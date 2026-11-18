@@ -159,7 +159,7 @@ interface DirEntry {
   readonly crc: number;
   readonly compressed: number;
   readonly size: number;
-  readonly local: number;
+  readonly localOffset: number;
 }
 
 const EOCD = 0x06054b50;
@@ -197,7 +197,7 @@ function centralDirectory(bytes: Uint8Array): DirEntry[] | ProjectRefusal {
     const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
     const crc = v.getUint32(p + 16, true), compressed = v.getUint32(p + 20, true), size = v.getUint32(p + 24, true);
     const nameLen = v.getUint16(p + 28, true), extraLen = v.getUint16(p + 30, true), commentLen = v.getUint16(p + 32, true);
-    const startDisk = v.getUint16(p + 34, true), local = v.getUint32(p + 42, true);
+    const startDisk = v.getUint16(p + 34, true), localOffset = v.getUint32(p + 42, true);
     if (p + 46 + nameLen > end) return refuse(PROJECT_CODES.zip, `the zip's central directory is damaged at entry ${k + 1}`);
     let name: string;
     try {
@@ -205,7 +205,7 @@ function centralDirectory(bytes: Uint8Array): DirEntry[] | ProjectRefusal {
     } catch {
       return refuse(PROJECT_CODES.path, `entry ${k + 1}'s name is not UTF-8`);
     }
-    if (compressed === 0xffffffff || size === 0xffffffff || local === 0xffffffff || startDisk === 0xffff) return refuse(PROJECT_CODES.unsupported, `entry ${JSON.stringify(name)} is ZIP64, which a project never needs`);
+    if (compressed === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff || startDisk === 0xffff) return refuse(PROJECT_CODES.unsupported, `entry ${JSON.stringify(name)} is ZIP64, which a project never needs`);
     if (startDisk !== 0) return refuse(PROJECT_CODES.unsupported, "the zip spans several disks");
     if (flags & 1) return refuse(PROJECT_CODES.unsupported, `entry ${JSON.stringify(name)} is encrypted`);
     if (method !== 0 && method !== 8) return refuse(PROJECT_CODES.unsupported, `entry ${JSON.stringify(name)} uses compression method ${method} (stored and deflate are read)`);
@@ -215,7 +215,7 @@ function centralDirectory(bytes: Uint8Array): DirEntry[] | ProjectRefusal {
     names.add(name);
     if (size > MAX_PART_BYTES) return refuse(PROJECT_CODES.bounds, `entry ${JSON.stringify(name)} expands to ${size} bytes, more than ${MAX_PART_BYTES}`);
     if (method === 0 && compressed !== size) return refuse(PROJECT_CODES.zip, `stored entry ${JSON.stringify(name)} declares ${compressed} bytes stored but ${size} expanded`);
-    out.push({ name, method, crc, compressed, size, local });
+    out.push({ name, method, crc, compressed, size, localOffset });
     p += 46 + nameLen + extraLen + commentLen;
   }
   return out;
@@ -236,11 +236,11 @@ function pathError(name: string): string | null {
 function expand(bytes: Uint8Array, e: DirEntry): Uint8Array | ProjectRefusal {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const refuse = (code: ProjectCode, what: string): ProjectRefusal => ({ code, what });
-  if (e.local + 30 > bytes.length || v.getUint32(e.local, true) !== LOCAL) return refuse(PROJECT_CODES.zip, `entry ${JSON.stringify(e.name)} has no local header where the directory says`);
-  const nameLen = v.getUint16(e.local + 26, true), extraLen = v.getUint16(e.local + 28, true);
-  const localName = bytes.subarray(e.local + 30, e.local + 30 + nameLen);
+  if (e.localOffset + 30 > bytes.length || v.getUint32(e.localOffset, true) !== LOCAL) return refuse(PROJECT_CODES.zip, `entry ${JSON.stringify(e.name)} has no local header where the directory says`);
+  const nameLen = v.getUint16(e.localOffset + 26, true), extraLen = v.getUint16(e.localOffset + 28, true);
+  const localName = bytes.subarray(e.localOffset + 30, e.localOffset + 30 + nameLen);
   if (new TextDecoder().decode(localName) !== e.name) return refuse(PROJECT_CODES.duplicate, `entry ${JSON.stringify(e.name)}'s local header names another file`);
-  const start = e.local + 30 + nameLen + extraLen;
+  const start = e.localOffset + 30 + nameLen + extraLen;
   if (start + e.compressed > bytes.length) return refuse(PROJECT_CODES.zip, `entry ${JSON.stringify(e.name)} runs past the end of the file`);
   const raw = bytes.subarray(start, start + e.compressed);
   let data: Uint8Array;

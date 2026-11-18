@@ -3834,6 +3834,7 @@ describe("the session track", () => {
     await connected();
     useStore.setState({ doc: UNTITLED });
     recorder.start();
+    // gstack-timing-ok: the recorder keeps a camera once it has been still for 250 ms; that quiet period is the contract.
     const settle = () => new Promise((r) => setTimeout(r, 300));
     const view1 = { ...DEFAULT_CAMERA, yaw: 0.3, distance: 90 };
     camera.set(view1);
