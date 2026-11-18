@@ -127,7 +127,7 @@ export function hint(id: string): string {
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
     case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; click a dimension to edit it; Enter applies";
-    case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
+    case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line, two points, or a point and a line; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
@@ -643,8 +643,14 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
       const mine = session;
       const r = await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: [alignArg(first), alignArg(point)] } }, `align ${first} and ${point}`);
       if (r && mine === session) useTool.setState({ picks: [] });
-    } else if (!mods.shift && hit?.kind === "curve" && !st.picks.length && sk.curves.find((c) => c.id === hit.id)?.type === "line") {
-      await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { line: hit.id } }, `make ${hit.id} horizontal or vertical`);
+    } else if (!mods.shift && hit?.kind === "curve" && sk.curves.find((c) => c.id === hit.id)?.type === "line") {
+      // A line on its own is made horizontal or vertical; a line after a point lines the point up with the line's
+      // middle, in the mode the line's own axis suggests (tools.rs point_line_alignment, upstream #617).
+      const first = st.picks[0];
+      const params = first ? pointLineAlignment(sk, alignArg(first), hit.id) : { line: hit.id };
+      const mine = session;
+      const r = await edit({ op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params }, first ? `align ${first} with the middle of ${hit.id}` : `make ${hit.id} horizontal or vertical`);
+      if (r && mine === session) useTool.setState({ picks: [] });
     }
     return;
   }
@@ -900,11 +906,25 @@ async function runPick(cmd: string, k: readonly string[]): Promise<void> {
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
 }
 
+/** Horizontal/Vertical of a point and a line (#617): the point lined up with the line's midpoint, horizontally when the
+ *  line runs closer to X, else vertically. */
+function pointLineAlignment(sk: SketchView, point: string | { midpoint: string }, line: string): { points: [string | { midpoint: string }, { midpoint: string }]; mode: "horizontal" | "vertical" } {
+  const l = sk.curves.find((c) => c.id === line) as { start: string; end: string };
+  const a = pointAt(sk, l.start)!, b = pointAt(sk, l.end)!;
+  return { points: [point, { midpoint: line }], mode: Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? "horizontal" : "vertical" };
+}
+
 /** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
 export function preselectionCall(cmd: string, sel: readonly { kind: string; id?: string }[]): OpCall | null {
   // Two points, line midpoints among them, line up (selection.rs alignment_points, upstream #5159).
   const aligned = cmd === "sketch.constraint.horizontal_vertical" && sel.some((s) => s.kind === "skmid") ? alignmentPoints(sel) : null;
   if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };
+  // A point and a line, either order (#617).
+  const sk = activeSketch();
+  const pl = sel.length === 2 ? (sel[0]!.kind === "skpoint" ? [sel[0]!, sel[1]!] : [sel[1]!, sel[0]!]) : null;
+  if (cmd === "sketch.constraint.horizontal_vertical" && sk && pl && pl[0]!.kind === "skpoint" && pl[1]!.kind === "skcurve" && sk.curves.find((c) => c.id === pl[1]!.id)?.type === "line") {
+    return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: pointLineAlignment(sk, pl[0]!.id!, pl[1]!.id!) };
+  }
   const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
   if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
   const [a, b] = ids as string[];

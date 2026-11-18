@@ -475,3 +475,27 @@ describe("a circle or arc centred on an existing point", () => {
     expect(ties).toHaveLength(2);
   });
 });
+
+describe("Horizontal/Vertical with a point and a line", () => {
+  // Value: protects=upstream 070b1414e (#617): a point picked, then a line, lines the point up with the line's middle,
+  // horizontally for a line closer to X and vertically for one closer to Y, through the tool and as a preselection in
+  // either order; fails_when=the line is made horizontal instead, or the point is left where it was; why_new=package 7
+  // (sketch-tool UI triage); seam=toolClick and preselectionCall.
+  it("lines the point up with the line's middle", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 4]], infer: false } }, "a flat line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [30, 15] } }, "a point");
+    const point = activeSketch()!.points.find((p) => p.pos[0] === 30)!.id;
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", [{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: point }]))).toEqual({ points: [point, { midpoint: "l1" }], mode: "horizontal" });
+    startTool("sketch.constraint.horizontal_vertical");
+    const at = screenOf([30, 15]), on = screenOf([5, 1]);
+    await toolClick(at.x, at.y, false);
+    await toolClick(on.x, on.y, false);
+    await useStore.getState().settled();
+    const sk = activeSketch()!;
+    const l = sk.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const [a, b] = [sk.points.find((p) => p.id === l.start)!.pos, sk.points.find((p) => p.id === l.end)!.pos];
+    expect(Math.abs(sk.points.find((p) => p.id === point)!.pos[1] - (a[1] + b[1]) / 2)).toBeLessThan(1e-6);
+    expect(useTool.getState().picks).toEqual([]);
+  });
+});
