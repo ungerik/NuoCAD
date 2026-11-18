@@ -208,6 +208,9 @@ Each step lands with its tests and ends with something a person can try.
 
 ## Not in this plan
 
+- **Live collaboration:** several people editing the same model at once, with an audio discussion recorded beside the
+  log (see "Voice notes" below).
+
 - **Re-deciding replay** (decision 2): each entry issued again as the call that made it, with its recorded
   decisions dropped and its step id kept (`appendOp` takes one already), compared against the appended
   replay's fingerprints. It is what would show a port iteration changing snapping or id assignment. It needs
@@ -322,6 +325,13 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
 
 Not built: trimming or moving a note to another step, a waveform in the timeline, captions from speech, notes recorded
 by an agent (text to speech through `addAudio` is the seam).
+
+Later, at the owner's request (2026-11-18): **several people editing the same model at the same time, talking while they
+do.** Each person's edits would land in the one log as they do now, with `expected_revision` refusing a stale write, and
+each person's view, pointer and dialogs would stream as a live session track, as the recorded track is for one person.
+The voice notes would become a live audio discussion; recorded beside the log, keyed by revision as notes are, it would
+play back with the replay like any other note. Not designed yet: who may edit what at once, how two people's refused or
+conflicting edits are shown, and how the audio travels between them (WebRTC is the likely carrier).
 
 ## Effort
 
