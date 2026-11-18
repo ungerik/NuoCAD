@@ -130,9 +130,13 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   const entities: Entity[] = [];
   // Each loop once: the outlines of the part and their holes, then the holes of a hole's fill (a disc inside a ring
   // inside a ring), which no outline names.
+  // A loop is the same loop when its pieces are (two half discs share their curves but not their pieces).
+  const r6 = (p: Vec2) => `${Math.round(p[0] * 1e6)},${Math.round(p[1] * 1e6)}`;
+  const pieceKey = (sg: ProfileLoop["segments"][number]) =>
+    sg.kind === "circle" ? `c:${sg.curveId}:${r6(sg.center)}:${Math.round(sg.r * 1e6)}` : `${sg.kind}:${sg.curveId}:${[r6(sg.from), r6(sg.to)].sort().join("|")}${sg.kind === "arc" ? `:${r6(sg.mid)}` : ""}`;
   const written = new Set<string>();
   const loop = (l: ProfileLoop, layer: string) => {
-    const key = sortedKey(ids(l));
+    const key = l.segments.map(pieceKey).sort().join("\u0000");
     if (written.has(key)) return;
     written.add(key);
     entities.push({ layer, shape: loopPolyline(l, k) });

@@ -134,5 +134,9 @@ describe("loose ends", () => {
     const r = looseEnds(m);
     expect(r.open).toEqual([]);
     expect(r.untied.map((u) => u.point)).toContain(last.end);
+    // A lone line 5e-5 mm long is a hairline profile finding drops: its two ends stay open.
+    const hair = emptySketch();
+    const h = addLineAt(hair, at([0, 0]), at([5e-5, 0]));
+    expect(looseEnds(hair).open.map((e) => e.point)).toEqual([h.start, h.end]);
   });
 });

@@ -94,7 +94,8 @@ export function looseEnds(m: SketchModel): EndReport {
       const f = free[k]!;
       if (f.at[1] < box[1] - END_JOIN_TOL || f.at[1] > box[3] + END_JOIN_TOL || (touch[k] && "point" in touch[k]!)) continue;
       // Another end of a curve (its own other end too: a loop drawn as one curve).
-      const atEnd = ce.find((q) => q !== f.point && dist(pointById(m, q).pos, f.at) <= END_JOIN_TOL);
+      // A curve's own two ends never join each other in profile finding: they touch only at the span tolerance.
+      const atEnd = ce.find((q) => q !== f.point && dist(pointById(m, q).pos, f.at) <= (c.id === f.curve ? END_TOL : END_JOIN_TOL));
       const found: EndTouch | null = atEnd !== undefined ? { point: atEnd } : c.id !== f.curve && curveDistance(m, c, f.at) <= END_TOL ? { curve: c.id } : null;
       if (found && (!touch[k] || "point" in found)) touch[k] = found;
     }

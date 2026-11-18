@@ -220,6 +220,7 @@ describe("sketch.export_dxf", () => {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
     for (const layer of ["CUT\n0\nEOF", "A\r\nB", "TAB\tHERE"]) refused(ops.sketch.exportDxf({ layer }), "BadParams");
+    expect(must(ops.sketch.exportDxf({ layer: " CUT\n" })).dxf).toContain("\n8\nCUT\n"); // trimmed, as written
     expect(must(ops.sketch.exportDxf({ layer: "Ü-Kontur 2" })).dxf).toContain("\n8\nÜ-Kontur 2\n");
 
     const rings = open();
@@ -230,6 +231,16 @@ describe("sketch.export_dxf", () => {
       const areas = es.map(lwArea).map(Math.abs).sort((a, b) => a - b);
       for (const [a, r] of [[areas[0]!, 10], [areas[1]!, 20], [areas[2]!, 30]] as const) expect(a).toBeCloseTo(Math.PI * r * r, 6);
     }
+
+    // Loops of the same curves that are different regions all stay: two half discs, a lens and two crescents.
+    const halves = open();
+    must(halves.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(halves, "a circle")));
+    must(halves.sketch.line({ points: [[-10, 0], [10, 0]] }, meta(halves, "a diameter")));
+    expect(entities(must(halves.sketch.exportDxf({ join: true })).dxf)).toHaveLength(2);
+    const lens = open();
+    must(lens.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(lens, "a circle")));
+    must(lens.sketch.circleCenter({ center: [10, 0], radius: 10 }, meta(lens, "another")));
+    expect(entities(must(lens.sketch.exportDxf({ join: true })).dxf)).toHaveLength(3);
 
     // A grid of crossing lines past the profile finder's piece cap: no profiles, so no roles and no joined loops.
     const m = emptySketch();

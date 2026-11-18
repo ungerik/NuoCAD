@@ -32,8 +32,8 @@ export function exportDxfOptions(params: Record<string, unknown>): Result<DxfOpt
   const layer = given("layer");
   if (layer !== undefined && typeof layer !== "string") return fail(badParams(ID, "/layer", "a string, the layer's name", layer));
   if (typeof layer === "string" && layer.length > 255) return fail(badParams(ID, "/layer", "a layer name of at most 255 characters", layer));
-  // The name is written as one DXF group value: a line break would start records of its own.
-  if (typeof layer === "string" && /[\u0000-\u001f\u007f]/.test(layer)) return fail(badParams(ID, "/layer", "a layer name on one line, without control characters", layer));
+  // The name is written (trimmed) as one DXF group value: a line break inside it would start records of its own.
+  if (typeof layer === "string" && /[\u0000-\u001f\u007f]/.test(layer.trim())) return fail(badParams(ID, "/layer", "a layer name on one line, without control characters", layer));
   const layers = given("layers");
   if (layers !== undefined && (typeof layers !== "string" || !["single", "roles"].includes(layers.toLowerCase()))) return fail(badParams(ID, "/layers", '"single" or "roles"', layers));
   const join = given("join");
