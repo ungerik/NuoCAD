@@ -821,6 +821,7 @@ expect "project: audio past the log's revision → E_AUDIO" 1 "past the log's 10
 expect "project: audio of a file that is not audio → E_AUDIO" 1 "not an audio file" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.txt" --at 1
 expect "project: audio without --at is usage" 2 "needs --at" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav"
 expect "project: an mp3 without --duration is usage" 2 "needs --duration" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.mp3" --at 1
+expect "project: audio with an empty --at is usage" 2 "needs --at" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav" --at ""
 expect "project: audio into a bare log is usage" 2 "is a bare log" -- bun "$S/project.ts" audio "$P/good.jsonl" "$P/note.wav" --at 0
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2

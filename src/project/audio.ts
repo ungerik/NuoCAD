@@ -14,7 +14,7 @@
 // to a saved project with `bun scripts/project.ts audio`. Each takes a project and answers a new one; nothing is
 // changed in place.
 
-import { assetName, MAX_ENTRIES, MAX_PART_BYTES, type Project } from "./container.js";
+import { assetName, MAX_ENTRIES, MAX_PART_BYTES, PROJECT_FORMAT, type Project } from "./container.js";
 
 export const AUDIO_INDEX = "audio.jsonl";
 export const AUDIO_SCHEMA = 1;
@@ -169,6 +169,16 @@ export function audioIndexText(clips: readonly AudioClip[], kept: readonly strin
   return lines.join("\n") + "\n";
 }
 
+/** The id a line this app could not read names, or null (not JSON, or no string id). */
+function keptId(line: string): string | null {
+  try {
+    const v = JSON.parse(line) as { id?: unknown } | null;
+    return v !== null && typeof v === "object" && typeof v.id === "string" ? v.id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Room a project keeps below the bounds Open enforces (container.ts readProject), for the log, the session tracks and
  *  the zip's own records to grow after a note is added. */
 export const PROJECT_HEADROOM_BYTES = 16 * 2 ** 20;
@@ -176,7 +186,9 @@ export const PROJECT_HEADROOM_ENTRIES = 100;
 
 /** The project's parts in bytes as they expand, and how many zip entries it writes (manifest and log included). */
 function projectSize(project: Project): { bytes: number; entries: number } {
-  let bytes = new TextEncoder().encode(project.log).length;
+  const enc = new TextEncoder();
+  // The manifest as writeProject writes it, unknown keys included.
+  let bytes = enc.encode(project.log).length + enc.encode(JSON.stringify({ ...project.manifest, format: PROJECT_FORMAT }) + "\n").length;
   for (const data of project.files.values()) bytes += data.length;
   return { bytes, entries: project.files.size + 2 };
 }
@@ -213,10 +225,20 @@ export function addAudio(project: Project, bytes: Uint8Array, clip: NewClip): Au
   const kept = index.state === "ok" ? index.kept : [];
   if (clips.length >= MAX_CLIPS) return { ok: false, what: `the project holds ${MAX_CLIPS} voice notes already` };
   // Ids in lines this app could not read count as taken too.
-  const keptIds = kept.flatMap((l) => /"id"\s*:\s*"([^"]*)"/.exec(l)?.[1] ?? []);
-  const taken = new Set([...clips.map((c) => c.id), ...keptIds]);
+  const taken = new Set(clips.map((c) => c.id));
+  for (const l of kept) {
+    const kid = keptId(l);
+    if (kid !== null) taken.add(kid);
+  }
   if (clip.id !== undefined && (clip.id.length === 0 || clip.id.length > 200 || taken.has(clip.id))) return { ok: false, what: `the id ${JSON.stringify(clip.id)} is empty, too long or taken` };
-  const id = clip.id ?? `v${1 + Math.max(0, ...[...taken].map((t) => Number(/^v(\d+)$/.exec(t)?.[1] ?? 0)))}`;
+  // One past the highest v<n> (a loop, not a spread: an index may hold any number of lines), then on past any taken.
+  let free = 1;
+  for (const t of taken) {
+    const n = Number(/^v(\d{1,15})$/.exec(t)?.[1] ?? 0);
+    if (n >= free) free = n + 1;
+  }
+  while (taken.has(`v${free}`)) free++;
+  const id = clip.id ?? `v${free}`;
   const asset = assetName(bytes, ext);
   const added: AudioClip = { id, rev: clip.rev, at: clip.at ?? new Date().toISOString(), durationMs, asset, mime: clip.mime };
   const files = new Map(project.files);
@@ -240,9 +262,11 @@ export function removeAudio(project: Project, id: string): AudioRemoved {
   const gone = index.clips.find((c) => c.id === id);
   if (!gone) return { ok: true, project };
   const rest = index.clips.filter((c) => c !== gone);
+  // A second line with the same id goes too: kept, it would be read as the note again once this one is gone.
+  const kept = index.kept.filter((l) => keptId(l) !== id);
   const files = new Map(project.files);
-  if (!rest.some((c) => c.asset === gone.asset) && !index.kept.some((l) => l.includes(gone.asset))) files.delete(gone.asset);
-  if (rest.length || index.kept.length) files.set(AUDIO_INDEX, new TextEncoder().encode(audioIndexText(rest, index.kept)));
+  if (!rest.some((c) => c.asset === gone.asset) && !kept.some((l) => l.includes(gone.asset))) files.delete(gone.asset);
+  if (rest.length || kept.length) files.set(AUDIO_INDEX, new TextEncoder().encode(audioIndexText(rest, kept)));
   else files.delete(AUDIO_INDEX);
   return { ok: true, project: { ...project, files } };
 }

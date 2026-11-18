@@ -135,10 +135,10 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
   if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
   endTool();
-  dropVoice(); // a note under way belongs to the design that is closing
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
+  dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
@@ -168,11 +168,11 @@ export async function newDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`New Design: ${REPLAYING}`, true), false;
   if (!(await dropChanges("New Design"))) return false;
   endTool();
-  dropVoice(); // a note under way belongs to the design that is closing
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
   replaced++;
+  dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
   return true;

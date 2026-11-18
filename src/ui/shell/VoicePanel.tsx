@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
 import { buttonName, buttonPhrase, deleteNote, designNotes, keyName, recordForStep, setVoiceSettings, startVoice, stopVoice, useVoice, VOICE_BUTTONS, type VoiceMode } from "../voice";
-import { clipsAt, speakAt, useNarration } from "../narration";
+import { clipsAt, useNarration } from "../narration";
+import { hearStep } from "../replay";
 
 const MODES: readonly { mode: VoiceMode; label: string }[] = [
   { mode: "hold", label: "Hold to speak" },
@@ -168,7 +169,7 @@ export function StepNotes({ disabled }: { disabled: boolean }) {
   return (
     <span className="stepnotes">
       {here.length > 0 && (
-        <button className="btn" disabled={disabled} title={`Hear the voice ${here.length === 1 ? "note" : "notes"} ${where}`} onClick={() => void speakAt(list, rp.at)}>
+        <button className="btn" disabled={disabled || recording !== null} title={`Hear the voice ${here.length === 1 ? "note" : "notes"} ${where}`} onClick={() => void hearStep()}>
           ▶ {here.length} {here.length === 1 ? "note" : "notes"} · {secs.toFixed(1)} s
         </button>
       )}

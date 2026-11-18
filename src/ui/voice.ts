@@ -151,7 +151,11 @@ function browserMic(): MicDeps {
 let mic: MicDeps | null = null;
 let stream: MediaStream | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
-let take: { rec: RecorderLike; startedAt: number; at: string; rev: number; mime: string; chunks: Blob[]; limit: ReturnType<typeof setTimeout> } | null = null;
+let take: { rec: RecorderLike; startedAt: number; at: string; rev: number; mime: string; chunks: Blob[]; limit: ReturnType<typeof setTimeout>; design: number } | null = null;
+/** Bumped by each start and each drop: a start whose microphone opens after another start or a drop gives up. */
+let attempt = 0;
+/** Bumped each time the design is replaced (dropVoice): a note recorded on an earlier design never lands on this one. */
+let design = 0;
 /** A release that came while the microphone was still opening: the note stops as soon as it starts. */
 let stopWanted = false;
 /** Resolves when the note under way has been added (tests wait on it). */
@@ -194,18 +198,28 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   const rev = noteRevision();
   if (typeof rev === "string") return useStore.getState().say(`Voice note: ${rev}`, true), false;
   const d = deps();
+  const mine = ++attempt;
   stopWanted = false;
+  // A playing replay pauses, whatever started the note: it belongs to the step shown when it started.
+  if (useStore.getState().replay?.playing) pause();
   useVoice.setState({ recording: { since: d.now(), rev, by, mode } });
   if (idle) clearTimeout(idle);
   idle = null;
+  let opened: MediaStream;
   try {
-    stream ??= await d.open();
+    opened = stream ?? (await d.open());
   } catch (e) {
-    useVoice.setState({ recording: null });
+    if (mine === attempt) useVoice.setState({ recording: null });
     return useStore.getState().say(`Voice note: no microphone: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
-  // Nothing clears the note while the microphone opens today; if something does, the open microphone still closes.
-  if (!useVoice.getState().recording) return releaseLater(), false;
+  // Overtaken while the microphone opened (a drop, or a newer start): this start gives up, and a microphone it opened
+  // that no note uses is closed.
+  if (mine !== attempt || !useVoice.getState().recording) {
+    if (opened !== stream) opened.getTracks().forEach((t) => t.stop());
+    else if (!take) releaseLater();
+    return false;
+  }
+  stream = opened;
   const mime = VOICE_TYPES.find((t) => d.supported(t)) ?? null;
   let rec: RecorderLike & { readonly mimeType?: string };
   try {
@@ -218,7 +232,7 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => void (e.data.size && chunks.push(e.data));
   const startedAt = d.now();
-  take = { rec, startedAt, at: new Date().toISOString(), rev, mime: rec.mimeType || mime || "audio/webm", chunks, limit: setTimeout(() => void stopVoice(), MAX_CLIP_MS) };
+  take = { rec, startedAt, at: new Date().toISOString(), rev, mime: rec.mimeType || mime || "audio/webm", chunks, limit: setTimeout(() => void stopVoice(), MAX_CLIP_MS), design };
   rec.start(1000);
   useVoice.setState({ recording: { since: startedAt, rev, by, mode } });
   useStore.getState().say(`Recording a voice note at revision ${rev}…`);
@@ -230,7 +244,6 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
  *  step: a play pauses first, so the note stays with the step it was started on. Outside a replay, a note at the
  *  design's revision. */
 export async function recordForStep(): Promise<boolean> {
-  if (useStore.getState().replay?.playing) pause();
   return startVoice("button", "toggle");
 }
 
@@ -266,8 +279,11 @@ async function land(t: NonNullable<typeof take>, durationMs: number): Promise<vo
   if (durationMs < MIN_CLIP_MS) return s.say(`Voice note dropped: shorter than ${MIN_CLIP_MS / 1000} s (hold the key while you speak)`);
   const bytes = new Uint8Array(await new Blob(t.chunks, { type: t.mime }).arrayBuffer());
   if (!bytes.length) return s.say("Voice note dropped: the microphone gave no sound", true);
+  // The design was replaced while the note was being stopped: it belongs to the design that closed.
+  if (t.design !== design) return s.say("Voice note dropped: the design it was recorded on was closed");
   const doc = useStore.getState().doc;
-  const r = addAudio(doc.project ?? newProject(""), bytes, { mime: t.mime, rev: t.rev, durationMs, at: t.at });
+  // A note stopped by its time limit ends a little past it (timers run late): it is kept at the limit.
+  const r = addAudio(doc.project ?? newProject(""), bytes, { mime: t.mime, rev: t.rev, durationMs: Math.min(durationMs, MAX_CLIP_MS), at: t.at });
   if (!r.ok) return s.say(`Voice note: ${r.what}`, true);
   useStore.getState().setDoc({ ...doc, project: r.project, changed: true });
   // A replay of the open design plays the new note at once.
@@ -279,6 +295,8 @@ async function land(t: NonNullable<typeof take>, durationMs: number): Promise<vo
 /** Drops the note under way without adding it anywhere (the design it belonged to is being closed). */
 export function dropVoice(): void {
   const t = take;
+  design++;
+  attempt++;
   stopWanted = false;
   if (!t && !useVoice.getState().recording) return;
   take = null;

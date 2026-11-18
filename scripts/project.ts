@@ -100,7 +100,8 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
     if (!["--at", "--duration", "--id"].includes(k) || v === undefined) usage(`audio: unknown or incomplete option ${k}`);
     opts.set(k, v);
   }
-  const at = Number(opts.get("--at"));
+  // A blank value is no number (Number("") is 0): only digits name a revision.
+  const at = /^\d+$/.test(opts.get("--at") ?? "") ? Number(opts.get("--at")) : NaN;
   if (!opts.has("--at") || !Number.isInteger(at) || at < 0) usage("audio needs --at <revision>: the log revision the note belongs to (0: before the first step)");
   const { project, zip } = readFile(file);
   if (!zip) usage(`audio adds to a project (.nuocad); ${file} is a bare log: open it in the app and Save it as a project first`);
@@ -115,7 +116,7 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   }
   const mime = audioMimeOf(clipFile);
   if (!mime) refuse("E_AUDIO", `${clipFile}: not an audio file this app plays (webm, ogg, m4a, mp3, wav, aac, flac)`);
-  const seconds = opts.has("--duration") ? Number(opts.get("--duration")) : null;
+  const seconds = opts.has("--duration") ? (/^\s*\d*\.?\d+\s*$/.test(opts.get("--duration")!) ? Number(opts.get("--duration")) : NaN) : null;
   const durationMs = seconds !== null ? seconds * 1000 : mime === "audio/wav" ? wavDurationMs(bytes) : null;
   if (durationMs === null || !Number.isFinite(durationMs)) usage(`audio: ${clipFile} needs --duration <seconds> (only a WAV's is read from the file)`);
   const r = addAudio(project, bytes, { mime, rev: at, durationMs, ...(opts.has("--id") ? { id: opts.get("--id")! } : {}) });

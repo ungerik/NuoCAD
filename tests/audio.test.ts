@@ -167,6 +167,35 @@ describe("the voice notes in a project file", () => {
     // Just under both bounds it lands.
     many.delete("other/9000");
     expect(addAudio({ ...p, files: many }, new Uint8Array([5]), { mime: "audio/ogg", rev: 0, durationMs: 100 }).ok).toBe(true);
+    // Value (extension): protects=the manifest counts too (writeProject writes its unknown keys back); fails_when=the
+    // check sums the log and files only, so a large manifest passes and Save writes a file Open refuses; why_new=/ship
+    // outside-voice review; seam=none; no_claim=compression.
+    const near = new Map(p.files);
+    near.set("assets/big.bin", { length: MAX_PART_BYTES - PROJECT_HEADROOM_BYTES - 2 ** 20 } as unknown as Uint8Array);
+    expect(addAudio({ ...p, files: near }, new Uint8Array(64), { mime: "audio/ogg", rev: 0, durationMs: 100 }).ok).toBe(true);
+    const r2 = addAudio({ ...p, manifest: { ...p.manifest, extra: "x".repeat(2 ** 20) }, files: near }, new Uint8Array(64), { mime: "audio/ogg", rev: 0, durationMs: 100 });
+    expect(r2.ok ? "added" : r2.what).toMatch(/a design may hold and still open/);
+  });
+
+  // Value: protects=a note's id is chosen without spreading every id into one call (an index of any length), counts past
+  // ids in lines this app could not read and past ids that do not count up, and deleting a note also deletes a second line
+  // with its id; fails_when=Math.max(...ids) overflows the stack on a large index, a new note repeats a taken id, or a
+  // deleted note comes back from its duplicate line; why_new=/ship adversarial reviews (Claude and Codex); seam=none;
+  // no_claim=what a newer app writes.
+  it("picks a free id for any index, and deletes every line of a note", () => {
+    const p = withClips({ rev: 0, ms: 500, byte: 1 });
+    const good = audioOf(p).clips[0]!;
+    const lines = [JSON.stringify({ kind: "audio", schema: 1 }), JSON.stringify(good)];
+    for (let i = 0; i < 200_000; i++) lines.push(JSON.stringify({ id: `x${i}`, rev: "bad" }));
+    lines.push(JSON.stringify({ id: "v999999999999999999", rev: "bad" }), JSON.stringify({ id: "v2", rev: "bad" }));
+    const files = new Map(p.files);
+    files.set(AUDIO_INDEX, enc(lines.join("\n")));
+    const r = addAudio({ ...p, files }, new Uint8Array([9]), { mime: "audio/ogg", rev: 0, durationMs: 100 });
+    expect(r.ok ? r.clip.id : r.what).toBe("v3");
+    // A duplicate of v1 later in the index: deleting v1 deletes both lines.
+    files.set(AUDIO_INDEX, enc([lines[0], lines[1], JSON.stringify({ ...good, rev: 3 })].join("\n")));
+    const d = removeAudio({ ...p, files }, "v1");
+    expect(d.ok ? audioOf(d.project).clips : d.what).toEqual([]);
   });
 
   // Value: protects=the CLI reads a WAV's duration from its header (data length over byte rate) and nothing else as WAV;
@@ -479,7 +508,76 @@ describe("recording voice notes", () => {
     expect([useVoice.getState().recording, useStore.getState().doc.project, useStore.getState().status?.text]).toEqual([null, null, "Voice note dropped: the design it was recorded on was closed"]);
     await stopVoice(); // nothing under way: no note lands anywhere
     expect(useStore.getState().doc.project).toBeNull();
+    // Value (extension): protects=a note stopped just before the design is replaced, still being read when it is, lands
+    // nowhere; fails_when=land() adds it to whichever design is open once its bytes are read; why_new=/ship adversarial
+    // reviews (Claude and Codex); seam=none (dropVoice is what New and Open call); no_claim=MediaRecorder timing.
+    const { dropVoice } = await import("../src/ui/voice.js");
+    expect(await startVoice("button", "toggle")).toBe(true);
+    clock.now += 1000;
+    const landing = stopVoice();
+    dropVoice();
+    await landing;
+    expect([useStore.getState().doc.project, useStore.getState().status?.text]).toEqual([null, "Voice note dropped: the design it was recorded on was closed"]);
     setFileIO(null);
+  });
+
+  // Value: protects=an Open the runtime refuses leaves the design open and its note recording; fails_when=Open drops the
+  // note before it knows the file opens; why_new=/ship adversarial reviews; seam=openFile; no_claim=the file picker.
+  it("keeps a note recording when Open refuses the file", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    const { openFile } = await import("../src/ui/file.js");
+    expect(await startVoice("button", "toggle")).toBe(true);
+    expect(await openFile({ name: "bad.jsonl", bytes: enc('{"kind":"header","schema":99}\n') })).toBe(false);
+    expect(useVoice.getState().recording).not.toBeNull();
+    clock.now += 900;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([900]);
+  });
+
+  // Value: protects=a start overtaken while the microphone opens (the design was replaced, and a new note started) gives
+  // up and closes the microphone it opened, so one recorder and one stream run; fails_when=the stale start goes on with a
+  // second recorder and stream that nothing ever stops (the browser's recording indicator stays on); why_new=/ship
+  // adversarial reviews; seam=MicDeps; no_claim=the browser's permission prompt.
+  it("closes a microphone a replaced start opened", async () => {
+    const clock = { now: 0 };
+    const mic = fakeMic(clock);
+    const pending: ((s: MediaStream) => void)[] = [];
+    const tracks: { stopped: number }[] = [];
+    mic.open = () => new Promise<MediaStream>((resolve) => pending.push(resolve));
+    setMicDeps(mic);
+    await plate();
+    const { dropVoice } = await import("../src/ui/voice.js");
+    const stream = () => {
+      const t = { stopped: 0 };
+      tracks.push(t);
+      return { getTracks: () => [{ stop: () => void t.stopped++ }] } as unknown as MediaStream;
+    };
+    const first = startVoice("button", "toggle");
+    dropVoice(); // the design was replaced while the browser asked
+    const second = startVoice("button", "toggle");
+    pending[0]!(stream());
+    expect(await first).toBe(false);
+    pending[1]!(stream());
+    expect(await second).toBe(true);
+    expect(tracks.map((t) => t.stopped)).toEqual([1, 0]);
+    clock.now += 4000;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([4000]);
+  });
+
+  // Value: protects=a note stopped by its 15-minute limit is kept (at the limit), not refused for running a few ms past
+  // it; fails_when=the limit timer's lateness makes addAudio refuse the longest notes; why_new=/ship adversarial review;
+  // seam=none; no_claim=the browser's timer throttling.
+  it("keeps a note that ran to its time limit", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    expect(await startVoice("button", "toggle")).toBe(true);
+    clock.now += MAX_CLIP_MS + 40;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([MAX_CLIP_MS]);
   });
 
   // Value: protects=a microphone that cannot be opened (permission denied, no device) or a recorder the browser refuses
@@ -676,6 +774,15 @@ describe("replaying voice notes", () => {
     // fails_when=speakAt starts clips after its await without asking whether it was stopped; why_new=/ship review pass
     // 1 (red team); seam=none; no_claim=Web Audio's own scheduling.
     played.length = 0;
+    // The replay bar's play-notes button: the step's notes, and none when a pause comes while they decode.
+    const { hearStep } = await import("../src/ui/replay.js");
+    await hearStep();
+    expect(played).toEqual(["clip 2 at step 2 +0", "clip 3 at step 2 +100"]);
+    played.length = 0;
+    const heard = hearStep();
+    pause();
+    await heard;
+    expect(played).toEqual([]);
     const { speakAt } = await import("../src/ui/narration.js");
     expect(await speakAt(useStore.getState().replay!.histories.everything, 2, () => true)).toBe(0);
     expect(played).toEqual([]);

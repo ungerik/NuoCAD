@@ -227,6 +227,15 @@ export async function step(by: number): Promise<void> {
   if (by > 0 && at !== undefined && usePace.getState().audio) await speakAt(entries(), at, () => id !== run);
 }
 
+/** Plays the voice notes of the step shown (the replay bar's play-notes button): a play pauses, and what plays stops
+ *  first; a pause, a seek or the replay's end meanwhile keeps clips still decoding from starting. */
+export async function hearStep(): Promise<void> {
+  if (!useStore.getState().replay) return;
+  pause();
+  const id = run;
+  await speakAt(entries(), useStore.getState().replay?.at ?? 0, () => id !== run || !useStore.getState().replay);
+}
+
 /** Switches between every entry and the path, keeping the place: the same design where both have it. */
 export async function setHistory(history: History): Promise<void> {
   const rp = useStore.getState().replay;

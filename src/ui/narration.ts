@@ -114,15 +114,19 @@ function webAudio(): AudioBackend | null {
   let dest: MediaStreamAudioDestinationNode | null = null;
   const buffers = new Map<string, AudioBuffer>();
   const playing = new Set<AudioBufferSourceNode>();
+  /** Bumped by each clear: decodings started before it are dropped. */
+  let gen = 0;
   const context = () => (ctx ??= new AC());
   return {
     async load(key, bytes) {
       const known = buffers.get(key);
       if (known) return known.duration * 1000;
+      const g = gen;
       try {
         // decodeAudioData takes (and detaches) its buffer: hand it a copy.
         const buf = await context().decodeAudioData(bytes.slice().buffer);
-        buffers.set(key, buf);
+        // A decoding that outlived a clear (the replay ended) keeps nothing: it would never be freed.
+        if (g === gen) buffers.set(key, buf);
         return buf.duration * 1000;
       } catch {
         return null;
@@ -158,6 +162,7 @@ function webAudio(): AudioBackend | null {
     },
     clear() {
       this.stopAll();
+      gen++;
       buffers.clear();
     },
   };
