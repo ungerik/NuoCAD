@@ -6,7 +6,7 @@
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
 import type { Vec2 } from "../kernel/types.js";
-import { checkSpline, nearestOnSpline, splineRefusal } from "./spline.js";
+import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
@@ -93,6 +93,9 @@ export type ConstraintKind =
   | { readonly kind: "tangent"; readonly a: string; readonly b: string }
   | { readonly kind: "equal"; readonly a: string; readonly b: string }
   | { readonly kind: "concentric"; readonly a: string; readonly b: string }
+  /** Curvature continuity (G2) where curves `a` and `b` share an end: tangent there with equal curvature (upstream
+   *  Smooth, `sketch.constraint.curvature`). */
+  | { readonly kind: "smooth"; readonly a: string; readonly b: string }
   /** Points `a` and `b` mirror images of each other about line `curve` (upstream Symmetric). */
   | { readonly kind: "symmetric"; readonly a: string; readonly b: string; readonly curve: string }
   | { readonly kind: "fix"; readonly point: string; readonly at: Vec2 }
@@ -169,6 +172,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "tangent": return "Tangent";
     case "equal": return "Equal";
     case "concentric": return "Concentric";
+    case "smooth": return "Smooth";
     case "symmetric": return "Symmetry";
     case "fix": return "Fix";
     case "distance": return "Distance";
@@ -384,6 +388,7 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "tangent":
     case "equal":
     case "concentric":
+    case "smooth":
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
@@ -413,7 +418,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
   const round = (id: string, what: string) => {
     if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be a circle or an arc`);
   };
-  const refused = splineRefusal(m, k) ?? ellipseRefusal(m, k);
+  const refused = splineRefusal(m, k) ?? ellipseRefusal(m, k) ?? smoothRefusal(m, k);
   if (refused) throw new RangeError(refused);
   switch (k.kind) {
     case "horizontal":

@@ -50,6 +50,7 @@ const ICONS: Record<string, string> = {
   tangent: "c_tangent",
   equal: "c_equal",
   concentric: "c_concentric",
+  smooth: "c_smooth",
   symmetric: "c_symmetry",
   fix: "c_fix",
 };

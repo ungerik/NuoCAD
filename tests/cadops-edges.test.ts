@@ -165,7 +165,7 @@ describe("execute as the generic entry", () => {
       "sketch.polygon.inscribed", "sketch.polygon.circumscribed", "sketch.polygon.edge", "sketch.spline.fit_point", "sketch.spline.control_point", "sketch.ellipse",
       "sketch.slot.center_to_center", "sketch.slot.overall", "sketch.slot.center_point", "sketch.line.midpoint", "sketch.arc.tangent", "sketch.point",
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
-      "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
+      "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear", "sketch.constraint.curvature",
       "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.constraint.symmetry", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.drag", "sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.mirror", "sketch.move",
       "sketch.finish", "sketch.cancel", "sketch.edit", "solid.extrude", "solid.fillet", "inspect.measure", "sketch.export_dxf", "edit.undo", "edit.redo",
     ]);

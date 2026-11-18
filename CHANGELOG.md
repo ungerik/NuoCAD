@@ -7,13 +7,13 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin is still `122f1135`).
-Ported `sketch.spline.fit_point`, `sketch.spline.control_point` and `sketch.ellipse` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
 
 - **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
   click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
   upstream's: a natural cubic through the points, chord-length spaced, or with `periodic` a cyclic one.
 - **Its points are ordinary sketch points:** drag them to reshape the curve, join an end to a line's end, dimension
-  or fix them. The curve itself takes no constraint yet: a point on it, Tangent, Equal and a dimension of it are
+  or fix them. A fit spline's curve takes no constraint yet: a point on it, Tangent, Equal and a dimension of it are
   refused with why (planegcs has no natural cubic through fit points; the choice of what comes next is open).
 - **Regions and solids:** the profile finder cuts a spline exactly where lines, circles and other splines cross it and
   keeps its exact curve up to each crossing (#18415); Extrude builds it as one B-spline edge, so it grows one wall. A
@@ -27,6 +27,11 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point` and `sketch.elli
   it; by default its axes come as construction lines (upstream's). A point on it, a line tangent to it and a radius
   dimension (its minor radius, as upstream) hold; Equal, Concentric, a diameter and tangency to a circle are refused.
   Its region is exact (four rational quarters, one wall), where upstream's chords are within 2e-3.
+- **Curvature** (`sketch.constraint.curvature`, SKETCH › CONSTRAINTS › Curvature): curvature continuity where two curves
+  share an end, held exactly for two lines, two arcs (one circle) and a line into a control point spline (its next two
+  control points on the line). Tangent now also holds a control point spline at an end it shares with a line, an arc or
+  another control spline, through its end leg. A line and an arc, fit point splines, ellipses and a control spline with
+  an arc or another spline are refused with why.
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 - **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)

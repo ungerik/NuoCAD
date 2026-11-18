@@ -125,7 +125,7 @@ describe("sketch.spline.fit_point", () => {
     must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "a line from its end")));
     must(ops.sketch.point({ point: [10, 12] }, meta(ops, "a point")));
     expect(refused(ops.sketch.constraintCoincident({ a: "p1", b: "s1" }, meta(ops, "on the curve")), "BadParams").what).toContain("a point cannot be held on its curve");
-    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")), "BadParams").what).toContain("tangency to a spline is not supported yet");
+    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")), "BadParams").what).toContain("takes no tangency yet");
     refused(ops.sketch.constraintEqual({ a: "s1", b: "l1" }, meta(ops, "equal")), "BadParams");
     expect(refused(ops.sketch.dimension({ entities: ["s1"] }, meta(ops, "its size")), "BadParams").what).toContain("dimension its points instead");
   });
@@ -227,9 +227,78 @@ describe("sketch.spline.control_point", () => {
     must(ops.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(ops, "a lead-in")));
     must(ops.sketch.splineControlPoint({ points: ["l1.end", [10, 0], [20, 10], [20, 20]] }, meta(ops, "on from it")));
     expect(spline(ops, "s1").points[0]).toBe("l1.end");
-    refused(ops.sketch.constraintTangent({ a: "l1", b: "s1" }, meta(ops, "tangent")), "BadParams");
+    refused(ops.sketch.constraintEqual({ a: "l1", b: "s1" }, meta(ops, "equal")), "BadParams");
     // Nothing crosses it: Trim removes it whole, as it does any curve (upstream remove_piece).
     must(ops.sketch.trim({ curve: "s1", at: [15, 3] }, meta(ops, "trim it")));
     expect(view(ops).curves.map((c) => c.id)).toEqual(["l1"]);
+  });
+});
+
+describe("sketch.constraint.curvature and Tangent through a control spline's end legs", () => {
+  /** The control points of spline `id`, where they are now. */
+  const pts = (ops: PilotCadOps, id = "s1") => spline(ops, id).points.map((q) => pos(ops, q));
+  const cross = (u: readonly number[], v: readonly number[]) => u[0]! * v[1]! - u[1]! * v[0]!;
+
+  it("upstream curvature_polygon_arc_length_linear_diameter: a level line into a control spline keeps its start straight and tangent", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: true }, meta(ops, "a level line")));
+    must(ops.sketch.splineControlPoint({ points: ["l1.end", [5, 2], [10, 6], [15, 15]] }, meta(ops, "a spline on from it")));
+    const r = must(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2")));
+    expect(r.created!.constraints).toHaveLength(1);
+    const [p0, p1, p2] = pts(ops) as unknown as [readonly number[], readonly number[], readonly number[]];
+    // Upstream's tolerances: the first leg along +x, the first three control points collinear.
+    expect(Math.abs(p1[1]! - p0[1]!)).toBeLessThan(1e-5);
+    expect(Math.abs(cross([p2[0]! - p1[0]!, p2[1]! - p1[1]!], [p1[0]! - p0[0]!, p1[1]! - p0[1]!]))).toBeLessThan(1e-3);
+  });
+
+  it("Tangent holds a control spline's end leg along a line, an arc's tangent and another control spline's leg", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: true }, meta(ops, "a level line")));
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "held")));
+    must(ops.sketch.splineControlPoint({ points: ["l1.end", [5, 3], [10, 6], [15, 2]] }, meta(ops, "a spline on from it")));
+    must(ops.sketch.constraintTangent({ a: "l1", b: "s1" }, meta(ops, "tangent to the line")));
+    expect(Math.abs(pts(ops)[1]![1]!)).toBeLessThan(1e-9);
+    // An arc about (15, -8) through the spline's end, held there: the last leg turns square to its radius.
+    must(ops.sketch.arcCenterPoint({ center: [15, -8], start: "s1.end", sweep: -60 }, meta(ops, "an arc from its end")));
+    must(ops.sketch.constraintFix({ entities: ["a1.center", "s1.end"] }, meta(ops, "held")));
+    must(ops.sketch.constraintTangent({ a: "a1", b: "s1" }, meta(ops, "tangent to the arc")));
+    const [, , q2, q3] = pts(ops) as readonly (readonly number[])[];
+    const radius = [q3![0]! - 15, q3![1]! + 8], leg = [q3![0]! - q2![0]!, q3![1]! - q2![1]!];
+    expect(Math.abs(radius[0]! * leg[0]! + radius[1]! * leg[1]!) / Math.hypot(radius[0]!, radius[1]!) / Math.hypot(leg[0]!, leg[1]!)).toBeLessThan(1e-9);
+    // A second control spline from the first's end: their end legs line up.
+    must(ops.sketch.splineControlPoint({ points: ["s1.end", [22, -2], [30, 4]] }, meta(ops, "a second spline")));
+    must(ops.sketch.constraintTangent({ a: "s1", b: "s2" }, meta(ops, "the two splines tangent")));
+    const a = pts(ops), b = pts(ops, "s2");
+    expect(Math.abs(cross([a[3]![0]! - a[2]![0]!, a[3]![1]! - a[2]![1]!], [b[1]![0]! - b[0]![0]!, b[1]![1]! - b[0]![1]!]))).toBeLessThan(1e-6);
+  });
+
+  it("curvature holds two lines collinear and two arcs on one circle where they meet", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0], [20, 3]] }, meta(ops, "two lines")));
+    must(ops.sketch.constraintCurvature({ a: "l1", b: "l2" }, meta(ops, "straight on")));
+    const [a, b, c] = [pos(ops, "l1.start"), pos(ops, "l1.end"), pos(ops, "l2.end")];
+    expect(Math.abs(cross([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]))).toBeLessThan(1e-9);
+    must(ops.sketch.arcCenterPoint({ center: [50, 0], start: [60, 0], sweep: 60 }, meta(ops, "an arc")));
+    must(ops.sketch.arcCenterPoint({ center: [52, 3], start: "a1.end", sweep: 50 }, meta(ops, "an arc on from it")));
+    must(ops.sketch.constraintCurvature({ a: "a1", b: "a2" }, meta(ops, "one circle")));
+    expectClose(pos(ops, "a2.center"), pos(ops, "a1.center"), 1e-9);
+  });
+
+  it("refuses with why: a line and an arc, a fit spline, a spline and an arc, an ellipse, curves apart, a circle", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcCenterPoint({ center: [10, 5], start: "l1.end", sweep: 90 }, meta(ops, "an arc from its end")));
+    expect(refused(ops.sketch.constraintCurvature({ a: "l1", b: "a1" }, meta(ops, "G2")), "BadParams").what).toContain("a line does not bend");
+    must(ops.sketch.splineFitPoint({ points: ["l1.start", [-5, 5], [-10, 0]] }, meta(ops, "a fit spline")));
+    expect(refused(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2")), "BadParams").what).toContain("fit point spline");
+    must(ops.sketch.splineControlPoint({ points: ["a1.end", [20, 20], [30, 15]] }, meta(ops, "a control spline from the arc")));
+    expect(refused(ops.sketch.constraintCurvature({ a: "a1", b: "s2" }, meta(ops, "G2")), "BadParams").what).toContain("with a line only");
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 5 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.constraintCurvature({ a: "c1", b: "l1" }, meta(ops, "G2")), "BadParams").what).toContain("sharing an end point");
+    expect(refused(ops.sketch.constraintTangent({ a: "c1", b: "s2" }, meta(ops, "tangent")), "BadParams").what).toContain("not to a circle");
+    must(ops.sketch.line({ points: [[100, 0], [110, 0]] }, meta(ops, "a line apart")));
+    expect(refused(ops.sketch.constraintTangent({ a: "l2", b: "s2" }, meta(ops, "tangent apart")), "BadParams").what).toContain("share an end");
+    expect(refused(ops.sketch.constraintCurvature({ a: "l2", b: "l1" }, meta(ops, "G2 apart")), "BadParams").what).toContain("sharing an end point");
+    refused(ops.sketch.constraintCurvature({ a: "l1", b: "l1" }, meta(ops, "itself")), "BadParams");
   });
 });

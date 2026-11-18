@@ -61,6 +61,7 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.perpendicular": { kind: "pick", n: 2 },
   "sketch.constraint.concentric": { kind: "pick", n: 2 },
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
+  "sketch.constraint.curvature": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
   "sketch.constraint.symmetry": { kind: "pick", n: 3 },
   // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
@@ -133,6 +134,7 @@ export function hint(id: string): string {
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
+    case "sketch.constraint.curvature": return "Curvature: click two curves that share an end";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -340,7 +342,7 @@ function alignArg(pick: string): string | { midpoint: string } {
 
 /** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" && TOOLS[cmd]?.kind !== "at" };
+  return { points: cmd !== "sketch.constraint.tangent" && cmd !== "sketch.constraint.curvature" && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */

@@ -139,6 +139,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.perpendicular": ["a", "b", "sketch"],
   "sketch.constraint.concentric": ["a", "b", "sketch"],
   "sketch.constraint.collinear": ["a", "b", "sketch"],
+  "sketch.constraint.curvature": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
@@ -719,6 +720,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       }
       if (!cb) throw new RangeError(`unknown entity ${bRef}`);
       return constrain(m, created, { kind: "point_on_curve", point: pa, curve: cb.id }, [{ point: pa }], { curve: cb.id });
+    }
+    case "sketch.constraint.curvature": {
+      // Upstream c_smooth: curves `a` and `b`, curvature continuous where they share an end (the first stays).
+      const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
+      return constrain(m, created, { kind: "smooth", a, b }, [{ curve: a }], { curve: b });
     }
     case "sketch.constraint.tangent":
     case "sketch.constraint.equal":

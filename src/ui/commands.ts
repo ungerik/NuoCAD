@@ -52,6 +52,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.constraint.midpoint",
   "sketch.constraint.concentric",
   "sketch.constraint.collinear",
+  "sketch.constraint.curvature",
   "sketch.constraint.symmetry",
   "sketch.trim",
   "sketch.extend",

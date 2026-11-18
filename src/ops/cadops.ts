@@ -168,6 +168,7 @@ export interface SketchEditParams {
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
   "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
+  "sketch.constraint.curvature": { a: string; b: string; sketch?: string };
   "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
@@ -264,6 +265,7 @@ export interface CadOps {
     constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
     constraintConcentric: Edit<"sketch.constraint.concentric">;
     constraintCollinear: Edit<"sketch.constraint.collinear">;
+    constraintCurvature: Edit<"sketch.constraint.curvature">;
     constraintMidpoint: Edit<"sketch.constraint.midpoint">;
     constraintFix: Edit<"sketch.constraint.fix">;
     constraintSymmetry: Edit<"sketch.constraint.symmetry">;
@@ -443,6 +445,7 @@ export class PilotCadOps implements CadOps {
     constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
     constraintConcentric: this.editOp("sketch.constraint.concentric"),
     constraintCollinear: this.editOp("sketch.constraint.collinear"),
+    constraintCurvature: this.editOp("sketch.constraint.curvature"),
     constraintMidpoint: this.editOp("sketch.constraint.midpoint"),
     constraintFix: this.editOp("sketch.constraint.fix"),
     constraintSymmetry: this.editOp("sketch.constraint.symmetry"),
@@ -1341,6 +1344,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear":
+    case "sketch.constraint.curvature":
     case "sketch.constraint.midpoint":
     case "sketch.constraint.fix":
     case "sketch.constraint.symmetry":
@@ -1558,7 +1562,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.constraint.parallel":
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
-    case "sketch.constraint.collinear": return ref("a") ?? ref("b");
+    case "sketch.constraint.collinear":
+    case "sketch.constraint.curvature": return ref("a") ?? ref("b");
     case "sketch.constraint.midpoint":
       if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);

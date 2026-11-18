@@ -1014,11 +1014,11 @@
       "id": "sketch.constraint.curvature",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:33",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/planegcs-freeform.ts#smoothPrims",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: c_smooth, ConstraintKind::Smooth and its validation: a, b, two curves sharing an end (by a point or a Coincident). Held exactly in planegcs where it can be: two lines (parallel at the shared end), two arcs (one centre: one circle there, not an S), a line and a control point spline (its next two control points on the line, upstream's curvature_polygon_arc_length_linear_diameter). Refused with why: a line and an arc, a fit point spline, a control spline and an arc or another spline, an ellipse, a circle, curves apart. With it: Tangent holds a control point spline through its end leg where it shares an end with a line, an arc or another control spline. Upstream holds every pair by a residual of its own LM solver; the rest waits for the owner's decision on spline constraints; decision: adapt, ported"
     },
     {
       "id": "sketch.constraint.equal",

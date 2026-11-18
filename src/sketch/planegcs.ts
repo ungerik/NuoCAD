@@ -9,6 +9,7 @@ import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegc
 import { coincidentGroups, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { ellipsePrims, ellipseRadiusPrims, solvedEllipseRadius } from "./planegcs-ellipse.js";
+import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -191,6 +192,8 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       ];
     }
     case "tangent": {
+      // A control point spline, through its end leg (planegcs-freeform.ts).
+      if (type(k.a) === "spline" || type(k.b) === "spline") return splineTangentPrims(m, c as SketchConstraint & { kind: { kind: "tangent" } }, driving);
       const at = sharedEnd(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];
@@ -219,6 +222,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       if (ca.type === "line" || cb.type === "line" || ca.type === "spline" || cb.type === "spline") throw new RangeError("concentric needs circles or arcs");
       return one({ type: "p2p_coincident", p1_id: ca.center, p2_id: cb.center });
     }
+    case "smooth": return smoothPrims(m, c as SketchConstraint & { kind: { kind: "smooth" } }, driving);
     case "fix":
       return [
         { id: `${c.id}#1`, type: "coordinate_x", p_id: k.point, x: k.at[0], driving },
