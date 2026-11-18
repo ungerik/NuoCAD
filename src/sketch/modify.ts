@@ -1,6 +1,6 @@
 // Trim, Break and Extend, ported from solidcraft's crates/engine/src/cmd/sketch_modify.rs (cut_points, add_cut, pin,
-// split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, break_cmd, line_aim, grow_line, arc_aim,
-// grow_arc, extend_pair) onto the sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
+// split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, trim_path, next_crossing, seg_cross,
+// break_cmd, shared_end, separate_end, line_aim, grow_line, arc_aim, grow_arc, extend_pair) onto the sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
 // where they were cut (coincident with the cutting curve's end there, else on that curve), and the pieces of one curve
 // stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
 
@@ -334,11 +334,161 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   return { trimmed: id, removed: removedPiece };
 }
 
+/** The most points one sketch.trim.path takes (upstream MAX_PATH_POINTS). */
+export const MAX_PATH_POINTS = 2000;
+/** The most crossings one sketch.trim.path trims (upstream MAX_PATH_TRIMS): each one splits a curve, so this also caps
+ *  the work a hostile path can ask for. */
+const MAX_PATH_TRIMS = 500;
+
+/** Where segment `a`–`b` crosses segment `c`–`d`: the parameter along `a`–`b` and the point (upstream seg_cross). */
+function segCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): { t: number; q: Vec2 } | null {
+  const r = sub(b, a), s = sub(d, c), w = sub(c, a);
+  const den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) <= 1e-15 * Math.max(r[0] ** 2 + r[1] ** 2, s[0] ** 2 + s[1] ** 2, 1e-30)) return null;
+  const t = (w[0] * s[1] - w[1] * s[0]) / den, u = (w[0] * r[1] - w[1] * r[0]) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { t, q: [a[0] + r[0] * t, a[1] + r[1] * t] } : null;
+}
+
+type Box = readonly [number, number, number, number];
+const boxOf = (pts: readonly Vec2[]): Box => pts.reduce<Box>((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+
+/** The first place along `path` after `after` (segment, parameter along it) where the path crosses a curve: the
+ *  segment, the parameter, the curve and the crossing (upstream next_crossing). Crossings are found on the curves'
+ *  polylines; the trim projects them onto the exact curve. */
+function nextCrossing(m: SketchModel, path: readonly Vec2[], after: readonly [number, number], polys: Map<string, { poly: Vec2[]; box: Box }>): { si: number; t: number; id: string; q: Vec2 } | null {
+  // A trim moves no point, so a curve on the same positions as before keeps its polyline: only the pieces the last trim
+  // made are traced again (`polys`, kept for the whole path, is keyed by the positions a curve runs through).
+  const at = new Map(m.points.map((p) => [p.id, p.pos]));
+  const curves = m.curves.map((c) => {
+    const key = `${c.type}:${curvePoints(c).map((p) => at.get(p)).join(";")}:${c.type === "circle" ? c.r : ""}`;
+    let hit = polys.get(key);
+    if (!hit) {
+      const sh = shapeOf(m, c), poly = polylineOf(sh, ...range(sh));
+      polys.set(key, (hit = { poly, box: boxOf(poly) }));
+    }
+    return { id: c.id, ...hit };
+  });
+  for (let si = after[0]; si < path.length - 1; si++) {
+    const a = path[si]!, b = path[si + 1]!, from = si === after[0] ? after[1] : -Infinity;
+    const [lx, ly, hx, hy] = boxOf([a, b]);
+    let best: { t: number; id: string; q: Vec2 } | null = null;
+    for (const c of curves) {
+      if (c.box[0] > hx || c.box[1] > hy || c.box[2] < lx || c.box[3] < ly) continue;
+      for (let i = 1; i < c.poly.length; i++) {
+        const x = segCross(a, b, c.poly[i - 1]!, c.poly[i]!);
+        if (x && x.t > from + 1e-9 && (!best || x.t < best.t)) best = { t: x.t, id: c.id, q: x.q };
+      }
+    }
+    if (best) return { si, ...best };
+  }
+  return null;
+}
+
+export interface TrimPathOutcome {
+  /** Each trim, in the order the path crossed the pieces (each as sketch.trim at that crossing). */
+  readonly trimmed: TrimOutcome[];
+  /** Why crossings were passed over, each reason once. */
+  readonly skipped: string[];
+}
+
+/**
+ * Upstream trim_path: every piece the path crosses is removed as sketch.trim removes the piece at that crossing, in the
+ * order the path crosses them. A piece crossed again after it is gone is not trimmed twice, as it is no longer there; a
+ * crossing trim refuses is passed over (why in `skipped`). Refused when it trims nothing.
+ */
+export function trimPath(m: SketchModel, path: readonly Vec2[]): TrimPathOutcome {
+  if (path.length < 2) throw new RangeError("`points` needs at least two positions");
+  const run = trimPathRun();
+  trimAlong(m, path, run);
+  if (!run.trimmed.length) throw new RangeError(run.skipped[0] ?? "the path crosses no curve that can be trimmed");
+  return { trimmed: run.trimmed, skipped: run.skipped };
+}
+
+/** How far a trim along a path has got: where on the path it continues (segment, parameter), the trims and reasons so
+ *  far, the crossings visited (at most MAX_PATH_TRIMS) and the polylines traced. A run that goes on with a longer path on
+ *  the same model ends as one run over the whole path would: the Trim drag's preview continues it on every move. */
+export interface TrimPathRun extends TrimPathOutcome {
+  after: readonly [number, number];
+  crossings: number;
+  readonly polys: Map<string, { poly: Vec2[]; box: Box }>;
+}
+
+export const trimPathRun = (): TrimPathRun => ({ after: [0, -Infinity], crossings: 0, trimmed: [], skipped: [], polys: new Map() });
+
+/** Trims the pieces `path` crosses from where `run` stopped (upstream trim_path's loop). `path` may have grown since the
+ *  last call; the points `run` went past must be the same. */
+export function trimAlong(m: SketchModel, path: readonly Vec2[], run: TrimPathRun): void {
+  while (run.crossings < MAX_PATH_TRIMS) {
+    const x = nextCrossing(m, path, run.after, run.polys);
+    if (!x) {
+      // Every segment so far is searched to its end: a longer path goes on with its first new segment.
+      run.after = [Math.max(run.after[0], path.length - 1), -Infinity];
+      return;
+    }
+    run.crossings++;
+    run.after = [x.si, x.t];
+    const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters } };
+    try {
+      run.trimmed.push(trimCurve(m, x.id, x.q));
+    } catch (e) {
+      Object.assign(m, before);
+      const why = e instanceof Error ? e.message : String(e);
+      if (!run.skipped.includes(why)) run.skipped.push(why);
+    }
+  }
+}
+
+/**
+ * The end of curve `id` at `at` where another curve meets it, which Break there separates (upstream shared_end, #7410):
+ * a point another curve also uses, or one tied by a Coincident to a point another curve uses. The second is NuoCAD's:
+ * it ties the ends of curves drawn one after another with a Coincident where upstream shares the point.
+ */
+export function sharedEndAt(m: SketchModel, id: string, at: Vec2): string | null {
+  const c = curveById(m, id);
+  const end = endsOf(c).find((e) => dist(pointById(m, e).pos, at) <= CUT_TOL);
+  if (end === undefined) return null;
+  const usedByOther = (p: string) => m.curves.some((o) => o.id !== id && curvePoints(o).includes(p));
+  if (usedByOther(end)) return end;
+  const groups = coincidentGroups(m), root = groups.get(end);
+  return m.points.some((p) => p.id !== end && groups.get(p.id) === root && usedByOther(p.id)) ? end : null;
+}
+
+/** Curve `id` no longer meets the curves at its end `end` (upstream separate_end): a shared point gives the curve its own
+ *  point there (`<curve>.start` or `.end` when that id is free); a Coincident tie is let go, the points it held together
+ *  with the end staying together. Both curves stay where they are. */
+function separateEnd(m: SketchModel, id: string, end: string): void {
+  const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" }>;
+  const role = c.start === end ? "start" : "end";
+  if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) {
+    const own = addPoint(m, pointById(m, end).pos).id;
+    replaceCurve(m, id, { ...c, [role]: own });
+    // The shared point may carry the curve's own name (`l1.end` of a chain l1, l2): it is the other curve's now.
+    renameStrayOwnPoints(m, id);
+    const name = `${id}.${role}`;
+    if (!m.points.some((q) => q.id === name)) renamePoint(m, own, name);
+    return;
+  }
+  const groups = coincidentGroups(m), root = groups.get(end);
+  const rest = m.points.filter((p) => p.id !== end && groups.get(p.id) === root).map((p) => p.id);
+  m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && (k.kind.a === end || k.kind.b === end)));
+  // Ties that ran through the end are made again between the points left, one per group they fell apart into.
+  const after = coincidentGroups(m), firsts = new Map<string, string>();
+  for (const p of rest) if (!firsts.has(after.get(p)!)) firsts.set(after.get(p)!, p);
+  const reps = [...firsts.values()];
+  for (const p of reps.slice(1)) addConstraint(m, { kind: "coincident", a: reps[0]!, b: p });
+}
+
 /**
  * Upstream break_cmd: splits curve `id` at the crossings bracketing `at` (each new end held where it was cut), or at
  * `points` projected onto it, into pieces kept one curve. Refused where nothing breaks it, or it is already broken there.
+ * At an end another curve meets, it separates the two instead (#7410).
  */
 export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: readonly Vec2[] | null): string[] {
+  const shared = at && !points ? sharedEndAt(m, id, at) : null;
+  if (shared !== null) {
+    separateEnd(m, id, shared);
+    return [id];
+  }
   const c = curveById(m, id), sh = shapeOf(m, c);
   let cuts: { t: number; by: string | null }[];
   if (points) {
