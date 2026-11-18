@@ -249,6 +249,13 @@ SDK (types and the registration call), and the UI. A host registers its extensio
 first document opens. Host and NuoCAD share one OCCT instance: two replicad versions would load
 the 23 MB WASM twice.
 
+So every package NuoCAD shares with an embedding app (Studio) has the same range in both
+`package.json` files, at the newest release, and both lockfiles resolve the same
+`replicad-opencascadejs`. When either repository moves a shared package, the other follows in its
+next change, so host and NuoCAD keep loading one OCCT. The current list of shared packages and
+their ranges is "Shared packages" in Studio's `docs/studio-on-nuocad-plan.md`; this plan does not
+copy it.
+
 ### Files of an embedding app
 
 A project file is recognised by its content (a zip whose `manifest.json` names
