@@ -12,7 +12,11 @@ const K = PRIMES.map((p) => frac32(Math.cbrt(p)));
 const rotr = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
 
 export function sha256(text: string): string {
-  const bytes = new TextEncoder().encode(text);
+  return sha256Bytes(new TextEncoder().encode(text));
+}
+
+/** SHA-256 over bytes (a project file's asset is named by it). */
+export function sha256Bytes(bytes: Uint8Array): string {
   const blocks = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
   blocks.set(bytes);
   blocks[bytes.length] = 0x80;

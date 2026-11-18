@@ -1,0 +1,345 @@
+// The session track (docs/plans/2026-11-18-construction-replay.md step 4): how a person worked, beside the log of what
+// they built. One JSON line per event, keyed by the log revision it happened at: the camera at each commit and where a
+// move stopped, the viewport size, the selection, the active tool and tab, a dialog and its field values, display
+// settings, and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
+// (`sessions/<id>.jsonl`), never log entries: a camera move in the log would advance the revision other writers check
+// and make a regression replay depend on how someone orbited. Its header names the log (the operationId of its first
+// entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
+
+import { MODEL_RANGE_MM } from "../sketch/model";
+import { useStore, type Dialog, type Sel } from "./store";
+import { activeSketch } from "./sketch/tools";
+import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
+import { onPlane, view } from "./viewport/view";
+
+export const TRACK_SCHEMA = 1;
+
+export interface TrackHeader {
+  readonly kind: "track";
+  readonly schema: number;
+  readonly id: string;
+  /** When recording started (ISO). */
+  readonly started: string;
+  /** The log it belongs to: the operationId of its first entry, and the revisions the events span. */
+  readonly log: { readonly first: string; readonly from: number; readonly to: number };
+}
+
+export type TrackEvent = { readonly rev: number; /** ms since the track started */ readonly t: number } & (
+  | { readonly kind: "camera"; readonly camera: OrbitCamera }
+  | { readonly kind: "viewport"; readonly width: number; readonly height: number }
+  | { readonly kind: "selection"; readonly selection: readonly Sel[] }
+  | { readonly kind: "tool"; readonly tool: string | null }
+  | { readonly kind: "tab"; readonly tab: string }
+  | { readonly kind: "dialog"; readonly dialog: Dialog | null }
+  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean }
+  | { readonly kind: "refused"; readonly text: string }
+  /** A press released where it was made, in model coordinates: on the open sketch's plane, else on the plane through
+   *  the camera's target facing the view (so the same camera puts it back on the same pixel). */
+  | { readonly kind: "click"; readonly at: V3 }
+  /** A press that moved before its release: its path, sampled. */
+  | { readonly kind: "drag"; readonly path: readonly V3[] }
+);
+
+/** Points a recorded drag keeps at most (a long drag is thinned evenly). */
+export const MAX_DRAG_POINTS = 64;
+
+/** A viewport pixel in model coordinates, as the track records a click. */
+export function worldAt(x: number, y: number): V3 | null {
+  const sk = activeSketch();
+  if (sk) return onPlane(x, y, sk.frame.origin, sk.frame.normal);
+  const c = camera.get();
+  return onPlane(x, y, c.target, back(c));
+}
+
+/** The presses and drags that made the entry shown at revision `rev` (they happened at the revision before it). */
+export function picksFor(events: readonly TrackEvent[], rev: number): (Extract<TrackEvent, { kind: "click" }> | Extract<TrackEvent, { kind: "drag" }>)[] {
+  return events.filter((e): e is Extract<TrackEvent, { kind: "click" | "drag" }> => (e.kind === "click" || e.kind === "drag") && e.rev === rev - 1);
+}
+
+/** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
+export function dialogFields(d: Dialog): [string, string][] {
+  switch (d.kind) {
+    case "createSketch":
+      return [];
+    case "extrude":
+      return [
+        ["Distance", d.distance],
+        ["Direction", d.direction === "symmetric" ? "Symmetric" : "One side"],
+        ...(d.reverse ? ([["Reverse", "yes"]] as [string, string][]) : []),
+        ["Profiles", String(d.profiles.length)],
+      ];
+    case "fillet":
+      return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
+    case "measure":
+      return [["Items", String(d.items.length)]];
+    default:
+      return [];
+  }
+}
+
+/** The dialog titles a replay names. */
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure" };
+
+/** An event without its revision and time (what the recorder fills in). */
+type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
+
+/** At most this many events in one track: past it, recording stops (a day of orbiting is not a design). */
+export const MAX_TRACK_EVENTS = 100_000;
+
+export function serializeTrack(header: TrackHeader, events: readonly TrackEvent[]): string {
+  return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join("\n") + "\n";
+}
+
+export type TrackParse = { readonly ok: true; readonly header: TrackHeader; readonly events: TrackEvent[] } | { readonly ok: false; readonly what: string };
+
+/** Which log a track belongs to: the operationId of its first entry, and its revision. */
+export interface LogId {
+  readonly first: string | undefined;
+  readonly revision: number;
+}
+
+/** A log file's LogId, read from its text (line 2 is the first entry; a log has one line per revision after its header). */
+export function logIdOf(log: string): LogId {
+  const lines = log.split("\n").filter((l) => l.trim() !== "");
+  let first: string | undefined;
+  try {
+    first = (JSON.parse(lines[1] ?? "null") as { entry?: { operationId?: string } } | null)?.entry?.operationId;
+  } catch {
+    first = undefined;
+  }
+  return { first, revision: Math.max(0, lines.length - 1) };
+}
+
+/** Reads a track for a log: refused when it belongs to another log or names revisions the log does not have. */
+export function parseTrack(text: string, log: LogId): TrackParse {
+  const lines = text.split("\n").filter((l) => l.trim() !== "");
+  let header: TrackHeader;
+  try {
+    header = JSON.parse(lines[0] ?? "") as TrackHeader;
+  } catch {
+    return { ok: false, what: "line 1 is not a track header" };
+  }
+  if (header?.kind !== "track" || !Number.isInteger(header.schema) || !str(header.id) || !str(header.started) || !obj(header.log) || !Number.isInteger(header.log.from) || !Number.isInteger(header.log.to)) return { ok: false, what: "line 1 is not a track header" };
+  if (header.schema > TRACK_SCHEMA) return { ok: false, what: `the track is schema ${header.schema}, newer than this app's ${TRACK_SCHEMA}` };
+  const { first, revision } = log;
+  if (!header.log || header.log.first !== first) return { ok: false, what: `the track belongs to another log (its first entry ${JSON.stringify(header.log?.first)}, this log's ${JSON.stringify(first)})` };
+  if (!(header.log.from >= 0 && header.log.to >= header.log.from && header.log.to <= revision)) return { ok: false, what: `the track spans revisions ${header.log.from} to ${header.log.to}, and the log has ${revision}` };
+  const events: TrackEvent[] = [];
+  for (let i = 1; i < lines.length && events.length < MAX_TRACK_EVENTS; i++) {
+    let e: TrackEvent;
+    try {
+      e = JSON.parse(lines[i]!) as TrackEvent;
+    } catch {
+      return { ok: false, what: `line ${i + 1} is not an event` };
+    }
+    if (!Number.isInteger(e?.rev) || e.rev < header.log.from || e.rev > header.log.to || typeof e.kind !== "string") return { ok: false, what: `line ${i + 1} is not an event within revisions ${header.log.from} to ${header.log.to}` };
+    // A track comes from a file: an event this app cannot draw as it is (an unknown kind from a later NuoCAD, or one of
+    // the wrong shape) is skipped, never handed to the camera, the selection or the overlay.
+    if (eventShapeOk(e)) events.push(e);
+  }
+  return { ok: true, header, events };
+}
+
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const v3 = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every(num);
+const str = (v: unknown): v is string => typeof v === "string" && v.length <= 10_000;
+const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A dialog's lists as a recording keeps them: at most as many items as a person picks. */
+const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
+/** The farthest a recorded camera may stand (mm): the model range and then some. */
+const MAX_CAMERA_DISTANCE = 1e7;
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons"]);
+
+/** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
+export function eventShapeOk(e: TrackEvent): boolean {
+  const x = e as unknown as Record<string, unknown>;
+  switch (e.kind) {
+    case "camera": {
+      const c = x["camera"];
+      // Within what the view can draw: a target in the model range, a distance the near and far planes can hold.
+      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
+    }
+    case "viewport":
+      return num(x["width"]) && num(x["height"]);
+    case "selection":
+      return Array.isArray(x["selection"]) && (x["selection"] as unknown[]).length <= 10_000 && (x["selection"] as unknown[]).every((s) => obj(s) && SEL_KINDS.has(s["kind"] as string));
+    case "tool":
+      return x["tool"] === null || str(x["tool"]);
+    case "tab":
+      return str(x["tab"]);
+    case "dialog":
+      return x["dialog"] === null || dialogShapeOk(x["dialog"]);
+    case "display":
+      return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean";
+    case "refused":
+      return str(x["text"]);
+    case "click":
+      return v3(x["at"]);
+    case "drag":
+      return Array.isArray(x["path"]) && (x["path"] as unknown[]).length >= 1 && (x["path"] as unknown[]).length <= MAX_DRAG_POINTS + 1 && (x["path"] as unknown[]).every(v3);
+    default:
+      return false;
+  }
+}
+
+function dialogShapeOk(d: unknown): boolean {
+  if (!obj(d)) return false;
+  switch (d["kind"]) {
+    case "createSketch":
+      return true;
+    case "extrude":
+      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"]);
+    case "fillet":
+      return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "measure":
+      return list(d["items"]);
+    default:
+      return false;
+  }
+}
+
+/** The events of every track that belongs to the log, in revision order (a design saved and opened several times has
+ *  one track per sitting). Tracks that belong elsewhere are skipped. */
+export function mergeTracks(texts: readonly string[], log: LogId): TrackEvent[] {
+  const tracks = texts.map((t) => parseTrack(t, log)).flatMap((r) => (r.ok ? [r] : []));
+  tracks.sort((a, b) => a.header.log.from - b.header.log.from || a.header.started.localeCompare(b.header.started));
+  return tracks.flatMap((t) => t.events).sort((a, b) => a.rev - b.rev);
+}
+
+/** What the track says at revision `rev`: the last event of each kind at or before it. */
+export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [K in TrackEvent["kind"]]: Extract<TrackEvent, { kind: K }> }> {
+  const out: Record<string, TrackEvent> = {};
+  for (const e of events) {
+    if (e.rev > rev) break;
+    out[e.kind] = e;
+  }
+  return out;
+}
+
+/** Records the session as it happens: started once the app has connected, paused while a replay plays (the player moves
+ *  the camera then, not the person). */
+
+/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts) and of a replay that would not begin (a watched
+ *  file's refusal quotes its lines): they can name other files on this machine. */
+export const FILE_MESSAGE = /^(Open|Save|Watch Recording|Export Video|Replay)\b/;
+
+export class TrackRecorder {
+  private events: TrackEvent[] = [];
+  private header: Omit<TrackHeader, "log"> & { from: number } = { kind: "track", schema: TRACK_SCHEMA, id: "", started: "", from: 0 };
+  private t0 = 0;
+  private stop: (() => void) | null = null;
+  private settle: ReturnType<typeof setTimeout> | null = null;
+  /** The highest revision an event was recorded at (the track's `to`). */
+  private maxRev = 0;
+  /** The press under way: where it started and the path so far (model coordinates). */
+  private press: { path: V3[] } | null = null;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** Starts a new track at the design's current revision, dropping the one recorded so far. */
+  start(): void {
+    this.stop?.();
+    const t = this.now();
+    this.t0 = t;
+    this.events = [];
+    this.maxRev = 0;
+    this.header = { kind: "track", schema: TRACK_SCHEMA, id: `s${new Date(t).toISOString().replace(/[-:.TZ]/g, "")}`, started: new Date(t).toISOString(), from: this.revision() };
+    const s = useStore.getState();
+    this.push({ kind: "viewport", width: view.width, height: view.height });
+    this.push({ kind: "camera", camera: camera.goal() });
+    this.push({ kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap });
+    const offStore = useStore.subscribe((n, p) => {
+      // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
+      if (n.replay || p.replay) return;
+      if (n.snapshot?.state.revision !== p.snapshot?.state.revision) this.push({ kind: "camera", camera: camera.goal() });
+      if (n.selection !== p.selection) this.push({ kind: "selection", selection: n.selection });
+      if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
+      if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
+      if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
+      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap) this.push({ kind: "display", hidden: [...n.hiddenBodies], origin: n.showOrigin, theme: n.theme, snap: n.snap });
+      // A file command's message names files (another design that would not open): it stays out of a track that is
+      // saved into this design's file and shared with it.
+      if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
+    });
+    // Where a camera move stopped: the view after a quarter of a second without change.
+    const offCamera = camera.subscribe(() => {
+      if (useStore.getState().replay) return;
+      if (this.settle) clearTimeout(this.settle);
+      this.settle = setTimeout(() => useStore.getState().replay || this.push({ kind: "camera", camera: camera.goal() }), 250);
+    });
+    this.stop = () => {
+      offStore();
+      offCamera();
+      if (this.settle) clearTimeout(this.settle);
+    };
+  }
+
+  /** Stops recording and drops what was recorded. */
+  dispose(): void {
+    this.stop?.();
+    this.stop = null;
+    this.events = [];
+    this.maxRev = 0;
+    this.press = null;
+  }
+
+  /** The track so far for a log whose first entry has `firstOperationId`, or null when nothing was recorded. */
+  text(firstOperationId: string | undefined): { id: string; text: string } | null {
+    if (!firstOperationId || this.events.length === 0) return null;
+    // Revisions only grow within a sitting: the last event's is the highest.
+    const to = Math.max(this.header.from, this.maxRev);
+    const { from, ...h } = this.header;
+    return { id: h.id, text: serializeTrack({ ...h, log: { first: firstOperationId, from, to } }, this.events) };
+  }
+
+  /** A primary press in the viewport at pixel (x, y). */
+  pressAt(x: number, y: number): void {
+    if (!this.stop || useStore.getState().replay) return;
+    const p = worldAt(x, y);
+    this.press = p ? { path: [p] } : null;
+  }
+
+  /** The press moved to (x, y). */
+  moveTo(x: number, y: number): void {
+    if (!this.press) return;
+    const p = worldAt(x, y);
+    if (p) this.press.path.push(p);
+  }
+
+  /** The press ended at (x, y): a click when it did not move, else a drag. Recorded at the revision before whatever the
+   *  press commits, so the player draws it before the step it made. */
+  releaseAt(x: number, y: number, moved: boolean): void {
+    const press = this.press;
+    this.press = null;
+    if (!press || !this.stop || useStore.getState().replay) return;
+    const end = worldAt(x, y);
+    if (!moved) return this.push({ kind: "click", at: end ?? press.path[0]! });
+    const path = end ? [...press.path, end] : press.path;
+    const step = Math.max(1, Math.ceil(path.length / MAX_DRAG_POINTS));
+    this.push({ kind: "drag", path: path.filter((_, i) => i % step === 0 || i === path.length - 1) });
+  }
+
+  /** The events recorded so far (the player reads the open design's own sitting from here). */
+  recorded(): readonly TrackEvent[] {
+    return this.events;
+  }
+
+  private revision(): number {
+    return useStore.getState().snapshot?.state.revision ?? 0;
+  }
+
+  private push(e: EventBody): void {
+    if (this.events.length >= MAX_TRACK_EVENTS) return;
+    const last = this.events.at(-1);
+    const rev = this.revision();
+    if (rev < this.header.from) return; // not this sitting's design
+    const event = { rev, t: this.now() - this.t0, ...e } as TrackEvent;
+    // A camera that did not move since its last event is not worth a line.
+    if (e.kind === "camera" && last?.kind === "camera" && last.rev === rev && JSON.stringify(last.camera) === JSON.stringify((e as { camera: OrbitCamera }).camera)) return;
+    this.maxRev = Math.max(this.maxRev, rev);
+    this.events.push(event);
+  }
+}
+
+/** The app's recorder. */
+export const recorder = new TrackRecorder();

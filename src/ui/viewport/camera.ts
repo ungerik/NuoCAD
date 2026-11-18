@@ -157,6 +157,11 @@ export class CameraController {
     this.emit();
   }
 
+  /** Tells the listeners to draw again (the canvas changed size), leaving the camera and an animation as they are. */
+  refresh(): void {
+    this.emit();
+  }
+
   /** Where the camera is going: an animation's end, else where it is. */
   goal(): OrbitCamera {
     return this.anim?.to ?? this.cam;

@@ -6,6 +6,7 @@ import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { BodyMesh, Measures } from "../kernel/types.js";
 import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
+import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
@@ -84,7 +85,33 @@ export type Request =
   | { readonly kind: "snapshot" }
   | { readonly kind: "mutate"; readonly mutation: Mutation }
   | { readonly kind: "preview"; readonly call: OpCall }
-  | { readonly kind: "measure"; readonly body?: string };
+  | { readonly kind: "measure"; readonly body?: string }
+  /** The document's log as a file (src/log/file.ts), for Save. */
+  | { readonly kind: "log" }
+  /** Replaces the document with the one a log file holds (Open); the document stays as it was when the file is refused. */
+  | { readonly kind: "open"; readonly log: string }
+  /** Replaces the document with an empty one (New Design). */
+  | { readonly kind: "new" }
+  /** Starts a replay (docs/plans/2026-11-18-construction-replay.md step 3) of the open document's log, or of a log file
+   *  watched without replacing the document. Until replay.end, every mutation, preview, open and new is refused, and
+   *  snapshot and measure answer for the prefix shown. */
+  | { readonly kind: "replay.begin"; readonly log?: string }
+  /** Shows the design after the first `upTo` entries of a history. */
+  | { readonly kind: "replay.show"; readonly history: History; readonly upTo: number }
+  /** Ends the replay: the answer is the open document's snapshot. */
+  | { readonly kind: "replay.end" }
+  /** The entry `upTo` of a history (an extrude or a fillet) as it grows: the design before it with that step previewed
+   *  at `fraction` (0..1] of its distance or radius. Nothing is shown or kept; the answer has the shape of a preview. */
+  | { readonly kind: "replay.grow"; readonly history: History; readonly upTo: number; readonly fraction: number };
+
+/** One entry as the replay bar lists it: its index in the log, kind, intent, time and command (an op's). */
+export interface ReplayEntry {
+  readonly index: number;
+  readonly kind: string;
+  readonly intent: string;
+  readonly at: string;
+  readonly command?: string;
+}
 
 export type Response =
   | { readonly kind: "snapshot"; readonly snapshot: Snapshot }
@@ -94,6 +121,15 @@ export type Response =
   | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
   | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "log"; readonly log: string; readonly revision: number }
+  | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
+  | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "replay.begun"; readonly ok: true; readonly histories: Readonly<Record<History, readonly ReplayEntry[]>>; readonly warnings: readonly string[] }
+  | { readonly kind: "replay.begun"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "replay.shown"; readonly ok: true; readonly history: History; readonly upTo: number; readonly snapshot: Snapshot }
+  | { readonly kind: "replay.shown"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "replay.grown"; readonly ok: true; readonly preview: PreviewSnapshot }
+  | { readonly kind: "replay.grown"; readonly ok: false; readonly error: ErrorBase }
   /** A defect: the runtime could not answer (whether a mutation landed is unknown until the next snapshot). */
   | { readonly kind: "failed"; readonly error: ErrorBase };
 

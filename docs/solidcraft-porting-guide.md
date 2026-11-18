@@ -458,6 +458,11 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 - **Crash report = replay fixture**: upstream bundles `design.solidcraft` + `replay.json`
   (`crates/engine/src/crash.rs:27-28`) and replays it (`crashes replay`). NuoCAD's equivalent is the
   log itself: a failing session's entry stream is the regression test, no separate design file.
+- **Saved designs open again.** Open checks every loaded op (and every amend, merged onto its step) with the
+  command's own live parameter check (`loadedParamsError` in `src/ops/cadops.ts`), and refuses a file that fails it
+  (owner decision, 2026-11-18). A port that tightens that check (a key, a range, `MODEL_RANGE_MM`, a `MAX_*` bound)
+  ships a log migration with it, so designs saved under the looser rule still open; the recorded sessions under
+  `tests/sessions/` fail first when one is missing.
 - **A test before a port.** No unit's ledger row moves to `ported` without a vitest case that
   pins its behaviour against an oracle value or an upstream test's expectation (§14).
 - **Amend and replay when a port changes what a step records.** A port that changes a step's params or
@@ -803,6 +808,12 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 
 #### E_NETWORK
 **What:** the request did not reach the API. **Fix:** check the connection or proxy. Exit 3.
+
+#### E_RECORD_CALL
+**What:** `scripts/project.ts record`: a call in a `tests/sessions/*.calls.json` file was refused, landed a failed step, or landed where the file says it is refused; the call's index and intent are named. **Fix:** correct the call or its `refused` code (`tests/sessions/README.md`). Exit 1. The loader's own codes (`E_LOG_*`, `E_PROJECT_*`) are listed in `src/log/file.ts` and `src/project/container.ts`.
+
+#### E_REPLAY_DIFFERS
+**What:** `scripts/project.ts replay`: a recorded session builds something else than its golden file at the entry named, with its intent and what moved. **Fix:** fix the change that moved it, or, when the move is meant, write the golden again (`scripts/project.ts golden`) and say why in the commit. Exit 1.
 
 ## 14. Known upstream problems not to inherit
 

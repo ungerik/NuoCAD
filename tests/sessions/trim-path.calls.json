@@ -1,0 +1,17 @@
+{
+  "description": "Trim along a path and Break at a shared corner (both from #13): upstream's square with a step cut across its top right corner, the corner pieces trimmed by one drag across them, the remaining L extruded; then a chain pulled apart at its corner and one end dragged away.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a square", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0], [40, 40], [0, 40]], "closed": true, "infer": true } } },
+    { "intent": "the right side", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.1"] } } },
+    { "intent": "a step", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[23, 40], [23, 23], [40, 23]], "infer": true } } },
+    { "intent": "the step on the top", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$3.created.points.0", "b": "$1.created.curves.2" } } },
+    { "intent": "the step on the right", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$3.created.points.2", "b": "$1.created.curves.1" } } },
+    { "intent": "drag across the corner", "call": { "op": "sketch.edit", "command": "sketch.trim.path", "params": { "points": [[45, 30], [30, 30], [30, 45]] } } },
+    { "intent": "a chain to pull apart", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[60, 0], [80, 0], [80, 10]] } } },
+    { "intent": "pull the corner apart", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "$7.created.curves.1", "at": [80, 0] } } },
+    { "intent": "move the freed end away", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$8.created.points.0", "to": [85, 0] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the L 4 mm", "call": { "op": "solid.extrude", "params": { "distance": 4, "profiles": [{ "point": [10, 10] }] } } }
+  ]
+}

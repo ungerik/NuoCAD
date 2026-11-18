@@ -1450,6 +1450,13 @@ mass. Kilograms are a display unit like every other display unit.
 
 *(Proposed, not decided in session.)*
 
+*(2026-11-18: built in part, in `src/log/file.ts`. The app's project file (`.nuocad`,
+`docs/plans/2026-11-18-construction-replay.md`) holds the log as `log.jsonl`, whose line 1 is a
+header outside the entry stream: `{"kind": "header", "schema": 1, "app": …, "saved": …}`. The loader
+refuses a newer schema and an op naming a command the code does not implement, and drops a torn last
+line with a warning. `requires`, `tolerances`, the header fingerprint and migrations are not built; a
+fingerprint per entry lives in the golden files beside the recorded sessions (`tests/sessions/`).)*
+
 Entry 0 is a header:
 
 ```json

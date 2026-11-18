@@ -47,7 +47,7 @@ if (!isObject(batch)) {
 // The envelope is spec/cad-api.ts BatchParams and BatchStep (plus a `$comment` annotation): anything else
 // would be dropped by the runtime.
 for (const k of Object.keys(batch)) if (!["steps", "operationId", "expected_revision", "$comment"].includes(k)) errors.push(`batch: unknown key ${k} (BatchParams has steps, operationId, expected_revision)`);
-// The runtime's limits (src/ops/cadops.ts MAX_ID_CHARS, MAX_INTENT_CHARS).
+// The runtime's limits (src/log/document.ts MAX_ID_CHARS, MAX_INTENT_CHARS).
 if (typeof batch.operationId !== "string" || !batch.operationId || batch.operationId.length > 200) errors.push("batch: operationId must be a non-empty string of at most 200 characters");
 if (!Number.isInteger(batch.expected_revision) || (batch.expected_revision as number) < 0) errors.push("batch: expected_revision is required (a non-negative integer)");
 if (!Array.isArray(batch.steps) || batch.steps.length === 0) errors.push("batch: steps must be a non-empty array");

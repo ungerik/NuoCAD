@@ -9,7 +9,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
@@ -74,6 +74,45 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Found by the /ship fix-check of the reversed-arc Break fix (2026-11-18); older than that branch
   (`src/ops/sketchops.ts` around line 535). Break now names a freed end by role (`curveRolePoint`).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — The log loader's folding budget, by bytes
+
+- **What:** `parseLog` (`src/log/file.ts`) folds the log again after a head move before checking the next amend, within `MAX_FOLD_WORK` entries in all. Count the bytes folded instead (a fold JSON-copies every op's params on the path: a crafted 246 MB log of large extrudes and 4,400 undo/amend pairs passes the entry budget and takes about 280 s), and count the path, not every entry (undone branches are not folded). Also: an unknown amend key in a refusal is not shortened as the live `brief()` does.
+- **Why:** The budget should bound time; today it bounds entries, and it can refuse a long real history with about a thousand undo-then-amend moves.
+- **Pros:** A local change in one function; the round-4 tests in `tests/project.test.ts` cover the behaviour around it.
+- **Cons:** Byte counting adds a size walk per fold, or an estimate.
+- **Context:** /ship scoped fix-check notes, 2026-11-18 (construction replay branch).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — A recording with a conflict resolution
+
+- **What:** No recording under `tests/sessions/` contains a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`). Record one: a fillet that names an edge by role, an amend of its extrude that removes that edge, and `resolve` rebinding or retracting it.
+- **Why:** The coverage gate lists it as the one entry kind no recording replays, so the golden and invariant checks do not guard resolutions.
+- **Pros:** A calls file and `bun scripts/project.ts record` are enough.
+- **Cons:** Building the conflict needs a sketch whose edges change role under an amend; finding one takes some trying.
+- **Context:** Left from the construction replay work, 2026-11-18 (the plan's steps 1 to 4 are built).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
+
+- **What:** One file per project: a zip that holds the document's entry stream (`log.jsonl`), a small manifest with the container's own format version, and every binary the project uses as a file named by its content hash (`assets/<sha256>.<ext>`), which log entries reference by that name. It is the general container, sized for what comes later: reference images behind sketches (the next item), session recordings for replay (camera, selection, tools; one sidecar per recorded session), textures, material maps and environment images for renderings, imported STEP and mesh files, a thumbnail. Rules to settle with it: a reader keeps files it does not know when it writes the project back; identical content is stored once; the log stays readable on its own (a project without assets is still a plain entry stream, and test fixtures stay plain JSONL); the manifest version is separate from the log's schema version, so a new asset kind does not migrate the log.
+- **Why:** Save and open do not exist yet (`file.save` is `not_started` in the ledger; the log lives only in the worker's memory). Three features wait on the same container, and each would otherwise invent its own.
+- **Pros:** One loader and one writer for everything a project carries; binaries stay out of the log entries; one file to send or attach to a bug report.
+- **Cons:** A zip is opaque to `git diff`, and it cannot be appended to cheaply: autosave writes entries to working storage (OPFS or IndexedDB in the browser) and the zip is written on save and export. The reader takes hostile input: it needs bounds on entry count and expanded size, and must refuse path traversal, duplicate names and a hash that does not match.
+- **Context:** Owner decision, 2026-11-18 (zip confirmed for recordings, then widened to the whole project); built in step 1 of `docs/plans/2026-11-18-construction-replay.md`, which has the layout. `docs/design.md` "The Document Specification" already separates the entry stream from its storage, and "Log schema versioning" proposes the header entry. Upstream made the same choice: `docs/design-container.md` at `122f1135` (`.sc`: `container.json`, `document.json`, `blobs/<sha256>.<step|mesh|png|jpeg>`, at most 10,000 entries, 256 MiB per part, 512 MiB in total, ZIP64 and path traversal refused, nothing extracted to disk, plain JSON still read and written). Take its bounds and refusals; the layout differs because NuoCAD's document is a log. `src/ops/sha256.ts` already hashes.
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** "A log loader that checks what it loads" (the zip reader hands it the entry stream).
+- **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first), autosave to OPFS or IndexedDB.
+
+
+## P2 — Reference image behind a sketch (upstream's canvases)
+
+- **What:** Place a scanned or downloaded 2D image on a plane as a see-through background and sketch over it. Upstream has this as the `canvas.*` namespace (`crates/engine/src/cmd/sketch_canvas.rs`, seen at `122f1135`): `canvas.insert` (PNG or JPEG; plane, centre, width in mm, angle, opacity, flip, name), `canvas.edit` (the same keys plus visible and locked), `canvas.calibrate` (two points on the image and their true distance: scales it about the first), `canvas.straighten` (two points along a line of the image: turns it level or upright) and `canvas.delete`. First slice: those five, the image drawn in the viewport under the sketch overlay, and a Browser row to hide, lock and delete it. Not in the first slice: `canvas.decal` (an image on a body's face) and `canvas.to_sketch` (tracing the image into curves).
+- **Why:** Re-sketching a shape from a drawing is a common way to start a part. The owner's case (2026-11-18): an aircraft three-view as the background for its outline sketches, one view per plane, calibrated by the wingspan.
+- **Pros:** A person can start from a drawing instead of typed coordinates; each command is a small unit with no kernel or solver work.
+- **Cons:** `canvas.*` is outside the ledger's scope block (no rows, no catalogue entries), so the scope grows first. The document stops being text only.
+- **Context:** Owner request, 2026-11-18. The image is an asset of the project file (the item above): a file named by its content hash that the `canvas.insert` entry references, so one three-view placed on three planes is stored once and no entry carries megabytes. Upstream does the same in its container (`image_blob`) and embeds base64, at most 16 MiB, only in its plain JSON format. Canvas steps build no geometry, so replay skips them and a geometry fingerprint ignores them; a replayed session still shows the image.
+- **Later, for agents (owner note, 2026-11-18):** sketching over a reference is also work an agent can do by looking at the image: read the calibrated canvas, find the outline, and draw it with the same sketch commands a person uses, each step with its intent. The MCP surface as planned (`docs/cad-api.md` §6) answers in JSON only; the one picture foreseen is upstream's `screenshot` as `view_screenshot` (guide §4), a perspective picture from the viewport's camera, which is not enough here. It needs a read tool of its own, a picture of one sketch plane: orthographic and square to the plane, drawn off screen so the person's viewport does not move, with the millimetre position of its corner and the millimetres per pixel in the reply, so a pixel converts to sketch coordinates; layers to choose from (the image alone at full opacity, the sketch alone, both, a millimetre grid, the ids of points and curves); and a region in millimetres to ask for, so the agent zooms into a wing tip instead of reading it off the whole sheet. It is 2D drawing, no 3D renderer, and it serves any sketch, with or without an image. The second half is a number to correct against: upstream's `compare_picture` (`docs/mcp.md` at `122f1135`) overlays the model's outline on a reference picture and reports the overlap and the gaps in mm at stations; the sketch form reports how far the drawn curves lie from the image's edges. Upstream's `canvas.to_sketch` is the non-AI form: it traces a clean dark-on-light drawing into lines and splines with no understanding of what the views show; an agent can tell the top view from the side view, skip dimension lines and lettering, and use symmetry. This follows the hand-usable feature (the owner's order: a human-usable app before any AI workflow).
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the project file (the item above), and adding `canvas.*` to the ledger's scope.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
@@ -142,23 +181,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — A log loader that checks what it loads
+## DONE (2026-11-18) — A log loader that checks what it loads
 
-- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today `DocumentLog.fold` checks a resolution's choice and decision shape and replay checks recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` past its own index makes a later entry its own parent (`path()` then loops forever) or points `path()` at an entry that does not exist. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
-- **Why:** One malformed entry would hang the worker on every replay.
-- **Pros:** Hand-written and imported logs fail loudly at load.
-- **Cons:** None.
-- **Context:** /ship re-run security specialist 2026-10-22 (D3 item 13, deferred; predates the branch).
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+- **What:** `parseLog` (`src/log/file.ts`) refuses a schema newer than the code, an unknown command, a record whose index, parent or revision is not what the entries before it give, a head target outside `-1 <= to < index`, a repeated operationId and malformed lines, each with a stable `E_LOG_*` code and its line; a torn last line is dropped with a warning. `DocumentLog.append` refuses a bad head target and `path()` throws on a parent that does not point backwards. Negative fixtures in `scripts/tests/run.sh` through `scripts/project.ts check`.
 
-## P2 — get_state payload and redo from the log
+## P2 — get_state payload
 
-- **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. Redo comes from an in-memory stack (`PilotCadOps.undone`), so it does not survive reloading a saved log; derive it from the head entries instead.
-- **Why:** MCP payloads are model context; a reloaded document should behave like the one that was saved.
-- **Pros:** Smaller tool results; redo that survives a restart.
+- **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. (Its second half, redo from the log's head entries, landed 2026-11-18: `DocumentLog.redoTarget`.)
+- **Why:** MCP payloads are model context.
+- **Pros:** Smaller tool results.
 - **Cons:** Changes `get_state`'s shape and the spec.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
 ## DONE (2026-10-21) — Freeze replay-derived decisions when a step lands
 

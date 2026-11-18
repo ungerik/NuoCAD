@@ -717,5 +717,91 @@ expect "check-port-docs: a reworded fact sentence is reported" 1 "pin fact not f
 D=$(scratch crash-facts); printf '\377\n' >> "$D/ATTRIBUTION.md"
 expect "check-port-docs: a crash in the pin facts check alone fails the run" 1 "the pin facts check crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+# --- project files: the log loader's and the zip reader's refusals (construction replay step 1) ----------
+# Value: protects=each refusal Open owes a file, with its stable code and exit 1, and a good log and project read;
+# fails_when=a check in src/log/file.ts or src/project/container.ts goes or changes its code; why_new=the loader and
+# the project file are new; seam=scripts/project.ts check; no_claim=replaying what loads (tests/project.test.ts).
+P="$TMP/project"; mkdir -p "$P"
+H='{"kind":"header","schema":1,"app":"NuoCAD","saved":"2026-11-18T10:00:00.000Z"}'
+E0='{"index":0,"parent":-1,"revision":1,"entry":{"kind":"op","stepId":"S1","command":"sketch.create","params":{"plane":"XY"},"intent":"a sketch","operationId":"o1","at":"2026-11-18T10:00:00.000Z"}}'
+E1='{"index":1,"parent":0,"revision":2,"entry":{"kind":"head","to":-1,"intent":"undo","operationId":"o2","at":"2026-11-18T10:00:01.000Z"}}'
+printf '%s\n%s\n%s\n' "$H" "$E0" "$E1" > "$P/good.jsonl"
+expect "project: a good log reads" 0 "schema 1, 2 entries (1 op, 1 head)" -- bun "$S/project.ts" check "$P/good.jsonl"
+expect "project: no file is usage" 2 "usage:" -- bun "$S/project.ts" check
+printf '%s\n' "$E0" > "$P/noheader.jsonl"
+expect "project: no header → E_LOG_HEADER" 1 "E_LOG_HEADER" -- bun "$S/project.ts" check "$P/noheader.jsonl"
+printf '%s\n%s\n' '{"kind":"header","schema":2}' "$E0" > "$P/newer.jsonl"
+expect "project: a newer schema → E_LOG_SCHEMA_NEWER" 1 "E_LOG_SCHEMA_NEWER" -- bun "$S/project.ts" check "$P/newer.jsonl"
+printf '%s\n%s\n' "$H" "$(printf '%s' "$E0" | sed 's/sketch.create/solid.loft/')" > "$P/command.jsonl"
+expect "project: an unknown command → E_LOG_UNKNOWN_COMMAND" 1 "E_LOG_UNKNOWN_COMMAND" -- bun "$S/project.ts" check "$P/command.jsonl"
+printf '%s\n%s\n%s\n' "$H" "$E0" "$(printf '%s' "$E1" | sed 's/"to":-1/"to":1/')" > "$P/head.jsonl"
+expect "project: a head past its own index → E_LOG_HEAD_TARGET" 1 "E_LOG_HEAD_TARGET" -- bun "$S/project.ts" check "$P/head.jsonl"
+printf '%s\n%s\n' "$H" "$E1" > "$P/order.jsonl"
+expect "project: a missing line → E_LOG_ORDER" 1 "E_LOG_ORDER" -- bun "$S/project.ts" check "$P/order.jsonl"
+printf '%s\n%s\n%s\n' "$H" "$E0" "$(printf '%s' "$E1" | sed 's/"o2"/"o1"/')" > "$P/dup.jsonl"
+expect "project: a repeated operationId → E_LOG_DUPLICATE_OPERATION" 1 "E_LOG_DUPLICATE_OPERATION" -- bun "$S/project.ts" check "$P/dup.jsonl"
+printf '%s\n%s\n' "$H" '{"index":0}' > "$P/line.jsonl"
+expect "project: a record without an entry → E_LOG_LINE" 1 "E_LOG_LINE" -- bun "$S/project.ts" check "$P/line.jsonl"
+printf '%s\n%s\n' "$H" "$(printf '%s' "$E0" | sed 's/"kind":"op"/"kind":"branch"/')" > "$P/entry.jsonl"
+expect "project: an unknown entry kind → E_LOG_ENTRY" 1 "E_LOG_ENTRY" -- bun "$S/project.ts" check "$P/entry.jsonl"
+printf '%s\n%s\n%s' "$H" "$E0" '{"index":1,"par' > "$P/torn.jsonl"
+# Value: protects=check reads a bare log as Open does (UTF-8 or refused); fails_when=the CLI decodes non-UTF-8 text the
+# app refuses; why_new=/ship review (Red Team); seam=readDesignFile; no_claim=other encodings.
+printf '\377\376%s\n' "$H" > "$P/latin.jsonl"
+expect "project: a log that is not UTF-8 → E_PROJECT_FORMAT, as Open refuses it" 1 "E_PROJECT_FORMAT" -- bun "$S/project.ts" check "$P/latin.jsonl"
+expect "project: a torn last line is dropped with a warning" 0 "dropped the last line" -- bun "$S/project.ts" check "$P/torn.jsonl"
+# Zips written by Python's zipfile (another writer than the app's): a good one, then each refusal.
+zipit() { # out, then name=content pairs; a content of @good is the good log
+  python3 -I - "$@" <<'PY'
+import sys, zipfile
+out, *pairs = sys.argv[1:]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for p in pairs:
+        name, _, content = p.partition("=")
+        z.writestr(name, open(content[1:], "rb").read() if content.startswith("@") else content)
+PY
+}
+M='manifest.json={"format":"nuocad-project/1"}'
+zipit "$P/good.nuocad" "$M" "log.jsonl=@$P/good.jsonl" "sessions/a.jsonl={}"
+expect "project: a good project reads" 0 "1 other files, 1 session tracks" -- bun "$S/project.ts" check "$P/good.nuocad"
+zipit "$P/traversal.nuocad" "$M" "log.jsonl=@$P/good.jsonl" "../../evil.sh=echo"
+expect "project: path traversal → E_PROJECT_PATH" 1 "E_PROJECT_PATH" -- bun "$S/project.ts" check "$P/traversal.nuocad"
+zipit "$P/hash.nuocad" "$M" "log.jsonl=@$P/good.jsonl" "assets/0000000000000000000000000000000000000000000000000000000000000000.png=png"
+expect "project: an asset that does not hash to its name → E_PROJECT_ASSET" 1 "E_PROJECT_ASSET" -- bun "$S/project.ts" check "$P/hash.nuocad"
+zipit "$P/nolog.nuocad" "$M"
+expect "project: no log → E_PROJECT_FORMAT" 1 "E_PROJECT_FORMAT" -- bun "$S/project.ts" check "$P/nolog.nuocad"
+zipit "$P/newer.nuocad" 'manifest.json={"format":"nuocad-project/9"}' "log.jsonl=@$P/good.jsonl"
+expect "project: a newer container → E_PROJECT_NEWER" 1 "E_PROJECT_NEWER" -- bun "$S/project.ts" check "$P/newer.nuocad"
+zipit "$P/badlog.nuocad" "$M" "log.jsonl=@$P/head.jsonl"
+expect "project: a project whose log is refused → the log's code" 1 "E_LOG_HEAD_TARGET" -- bun "$S/project.ts" check "$P/badlog.nuocad"
+python3 -I - "$P/many.nuocad" "$P/good.jsonl" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("manifest.json", '{"format":"nuocad-project/1"}')
+    z.writestr("log.jsonl", open(sys.argv[2], "rb").read())
+    for i in range(10_000): z.writestr(f"x/{i}", b"")
+PY
+expect "project: more than 10,000 entries → E_PROJECT_BOUNDS" 1 "E_PROJECT_BOUNDS" -- bun "$S/project.ts" check "$P/many.nuocad"
+
+# Value: protects=a calls file whose call does not do what it says is refused (it would record a session that tests
+# nothing), and a recording whose golden no longer matches names its first entry; fails_when=record writes a log past a
+# refused call or an unmet `refused`, or replay passes a moved golden; why_new=the session corpus is new; seam=scripts/
+# project.ts record and replay; no_claim=the invariant checks (tests/sessions.test.ts).
+printf '{"description":"x","calls":[{"intent":"finish nothing","call":{"op":"sketch.finish","params":{}}}]}\n' > "$P/bad.calls.json"
+expect "project: a refused call in a calls file → E_RECORD_CALL" 1 "E_RECORD_CALL" -- bun "$S/project.ts" record "$P/bad.calls.json"
+printf '{"description":"x","calls":[{"intent":"a sketch","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/unmet.calls.json"
+expect "project: a call that lands where the file says refused → E_RECORD_CALL" 1 "landed; the file says it is refused" -- bun "$S/project.ts" record "$P/unmet.calls.json"
+cp "$ROOT/tests/sessions/plate.nuocad" "$P/plate.nuocad"
+sed 's/"volume":19585\.[0-9]*/"volume":19000/' "$ROOT/tests/sessions/plate.golden.json" > "$P/plate.golden.json"
+expect "project: a moved golden → E_REPLAY_DIFFERS naming the entry" 1 'entry 7 (op, "extrude 10 mm")' -- bun "$S/project.ts" replay "$P/plate.nuocad"
+expect "project: the corpus's plate replays" 0 "all 10 entries build what they recorded" -- bun "$S/project.ts" replay "$ROOT/tests/sessions/plate.nuocad"
+# Value: protects=`golden` writes <name>.golden.json beside the file, which `replay` then passes, and `replay` without a
+# golden exits 2 naming the golden command; fails_when=goldenPath strips the wrong extension or a missing golden passes;
+# why_new=the fixtures above replay existing goldens only; seam=none; no_claim=the fingerprint's tolerances.
+cp "$ROOT/tests/sessions/trim-path.nuocad" "$P/fresh.nuocad"
+expect "project: replay without a golden is usage, naming golden" 2 "project.ts golden" -- bun "$S/project.ts" replay "$P/fresh.nuocad"
+expect "project: golden writes <name>.golden.json" 0 "wrote $P/fresh.golden.json: 12 fingerprints" -- bun "$S/project.ts" golden "$P/fresh.nuocad"
+expect "project: replay passes against the golden just written" 0 "all 12 entries build what they recorded" -- bun "$S/project.ts" replay "$P/fresh.nuocad"
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

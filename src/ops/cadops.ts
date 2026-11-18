@@ -7,7 +7,7 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
-import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -319,9 +319,8 @@ const COMMANDS: readonly { id: string; method: string; toolName: string }[] = (O
 export { MODEL_RANGE_MM };
 /** A stale write's Conflict lists at most this many of the latest entries (and counts the rest). */
 const CHANGELOG_LIMIT = 20;
-/** Text an agent sends is bounded: it is stored in the log and repeated in later results (a conflict's phrase). */
-export const MAX_INTENT_CHARS = 1000;
-export const MAX_ID_CHARS = 200;
+// Text an agent sends is bounded (src/log/document.ts): it is stored in the log and repeated in later results.
+export { MAX_ID_CHARS, MAX_INTENT_CHARS };
 /** Committed results kept for retries and get_operation. An older operationId still answers committed (without
  *  its result), and any resend of it is BadParams: the log keeps every operationId, so nothing is applied twice. */
 export const COMMITTED_LIMIT = 1000;
@@ -332,6 +331,19 @@ export const MAX_FILLET_REFS = 1000;
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
 
+/** What a PilotCadOps takes besides its kernel and solver. */
+export interface OpsOptions {
+  /** The clock (ms since the epoch) entries are stamped with and step ids minted from; default Date.now. */
+  readonly now?: () => number;
+  /** The randomness of a step id, in [0, 1); default Math.random. */
+  readonly random?: () => number;
+  /** A replayer to share, so its memo serves several documents built from one log (a replay's prefixes). */
+  readonly replayer?: Replayer;
+}
+
+/** The commands a log may name, as the pilot implements them: a loaded op entry naming another is refused. */
+export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -339,13 +351,41 @@ export class PilotCadOps implements CadOps {
   private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
-  private undone: number[] = []; // entry indices moved off by undo, for redo
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
   private draft: { state: ReplayState } | null = null;
   private previews = 0;
 
-  constructor(kernel: GeometryKernel, solver: SketchSolver) {
-    this.replayer = new Replayer(kernel, solver);
+  /** The clock entries are stamped with and step ids are minted from (ms since the epoch), and the randomness of a
+   *  step id: a test passes fixed ones so that building a design twice gives the same log. */
+  private readonly now: () => number;
+  private readonly random: () => number;
+
+  constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
+    this.replayer = options.replayer ?? new Replayer(kernel, solver);
+    this.now = options.now ?? Date.now;
+    this.random = options.random ?? Math.random;
+  }
+
+  /**
+   * A document whose log is `entries`, appended in order as they were recorded (each keeps what its step decided when it
+   * landed) and replayed once. The entries are trusted to be well formed: a file goes through `parseLog`
+   * (src/log/file.ts) first. A `head` entry that names no earlier entry throws.
+   */
+  static fromEntries(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], options: OpsOptions = {}): PilotCadOps {
+    const ops = new PilotCadOps(kernel, solver, options);
+    for (const e of entries) ops.log.append(e);
+    ops.folded = ops.log.fold();
+    ops.state = ops.replayer.replay(ops.folded);
+    return ops;
+  }
+
+  /** The time an entry records. */
+  private stamp(): string {
+    return new Date(this.now()).toISOString();
+  }
+
+  private mintStep(): string {
+    return mintStepId(this.now(), this.random);
   }
 
   readonly sketch = {
@@ -428,7 +468,7 @@ export class PilotCadOps implements CadOps {
         const opener = this.openerOf(open);
         const why = this.cancelBlocker(open, opener);
         if (why) return fail(disabled("sketch.cancel", `${why}, so the undo history no longer leads back to where it was opened`, "edit.undo"));
-        return this.appendEntry({ kind: "retract", stepId: opener, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, open);
+        return this.appendEntry({ kind: "retract", stepId: opener, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, open);
       }),
     /**
      * Upstream sketch.edit: opens a finished sketch for editing again, as one step (Undo takes it back). The sketch's
@@ -471,7 +511,7 @@ export class PilotCadOps implements CadOps {
         if (params.extent) p["extent"] = params.extent;
         if (params.direction) p["direction"] = params.direction;
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
-        return this.appendOp("solid.extrude", p, meta, mintStepId(), this.extrudeDecision(p));
+        return this.appendOp("solid.extrude", p, meta, this.mintStep(), this.extrudeDecision(p));
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => {
@@ -480,7 +520,7 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled("solid.fillet", "a sketch is being edited", "sketch.finish"));
         const refused = this.filletRefsError("solid.fillet", params.edges);
         if (refused) return fail(refused);
-        return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, mintStepId(), this.filletDecision(params.edges));
+        return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, this.mintStep(), this.filletDecision(params.edges));
       }),
   };
 
@@ -540,7 +580,7 @@ export class PilotCadOps implements CadOps {
       const kept = this.amendDecision(step, params);
       // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
       const sent = step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } } : params;
-      const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() });
+      const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
       // records what the re-run decided (keeping the ids it gave).
       if (isSketchEdit(step.command)) {
@@ -564,7 +604,7 @@ export class PilotCadOps implements CadOps {
         if (later) return fail(disabled("retract", `sketch ${later} comes after this finish on the path; retracting it would strand the earlier sketch`, `a retract or undo of sketch ${later} first`));
       }
       // Later steps keep what they recorded: a step on an entity this one made fails, a tie to it goes with it.
-      return this.appendEntry({ kind: "retract", stepId, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+      return this.appendEntry({ kind: "retract", stepId, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
     });
   }
 
@@ -585,7 +625,7 @@ export class PilotCadOps implements CadOps {
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
         if (role) decided = { rebind: role };
       }
-      return this.appendEntry({ kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, c.ownerStep);
+      return this.appendEntry({ kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, c.ownerStep);
     });
   }
 
@@ -593,19 +633,16 @@ export class PilotCadOps implements CadOps {
     return this.mutate("edit.undo", {}, meta, () => {
       const from = this.log.head;
       if (from < 0) return fail(disabled("edit.undo", "nothing to undo", "any mutation"));
-      const r = this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, "");
-      if (r.ok) this.undone.push(from);
-      return r;
+      return this.appendEntry({ kind: "head", to: this.log.previousOnPath(), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
     });
   }
 
   redo(meta: Meta): Result<OpResult> {
     return this.mutate("edit.redo", {}, meta, () => {
-      const to = this.undone[this.undone.length - 1];
+      // Read from the log's head entries, so a loaded document redoes what the saved one could.
+      const to = this.log.redoTarget();
       if (to === undefined) return fail(disabled("edit.redo", "nothing to redo, or something was appended since", "edit.undo"));
-      const r = this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: now() }, meta, "");
-      if (r.ok) this.undone.pop();
-      return r;
+      return this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
     });
   }
 
@@ -668,14 +705,12 @@ export class PilotCadOps implements CadOps {
   preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
     const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
     this.draft = { state: this.state };
-    const undone = [...this.undone];
     try {
       const r = run(meta);
       if (!r.ok) return r;
       return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false) });
     } finally {
       this.draft = null;
-      this.undone = undone;
     }
   }
 
@@ -692,7 +727,7 @@ export class PilotCadOps implements CadOps {
         const model = this.state.sketches.get(sketch.value)?.model;
         const given = { ...(params as Record<string, unknown>), sketch: sketch.value };
         const p = model ? frozenToggle(command, given, model) : given;
-        const stepId = mintStepId();
+        const stepId = this.mintStep();
         const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided);
@@ -703,7 +738,6 @@ export class PilotCadOps implements CadOps {
    *  solve aborted), or what the replay decided for `stepId` (for the real append to record). */
   private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false): { error: ErrorBase } | { decided: Decided | undefined } {
     const outer = this.draft;
-    const undone = [...this.undone];
     this.draft = { state: this.state };
     try {
       const r = append();
@@ -718,7 +752,6 @@ export class PilotCadOps implements CadOps {
       return { decided: this.draft.state.decided.get(stepId) };
     } finally {
       this.draft = outer;
-      this.undone = undone;
     }
   }
 
@@ -1097,8 +1130,8 @@ export class PilotCadOps implements CadOps {
     for (let n = 1; ; n++) if (!used.has(`Body${n}`)) return `Body${n}`;
   }
 
-  private appendOp(command: string, params: Record<string, unknown>, meta: Meta, stepId = mintStepId(), decided?: Decided): Result<OpResult> {
-    return this.appendEntry({ kind: "op", stepId, command, params: json(params), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: now() }, meta, stepId);
+  private appendOp(command: string, params: Record<string, unknown>, meta: Meta, stepId = this.mintStep(), decided?: Decided): Result<OpResult> {
+    return this.appendEntry({ kind: "op", stepId, command, params: json(params), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
@@ -1111,7 +1144,6 @@ export class PilotCadOps implements CadOps {
     const state = this.replayer.replay(folded);
     if (this.draft) this.draft.state = state;
     else {
-      if (entry.kind !== "head") this.undone = [];
       this.folded = folded;
       this.state = state;
     }
@@ -1321,6 +1353,21 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
   if (!Array.isArray(profiles)) return null;
   const i = profiles.findIndex((x, k) => Number.isInteger(x) && profiles.indexOf(x) !== k);
   return i < 0 ? null : badParams(id, `/profiles/${i}`, `each profile index once (profile ${String(profiles[i])} is listed twice)`, profiles[i]);
+}
+
+/** What is wrong with a loaded op's params (or an amended step's, merged) by the checks its live call runs that need no
+ *  document: paramsError's keys, ranges, list and id bounds, and a fillet's reference count. A log from a file can then
+ *  hand replay nothing a call could not, and anything a call could, so a saved design always opens again. */
+export function loadedParamsError(id: string, params: Record<string, unknown>, sent?: Record<string, unknown>): string | null {
+  if (!(id in KEYS)) return null;
+  // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
+  const allowed: readonly string[] = KEYS[id as KeyedCommand];
+  const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));
+  if (unknown !== undefined) return `amend: ${id} takes ${allowed.join(", ")}, not ${unknown}`;
+  const bad = paramsError(id as KeyedCommand, params);
+  if (bad) return bad.what;
+  const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
+  return refs > MAX_FILLET_REFS ? `${id}: at most ${MAX_FILLET_REFS} references, not ${refs}` : null;
 }
 
 /** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
@@ -1639,9 +1686,6 @@ function isRebindChoice(c: unknown, bodyRef: boolean): c is { rebind: EntityRef 
   return isEdgeRef(r);
 }
 
-function now(): string {
-  return new Date().toISOString();
-}
 
 function lev(a: string, b: string): number {
   const m = a.length, n = b.length;

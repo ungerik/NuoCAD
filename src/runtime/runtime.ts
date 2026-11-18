@@ -3,16 +3,19 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { PilotCadOps, type DisplayBody, type Meta, type OpResult, type State } from "../ops/cadops.js";
-import { badParams, internal, type Result } from "../ops/errors.js";
+import { COMMAND_IDS, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
+import { parseLog, serializeLog } from "../log/file.js";
+import type { Entry } from "../log/document.js";
+import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
-import type { BodyView, OpCall, PickRef, PreviewSnapshot, Request, Response, Snapshot } from "./protocol.js";
+import type { BodyView, OpCall, PickRef, PreviewSnapshot, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
 
 export class CadRuntime {
-  readonly ops: PilotCadOps;
+  private _ops: PilotCadOps;
   private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[] }>();
@@ -20,13 +23,33 @@ export class CadRuntime {
   private held = new Set<string>();
   private nextMesh = 0;
   private nextOp = 0;
-  private readonly session = Math.random().toString(36).slice(2, 8);
+  /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
+  private readonly opPrefix: string;
+  /** The replay running, if any: its histories, the player whose memo serves every prefix, and the prefix shown. */
+  private replay: { histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
-    solver: SketchSolver,
+    private readonly solver: SketchSolver,
+    private readonly options: OpsOptions = {},
   ) {
-    this.ops = new PilotCadOps(kernel, solver);
+    this._ops = new PilotCadOps(kernel, solver, options);
+    this.opPrefix = (options.random ?? Math.random)().toString(36).slice(2, 8);
+  }
+
+  /** The open document (Open and New Design replace it). */
+  get ops(): PilotCadOps {
+    return this._ops;
+  }
+
+  /** What snapshots and measures answer for: the prefix a replay shows, else the open document. */
+  private get view(): PilotCadOps {
+    return this.replay?.shown ?? this._ops;
+  }
+
+  /** Whether a replay is running (the document is locked). */
+  get replaying(): boolean {
+    return this.replay !== null;
   }
 
   /** Answers a request; a defect anywhere (the ops, a snapshot, a malformed request) comes back as `failed`. */
@@ -40,6 +63,14 @@ export class CadRuntime {
   }
 
   private answer(req: Request): Response {
+    // A replay is view-only: nothing that changes the construction runs until it ends (the UI refuses first).
+    if (this.replay && (req.kind === "mutate" || req.kind === "preview" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
+      const error = disabled(req.kind === "mutate" ? "mutate" : req.kind, "a replay is running", "replay.end");
+      if (req.kind === "mutate") return { kind: "mutated", ok: false, error, snapshot: this.snapshot() };
+      if (req.kind === "preview") return { kind: "preview", ok: false, error };
+      if (req.kind === "replay.begin") return { kind: "replay.begun", ok: false, error };
+      return { kind: "opened", ok: false, error };
+    }
     switch (req.kind) {
       case "snapshot":
         this.held.clear(); // a fresh client holds nothing
@@ -58,11 +89,66 @@ export class CadRuntime {
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {
-        const r = this.ops.inspect.measure(req.body ? { body: req.body } : {});
+        const r = this.view.inspect.measure(req.body ? { body: req.body } : {});
         return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
       }
+      case "log":
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
+      case "open": {
+        const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
+        if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
+        // A fresh document on the same kernel and solver, adopted only once it has replayed.
+        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
+        this._ops = ops;
+        this.held.clear();
+        return { kind: "opened", ok: true, snapshot: this.snapshot(), warnings: parsed.log.warnings };
+      }
+      case "new":
+        this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
+        this.held.clear();
+        return { kind: "snapshot", snapshot: this.snapshot() };
+      case "replay.begin": {
+        let entries = this._ops.entries();
+        let warnings: readonly string[] = [];
+        if (req.log !== undefined) {
+          const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
+          if (!parsed.ok) return { kind: "replay.begun", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
+          entries = parsed.log.entries;
+          warnings = parsed.log.warnings;
+        }
+        const player = new LogPlayer(this.kernel, this.solver);
+        const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
+        this.replay = { histories, player, shown: player.at(histories.everything, 0) };
+        const index = new Map(entries.map((r) => [r.entry, r.index]));
+        const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
+        return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
+      }
+      case "replay.show": {
+        if (!this.replay) return { kind: "replay.shown", ok: false, error: disabled("replay.show", "no replay is running", "replay.begin") };
+        const list = isHistory(req.history) ? this.replay.histories[req.history] : undefined;
+        if (!list || !Number.isInteger(req.upTo) || req.upTo < 0 || req.upTo > list.length) return { kind: "replay.shown", ok: false, error: badParams("replay.show", "/upTo", `an entry count from 0 to ${list?.length ?? 0} of history everything or path`, [req.history, req.upTo]) };
+        this.replay.shown = this.replay.player.at(list, req.upTo);
+        return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot() };
+      }
+      case "replay.grow": {
+        const rp = this.replay;
+        const list = isHistory(req.history) ? rp?.histories[req.history] : undefined;
+        const e = list?.[req.upTo - 1];
+        if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
+        const call = growCall(e, req.fraction);
+        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
+        const before = rp.player.at(list!, req.upTo - 1);
+        const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
+        if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
+        const { bodies, meshes } = this.views(r.value.bodies, false);
+        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: r.value.sketches, bodies, meshes } };
+      }
+      case "replay.end":
+        this.replay = null;
+        this.held.clear();
+        return { kind: "snapshot", snapshot: this.snapshot() };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview or measure", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview, measure, log, open, new or replay.*", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -73,11 +159,12 @@ export class CadRuntime {
 
   /** The committed design as the client draws it. Meshes the client already holds are not sent again. */
   snapshot(): Snapshot {
-    const state: State = this.ops.getState();
-    const steps = this.ops.foldedSteps();
-    const sketches = this.ops.sketches();
+    const shown = this.view;
+    const state: State = shown.getState();
+    const steps = shown.foldedSteps();
+    const sketches = shown.sketches();
     // Last, so the held set changes only once everything else in the snapshot is built.
-    const { bodies, meshes } = this.views(this.ops.displayBodies(), true);
+    const { bodies, meshes } = this.views(shown.displayBodies(), true);
     return { state, steps, sketches, bodies, meshes };
   }
 
@@ -110,12 +197,12 @@ export class CadRuntime {
   }
 
   private operationId(): string {
-    return `ui-${this.session}-${++this.nextOp}`;
+    return `ui-${this.opPrefix}-${++this.nextOp}`;
   }
 
   /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the client's held set. */
   private views(display: readonly DisplayBody[], commit: boolean): { bodies: BodyView[]; meshes: Record<string, BodyMesh> } {
-    const steps = this.ops.getState().steps;
+    const steps = this.view.getState().steps;
     const meshes: Record<string, BodyMesh> = {};
     const ids = new Set<string>();
     const bodies = display.map((b) => {
@@ -160,6 +247,26 @@ export class CadRuntime {
     }
     return m;
   }
+}
+
+/** An extrude or fillet entry's call at `fraction` of its distance or radius (how it grows in a replay), or null. */
+export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" }> | null {
+  if (e.kind !== "op") return null;
+  const p = e.params as Record<string, unknown>;
+  if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
+  if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
+  return null;
+}
+
+/** A file Open refused: what is wrong with it, with the loader's code and line in the context. */
+export function fileRefused(code: string, what: string, line?: number): ErrorBase {
+  return {
+    code: "BadParams",
+    what: `${code}: ${what}`,
+    recovery: "open another file; the design that was open stays as it was",
+    sideEffects: "none",
+    context: { code, ...(line ? { line } : {}) },
+  };
 }
 
 function faceRefs(b: DisplayBody, mesh: BodyMesh): PickRef[] {

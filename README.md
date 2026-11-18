@@ -12,10 +12,10 @@ at which upstream commit). The investigation behind them is `docs/solidcraft-inv
 the product design is `docs/design.md`.
 
 ```sh
-bun install --frozen-lockfile   # pinned tsc, ajv, tsx, vite, React and the Anthropic SDK
+bun install --frozen-lockfile   # pinned tsc, ajv, tsx, vite, React, fflate and the Anthropic SDK
 bun run dev                     # the CAD app at http://localhost:5173 (UI ported from solidcraft's ui-egui)
 bun run check                   # tsc over src/, spec/, tests/ and scripts/
-bun run test                    # vitest: the pilot slice and the sketch tools against upstream's oracle cases, plus edge-case, replay, kernel, solver, runtime and UI tests
+bun run test                    # vitest: the pilot slice and the sketch tools against upstream's oracle cases, plus edge-case, replay, kernel, solver, runtime and UI tests, and the recorded sessions (`tests/sessions/README.md`)
 scripts/test.sh                 # every lane: tsc, vitest, the app build, doc checks, negative fixtures (no cargo, no network)
 ```
 

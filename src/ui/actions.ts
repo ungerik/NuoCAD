@@ -7,7 +7,7 @@ import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
-import { useStore, type EdgePick } from "./store";
+import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -66,6 +66,8 @@ export function disabledReason(id: string): string | null {
   const state = s.snapshot?.state;
   if (!IMPLEMENTED.has(id)) return NOT_PORTED;
   if (!state) return "the CAD runtime is starting";
+  // A replay is view-only: Measure reads the design shown, nothing else may change it.
+  if (s.replay && id !== "inspect.measure") return REPLAYING;
   const sketching = state.activeSketch !== null;
   if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
   switch (id) {
