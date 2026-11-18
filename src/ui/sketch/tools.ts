@@ -24,6 +24,7 @@ import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
+import { inferenceConstraint, type Inference } from "./inference";
 import { layoutDimensions } from "./annotate";
 import { startDimensionEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
@@ -146,6 +147,8 @@ export function hint(id: string): string {
 export interface Pt {
   readonly pos: P2;
   readonly ref?: string;
+  /** The Line tool's inference the point snapped by (inference.ts). */
+  readonly inference?: Inference;
 }
 
 /** The Dimension tool's value in progress (dim_view.rs live edit). */
@@ -237,9 +240,10 @@ export function toSketch(sk: SketchView, x: number, y: number): P2 | null {
 export function snapCurves(sk: SketchView): SnapCurve[] {
   const m = asModel(sk);
   return sk.curves.flatMap((c): SnapCurve[] => {
+    const construction = c.construction;
     if (c.type === "line") {
       const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
-      return a && b ? [{ id: c.id, type: "line", a, b }] : [];
+      return a && b ? [{ id: c.id, type: "line", a, b, construction }] : [];
     }
     // A spline's points snap as points; its curve takes no point (model.ts splineRefusal), so no "On" snap.
     if (c.type === "spline") return [];
@@ -247,11 +251,11 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
     if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
     const center = pointAt(sk, c.center);
     if (!center) return [];
-    if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r }];
+    if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r, construction }];
     const s = pointAt(sk, c.start);
     if (!s) return [];
     const [a0, a1] = arcAngles(m, c);
-    return [{ id: c.id, type: "arc", center, r: Math.hypot(s[0] - center[0], s[1] - center[1]), a0, a1 }];
+    return [{ id: c.id, type: "arc", center, r: Math.hypot(s[0] - center[0], s[1] - center[1]), a0, a1, construction }];
   });
 }
 
@@ -269,6 +273,7 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
     snapOn: useStore.getState().snap,
     suppress: mods.ctrl || mods.alt,
     midpointsOnly: mods.shift,
+    lineTool: useStore.getState().tool === "sketch.line",
   });
 }
 
@@ -712,6 +717,9 @@ export async function place(p: Pt): Promise<void> {
     const r = await draw(cmd, { points: [arg(a), arg(b)], infer: !angled }, st.boxes, `a line ${formatLength(Math.hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]))} long`);
     const id = r?.created?.curves[0];
     if (!id || mine !== session) return;
+    // The end snapped by an inference: its constraint joins the line (inference.rs commit), not with a typed angle.
+    if (b.inference && !angled && b.inference.at[0] === b.pos[0] && b.inference.at[1] === b.pos[1]) await addInferred(b.inference, id);
+    if (mine !== session) return;
     // Chain: the next segment starts at this one's end point.
     const end: Pt = { pos: b.pos, ref: `${id}.end` };
     useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null });
@@ -726,6 +734,19 @@ export async function place(p: Pt): Promise<void> {
     return;
   }
   useTool.setState({ pts, ...sync(cmd, { ...st, pts }) });
+}
+
+/** The constraint of the inference the line `line` was drawn by, when the sketch does not already have it (upstream's
+ *  `if_redundant: "refuse"`): a dry run first, and the constraint only when the sketch still solves and loses a degree
+ *  of freedom by it. */
+async function addInferred(i: Inference, line: string): Promise<void> {
+  const call = inferenceConstraint(i, line);
+  const before = activeSketch()?.report;
+  if (!call || !before || before.status !== "ok") return;
+  const r = await useStore.getState().dryRun(call);
+  const after = r?.kind === "preview" && r.ok ? r.preview.sketches.find((k) => k.stepId === activeSketch()?.stepId)?.report : null;
+  if (!after || after.status !== "ok" || after.dof >= before.dof) return;
+  await edit(call, `${line} ${i.kind === "extension" ? "on the extension of" : i.kind === "center" ? "through the centre of" : `${i.kind} to`} ${i.curve} (inferred)`);
 }
 
 function arg(p: Pt): unknown {

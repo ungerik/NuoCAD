@@ -20,6 +20,9 @@ import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
+import { expectClose } from "./support.js";
+import { lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
+import type { P2, SnapCurve } from "../src/ui/sketch/snap.js";
 
 /** The params of a call, or undefined for none. */
 function paramsOf(call: unknown): unknown {
@@ -289,5 +292,97 @@ describe("a running tool's key pressed again", () => {
     useStore.getState().openDialog({ kind: "measure", items: [] } as never);
     expect(endRunningCommand("inspect.measure")).toBe(true);
     expect(useStore.getState().dialog).toBeNull();
+  });
+});
+
+describe("the Line tool's inferences", () => {
+  const circle: SnapCurve = { id: "c1", type: "circle", center: [0, 0], r: 10 };
+  /** `o` lies on the segment from `prev` to `at`. */
+  const through = (prev: P2, at: P2, o: P2) => {
+    const d = [at[0] - prev[0], at[1] - prev[1]], l2 = d[0]! ** 2 + d[1]! ** 2;
+    const t = ((o[0] - prev[0]) * d[0]! + (o[1] - prev[1]) * d[1]!) / l2;
+    return t >= 0 && t <= 1 && Math.hypot(prev[0] + d[0]! * t - o[0], prev[1] + d[1]! * t - o[1]) < 1e-8;
+  };
+
+  // Value: protects=upstream 43fa2545 (#4326) through_center, with its own test cases: a near diameter lands on the rim
+  // through the centre, a chord that misses it or stops short stays free, the end lands on the centre point, a line past
+  // the centre locks onto the radial line, and an arc only takes a rim point on its span; fails_when=a diameter misses
+  // the centre, a chord is pulled through it, or an arc claims a point off its span; why_new=package 7 ("With the
+  // sketcher's next units" TODO); seam=inference.ts.
+  it("snaps a line through a circle's centre", () => {
+    const i = throughCenter([circle], [-10, 0], [10, 0.3], 0.5)!;
+    expect(i.kind).toBe("center");
+    expectClose(i.at, [10, 0], 1e-9);
+    expect(through([-10, 0], i.at, [0, 0])).toBe(true);
+    expect(i.arg).toBe("on:c1:10,0");
+    expect(throughCenter([circle], [-10, 0], [10, 4], 0.5)).toBeNull();
+    expect(throughCenter([circle], [-30, 0], [-15, 0.1], 0.5)).toBeNull();
+    const c = throughCenter([circle], [20, 0], [0.2, 0.1], 0.5)!;
+    expectClose(c.at, [0, 0], 1e-9);
+    expect(c.arg).toBe("c1.center");
+    expect(throughCenter([circle], [0, 0], [10, 0.2], 0.5)).toBeNull();
+    const radial = throughCenter([circle], [-20, 0], [5, 0.2], 0.5)!;
+    expectClose(radial.at, [5, 0], 1e-9);
+    expect(radial.arg).toBeUndefined();
+    const arc: SnapCurve = { id: "a1", type: "arc", center: [0, 0], r: 10, a0: 0, a1: Math.PI / 2 };
+    const on = throughCenter([arc], [-20, 0], [10.1, 0.2], 0.5)!;
+    expectClose(on.at, [10, 0], 1e-9);
+    expect(on.arg?.startsWith("on:a1:")).toBe(true);
+    const off = throughCenter([arc], [20, 0], [-10, 0.2], 0.5)!;
+    expectClose(off.at, [-10, 0], 1e-9);
+    expect(off.arg).toBeUndefined();
+  });
+
+  // Value: protects=inference.rs tangent and lines: the two tangent points seen from outside a circle, the curve's own
+  // tangent from a point on it, parallel and perpendicular to a slanted line (not to an axis-aligned one, not parallel
+  // to the line the point stands on), and a line's extension past its ends; construction curves give none; fails_when=
+  // a snap is offered off its geometry or from construction; why_new=package 7; seam=inference.ts.
+  it("snaps tangent, parallel, perpendicular and on an extension", () => {
+    const t = tangent([circle], [20, 0], [5, 8.7], 0.5)!;
+    expect(t.kind).toBe("tangent");
+    expect(Math.abs(Math.hypot(t.at[0], t.at[1]) - 10)).toBeLessThan(1e-9);
+    expect(Math.abs((t.at[0] - 20) * t.at[0] + t.at[1] * t.at[1])).toBeLessThan(1e-6); // radius ⊥ tangent
+    expect(tangent([{ ...circle, construction: true }], [20, 0], [5, 8.7], 0.5)).toBeNull();
+    expect(tangent([circle], [10, 0], [10.1, 6], 0.5)?.at).toEqual([10, 6]); // standing on it: its tangent there
+    const slant: SnapCurve = { id: "l1", type: "line", a: [0, 0], b: [20, 10] };
+    const par = lines([slant], [30, 0], [50, 10.2], 0.5)!;
+    expect([par.kind, par.curve]).toEqual(["parallel", "l1"]);
+    expectClose(par.at, [50.08, 10.04], 1e-9);
+    const perp = lines([slant], [30, 0], [25, 10.1], 0.5)!;
+    expect(perp.kind).toBe("perpendicular");
+    expect(Math.abs((perp.at[0] - 30) * 20 + perp.at[1] * 10)).toBeLessThan(1e-9);
+    expect(lines([{ id: "h", type: "line", a: [0, 0], b: [20, 0] }], [30, 5], [50, 5.2], 0.5)).toBeNull(); // the H snap's
+    const ext = lines([slant], [0, 30], [40, 20.2], 0.5)!;
+    expect([ext.kind, ext.guide[0]]).toEqual(["extension", [20, 10]]);
+    expect(lines([{ ...slant, construction: true }], [0, 30], [40, 20.2], 0.5)).toBeNull();
+  });
+
+  // Value: protects=the Line tool with inferences (tools.rs place, inference.rs commit): a line drawn across a circle
+  // near its centre ends on the rim and is held through the centre (one coincident), and one drawn perpendicular to a
+  // slanted line gets a Perpendicular; fails_when=the snap shows but no constraint is added, or the end is pulled off
+  // the radial line by the axis snap; why_new=package 7; seam=toolMove/toolClick as the viewport drives them.
+  it("adds the constraint of the inference a line ends on", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 10 } }, "a circle");
+    startTool("sketch.line");
+    const mods = { ctrl: false, alt: false, shift: false };
+    const click = async (p: P2) => {
+      const s = screenOf(p);
+      toolMove(s.x, s.y, mods);
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    };
+    await click([-25, 0.6]);
+    const s = screenOf([10, 0.25]);
+    toolMove(s.x, s.y, mods);
+    expect(useTool.getState().hover?.label).toBe("Ctr");
+    await click([10, 0.25]);
+    const sk = activeSketch()!;
+    const line = sk.curves.find((c) => c.type === "line")!;
+    const coincident = sk.constraints.filter((c) => c.kind.kind === "coincident" || c.kind.kind === "point_on_curve");
+    expect(coincident.some((c) => JSON.stringify(c.kind).includes(line.id))).toBe(true);
+    const [a, b] = [sk.points.find((p) => p.id === (line as { start: string }).start)!.pos, sk.points.find((p) => p.id === (line as { end: string }).end)!.pos];
+    expect(Math.abs((b[0] - a[0]) * a[1] - (b[1] - a[1]) * a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(1e-6); // through (0, 0)
+    expect(Math.abs(Math.hypot(b[0], b[1]) - 10)).toBeLessThan(1e-6);
   });
 });
