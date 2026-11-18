@@ -912,6 +912,7 @@ as an implementation commitment.
 | 7. The rib workflow | GATE-WRITE-ONE-UNIT, the knowledge unit, tags resolved | a knowledge unit changes an engineering decision on replay |
 
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
-hangs NuoCAD's own work on them: spline curves are the sketcher's next unit (its step S1); loft, mirror,
-revolve and combine of milestone 2 are what the first extension, Wingwright Studio's wing builder, waits
-for (K1 to K3); upstream's components and occurrences join the scope when its step A1 starts.
+hangs NuoCAD's own work on them: spline curves are the sketcher's next unit (its step S1); loft of
+milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
+revolve and combine follow (K2, K3); upstream's components and occurrences join the scope when its step
+A1 starts, with mirrored placements of NuoCAD's own.

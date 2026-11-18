@@ -94,7 +94,7 @@ assemblies, and parameters.
     move many through a force field or the like. The mesh primitive must not rule it out.
 16. **One plan covers all of this** (this file).
 17. **The port's order stays:** the sketcher first, then solids. The wing waits until the port
-    reaches loft and mirror.
+    reaches loft; its mirrored half waits for mirrored placements (A1).
 18. **The wing builder generates a loft from lists of outline points,** a NuoCAD-own loft step
     beside upstream's `solid.loft`. **Spline curves are the sketcher's next unit.**
 19. **Assemblies are built in NuoCAD,** and an aircraft is an assembly. They are not worked around
@@ -108,6 +108,10 @@ assemblies, and parameters.
     that made it. An extension still never touches NuoCAD's scene.
 22. **An embedding app installs NuoCAD as a built package pinned to a version,** published with
     each release, and never compiles it. Studio's install needs neither bun nor TypeScript 7.
+23. **An occurrence may be placed mirrored** across a principal plane of its root component,
+    applied after its placement. `solid.mirror` stays for mirroring a body inside one component.
+    A mirror inside a builder, before placement, puts the half of anything off-centre (twin fins,
+    winglets) in the wrong place; Studio mirrors after placing, across the aircraft's centre plane.
 
 ## Open, with a recommendation each
 
@@ -136,11 +140,8 @@ assemblies, and parameters.
   loaded when the editor opens.
 - **How much of upstream's assembly vocabulary to take.** Recommended: widen the ledger's scope to
   `component.*` and `occurrence.*` first (components, their placements, grounding), with rigid
-  placement only. `joint.*` and `assembly.constraint.*` follow when a hinge or a tilt mechanism
-  needs them.
-- **Whether a placement may be a mirror image.** An aircraft has a left and a right of most
-  things. Upstream mirrors bodies (`solid.mirror`), not placements. Recommended: `solid.mirror`
-  first; decide mirrored placements with A1.
+  placement only, mirrored or not (decision 23). `joint.*` and `assembly.constraint.*` follow when
+  a hinge or a tilt mechanism needs them.
 - **The stored form of a mesh.** Recommended: one binary asset per mesh with every vertex once and
   triangles indexing them; the format chosen in M2.
 
@@ -354,7 +355,17 @@ are shown as overlays in the viewport only (decision 21).
 - **A reference across components** names the placement path with the entity:
   `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
   any reference that stops resolving is today.
-- **Placement is rigid in the first version.** A hinge is a joint and comes later.
+- **Placement is rigid, or rigid plus a mirror across a principal plane of the root** (decision
+  23). A mirrored occurrence flips orientation, so its faces are reversed for display, measure and
+  print output. References into a mirrored occurrence name the occurrence, so left and right stay
+  apart. A hinge is a joint and comes later.
+- **Every occurrence's resolved transform is in the log:** its placement in world coordinates
+  after any reference across components is resolved, reflection included. A change that moves an
+  occurrence, a change to the parent geometry it is attached to included, writes the new transform
+  in the same unit as that change. A reader that folds the log without OCCT (an analysis export, a
+  Python sidecar) sees where every component is. Recommended: the placement entry's `decided`,
+  refreshed by an `amend` in the change's unit. Replay checks the stored transform against the one
+  it resolves and raises a conflict when they disagree.
 - **A design linked into another** (`component.insert_design`) is how one part is used in several
   designs. With parameters (P1) the link carries values for the linked design's parameters, which
   is how one landing-gear design gives every aircraft its own leg length. A linked design is
@@ -390,7 +401,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | nothing | S |
 | **E2** | The step registry; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app | E2 | M |
-| **E4** | The wing: Studio's wing builder as a registered extension, its result checked against Studio's numeric references. Built in Studio's repository (its step W2) | E3, K1, K2 | M |
+| **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository (its step W2); the mirrored half is a mirrored placement (A1) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
 | **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
@@ -401,8 +412,8 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation` | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
-| **A1** | Components and occurrences: the ledger's scope widened, entries scoped to a component, rigid placement, the browser tree | K3 | L |
-| **A2** | References across components, with their conflicts | A1 | M |
+| **A1** | Components and occurrences: the ledger's scope widened, entries scoped to a component, rigid placement and mirrored placement, the browser tree | K3 | L |
+| **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 
@@ -416,13 +427,13 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 | Here | Studio's step |
 |---|---|
 | E1 | W1: Studio depends on NuoCAD and both run on one replicad |
-| E3, K1, K2 | W2: the wing as an extension (this plan's E4) |
+| E3, K1 | W2: one half of the wing as an extension (this plan's E4) |
 | K1, K3 | W3: bodies, revolved parts and control surfaces as extensions |
-| A1, A2 | W4: the aircraft as an assembly |
+| A1, A2 | W4: the aircraft as an assembly, with mirrored placements |
 | E2 | W5: the `.wingwright` file, examples and importers |
 | E7, and E8 if chosen | W6: Studio's editors on the SDK's UI |
 | E5, E6 | W7: the Wingwright extensions as signed zips |
-| M2, M3, milestone 4 (STEP) | W8: imported parts |
+| M2, M3, M4, milestone 4 (STEP) | W8: imported parts |
 | P1, A3, K3 | W9: parts with parameters, the landing gear first |
 | V1 | W10: analysis results as overlays |
 
@@ -438,7 +449,10 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 - An STL file imported with a unit and a gap becomes a `MeshBody`, measures a volume and exports
   again; one with a hole becomes a `MeshSurface` and says where it is open.
 - An aircraft is an assembly of components, each placed in its parent, and a part attached to a
-  face of another component follows it.
+  face of another component follows it. A reader without the kernel finds the attached part's new
+  transform in the log.
+- Twin fins placed off-centre and mirrored across the centre plane land on opposite sides at the
+  same offset as a hand-placed pair.
 - A script of a few lines makes a row of holes and is one step.
 - An extension writes a pressure result over a wing. The file reopens in standalone NuoCAD without
   the extension and shows the overlay with its legend; changing the wing marks the result stale.
@@ -467,7 +481,9 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
   surfaces above are chosen to bind as little of the shell as possible.
 - **Two sources of truth for an extension step.** Its values and its generated steps can disagree
   after a file is edited by other software. The hash in `decided` finds it; the extension then
-  offers to regenerate or to `release`.
+  offers to regenerate or to `release`. An occurrence's stored transform is a second derived value
+  with the same treatment: replay checks it against the transform it resolves and raises a conflict
+  when they disagree.
 - **Result size.** A dense pressure field for each analysis case, kept for several cases, can
   outweigh the design by far. Results are assets that compress in the zip, and the results list
   lets a user delete them.
