@@ -1,5 +1,5 @@
 {
-  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point; dimensions from a point, a circle and a line to a circle's edge, and an arc's length.",
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point; dimensions from a point, a circle and a line to a circle's edge, and an arc's length; a negative horizontal distance that flips its point, and a refused negative length.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
@@ -30,6 +30,9 @@
     { "intent": "the rail 6 below the first disc's edge", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.curves.0", "$20.created.curves.0"], "value": 6 } } },
     { "intent": "a quarter arc", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [40, -60], "start": [50, -60], "end": [40, -50] } } },
     { "intent": "its length from its end point", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$27.created.curves.0", "$27.created.points.2"], "value": 20 } } },
+    { "intent": "a point right of the origin", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [15, 90] } } },
+    { "intent": "-10 across: it flips to the left", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["origin", "$29.created.points.0"], "type": "horizontal", "value": -10 } } },
+    { "intent": "a negative length is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.curves.0"], "value": -40 } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

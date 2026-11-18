@@ -19,6 +19,7 @@ import type { Solve, SolveReport } from "../sketch/solver.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
+import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import {
   addArc,
   addCircle,
@@ -80,6 +81,8 @@ export interface SketchEdit {
   readonly drivenIfRedundant?: boolean;
   /** The factor the whole sketch was scaled by (the first dimension of an unsized sketch). */
   readonly scaled?: number;
+  /** A negative distance flipped its free side to the other side of its reference (upstream #17503). */
+  readonly flip?: true;
   /** "middle" when upstream's #11043 rule picked the point it was scaled about (the middle of a drawing not tied to the
    *  origin, else the origin); absent when scale_about_origin asked for the origin or the dimension measures from it. */
   readonly scaledAbout?: "middle";
@@ -216,6 +219,9 @@ export interface SketchDecision {
   readonly holdSecond?: Hold;
   /** The factor a first dimension scaled the sketch by. */
   readonly scaled?: number;
+  /** A negative distance value flipped the dimension's free side (upstream #17503): the primary dimension holds the
+   *  magnitude, and a replay flips again from the sketch as it then stands before placing it. */
+  readonly flip?: true;
   /** "middle" when the rule (scaledForFirstDimension) picked the point it scaled the sketch about (the drawing's middle,
    *  or the origin when the drawing is tied to it): the rule runs again on the sketch as it stands when the step
    *  replays, so a drawing an earlier amend moved, onto or off the origin, still scales in place. Absent means the
@@ -273,6 +279,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
+    ...(edit.flip ? { flip: true as const } : {}),
   };
 }
 
@@ -296,6 +303,11 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   }
   for (const q of d.points) addPoint(m, q.pos, q.id, q.fixed);
   for (const c of d.curves) placeCurve(m, c);
+  // A negative distance flips again from the sketch as it now stands (upstream #17503), before its dimension is placed.
+  if (d.flip) {
+    const k = d.constraints.find((c) => c.id === d.primary)?.kind;
+    if (!k || !isDimension(k) || !flipForNegative(m, k, k.value)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+  }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
   const incidental = d.incidental ? new Set(d.incidental) : null;
   if (command === "sketch.constraint.fix") {
@@ -341,11 +353,12 @@ function scalesAboutOrigin(d: SketchDecision): boolean {
  *  curves and constraints with string ids (constraints with a kind), a string primary and a string list of incidental ids. */
 export function isSketchDecision(d: unknown): d is SketchDecision {
   if (d === null || typeof d !== "object") return false;
-  const { points, curves, constraints, primary, incidental } = d as Partial<Record<keyof SketchDecision, unknown>>;
+  const { points, curves, constraints, primary, incidental, flip } = d as Partial<Record<keyof SketchDecision, unknown>>;
   const items = (xs: unknown) => Array.isArray(xs) && xs.every((x) => x !== null && typeof x === "object" && typeof (x as { id?: unknown }).id === "string");
   return items(points) && items(curves) && items(constraints)
     && (constraints as { kind?: unknown }[]).every((c) => c.kind !== null && typeof c.kind === "object")
     && (primary === undefined || typeof primary === "string")
+    && (flip === undefined || flip === true)
     && (incidental === undefined || (Array.isArray(incidental) && incidental.every((x) => typeof x === "string")));
 }
 
@@ -1717,11 +1730,20 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
+  let flip = false;
   if (p["value"] !== undefined) {
     const v = p["value"];
     if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
     value = angle ? (v * Math.PI) / 180 : v;
     if (alt && Math.abs(value - alt.value) < Math.abs(value - k.value)) k = alt;
+    // A negative distance flips its free side to the other side of its reference (upstream #17503).
+    if (!angle && value < 0 && p["driven"] !== true) {
+      if (!flipsWhenNegative(k)) throw new RangeError("a negative value flips a distance to the other side; a length, radius, diameter or arc length is never negative");
+      if (!flipForNegative(m, k, -value)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+      flip = true;
+      value = -value;
+      k = { ...k, value } as DimensionKind;
+    }
   }
   if (p["driven"] === true) {
     const c = addConstraint(m, k, true, textAt);
@@ -1754,6 +1776,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
     ...(scaledAbout ? { scaledAbout } : {}),
+    ...(flip ? { flip: true as const } : {}),
   };
 }
 

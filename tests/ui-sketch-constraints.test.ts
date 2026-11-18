@@ -7,7 +7,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { activeSketch, endTool, preselectionCall, projector, startTool, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { syncCamera, view } from "../src/ui/viewport/view.js";
 import { useStore } from "../src/ui/store.js";
@@ -141,6 +141,33 @@ describe("the Coincident tool and a line's middle", () => {
     const m: [number, number] = [(p(l.start)[0] + p(l.end)[0]) / 2, (p(l.start)[1] + p(l.end)[1]) / 2];
     const target = p(pointId);
     expect(Math.hypot(m[0] - target[0], m[1] - target[1])).toBeLessThan(1e-6);
+    endTool();
+  });
+});
+
+describe("a negative distance in the Dimension tool", () => {
+  // Value: protects=a person types a negative horizontal distance and the point flips across, as upstream's
+  // negative_and_zero_distance_dimensions_are_accepted_in_editor; fails_when=the tool refuses the minus sign or sends the
+  // magnitude; why_new=#17503; seam=LiveDimension.sided and commitDimension; no_claim=the click-to-edit editor (the same
+  // rule in SketchOverlay.tsx).
+  it("flips the point when -10 is typed", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [15, 0] } }, "a point");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const pid = sk.points.find((q) => q.pos[0] === 15)!.id;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const o = at([0, 0]), q = at([15, 0]);
+    await toolClick(o.x, o.y, false);
+    await toolClick(q.x, q.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim?.sided).toBe(true);
+    setDimensionText("-10");
+    await commitDimension();
+    await useStore.getState().settled();
+    const p = rt.ops.sketches().at(-1)!.points.find((x) => x.id === pid)!.pos;
+    expect(Math.hypot(p[0] + 10, p[1])).toBeLessThan(1e-6);
     endTool();
   });
 });

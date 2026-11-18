@@ -11,6 +11,7 @@ import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
 import { isDimension, ORIGIN } from "../../sketch/model";
+import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { Icon } from "../icons/Icon";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
@@ -101,7 +102,10 @@ export async function applyDimensionEdit(): Promise<void> {
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();
-  if (v === null || (!angle && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : "length greater than zero"} (expressions are not ported yet)`, true);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503); a size must be
+  // more than zero.
+  const sided = flipsWhenNegative(c.kind);
+  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
   const amend = dimensionAmend(id, v);
   if (!amend) return s.say("Dimension: this dimension has no value to change", true);
   const call: OpCall = { op: "amend", stepId: amend.stepId, params: amend.params };

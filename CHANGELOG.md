@@ -50,6 +50,14 @@ the pin-move session moves). Each unit below landed in its own commit.
   or the circles crossing. Four new dimension kinds (`point_circle_distance`, `line_circle_distance`,
   `circle_distance`, `arc_length`), solved with planegcs's own constraints and drawn in the sketch. The Dimension tool
   takes these picks as it is.
+- **Negative distance dimensions (upstream #17503, f35909ecb):** a negative distance, horizontal or vertical distance,
+  or point-to-line distance puts its free side on the other side of its reference at that distance; the dimension
+  keeps the magnitude. A length, radius, diameter or arc length is still never negative. The step records that it
+  flipped (`flip` in its decision), so the flip holds on replay and after an amend of an earlier step; an amend of the
+  value to a positive number lets the point stay on its drawn side, to a negative one flips it. Upstream's parameter
+  edits flip from wherever the point stands, so a second negative edit flips back; NuoCAD replays an amend from the
+  steps before it, so the side follows the sign. The Dimension tool and the click-to-edit box take a minus sign, and
+  zero, for a distance with sides, as upstream's editor does.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there

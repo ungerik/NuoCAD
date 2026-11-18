@@ -17,6 +17,7 @@ import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, t
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
+import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
@@ -997,7 +998,12 @@ export class PilotCadOps implements CadOps {
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
-        return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
+        // A negative distance flips (upstream #17503): the dimension keeps the magnitude and the record says it flipped;
+        // a positive value lets the side stand. A negative value of a kind that does not flip is decided afresh (refused).
+        if (v < 0 && !(flipsWhenNegative(k.kind) && !isAngle(k.kind))) return undefined;
+        const { flip: _was, ...rest } = d;
+        void _was;
+        return { sketch: { ...rest, ...(v < 0 ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: Math.abs(v) } } : c)) } };
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.
@@ -1485,8 +1491,8 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
     if (typeof v === "string") {
       if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
       // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
-      const xy = snaps && v.startsWith("on:") ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
-      return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
+      const xy = snaps && (v.startsWith("on:") || v.startsWith("x:")) ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
+      return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" or "x:<a>+<b>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
     }
     if (typeof v === "boolean" || v === null || v === undefined) return null;
     if (depth > 3) return badParams(id, path, "a flatter value", "(nested too deep)");
@@ -1615,7 +1621,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.dimension": {
       const e = p["entities"];
       if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
-      if (p["value"] !== undefined && !(typeof p["value"] === "number" && (p["value"] >= 0 || p["type"] === "angle"))) return badParams(id, "/value", "a number in mm (degrees for an angle; expressions are not ported yet)", p["value"]);
+      // A negative distance flips to the other side (upstream #17503); the edit refuses it for a length or radius.
+      if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
       return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"]) ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
     }

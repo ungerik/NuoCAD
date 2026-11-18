@@ -494,3 +494,61 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
     refused(o.sketch.dimension({ entities: ["l1"], type: "arc_length" }, meta(o, "a line's arc length")), "BadParams");
   });
 });
+
+describe("negative distance dimensions flip to the other side (#17503)", () => {
+  // Value: protects=a negative horizontal, vertical or plain distance puts the free point on the other side of its
+  // reference at the magnitude, the dimension storing the magnitude; a length or radius stays refused; fails_when=the
+  // point stays on its side, the stored value is negative, or a length takes a negative value; why_new=#17503 is new;
+  // seam=flipForNegative in the dimension edit; no_claim=the sketch axes as reference (not ported yet).
+  it("flips the free point (negative_distance_dimension_flips_to_the_opposite_side)", () => {
+    const cases = [
+      { type: "horizontal" as const, at: [15, 0] as [number, number], value: -10, want: [-10, 0] as [number, number], kind: "distance_x" },
+      { type: "vertical" as const, at: [0, 15] as [number, number], value: -12, want: [0, -12] as [number, number], kind: "distance_y" },
+      { type: undefined, at: [15, 0] as [number, number], value: -10, want: [-10, 0] as [number, number], kind: "distance" },
+    ];
+    for (const c of cases) {
+      const ops = open();
+      const p = must(ops.sketch.point({ point: c.at }, meta(ops, "a point"))).created!.points[0]!;
+      const r = must(ops.sketch.dimension({ entities: ["origin", p], value: c.value, ...(c.type ? { type: c.type } : {}) }, meta(ops, "a negative distance")));
+      expect(near(pos(ops, p), c.want, 1e-6), c.kind).toBe(true);
+      const k = view(ops).constraints.find((x) => x.id === r.created!.dimensions[0])!.kind as { kind: string; value: number };
+      expect([k.kind, k.value], c.kind).toEqual([c.kind, -c.value]);
+    }
+    // A point and a line: across the line.
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "a vertical line")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    const p = must(ops.sketch.point({ point: [15, 5] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.dimension({ entities: ["l1", p], value: -8 }, meta(ops, "8 across the line")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-8, 6);
+    // Intrinsic sizes still refuse negative values.
+    const o = open();
+    must(o.sketch.line({ points: [[0, 0], [10, 5]] }, meta(o, "a line")));
+    must(o.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(o, "a circle")));
+    refused(o.sketch.dimension({ entities: ["l1"], value: -10 }, meta(o, "a negative length")), "BadParams");
+    refused(o.sketch.dimension({ entities: ["c1"], value: -5 }, meta(o, "a negative radius")), "BadParams");
+  });
+
+  // Value: protects=the flip holds when an earlier step is amended and on a fresh replay (the step records it), and an
+  // amend of the value to positive lets the point stay on its drawn side, to negative flips it; fails_when=a replay
+  // places the point on the drawn side again, or an amend leaves a stale flip; why_new=a new decision field (§10 amend
+  // and replay); seam=SketchDecision.flip, applyDecision, amendDecision; no_claim=upstream's parameter edits, which
+  // flip from wherever the point stands (NuoCAD replays from the steps before).
+  it("keeps the flip on amend and replay, and an amend of the value sets or clears it", () => {
+    const ops = open();
+    const made = must(ops.sketch.point({ point: [15, 0] }, meta(ops, "a point")));
+    const p = made.created!.points[0]!;
+    const r = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -10 }, meta(ops, "flip it")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
+    must(ops.amend(made.feature, { point: [20, 3] }, meta(ops, "draw the point elsewhere")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-10, 6);
+    must(ops.amend(r.feature, { value: 7 }, meta(ops, "positive: the drawn side")));
+    expect(pos(ops, p)[0]).toBeCloseTo(7, 6);
+    must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative again")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-4, 6);
+    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-4, 6);
+  });
+});

@@ -12,6 +12,7 @@ import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, isAngle, type SketchModel } from "../../sketch/model";
+import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -141,6 +142,9 @@ export interface Pt {
 export interface LiveDimension {
   readonly entities: readonly string[];
   readonly angle: boolean;
+  /** A distance with sides (horizontal, vertical, point to point, point to line): a negative value flips it to the other
+   *  side and zero is allowed (upstream dim_view.rs allows_zero, #17503). Absent: a size, more than zero. */
+  readonly sided?: boolean;
   readonly text: string;
   /** Typed into: the value replaces the measured one. */
   readonly typed: boolean;
@@ -858,13 +862,13 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
 }
 
 /** The dimension a dry run placed: whether it is an angle, and what it measures as the value box shows it. */
-function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: boolean } | null {
+function draftOf(p: PreviewSnapshot): { angle: boolean; sided: boolean; text: string; driven: boolean } | null {
   const id = p.result.created?.dimensions[0];
   const sk = p.sketches.find((k) => k.stepId === useStore.getState().snapshot?.state.activeSketch);
   const c = sk?.constraints.find((x) => x.id === id);
   if (!c || !("value" in c.kind)) return null;
   const angle = isAngle(c.kind);
-  return { angle, text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven };
+  return { angle, sided: flipsWhenNegative(c.kind), text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven };
 }
 
 /** What a text position makes a dimension of two points or one line measure (sketchops.ts autoOrientation): the
@@ -914,7 +918,9 @@ export async function commitDimension(): Promise<void> {
   if (!d || useStore.getState().busy) return;
   const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
   if (d.typed && v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
-  if (v !== null && !d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream dim_view.rs allows_zero,
+  // #17503); a size must be more than zero.
+  if (v !== null && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
   const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
   const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
