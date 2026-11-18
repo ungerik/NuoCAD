@@ -1,0 +1,191 @@
+// The hostile-params pattern (porting guide §10; solidcraft crates/engine/src/tests.rs hostile_values and
+// hostile_params_never_panic, at 578451de9388ba33580966cf0a486fdaa17e9eee): every command whose overlay entry has a
+// paramsSchema, every key the schema names, every hostile value, sent as `{key: value}` and as the bare value on a
+// session with a body, an open sketch and a rectangle. The answer is a result, never a throw and never Internal; a
+// refusal commits nothing. As upstream, a call may also land (`{}` closes the sketch); it is undone before the next.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import type { ErrorCode, Result } from "../src/ops/errors.js";
+import { box, kernel, must, solver } from "./support.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+interface Entry { effects: string; paramsSchema: { properties?: Record<string, unknown> } | null }
+const OVERLAY = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/cad-catalogue.overlay.json"), "utf8")) as { entries: Record<string, Entry> };
+
+/** Upstream's hostile values (tests.rs:992-1025): the guide's six and what upstream added since. */
+const HOSTILE: readonly unknown[] = [
+  null, true, -1, 0, 1e308, -1e308, "", "nope", "1/0", "((((((((((1", "w = 20", "w =", "= 20", "mm = 5", "w = w", "w == 1/0",
+  "a = = 3", "é = 1e308 * 10", `${"n".repeat(5000)} = 1`, [], [1e308, -1e308], [0, 0, 0], [[0, 0], [0, 0]], ["origin", "origin"],
+  {}, { x: 1 }, [{ point: [0, 0] }], [{ body: "Body1", index: 999999 }],
+];
+
+const TYPED: readonly ErrorCode[] = ["UnknownCommand", "Disabled", "BadParams", "Conflict", "UnresolvedReference", "KernelFailed", "EvaluationFailed"];
+
+let n = 0;
+const meta = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `hostile-${++n}` });
+
+/** The design a hostile call starts from: a 40 × 30 × 20 body, an open sketch on XY and a rectangle in it. */
+function start(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  box(ops);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5] }, meta(ops, "a rectangle")));
+  return ops;
+}
+
+/** What a later call depends on: the steps on the path, the open sketch and the bodies. */
+const design = (ops: PilotCadOps) => {
+  const s = ops.getState();
+  return JSON.stringify({ steps: s.steps.map((x) => x.stepId), active: s.activeSketch, bodies: s.bodies.map((b) => b.name) });
+};
+
+/** One call, as an agent sends it: a read through its method, anything else through execute. */
+function call(ops: PilotCadOps, id: string, params: unknown): Result<unknown> {
+  if (id === "inspect.measure") return ops.inspect.measure(params as { body?: string });
+  return ops.execute(id, params as Record<string, unknown>, meta(ops, `hostile ${id}`));
+}
+
+/** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
+ *  and an arc. */
+function richer(): { ops: PilotCadOps; dimension: string } {
+  const ops = start();
+  must(ops.sketch.line({ points: [[10, 10], [20, 20]] }, meta(ops, "a free line, l5")));
+  must(ops.sketch.circleCenter({ center: [30, 30], radius: 2 }, meta(ops, "a circle, c1")));
+  must(ops.sketch.arcThreePoint({ start: [40, 10], end: [50, 10], through: [45, 13] }, meta(ops, "an arc, a1")));
+  const d = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 2 }, meta(ops, "R2")));
+  return { ops, dimension: d.created!.dimensions[0]! };
+}
+
+/** A call of each sketch command that lands on `richer`'s design: the deeper calls swap one key at a time for a hostile
+ *  value, so the value reaches the command's own checks instead of the first missing key's. */
+const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unknown>>> = {
+  "sketch.rectangle.two_point": () => ({ p0: [60, 60], p1: [70, 70] }),
+  "sketch.rectangle.center": () => ({ center: [80, 80], corner: [82, 83] }),
+  "sketch.rectangle.three_point": () => ({ p0: [10, 40], p1: [20, 40], p2: [20, 45] }),
+  "sketch.rectangle.rounded": () => ({ p0: [60, 0], p1: [70, 8], radius: 1 }),
+  "sketch.line": () => ({ points: [[10, 50], [20, 50]] }),
+  "sketch.line.midpoint": () => ({ mid: [30, 50], end: [33, 50] }),
+  "sketch.circle.center": () => ({ center: [40, 60], radius: 3 }),
+  "sketch.circle.two_point": () => ({ p0: [50, 60], p1: [54, 60] }),
+  "sketch.circle.three_point": () => ({ p0: [60, 50], p1: [64, 50], p2: [62, 52] }),
+  "sketch.arc.three_point": () => ({ start: [10, 70], end: [20, 70], through: [15, 73] }),
+  "sketch.arc.center_point": () => ({ center: [30, 70], start: [33, 70], sweep: 90 }),
+  "sketch.arc.tangent": () => ({ start: "l5.end", end: [25, 15] }),
+  "sketch.polygon.inscribed": () => ({ center: [70, 30], radius: 3, sides: 6 }),
+  "sketch.polygon.circumscribed": () => ({ center: [80, 30], radius: 3, sides: 5 }),
+  "sketch.polygon.edge": () => ({ p0: [90, 0], p1: [93, 0], sides: 5 }),
+  "sketch.slot.center_to_center": () => ({ p0: [0, 90], p1: [10, 90], width: 2 }),
+  "sketch.slot.overall": () => ({ p0: [0, 100], p1: [10, 100], width: 2 }),
+  "sketch.slot.center_point": () => ({ center: [30, 100], end: [35, 100], width: 2 }),
+  "sketch.point": () => ({ point: [7, 7] }),
+  "sketch.constraint.horizontal_vertical": () => ({ line: "l5", mode: "horizontal" }),
+  "sketch.constraint.coincident": () => ({ a: "l5.end", b: "c1" }),
+  "sketch.constraint.tangent": () => ({ a: "l5", b: "c1" }),
+  "sketch.constraint.equal": () => ({ a: "l5", b: "l1" }),
+  "sketch.constraint.parallel": () => ({ a: "l5", b: "l2" }),
+  "sketch.constraint.perpendicular": () => ({ a: "l5", b: "l1" }),
+  "sketch.constraint.concentric": () => ({ a: "c1", b: "a1" }),
+  "sketch.constraint.collinear": () => ({ a: "l5", b: "l1" }),
+  "sketch.constraint.midpoint": () => ({ point: "c1.center", line: "l5" }),
+  "sketch.constraint.fix": () => ({ entity: "l5.start" }),
+  "sketch.constraint.symmetry": () => ({ a: "a1.start", b: "a1.end", line: "l2" }),
+  "sketch.dimension": () => ({ entities: ["l5"], value: 12 }),
+  "sketch.construction": () => ({ curves: ["l5"] }),
+  "sketch.toggle_driven": (dimension) => ({ constraint: dimension }),
+  "sketch.delete": () => ({ entities: ["l5"] }),
+  "sketch.drag": () => ({ entity: "l5.end", to: [22, 24] }),
+  "sketch.trim": () => ({ curve: "l5", at: [15, 15] }),
+  "sketch.trim.path": () => ({ points: [[14, 16], [16, 14]] }),
+  "sketch.break": () => ({ curve: "l2", at: [5, 5] }),
+  "sketch.extend": () => ({ curve: "l5", at: [20, 20] }),
+  "sketch.fillet": () => ({ point: "p3", radius: 1 }),
+  "sketch.chamfer.equal_distance": () => ({ point: "p3", distance: 1 }),
+  "sketch.chamfer.two_distance": () => ({ point: "p3", distance: 1, distance2: 0.5 }),
+  "sketch.chamfer.distance_angle": () => ({ point: "p3", distance: 1, angle: 30 }),
+  "sketch.mirror": () => ({ entities: ["l5"], line: "l1" }),
+  "sketch.move": () => ({ entities: ["l5"], translate: [1, 1] }),
+};
+
+const withSchema = Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) }));
+
+describe("hostile params", () => {
+  // Value: protects=each seed lands, so the deeper calls below reach the commands' own checks; fails_when=a command's
+  // params change and its seed no longer lands (the deeper calls would then test a refusal of the seed); why_new=the
+  // single-key calls are each refused at the first missing key; seam=none; no_claim=what the seeds draw.
+  it("every seed lands on the richer design", () => {
+    const refused = Object.entries(SEEDS).flatMap(([id, seed]) => {
+      const { ops, dimension } = richer();
+      const r = ops.execute(id, seed(dimension), meta(ops, `seed ${id}`));
+      return r.ok ? [] : [`${id}: ${r.error.code}: ${r.error.what}`];
+    });
+    expect(refused).toEqual([]);
+  });
+
+  it("covers every command with an authored schema", () => {
+    expect(withSchema.length).toBeGreaterThan(0);
+  });
+
+  for (const { id, keys } of withSchema) {
+    it(`${id}: every key and the bare value, every hostile value: a typed result`, () => {
+      const problems = sendAll(id, start, (send) => {
+        for (const v of HOSTILE) {
+          for (const k of keys) send({ [k]: v });
+          send(v);
+        }
+      });
+      expect(problems).toEqual([]);
+    });
+  }
+
+  // Value: protects=a hostile value that reaches a command's own checks (every other key valid) is refused as a typed
+  // error and commits nothing, or lands and undoes; fails_when=a check throws past the RangeError the edit turns into
+  // BadParams (a NaN or a 1e308 reaching the solver or the kernel, a list read as a point), or a refusal leaves a step
+  // behind; why_new=upstream's single-key calls stop at the first missing key; seam=none; no_claim=what a landed
+  // hostile call draws.
+  for (const { id, keys } of withSchema.filter((c) => SEEDS[c.id])) {
+    it(`${id}: a landing call with one key hostile at a time: a typed result`, () => {
+      let dimension = "";
+      const fresh = () => {
+        const r = richer();
+        dimension = r.dimension;
+        return r.ops;
+      };
+      const problems = sendAll(id, fresh, (send) => {
+        for (const v of HOSTILE) for (const k of keys) send({ ...SEEDS[id]!(dimension), [k]: v });
+      });
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
+/** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an
+ *  unknown code, or a refusal that committed. A call that lands is undone (or the session started again). */
+function sendAll(id: string, fresh: () => PilotCadOps, calls: (send: (params: unknown) => void) => void): string[] {
+  let ops = fresh();
+  const before = design(ops);
+  const problems: string[] = [];
+  calls((params) => {
+    const label = `${id} ${JSON.stringify(params)?.slice(0, 120)}`;
+    const revision = ops.getState().revision;
+    let r: Result<unknown>;
+    try {
+      r = call(ops, id, params);
+    } catch (e) {
+      problems.push(`${label}: threw ${(e as Error).message}`);
+      ops = fresh();
+      return;
+    }
+    if (!r.ok) {
+      if (!TYPED.includes(r.error.code)) problems.push(`${label}: ${r.error.code}: ${r.error.what}`);
+      if (r.error.sideEffects !== "none" || ops.getState().revision !== revision) problems.push(`${label}: a refusal committed (${r.error.sideEffects})`);
+      return;
+    }
+    // It landed: undo it, or start again where undo cannot reach the same design.
+    if (ops.getState().revision !== revision && (!ops.undo(meta(ops, "undo the hostile call")).ok || design(ops) !== before)) ops = fresh();
+  });
+  return problems;
+}

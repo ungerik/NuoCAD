@@ -17,6 +17,10 @@ stays `122f1135`). Package 8 of the milestone-1 sketch split: the checks that sa
   65 and 66 pass, each sketch fully constrained. `26-sketch-belt` waits for the profile finder to join tangent lines
   held on a circle by point-on-curve constraints (upstream #14256): the solve leaves each line's end 3.4e-5 mm along the
   circle from the touching point, and the discs are lost.
+- **The hostile-params test** (`tests/hostile-params.test.ts`, guide §10): every command whose overlay entry has a
+  `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and
+  bare, answers with a typed result; a refusal commits nothing. Beyond upstream, each sketch command also gets a call
+  that lands with one key at a time made hostile, so the value reaches the command's own checks.
 - **`bun scripts/ledger.ts add`** makes the `not_started` row of a new fixture or skill for `port` to fill.
 
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
