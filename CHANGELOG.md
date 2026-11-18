@@ -10,15 +10,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 `docs/plans/2026-11-18-construction-replay.md`:
 
 - **File › Replay Construction plays back how the design was built,** step by step as its author took them, in a bar
-  that takes the timeline's place: to the start, back, play or pause, forward, to the end, a scrubber, the intent of
-  the step shown. Three paces: as fast as possible, recorded time (with a speed factor; pauses longer than 2 s play as
+  that takes the timeline's place, with to the start, back, play or pause, forward and to the end, a scrubber, and the
+  intent of the step shown. Three paces: as fast as possible, recorded time (with a speed factor; pauses longer than 2 s play as
   2 s) and evenly spaced. Two histories: every entry (an undo shows as an undo) or only the path the final design is
   built from. **Watch Recording…** plays a saved file without closing the open design.
 - **A replay is view-only.** Orbit, selection and Measure work, Measure on the design shown; every command that would
   change the design, its dialogs, Open and New say a replay is running, and the worker refuses a mutation too. Esc or
   End Replay ends it.
 - **Recorded sessions are a test lane** (`tests/sessions/`, run by `scripts/test.sh` and CI). Each recording is replayed
-  entry by entry against its golden file, and every recording also gets the same generic checks: the file reads back
+  entry by entry against its golden file, and every recording also gets the same generic checks. The file reads back
   unchanged, stepping back and a cold replay agree, the final path alone builds the same design, undo of everything and
   redo of it comes back, the app's Open shows it, and a session written from calls records the same log again. Four
   sessions to start: a plate made by hand in the app, and three from calls files covering every drawing tool, every
@@ -28,13 +28,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **The session track.** While you work, the app records the camera (at each step and where you stopped moving it),
   the selection, the tool, the dialog and the display settings, and Save puts them in the project file beside the log
   (`sessions/<id>.jsonl`, one per sitting). A replay follows the recorded view and selection and names the tool or
-  dialog that came next; moving the view yourself lets go, **Follow recording** takes it again.
+  dialog that came next; moving the view yourself lets go, **Follow recording** takes it again. Save says when the file
+  carries a session, an error that names a file (Open, Save, Watch Recording, a replay that would not begin) is not
+  recorded, and **File › Save a Copy Without Sessions…** writes a copy with the same log and no track, for sharing.
 - **The replay shows how each step was made.** A pointer glides to each recorded click and traces each drag before the
   step they made, and a card names the dialog the step was made with and its values (Extrude: Distance 15 mm, …). An
   extrude or fillet grows to its size before it lands (Grow, on unless the pace is as fast as possible). When no camera
   was recorded, the view turns onto each new sketch and each new or changed body.
 - **Export Video** in the replay bar plays the replay from the start and saves it as a WebM: the viewport, the pointer,
-  the dialog card and the step caption, at most 1920 px wide.
+  the dialog card and the step caption, at most 1920 px wide. It says the video stays on this machine until it is
+  shared.
 - **A design file can only hand the app what a live session could.** Open, Watch Recording and `scripts/project.ts`
   check every loaded step with its command's own live parameter check (an amend against its step as it stands on its
   branch), bound entry texts, fillet references and a bare log's size, refuse a zip entry that inflates past its size
@@ -44,8 +47,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   still on their way have landed. Ending a replay clears its growth preview and closes a dialog opened on it.
 - A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
   view away).
-- Open and Watch Recording read the file in a worker, so a large project no longer freezes the page; an edit made or a
-  replay begun while it reads is not dropped unasked. A play whose step the runtime cannot show stops as a play; a new
+- Open and Watch Recording read the file in a worker (on the page when the worker cannot start or answer), so a large
+  project no longer freezes the page; an edit made, still queued, or a replay begun while it reads is not dropped
+  unasked. A Save that returns after Open or New Design replaced the design leaves the new design's file alone. A
+  project entry named `__proto__` is refused (Save would have renamed it), and a one-line text file that is no log is
+  refused as such, not as empty. A play whose step the runtime cannot show stops as a play; a new
   replay no longer lets go of the recorded view because of the camera the last one placed; the first step turns onto
   its sketch even while the open design edits that sketch; File › Replay Construction stays enabled while a replay
   shows its empty start; a drag recorded as one point no longer hides the pointer.
@@ -63,7 +69,7 @@ NuoCAD's own feature, step 1 of `docs/plans/2026-11-18-construction-replay.md`:
   and a dot while there are unsaved changes, and leaving the page asks only then. Where the browser lets a page keep a
   file (Chromium), Save writes the same file again; elsewhere it downloads a copy.
 - **The loader checks what it loads.** A schema newer than the app, a command it does not know, a line missing, repeated
-  or out of order, a head entry that names no earlier entry, a repeated operationId: each refused with an `E_LOG_*` code
+  or out of order, a head entry that names no earlier entry, or a repeated operationId are each refused with an `E_LOG_*` code
   and its line. A torn last line is dropped with a warning. The zip reader takes upstream's container bounds (10,000
   entries, 256 MiB per part, 512 MiB in total) and refuses ZIP64, traversal, duplicate names, a bad CRC or an asset that
   does not hash to its name (`E_PROJECT_*`). `bun scripts/project.ts check <file>` runs both outside the app.
