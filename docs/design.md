@@ -134,6 +134,14 @@ Two more, in descending order of novelty:
   30.1.2 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`, and vitest 5 requires
   `^22.12.0`. So Node 22.13, for example, runs vitest 5 but not jsdom 30.1. Pin Node 22.22+
   or 24 in SCAFFOLD (`.nvmrc` plus `engines`).
+
+  **Bumped 2026-11-18 to the packages Wingwright Studio shares with NuoCAD.** Studio will embed
+  NuoCAD, so every package in both `package.json` files has the same range in both, at the
+  newest release, and both lockfiles resolve one `replicad-opencascadejs` (the app loads OCCT
+  once). The current list is "Shared packages" in Studio's `docs/studio-on-nuocad-plan.md`.
+  This bump: `replicad` / `replicad-opencascadejs` 1.2.1, `three` / `@types/three` 0.187.0,
+  `zustand` 5.1.0, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, `vitest` 5.1.1,
+  `@types/node` 26.6.6.
 - **Wingwright is a proving ground, not a dependency.** Prove a mechanism there where the app
   already runs, then copy it across. NuoCAD does not import Wingwright.
 - **General-purpose first, aviation as the exemplar customization.** If a decision makes ribs
