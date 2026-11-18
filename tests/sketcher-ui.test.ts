@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
-import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { applyDimensionEdit, glyphLabelAt, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
@@ -734,5 +734,19 @@ describe("typing a new dimension's value", () => {
     toolEscape();
     for (let i = 0; i < 100 && useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().preview).toBeNull();
+  });
+});
+
+describe("the hovered glyph's label", () => {
+  // Value: protects=upstream 9c4970d2b (#10794, glyph_label_rect): the label sits above the glyph and the pointer, where
+  // no cursor reaches; at the top of the view left of them; at the top-left corner below them past the cursor's reach;
+  // fails_when=the label sits at pointer + (12, 12) under the arrow; why_new=package 7 (sketch-tool UI triage);
+  // seam=glyphLabelAt.
+  it("stays clear of the cursor", () => {
+    const size = { w: 60, h: 20 }, bounds = { w: 800, h: 600 };
+    const glyph = (x: number, y: number) => ({ x: x - 7.5, y: y - 7.5, w: 15, h: 15 });
+    expect(glyphLabelAt({ x: 400, y: 300 }, glyph(398, 302), size, bounds)).toEqual({ left: 390.5, top: 268.5 });
+    expect(glyphLabelAt({ x: 400, y: 10 }, glyph(398, 12), size, bounds)).toEqual({ left: 324.5, top: 2 });
+    expect(glyphLabelAt({ x: 20, y: 10 }, glyph(22, 12), size, bounds)).toEqual({ left: 14.5, top: 48 });
   });
 });

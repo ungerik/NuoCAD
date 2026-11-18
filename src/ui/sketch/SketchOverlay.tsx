@@ -135,15 +135,39 @@ export function dofLine(name: string, sk: Pick<SketchView, "curves" | "points" |
   return `${name} — ${r.status !== "ok" ? "constraints conflict" : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
 }
 
-/** The hovered glyph's label at the pointer, else at the glyph: its own component, so moving over an annotation
+/** The hovered glyph's label beside the pointer, clear of the cursor (glyphLabelAt), else beside the glyph: its own component, so moving over an annotation
  *  re-renders the label and not the overlay. */
 function GlyphTip({ glyph, label }: { glyph: { x: number; y: number }; label: string }) {
   const at = useAnnotationPointer((s) => s.at) ?? glyph;
+  // The label's size as .glyphtip draws it: 11 px text, 3 px padding.
+  const size = { w: label.length * 6.2 + 6, h: 20 };
+  const { left, top } = glyphLabelAt(at, { x: glyph.x - 7.5, y: glyph.y - 7.5, w: 15, h: 15 }, size, { w: view.width, h: view.height });
   return (
-    <div className="glyphtip" style={{ left: at.x + 12, top: at.y + 12 }}>
+    <div className="glyphtip" style={{ left, top }}>
       {label}
     </div>
   );
+}
+
+/** How far below and right of the pointer's hot spot a cursor can reach (sketch_tools.rs CURSOR_REACH). */
+const CURSOR_REACH = 32;
+
+/** Where the hovered glyph's label goes (sketch_tools.rs glyph_label_rect, upstream #10794): above the glyph and the
+ *  pointer, where no cursor reaches; without room there, left of both; else below them past the cursor; else right of
+ *  the cursor; else kept inside the view. */
+export function glyphLabelAt(pointer: { x: number; y: number }, glyph: { x: number; y: number; w: number; h: number }, size: { w: number; h: number }, bounds: { w: number; h: number }): { left: number; top: number } {
+  const GAP = 6;
+  const fitX = (l: number) => Math.max(0, Math.min(bounds.w - size.w, l));
+  const fitY = (t: number) => Math.max(0, Math.min(bounds.h - size.h, t));
+  const above = Math.min(pointer.y, glyph.y) - GAP - size.h;
+  if (above >= 0) return { left: fitX(glyph.x), top: above };
+  const left = Math.min(pointer.x, glyph.x) - GAP - size.w;
+  if (left >= 0) return { left, top: fitY(glyph.y + glyph.h / 2 - size.h / 2) };
+  const below = Math.max(pointer.y + CURSOR_REACH, glyph.y + glyph.h) + GAP;
+  if (below + size.h <= bounds.h) return { left: fitX(glyph.x), top: below };
+  const right = Math.max(pointer.x + CURSOR_REACH, glyph.x + glyph.w) + GAP;
+  if (right + size.w <= bounds.w) return { left: right, top: fitY(glyph.y + glyph.h / 2 - size.h / 2) };
+  return { left: fitX(glyph.x), top: fitY(above) };
 }
 
 /** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
