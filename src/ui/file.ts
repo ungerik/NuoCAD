@@ -96,6 +96,8 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   const read = await readPicked(file.bytes);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
   // The page stayed live while the file was read: a replay begun or an edit made meanwhile is not dropped unasked.
+  // An edit still queued when the read answers counts too, so the revision is compared once the queue has drained.
+  await useStore.getState().settled();
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
   if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
   endTool();
@@ -217,13 +219,20 @@ function browserIO(): FileIO {
     read(bytes) {
       return new Promise((resolve) => {
         // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
-        const worker = new Worker(new URL("../project/read-worker.ts", import.meta.url), { type: "module" });
+        // A worker the page may not start (a CSP without worker-src throws here) reads on the page too.
+        let worker: Worker;
+        try {
+          worker = new Worker(new URL("../project/read-worker.ts", import.meta.url), { type: "module" });
+        } catch {
+          return resolve(readDesignFile(bytes));
+        }
         const done = (r: DesignRead) => {
           worker.terminate();
           resolve(r);
         };
         worker.onmessage = (e: MessageEvent) => done(e.data as DesignRead);
-        worker.onerror = () => done(readDesignFile(bytes));
+        // An answer that cannot be deserialized would otherwise leave Open waiting for good.
+        worker.onerror = worker.onmessageerror = () => done(readDesignFile(bytes));
         worker.postMessage(bytes);
       });
     },

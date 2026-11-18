@@ -3850,11 +3850,21 @@ describe("construction replay in the app", () => {
   // Value: protects=Watch Recording replays a file without replacing the open design, and a recording that is refused
   // leaves no replay; fails_when=watching opens the file as the design, or a refused file locks the design;
   // why_new=the player is new; seam=src/ui/file.ts watchRecording with a stand-in FileIO; no_claim=the browser's picker.
+  // Value: protects=Watch Recording reads the picked file through FileIO.read (the browser's: a worker) and names a refused
+  // file's code; fails_when=watchRecording reads on the page (a large project freezes it) or drops the refusal's reason;
+  // why_new=only Open's read went through FileIO.read in a test; seam=none; no_claim=the worker itself.
   it("watches a recording without replacing the open design", async () => {
     const { saveDesign, setFileIO, watchRecording } = await import("../src/ui/file.js");
+    const { readDesignFile } = await import("../src/project/container.js");
     const { stopReplay } = await import("../src/ui/replay.js");
     let disk: Uint8Array | null = null;
-    setFileIO({ pick: async () => disk && { name: "plate.nuocad", bytes: disk }, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    let reads = 0;
+    setFileIO({
+      pick: async () => disk && { name: "plate.nuocad", bytes: disk },
+      save: async (name, bytes) => ((disk = bytes), { name, handle: null }),
+      confirm: () => true,
+      read: async (bytes) => (reads++, readDesignFile(bytes)),
+    });
     await connected();
     useStore.setState({ doc: UNTITLED });
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -3870,6 +3880,12 @@ describe("construction replay in the app", () => {
     disk = new TextEncoder().encode('{"kind":"header","schema":99}\n');
     expect(await watchRecording()).toBe(false);
     expect(useStore.getState().replay).toBeNull();
+    // A bare log is wrapped as it is, so its schema is refused when the replay begins; a broken zip is refused by the read.
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("E_LOG_SCHEMA_NEWER") });
+    disk = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
+    expect(await watchRecording()).toBe(false);
+    expect([useStore.getState().replay, useStore.getState().status]).toMatchObject([null, { error: true, text: expect.stringContaining("Watch Recording plate.nuocad: E_PROJECT_ZIP") }]);
+    expect(reads).toBe(3);
     setFileIO(null);
   });
 
@@ -4556,5 +4572,109 @@ describe("replay review fixes, round 4", () => {
     await stopReplay();
     expect(useStore.getState().snapshot!.state.revision).toBe(2);
     setFileIO(null);
+  });
+
+  // Value: protects=an edit still on its way when Open's read answers is asked about before the opened file replaces it;
+  // fails_when=openFile compares the revision before the queued edits land (the edit is then replaced unasked);
+  // why_new=the read test's edit lands before the read answers; seam=none; no_claim=the worker's timing in a browser.
+  it("asks about an edit still on its way when an opened file's read answers", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { readDesignFile } = await import("../src/project/container.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    let disk: Uint8Array | null = null;
+    let asked = 0;
+    let during = (): void => undefined;
+    setFileIO({
+      pick: async () => null,
+      save: async (name, bytes) => ((disk = bytes), { name, handle: null }),
+      confirm: () => (asked++, false),
+      read: async (bytes) => (during(), readDesignFile(bytes)),
+    });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await saveDesign()).toBe(true);
+    // Sent as the read answers (a drag keeps sending edits while a large file reads): it has not landed yet then.
+    during = () => void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an edit on its way");
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(false);
+    expect([asked, useStore.getState().snapshot!.state.revision]).toEqual([1, 2]);
+    setFileIO(null);
+  });
+
+  // Value: protects=the browser's Open reads the file in src/project/read-worker.ts, on the page when the worker cannot
+  // load, cannot start or answers what cannot be read, and ends the worker either way; fails_when=a worker error or a
+  // garbled answer leaves Open waiting forever, a blocked worker fails Open, a worker outlives its answer, or its URL
+  // names no file; why_new=the read tests replace the whole FileIO, so the browser's read never ran;
+  // seam=none; no_claim=a browser's module-worker loading, the bundler's worker chunk, structured cloning.
+  it("reads an opened file in a worker, and on the page when the worker cannot load", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => null, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    expect(await saveDesign()).toBe(true);
+    // A stand-in for the browser's Worker that runs the real worker module: read-worker.ts sets the scope's onmessage
+    // once, and what it posts reaches the page's worker object as a message.
+    type Handler = ((e: { data: unknown }) => void) | null;
+    let current: { onmessage: Handler } | null = null;
+    const scope: { onmessage: Handler; postMessage(m: unknown): void } = { onmessage: null, postMessage: (m) => void setTimeout(() => current?.onmessage?.({ data: m }), 0) };
+    // loads: the real worker answers · fails: it does not load · garbles: its answer cannot be deserialized ·
+    // blocked: the page may not start a worker at all (a CSP without worker-src).
+    let mode: "loads" | "fails" | "garbles" | "blocked" = "loads";
+    let ended = 0;
+    const urls: URL[] = [];
+    class StandInWorker {
+      onmessage: Handler = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onmessageerror: ((e: unknown) => void) | null = null;
+      constructor(url: URL) {
+        if (mode === "blocked") throw new Error("SecurityError: the page may not start a worker");
+        urls.push(url);
+        current = this;
+      }
+      postMessage(bytes: unknown) {
+        setTimeout(() => {
+          if (mode === "loads") scope.onmessage?.({ data: bytes });
+          else if (mode === "garbles") this.onmessageerror?.({ data: null });
+          else this.onerror?.(new Error("the worker did not load"));
+        }, 0);
+      }
+      terminate() {
+        ended++;
+      }
+    }
+    vi.stubGlobal("self", scope);
+    vi.stubGlobal("Worker", StandInWorker);
+    try {
+      await import("../src/project/read-worker.js");
+      setFileIO(null); // the browser's IO
+      await connected(); // a reloaded page
+      useStore.setState({ doc: UNTITLED });
+      expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+      expect([useStore.getState().snapshot!.state.revision, ended, fs.existsSync(urls[0]!)]).toEqual([2, 1, true]);
+      mode = "fails";
+      await connected();
+      useStore.setState({ doc: UNTITLED });
+      expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+      expect([useStore.getState().snapshot!.state.revision, ended]).toEqual([2, 2]);
+      mode = "garbles";
+      await connected();
+      useStore.setState({ doc: UNTITLED });
+      expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+      expect([useStore.getState().snapshot!.state.revision, ended]).toEqual([2, 3]);
+      mode = "blocked";
+      await connected();
+      useStore.setState({ doc: UNTITLED });
+      expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+      expect([useStore.getState().snapshot!.state.revision, ended, urls.length]).toEqual([2, 3, 3]);
+    } finally {
+      vi.unstubAllGlobals();
+      setFileIO(null);
+    }
   });
 });
