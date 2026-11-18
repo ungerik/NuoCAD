@@ -436,21 +436,28 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 - **Oracle recipes as fixtures.** Copy `tests/oracle/<case>/recipe.json` and `expected.json` as
   data (a row in `ATTRIBUTION.md` per case or batch of cases, `source` fields kept). Translate the
-  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:288-568`:
+  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:8-163,286-605` at `578451de`:
   `parameters[]` → `parameters.change`; feature `op` → command, thirty ops known; sketch entities
   `line | circle | arc_three_point | arc_center_start_sweep | arc | point`; sixteen constraint types;
   each sketch ends with `sketch.dimension` steps then `sketch.finish`). The pilot wrote the three
-  rectangle cases by hand (`tests/pilot.test.ts`); the translator is the next test unit and is the
-  gate for the other 80. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
-  `body_count` with `tolerance.rel` (default 1e-6) and `tolerance.abs_mm` from the case
-  (`apps/solidcraft-cli/src/oracle.rs:108-136`).
+  rectangle cases by hand (`tests/pilot.test.ts`); the translator landed 2026-11-18
+  (`tests/oracle/translate.ts`, adapted at `578451de`, for parameters, sketches and extrudes) and is the
+  gate for the other cases: copy a case into `tests/oracle/<case>/` and name it in `tests/oracle.test.ts`.
+  Where NuoCAD names an input differently, the translator's `DIALECT` table rewrites it and names who
+  closes the gap. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
+  `body_count` with `tolerance.rel` (default 1e-6; upstream's runner defaults to 1e-3) and
+  `tolerance.abs_mm` from the case (default 1e-6 of the box's diagonal; `apps/solidcraft-cli/src/oracle.rs:140-170`).
 - **FreeCAD-computed values are data.** 21 of 83 cases carry `"source": "freecad 1.1.4"`; reuse
   the numbers, keep the field, never run or read FreeCAD (§2.4).
-- **The hostile-params pattern** (`crates/engine/src/tests.rs:672-854`): for every in-scope command,
+- **The hostile-params pattern** (`crates/engine/src/tests.rs:992-1238` at `578451de`): for every in-scope command,
   for every key the schema names, for every hostile value (`null`, `±1e308`, `"1/0"`,
   `"((((((((((1"`, `[]`, `{}`), on a session with a box, an open sketch and a rectangle, send
   `{key: value}` and the bare value; the result must be a typed error, never a throw and never
-  `Internal`. Write it once over the catalogue; it runs for every unit as it lands.
+  `Internal`. Written once over the catalogue (`tests/hostile-params.test.ts`, with upstream's 28 values):
+  it runs for every command whose overlay entry has a `paramsSchema`, so a unit's schema brings its
+  command under it. A refusal must commit nothing; a call that lands is undone. Each sketch command also
+  has a seed, a call that lands, sent again with one key at a time hostile so the value reaches the
+  command's own checks; a new sketch command adds its seed there.
 - **The action-matrix idea as a ratchet**: every applicable command on every exposed face, edge
   and body of a corpus of designs, through the same ops the UI sends; a baseline JSON of passes;
   a run that fails something the baseline passed is a regression. Upstream is at 85.9% with faces

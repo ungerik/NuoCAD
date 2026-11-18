@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
@@ -116,13 +117,22 @@ describe("hostile params", () => {
   // Value: protects=each seed lands, so the deeper calls below reach the commands' own checks; fails_when=a command's
   // params change and its seed no longer lands (the deeper calls would then test a refusal of the seed); why_new=the
   // single-key calls are each refused at the first missing key; seam=none; no_claim=what the seeds draw.
-  it("every seed lands on the richer design", () => {
+  it("every seed lands on the richer design, and fits its schema", () => {
     const refused = Object.entries(SEEDS).flatMap(([id, seed]) => {
       const { ops, dimension } = richer();
       const r = ops.execute(id, seed(dimension), meta(ops, `seed ${id}`));
       return r.ok ? [] : [`${id}: ${r.error.code}: ${r.error.what}`];
     });
     expect(refused).toEqual([]);
+    // A seed lands, so its command's schema must take it too.
+    const ajv = new Ajv2020({ strict: false });
+    const misfits = Object.entries(SEEDS).flatMap(([id, seed]) => {
+      const schema = OVERLAY.entries[id]?.paramsSchema;
+      if (!schema) return [];
+      const v = ajv.compile(schema);
+      return v(seed("k9")) ? [] : [`${id}: ${ajv.errorsText(v.errors)}`];
+    });
+    expect(misfits).toEqual([]);
   });
 
   it("covers every command with an authored schema", () => {
