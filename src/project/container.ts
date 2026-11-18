@@ -253,7 +253,7 @@ function expand(bytes: Uint8Array, e: DirEntry): Uint8Array | ProjectRefusal {
       return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} does not inflate`);
     }
   }
-  if (data.length !== e.size) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} expands to ${data.length === e.size + 1 ? "more than" : data.length} bytes where its directory says ${e.size}`);
+  if (data.length !== e.size) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} expands to ${data.length === e.size + 1 ? `more than ${e.size}` : data.length} bytes where its directory says ${e.size}`);
   if (crc32(data) !== e.crc) return refuse(PROJECT_CODES.crc, `entry ${JSON.stringify(e.name)} does not match its CRC: the file is damaged`);
   return data;
 }

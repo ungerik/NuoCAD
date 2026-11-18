@@ -9,7 +9,7 @@ import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.j
 import { COMMAND_IDS, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
 import { assetName, crc32, isZip, MAX_ENTRIES, newProject, PROJECT_CODES, readProject, sessionsOf, writeProject } from "../src/project/container.js";
-import { CadRuntime } from "../src/runtime/runtime.js";
+import { CadRuntime, growCall } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
 /** A clock that ticks one second per read from a fixed start, and a seeded randomness: the same script, the same log. */
@@ -101,6 +101,35 @@ describe("the log file", () => {
     expect(r.ok ? null : r.error.code).toBe("Disabled");
   });
 
+  // Value: protects=a preview never moves where redo goes: previewing an undo, a redo, a new step or a sketch edit (its
+  // trial) after an undo leaves the redo the document had, now that the redo stack is read from the log's head entries;
+  // fails_when=a preview or a trial appends to the open document's log, or DocumentLog.clone stops copying the redo
+  // stack (the next redo is refused or goes elsewhere); why_new=PilotCadOps' save and restore of its own stack around
+  // preview and trial went with this change, and the redo test above excludes previews; seam=none; no_claim=the UI's
+  // preview queue (the store's previews call the same ops.preview).
+  it("keeps redo through previews of undo, redo, a new step and a sketch edit", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    const { extrude } = box(ops);
+    must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
+    must(ops.undo(meta(ops, "undo")));
+    const entries = ops.entries().length;
+    must(ops.preview((m) => ops.undo(m)));
+    must(ops.preview((m) => ops.redo(m)));
+    must(ops.preview((m) => ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, m)));
+    expect(ops.entries().length).toBe(entries);
+    must(ops.redo(meta(ops, "redo")));
+    expect(ops.getState().steps.at(-1)!.command).toBe("solid.fillet");
+    expect(ops.redo(meta(ops, "redo")).ok).toBe(false);
+    // A sketch edit previewed in an open sketch runs its trial on a copy too.
+    const sk = new PilotCadOps(kernel, solver, fixed());
+    must(sk.sketch.create({ plane: "XY" }, meta(sk, "a sketch")));
+    must(sk.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(sk, "a square")));
+    must(sk.undo(meta(sk, "undo")));
+    must(sk.preview((m) => sk.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 20] }, m)));
+    must(sk.redo(meta(sk, "redo")));
+    expect(sk.sketches()[0]!.curves).toHaveLength(4);
+  });
+
   // Value: protects=each refusal the loader owes (TODOS "A log loader that checks what it loads", docs/design.md's two
   // refusals) with its stable code and line, and the torn last line dropped rather than refused; fails_when=a check goes
   // (a head past its own index would hang path(), a missing line would load a different design silently);
@@ -188,9 +217,11 @@ describe("the project file", () => {
 
   // Value: protects=the reader's refusals for hostile input (upstream's container bounds): traversal, a duplicate name, an
   // asset whose hash does not match, too many entries, ZIP64, a damaged CRC, a newer or foreign manifest, a missing log,
-  // something that is not a zip; fails_when=any check goes; why_new=the project file is new; seam=readProject on crafted
-  // bytes; no_claim=the 256/512 MiB bounds (they share the size check with the entry count; a test file that size is
-  // too slow for the suite).
+  // something that is not a zip; and (added by the /ship coverage audit) an entry that inflates past its declared size
+  // (the zip-bomb guard), encryption, a compression method other than stored and deflate, several disks, a stored entry
+  // whose two lengths differ, a manifest that is not JSON or names no version, a log that is not UTF-8; fails_when=any
+  // check goes; why_new=the project file is new; seam=readProject on crafted bytes; no_claim=the 256/512 MiB bounds (they
+  // share the size check with the entry count; a test file that size is too slow for the suite).
   it("refuses hostile and damaged zips", () => {
     const enc = new TextEncoder();
     const base = { "manifest.json": enc.encode('{"format":"nuocad-project/1"}'), "log.jsonl": enc.encode(log()) };
@@ -226,6 +257,34 @@ describe("the project file", () => {
     for (let i = 0; i < MAX_ENTRIES; i++) many[`x/${i}`] = new Uint8Array();
     expect(code(zipSync(many, { level: 0 }))).toBe(PROJECT_CODES.bounds);
     expect(crc32(enc.encode("123456789"))).toBe(0xcbf43926); // the CRC-32 check value
+    // A central directory field of entry `name` changed in place (offsets from its signature, APPNOTE 4.3.12).
+    const patched = (files: Record<string, Uint8Array>, name: string, change: (v: DataView, at: number) => void, level: 0 | 6 = 6) => {
+      const z = zipSync(files, { level });
+      const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
+      for (let p = 0; p + 46 < z.length; p++) {
+        if (v.getUint32(p, true) !== 0x02014b50) continue;
+        if (new TextDecoder().decode(z.subarray(p + 46, p + 46 + v.getUint16(p + 28, true))) !== name) continue;
+        change(v, p);
+        return z;
+      }
+      throw new Error(`no central directory entry ${name}`);
+    };
+    const bomb = { ...base, "big.txt": enc.encode("a".repeat(100_000)) };
+    // Declared 100 bytes, inflates to 100,000: refused after one byte past the declared length, not expanded in full.
+    const inflated = readProject(patched(bomb, "big.txt", (v, p) => v.setUint32(p + 24, 100, true)));
+    expect(inflated.ok ? "ok" : inflated.error.code).toBe(PROJECT_CODES.crc);
+    expect(inflated.ok ? "" : inflated.error.what).toMatch(/"big\.txt" expands to more than .*says 100$/);
+    expect(code(patched(base, "log.jsonl", (v, p) => v.setUint16(p + 8, v.getUint16(p + 8, true) | 1, true)))).toBe(PROJECT_CODES.unsupported); // encrypted
+    expect(code(patched(base, "log.jsonl", (v, p) => v.setUint16(p + 10, 12, true)))).toBe(PROJECT_CODES.unsupported); // bzip2
+    expect(code(patched(base, "log.jsonl", (v, p) => v.setUint16(p + 34, 1, true)))).toBe(PROJECT_CODES.unsupported); // on disk 2
+    expect(code(patched({ ...base, "notes.txt": enc.encode("hello") }, "notes.txt", (v, p) => v.setUint32(p + 20, 4, true), 0))).toBe(PROJECT_CODES.zip);
+    const disks = zipSync(base);
+    disks[disks.length - 22 + 4] = 1; // the end record's own disk number
+    expect(code(disks)).toBe(PROJECT_CODES.unsupported);
+    expect(code(zipSync({ ...base, "manifest.json": enc.encode("not json") }))).toBe(PROJECT_CODES.format);
+    expect(code(zipSync({ ...base, "manifest.json": enc.encode('{"format":"nuocad-project/x"}') }))).toBe(PROJECT_CODES.format);
+    expect(code(zipSync({ ...base, "manifest.json": enc.encode("[]") }))).toBe(PROJECT_CODES.format);
+    expect(code(zipSync({ ...base, "log.jsonl": new Uint8Array([0xff, 0xfe, 0x0a]) }))).toBe(PROJECT_CODES.format);
   });
 });
 
@@ -250,5 +309,63 @@ describe("the runtime's log, open and new", () => {
     expect(opened.kind === "opened" && opened.ok && Object.keys(opened.snapshot.meshes).length).toBe(1); // every mesh sent again
     expect(built(rt.ops)).toEqual(before);
     expect(newProject("x").manifest).toEqual({ format: "nuocad-project/1" });
+  });
+
+  // Value: protects=the runtime's side of the replay lock: while a replay runs it refuses open, new, preview and a second
+  // replay.begin with Disabled and keeps the open document, snapshots answer for the prefix shown, replay.show is refused
+  // without a replay or past its history, and replay.end answers the open document again; fails_when=the guard in
+  // CadRuntime.answer loses a request kind (an Open replaces the document mid-replay), or replay.show adopts an
+  // out-of-range prefix; why_new=the UI tests send only a mutate past the store, which refuses the rest before they reach
+  // the runtime; seam=CadRuntime.handle; no_claim=the store's own refusals (tests/ui.test.ts "construction replay").
+  it("refuses what changes the document while a replay runs, and a show out of range", () => {
+    const rt = new CadRuntime(kernel, solver, fixed());
+    box(rt.ops);
+    const saved = rt.handle({ kind: "log" });
+    if (saved.kind !== "log") throw new Error(saved.kind);
+    expect(rt.handle({ kind: "replay.show", history: "everything", upTo: 0 })).toMatchObject({ kind: "replay.shown", ok: false, error: { code: "Disabled" } });
+    const begun = rt.handle({ kind: "replay.begin" });
+    expect(begun.kind === "replay.begun" && begun.ok && begun.histories.everything.length).toBe(4);
+    const shown = rt.handle({ kind: "snapshot" });
+    expect(shown.kind === "snapshot" && shown.snapshot.bodies.length).toBe(0); // the empty prefix, not the open design
+    for (const req of [{ kind: "open", log: saved.log }, { kind: "new" }, { kind: "preview", call: { op: "undo" } }, { kind: "replay.begin" }] as const) {
+      expect(rt.handle(req), req.kind).toMatchObject({ ok: false, error: { code: "Disabled" } });
+    }
+    for (const upTo of [-1, 5, 1.5]) {
+      expect(rt.handle({ kind: "replay.show", history: "everything", upTo })).toMatchObject({ kind: "replay.shown", ok: false, error: { code: "BadParams" } });
+    }
+    expect(rt.handle({ kind: "replay.show", history: "path", upTo: 4 })).toMatchObject({ kind: "replay.shown", ok: true, upTo: 4 });
+    const ended = rt.handle({ kind: "replay.end" });
+    expect(ended.kind === "snapshot" && ended.snapshot.bodies.map((b) => b.name)).toEqual(["Box"]);
+    expect([rt.replaying, rt.ops.getState().revision]).toEqual([false, 4]);
+    expect(rt.handle({ kind: "new" }).kind).toBe("snapshot");
+  });
+});
+
+describe("the runtime's replay growth", () => {
+  // Value: protects=replay.grow draws an extrude or fillet entry at a fraction of its size over the design before it,
+  // without showing or keeping anything, and refuses other entries and bad fractions; fails_when=the fraction is not
+  // applied, the preview lands in the document, or a sketch entry is "grown"; why_new=plan step 4 (a feature that grows);
+  // seam=CadRuntime.handle; no_claim=the animation timing in the app.
+  it("previews an extrude at half its distance and a fillet at half its radius", () => {
+    const rt = new CadRuntime(kernel, solver, fixed());
+    const { extrude } = box(rt.ops);
+    must(rt.ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(rt.ops, "round it")));
+    expect(rt.handle({ kind: "replay.begin" }).kind).toBe("replay.begun");
+    const grown = rt.handle({ kind: "replay.grow", history: "everything", upTo: 4, fraction: 0.5 });
+    if (grown.kind !== "replay.grown" || !grown.ok) throw new Error(JSON.stringify(grown));
+    const mesh = Object.values(grown.preview.meshes)[0]!;
+    const zs = [...mesh.positions].filter((_, i) => i % 3 === 2);
+    expect(Math.max(...zs)).toBeCloseTo(10, 6); // half of 20 mm
+    const fillet = rt.handle({ kind: "replay.grow", history: "everything", upTo: 5, fraction: 0.5 });
+    expect(fillet.kind === "replay.grown" && fillet.ok && fillet.preview.result.evaluation.status).toBe("ok");
+    expect(rt.handle({ kind: "replay.grow", history: "everything", upTo: 2, fraction: 0.5 })).toMatchObject({ ok: false, error: { code: "BadParams" } });
+    expect(rt.handle({ kind: "replay.grow", history: "everything", upTo: 4, fraction: 0 })).toMatchObject({ ok: false });
+    expect(rt.handle({ kind: "replay.grow", history: "everything", upTo: 9, fraction: 1 })).toMatchObject({ ok: false });
+    // Nothing was shown or kept: the shown prefix is still the empty design, the document has its five entries.
+    const shown = rt.handle({ kind: "snapshot" });
+    expect(shown.kind === "snapshot" && shown.snapshot.state.steps.length).toBe(0);
+    rt.handle({ kind: "replay.end" });
+    expect(rt.ops.getState().revision).toBe(5);
+    expect(growCall({ kind: "head", to: -1, intent: "", operationId: "x", at: "" }, 0.5)).toBeNull();
   });
 });

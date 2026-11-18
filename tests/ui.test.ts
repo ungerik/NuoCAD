@@ -635,7 +635,7 @@ async function connected(): Promise<CadRuntime> {
   const rt = new CadRuntime(kernel, solver);
   endTool();
   // Messages too: a test counting errors must not see an earlier test's, nor lose its own past the log's cap.
-  useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null });
+  useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null });
   await useStore.getState().connect(inProcess(rt));
   view.width = 800;
   view.height = 600;
@@ -2148,6 +2148,59 @@ describe("app state and sketch tools", () => {
     expect(await openFile({ name: "broken.jsonl", bytes: new TextEncoder().encode('{"kind":"header","schema":99}\n') })).toBe(false);
     expect(useStore.getState().status?.text).toContain("E_LOG_SCHEMA_NEWER");
     expect(useStore.getState().snapshot!.state.revision).toBe(kept);
+    setFileIO(null);
+  });
+
+  // Value: protects=Open and New Design drop unsaved work only when the person agrees: a declined confirm, or an Open
+  // whose picker is cancelled, keeps the design, its revision and its name; fails_when=dropChanges' answer is ignored,
+  // or the document is replaced before the picker answers; why_new=the file-key test's confirm always agrees;
+  // seam=src/ui/file.ts with a stand-in FileIO over an in-process runtime; no_claim=the browser's confirm dialog.
+  it("keeps unsaved work when the person declines to drop it", async () => {
+    const { newDesign, openDesign, setFileIO } = await import("../src/ui/file.js");
+    const calls: string[] = [];
+    let agree = false;
+    setFileIO({ pick: async () => (calls.push("pick"), null), save: async () => null, confirm: () => (calls.push("confirm"), agree) });
+    await connected();
+    useStore.setState({ doc: { ...UNTITLED, name: "plate" } });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect([await newDesign(), await openDesign()]).toEqual([false, false]);
+    expect(calls).toEqual(["confirm", "confirm"]); // declined: Open never asks for a file
+    agree = true;
+    expect(await openDesign()).toBe(false); // the picker cancelled
+    expect(calls.slice(2)).toEqual(["confirm", "pick"]);
+    const s = useStore.getState();
+    expect([s.snapshot!.state.revision, s.doc.name, s.snapshot!.state.activeSketch !== null]).toEqual([1, "plate", true]);
+    setFileIO(null);
+  });
+
+  // Value: protects=a bare log (.jsonl) opens as the design it holds and is saved as a project in a new file: Save asks
+  // where (the handle Open got names the log file) and writes a zip holding the same entries under a fresh manifest;
+  // fails_when=the log's handle is kept (Save overwrites the .jsonl with a zip), or the bare log is kept as the design's
+  // project; why_new=the save and open tests open zips only; seam=src/ui/file.ts openFile and saveDesign with a stand-in
+  // FileIO over an in-process runtime; no_claim=the browser's pickers.
+  it("opens a bare log and saves it as a project in a new file", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { readProject } = await import("../src/project/container.js");
+    const saves: { name: string; handle: unknown; bytes: Uint8Array }[] = [];
+    setFileIO({ pick: async () => null, save: async (name, bytes, handle) => (saves.push({ name, handle, bytes }), { name, handle: "the new file" }), confirm: () => true });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    const log = await useStore.getState().fetchLog();
+    if (!log.ok) throw new Error(log.error.what);
+    await connected(); // a reloaded page
+    useStore.setState({ doc: UNTITLED });
+    expect(await openFile({ name: "plate.jsonl", bytes: new TextEncoder().encode(log.log), handle: "the log file" })).toBe(true);
+    const s = useStore.getState();
+    expect([s.snapshot!.state.revision, s.doc.name, s.doc.handle, s.doc.project]).toEqual([2, "plate", null, null]);
+    expect(await saveDesign()).toBe(true);
+    expect([saves[0]!.name, saves[0]!.handle]).toEqual(["plate.nuocad", null]);
+    const r = readProject(saves[0]!.bytes);
+    if (!r.ok) throw new Error(r.error.what);
+    expect(r.project.manifest).toEqual({ format: "nuocad-project/1" });
+    expect(r.project.log.split("\n").slice(1)).toEqual(log.log.split("\n").slice(1)); // the same entries; the header's time is the save's
+    expect(useStore.getState().doc.handle).toBe("the new file");
     setFileIO(null);
   });
 
@@ -3873,5 +3926,161 @@ describe("the session track", () => {
     expect(camera.goal()).toMatchObject({ yaw: 0.3, distance: 90 });
     await stopReplay();
     setFileIO(null);
+  });
+});
+
+describe("the replay's presentation", () => {
+  // Value: protects=the pointer's path through a step's recorded picks: it glides from where it was to each click and
+  // presses near the end of the glide, traces a drag leaving a trail, and rests on the last pick; fails_when=the glide
+  // skips a pick, a drag draws no trail, or the pointer jumps instead of easing; why_new=plan step 4 (a drawn pointer);
+  // seam=none; no_claim=drawing it (SVG) and the frame timing.
+  it("moves the pointer to each pick and traces a drag", async () => {
+    const { GLIDE_MS, TRACE_MS, pointerAt, pointerMoves } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const track = [
+      { rev: 3, t: 0, kind: "click", at: [10, 0, 0] },
+      { rev: 3, t: 5, kind: "drag", path: [[20, 0, 0], [25, 0, 0], [30, 0, 0]] },
+      { rev: 4, t: 9, kind: "click", at: [99, 0, 0] },
+    ] as const;
+    const moves = pointerMoves(track as never, 4);
+    expect(moves).toEqual([{ to: [[10, 0, 0]], drag: false }, { to: [[20, 0, 0], [25, 0, 0], [30, 0, 0]], drag: true }]);
+    expect(pointerAt([0, 0, 0], moves, GLIDE_MS / 2).at![0]).toBeCloseTo(5, 6); // half way, eased symmetrically
+    expect(pointerAt([0, 0, 0], moves, GLIDE_MS * 0.9).pressing).toBe(true);
+    const tracing = pointerAt([0, 0, 0], moves, 2 * GLIDE_MS + TRACE_MS / 2);
+    expect([tracing.pressing, tracing.trail.length]).toEqual([true, 2]);
+    expect(pointerAt([0, 0, 0], moves, Infinity)).toEqual({ at: [30, 0, 0], trail: [], pressing: false, done: true });
+    expect(pointerAt(null, moves, 0).at).toEqual([10, 0, 0]); // no earlier position: it appears on the first pick
+    expect(pointerAt([0, 0, 0], moves, GLIDE_MS / 4, 2).at![0]).toBeCloseTo(5, 6); // twice as fast
+  });
+
+  // Value: protects=the recorder keeps a click in model coordinates on the open sketch's plane and a drag as its thinned
+  // path, at the revision before the step they make, and the card names the dialog a step was made with and its values;
+  // fails_when=a pick lands at the revision after its step (the player would draw it a step late), a drag keeps every
+  // move, or the card loses a field; why_new=plan step 4; seam=TrackRecorder.pressAt/moveTo/releaseAt (the viewport's
+  // pointer handlers call them); no_claim=the viewport's own event plumbing.
+  it("records clicks and drags in model coordinates, and the dialog a step was made with", async () => {
+    const { MAX_DRAG_POINTS, TrackRecorder, dialogFields, picksFor, stateAt } = await import("../src/ui/track.js");
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const rec = new TrackRecorder();
+    rec.start();
+    camera.set({ ...DEFAULT_CAMERA, ...lookFrom([0, 0, 1]), distance: 60 });
+    syncCamera(camera.get());
+    rec.pressAt(400, 300);
+    rec.releaseAt(400, 300, false);
+    rec.pressAt(100, 100);
+    for (let i = 0; i < 200; i++) rec.moveTo(100 + i, 100);
+    rec.releaseAt(300, 100, true);
+    const events = rec.recorded();
+    const picks = picksFor(events, 2);
+    expect(picks.map((e) => e.kind)).toEqual(["click", "drag"]);
+    const click = picks[0] as unknown as { at: number[] };
+    expect(click.at[2]).toBeCloseTo(0, 9); // on the sketch plane
+    expect(Math.hypot(click.at[0]!, click.at[1]!)).toBeLessThan(1e-6); // the viewport's middle is the origin here
+    expect((picks[1] as unknown as { path: unknown[] }).path.length).toBeLessThanOrEqual(MAX_DRAG_POINTS + 1);
+    rec.dispose();
+    expect(dialogFields({ kind: "extrude", sketch: null, distance: "10 mm", direction: "symmetric", reverse: true, profiles: [{ curves: ["l1"] }] })).toEqual([["Distance", "10 mm"], ["Direction", "Symmetric"], ["Reverse", "yes"], ["Profiles", "1"]]);
+    expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm" })).toEqual([["Radius", "2 mm"], ["Edges", "none"]]);
+    expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");
+  });
+
+  // Value: protects=with no camera recorded, the view turns to what each step made: onto a sketch that opened, else onto
+  // the bodies the step made or changed; fails_when=the camera stays put, or turns to bodies that did not change;
+  // why_new=plan step 4 ("a camera that turns to each new feature"); seam=the store over an in-process runtime;
+  // no_claim=how the turn looks.
+  it("turns to each new feature when no camera was recorded", async () => {
+    const { newFeature, seek, setPace, stopReplay, startReplay } = await import("../src/ui/replay.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [100, 100], p1: [140, 130] } }, "far away");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "thick");
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    expect(useStore.getState().replay!.track).toEqual([]);
+    const look = useStore.getState().lookAtSketch;
+    await seek(1);
+    expect(useStore.getState().lookAtSketch).toBe(look + 1); // the sketch that opened
+    await seek(3);
+    camera.set({ ...DEFAULT_CAMERA, target: [0, 0, 0] });
+    await seek(4);
+    expect(camera.goal().target[0]).toBeCloseTo(120, 3); // onto the new body, centred on it
+    expect(camera.goal().target[1]).toBeCloseTo(115, 3);
+    const snap = useStore.getState().snapshot!;
+    expect(newFeature(snap, snap)).toBeNull();
+    await stopReplay();
+  });
+
+  // Value: protects=the player grows an extrude before it lands: the design before it with the extrude previewed, ending
+  // at full size, and the step's own snapshot then replaces the preview; a sketch entry does not grow; fails_when=the
+  // grow preview is never drawn, outlives the step, or a pause leaves it on screen; why_new=plan step 4 (a feature that
+  // grows); seam=the store over an in-process runtime; no_claim=the frame timing between fractions.
+  it("grows an extrude through the preview before it lands", async () => {
+    const { grow, pause, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "thick");
+    expect(await startReplay()).toBe(true);
+    await useStore.getState().showReplay(3);
+    await grow(2);
+    expect(useStore.getState().preview).toBeNull(); // a sketch entry does not grow
+    await grow(4);
+    const p = useStore.getState().preview!;
+    expect([p.snapshot.bodies.length, useStore.getState().snapshot!.bodies.length]).toEqual([1, 0]);
+    pause();
+    await useStore.getState().settled();
+    expect(useStore.getState().preview).toBeNull();
+    await grow(4);
+    await useStore.getState().showReplay(4);
+    expect([useStore.getState().preview, useStore.getState().snapshot!.bodies.length]).toEqual([null, 1]);
+    await stopReplay();
+  });
+
+  // Value: protects=Export Video plays the replay from the start, records the composed frames and downloads one file
+  // named after the design, and says so when the browser cannot record; fails_when=it records before seeking to the
+  // start, never stops the recorder, or downloads nothing; why_new=plan step 4 (export as a video); seam=VideoDeps (the
+  // browser's canvas, MediaRecorder and download, stand-ins here); no_claim=the encoded pixels.
+  it("exports the replay as a video", async () => {
+    const { exportReplayVideo, videoName, videoType } = await import("../src/ui/video.js");
+    const { setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    expect(videoType((t) => t === "video/webm")).toBe("video/webm");
+    expect(videoName("plate", "video/mp4")).toBe("plate-replay.mp4");
+    await connected();
+    useStore.setState({ doc: { ...UNTITLED, name: "plate" } });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    await useStore.getState().showReplay(2);
+    const log: string[] = [];
+    const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => undefined) });
+    const canvas = { width: 800, height: 600, clientWidth: 800, getContext: () => ctx, captureStream: () => ({}) } as unknown as HTMLCanvasElement;
+    let downloaded: { name: string; size: number } | null = null;
+    const ok = await exportReplayVideo({
+      source: canvas,
+      makeCanvas: (w, h) => (log.push(`canvas ${w}x${h}`), canvas),
+      supported: (t) => t === "video/webm",
+      makeRecorder: () => {
+        const r = {
+          ondataavailable: null as ((e: { data: Blob }) => void) | null,
+          onstop: null as (() => void) | null,
+          start: () => log.push(`start at ${useStore.getState().replay!.at}`),
+          stop: () => (log.push(`stop at ${useStore.getState().replay!.at}`), r.ondataavailable?.({ data: new Blob(["frames"]) }), r.onstop?.()),
+        };
+        return r;
+      },
+      frame: () => 0,
+      cancelFrame: () => undefined,
+      download: (blob, name) => (downloaded = { name, size: blob.size }),
+    });
+    expect([ok, log, downloaded]).toEqual([true, ["canvas 800x600", "start at 0", "stop at 2"], { name: "plate-replay.webm", size: 6 }]);
+    const refused = await exportReplayVideo({ source: null, makeCanvas: () => canvas, supported: () => false, makeRecorder: () => { throw new Error("no"); }, frame: () => 0, cancelFrame: () => undefined, download: () => undefined });
+    expect([refused, useStore.getState().status?.error]).toEqual([false, true]);
+    await stopReplay();
   });
 });

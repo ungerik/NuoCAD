@@ -5,12 +5,14 @@
 import { create } from "zustand";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
-import { DEFAULT_PACE, recordedClock, waitBefore, type Pace } from "./pacing";
+import { DEFAULT_PACE, GROW_FRACTIONS, GROW_MS, recordedClock, waitBefore, type Pace } from "./pacing";
 import { endTool } from "./sketch/tools";
 import { sessionsOf } from "../project/container";
 import { useStore, type AppState } from "./store";
 import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
+import { fitBodies } from "./viewport/Viewport";
+import type { Snapshot } from "../runtime/protocol";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -76,10 +78,32 @@ export function applyTrack(): void {
   if (at.selection) useStore.setState({ selection: at.selection.selection });
 }
 
-// The view follows the shown entry; a camera the player did not place lets go of the recording.
+/** What the view should turn to after a step when no camera was recorded: a sketch that opened, else the bodies the
+ *  step made or changed (by mesh), else nothing. */
+export function newFeature(before: Snapshot | null, after: Snapshot | null): { sketch: true } | { bodies: string[] } | null {
+  if (!after) return null;
+  const open = after.state.activeSketch;
+  if (open && open !== before?.state.activeSketch) return { sketch: true };
+  const was = new Map((before?.bodies ?? []).map((b) => [b.name, b.meshId]));
+  const bodies = after.bodies.filter((b) => was.get(b.name) !== b.meshId).map((b) => b.name);
+  return bodies.length ? { bodies } : null;
+}
+
+// The view follows the shown entry; a camera the player did not place lets go of the recording. With no camera recorded,
+// it turns to each new feature instead.
+// The store adopts a shown prefix's snapshot before it moves the position, so the design before the step is kept here.
+let shownBefore: Snapshot | null = null;
 useStore.subscribe((n, p) => {
   const a = n.replay, b = p.replay;
   if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
+  if (!a) return void (shownBefore = null);
+  if (!b || a.at === b.at) return void (b || (shownBefore = n.snapshot));
+  const before = shownBefore;
+  shownBefore = n.snapshot;
+  if (a.track.some((e) => e.kind === "camera")) return;
+  const f = newFeature(before, n.snapshot);
+  if (f && "sketch" in f) n.requestLookAtSketch();
+  else if (f) fitBodies(f.bodies);
 });
 camera.subscribe(() => {
   const rp = useStore.getState().replay;
@@ -126,6 +150,8 @@ export async function play(): Promise<void> {
     const wait = waitBefore(pace, clock, next, from, startedAt, drawnAt, now());
     if (wait > 0) await sleep(wait);
     if (id !== run) return;
+    if (pace.mode !== "fast" && pace.grow) await grow(next + 1, () => id !== run);
+    if (id !== run) return;
     if (!(await useStore.getState().showReplay(next + 1)) || id !== run) return;
     await drawn();
     drawnAt = now();
@@ -133,9 +159,25 @@ export async function play(): Promise<void> {
   if (id === run) useStore.getState().setReplayPlaying(false);
 }
 
+/** Entry `upTo` growing to its size (an extrude's distance, a fillet's radius) over GROW_MS, drawn as a preview over
+ *  the design before it; other entries, or a step the runtime cannot build small, do not grow. */
+export async function grow(upTo: number, stopped: () => boolean = () => false): Promise<void> {
+  const e = entries()[upTo - 1];
+  if (e?.command !== "solid.extrude" && e?.command !== "solid.fillet") return;
+  for (const f of GROW_FRACTIONS) {
+    if (stopped()) break;
+    const t0 = now();
+    if (!(await useStore.getState().growReplay(upTo, f))) continue;
+    await drawn();
+    const rest = GROW_MS / GROW_FRACTIONS.length - (now() - t0);
+    if (rest > 0) await sleep(rest);
+  }
+}
+
 export function pause(): void {
   run++;
   useStore.getState().setReplayPlaying(false);
+  void useStore.getState().growReplay(0, null);
 }
 
 /** Shows the first `upTo` entries (clamped), pausing a play. */

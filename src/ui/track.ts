@@ -7,8 +7,9 @@
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { useStore, type Dialog, type Sel } from "./store";
-import { camera, type OrbitCamera } from "./viewport/camera";
-import { view } from "./viewport/view";
+import { activeSketch } from "./sketch/tools";
+import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
+import { onPlane, view } from "./viewport/view";
 
 export const TRACK_SCHEMA = 1;
 
@@ -31,7 +32,50 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   | { readonly kind: "dialog"; readonly dialog: Dialog | null }
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean }
   | { readonly kind: "refused"; readonly text: string }
+  /** A press released where it was made, in model coordinates: on the open sketch's plane, else on the plane through
+   *  the camera's target facing the view (so the same camera puts it back on the same pixel). */
+  | { readonly kind: "click"; readonly at: V3 }
+  /** A press that moved before its release: its path, sampled. */
+  | { readonly kind: "drag"; readonly path: readonly V3[] }
 );
+
+/** Points a recorded drag keeps at most (a long drag is thinned evenly). */
+export const MAX_DRAG_POINTS = 64;
+
+/** A viewport pixel in model coordinates, as the track records a click. */
+export function worldAt(x: number, y: number): V3 | null {
+  const sk = activeSketch();
+  if (sk) return onPlane(x, y, sk.frame.origin, sk.frame.normal);
+  const c = camera.get();
+  return onPlane(x, y, c.target, back(c));
+}
+
+/** The presses and drags that made the entry shown at revision `rev` (they happened at the revision before it). */
+export function picksFor(events: readonly TrackEvent[], rev: number): (Extract<TrackEvent, { kind: "click" }> | Extract<TrackEvent, { kind: "drag" }>)[] {
+  return events.filter((e): e is Extract<TrackEvent, { kind: "click" | "drag" }> => (e.kind === "click" || e.kind === "drag") && e.rev === rev - 1);
+}
+
+/** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
+export function dialogFields(d: Dialog): [string, string][] {
+  switch (d.kind) {
+    case "createSketch":
+      return [];
+    case "extrude":
+      return [
+        ["Distance", d.distance],
+        ["Direction", d.direction === "symmetric" ? "Symmetric" : "One side"],
+        ...(d.reverse ? ([["Reverse", "yes"]] as [string, string][]) : []),
+        ["Profiles", String(d.profiles.length)],
+      ];
+    case "fillet":
+      return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
+    case "measure":
+      return [["Items", String(d.items.length)]];
+  }
+}
+
+/** The dialog titles a replay names. */
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -117,6 +161,8 @@ export class TrackRecorder {
   private t0 = 0;
   private stop: (() => void) | null = null;
   private settle: ReturnType<typeof setTimeout> | null = null;
+  /** The press under way: where it started and the path so far (model coordinates). */
+  private press: { path: V3[] } | null = null;
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -154,9 +200,12 @@ export class TrackRecorder {
     };
   }
 
+  /** Stops recording and drops what was recorded. */
   dispose(): void {
     this.stop?.();
     this.stop = null;
+    this.events = [];
+    this.press = null;
   }
 
   /** The track so far for a log whose first entry has `firstOperationId`, or null when nothing was recorded. */
@@ -165,6 +214,33 @@ export class TrackRecorder {
     const to = Math.max(this.header.from, ...this.events.map((e) => e.rev));
     const { from, ...h } = this.header;
     return { id: h.id, text: serializeTrack({ ...h, log: { first: firstOperationId, from, to } }, this.events) };
+  }
+
+  /** A primary press in the viewport at pixel (x, y). */
+  pressAt(x: number, y: number): void {
+    if (!this.stop || useStore.getState().replay) return;
+    const p = worldAt(x, y);
+    this.press = p ? { path: [p] } : null;
+  }
+
+  /** The press moved to (x, y). */
+  moveTo(x: number, y: number): void {
+    if (!this.press) return;
+    const p = worldAt(x, y);
+    if (p) this.press.path.push(p);
+  }
+
+  /** The press ended at (x, y): a click when it did not move, else a drag. Recorded at the revision before whatever the
+   *  press commits, so the player draws it before the step it made. */
+  releaseAt(x: number, y: number, moved: boolean): void {
+    const press = this.press;
+    this.press = null;
+    if (!press || !this.stop) return;
+    const end = worldAt(x, y);
+    if (!moved) return this.push({ kind: "click", at: end ?? press.path[0]! });
+    const path = end ? [...press.path, end] : press.path;
+    const step = Math.max(1, Math.ceil(path.length / MAX_DRAG_POINTS));
+    this.push({ kind: "drag", path: path.filter((_, i) => i % step === 0 || i === path.length - 1) });
   }
 
   /** The events recorded so far (the player reads the open design's own sitting from here). */

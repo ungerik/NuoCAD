@@ -3,6 +3,8 @@
 // button), hover picking and clicks that select or feed the open dialog, and the overlays: axis compass, navigation
 // bar, sketch status, status chip, the sketch tool's cursor and value boxes, docked dialogs and the sketch palette.
 
+import { ReplayOverlay } from "./ReplayOverlay";
+import { recorder } from "../track";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -115,16 +117,17 @@ function profileUnder(x: number, y: number): { sketch: SketchView; index: number
 }
 
 
-function sceneBounds(): { min: V3; max: V3 } | null {
+/** What is drawn, as a box: the shown bodies and the sketches, or only the bodies named in `only`. */
+function sceneBounds(only?: ReadonlySet<string>): { min: V3; max: V3 } | null {
   const s = useStore.getState();
   const snap = s.snapshot;
   if (!snap) return null;
   const box = new THREE.Box3();
   for (const b of snap.state.bodies) {
-    if (s.hiddenBodies.has(b.name)) continue;
+    if (s.hiddenBodies.has(b.name) || (only && !only.has(b.name))) continue;
     box.expandByPoint(new THREE.Vector3(...b.measures.bbox.min)).expandByPoint(new THREE.Vector3(...b.measures.bbox.max));
   }
-  for (const k of snap.sketches) {
+  for (const k of only ? [] : snap.sketches) {
     for (const p of k.points) {
       const f = k.frame;
       box.expandByPoint(new THREE.Vector3(f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]));
@@ -149,6 +152,12 @@ export async function toggleDrivenDimension(id: string): Promise<void> {
   const c = activeSketch()?.constraints.find((k) => k.id === id);
   if (!c) return;
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id } }, c.driven ? `make ${id} driving` : `make ${id} a reference`);
+}
+
+/** Turns the view onto the named bodies, keeping its direction (a replay showing a new feature). */
+export function fitBodies(names: readonly string[]): void {
+  const b = sceneBounds(new Set(names));
+  if (b) camera.animateTo(fit(camera.get(), b.min, b.max, view.width / Math.max(1, view.height)));
 }
 
 export function fitView(): void {
@@ -314,6 +323,7 @@ export function Viewport() {
     else if (e.button === 0 && mode) kind = mode;
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
     drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
     else if (kind === "click" && e.button === 0 && !e.shiftKey) dragPress(x, y);
@@ -327,6 +337,7 @@ export function Viewport() {
     if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
+      if (d.kind === "click" && d.button === 0 && d.moved) recorder.moveTo(x, y);
       const dx = x - d.lastX, dy = y - d.lastY;
       d.lastX = x;
       d.lastY = y;
@@ -376,6 +387,7 @@ export function Viewport() {
     const { x, y } = local(e);
     const s = useStore.getState();
     if (d.kind === "click" && d.button === 0) {
+      recorder.releaseAt(x, y, d.moved);
       if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
       if (d.moved) return void dragRelease();
       dragCancel(); // a press that did not move is a click: it selects below
@@ -521,7 +533,7 @@ export function Viewport() {
       onContextMenu={(e) => e.preventDefault()}
       style={{ cursor: mode && !busy ? "move" : undefined }}
     >
-      <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
+      <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
         <CameraAnimator />
         <Grid frame={activeFrame} />
@@ -546,6 +558,7 @@ export function Viewport() {
       )}
       <SketchOverlay />
       <ToolOverlay />
+      <ReplayOverlay />
       <DragSnapOverlay />
       <SketchPalette />
       <DialogDock />

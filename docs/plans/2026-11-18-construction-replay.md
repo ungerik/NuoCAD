@@ -1,8 +1,7 @@
 # Plan: construction replay (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
-`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18 (see "Built" at the end); step 4's drawn pointer, dialog
-field display and the polish items are open. It is NuoCAD's own feature, not a port
+`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built" at the end). It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
@@ -257,8 +256,14 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   selection, tool, tab, dialog, display settings and refusals, keyed by revision; Save writes it as
   `sessions/<id>.jsonl` (one per sitting, earlier sittings kept); a track is refused against another log. The player
   merges a design's tracks, follows the recorded camera and selection, shows the tool or dialog that came next, lets
-  go when the person moves the view, and Follow recording takes it again. Open: the drawn pointer moving to each pick
-  (the recorder does not keep pointer positions yet), showing a recorded dialog's field values, and the polish items.
+  go when the person moves the view, and Follow recording takes it again. The recorder also keeps each click and
+  drag in model coordinates (on the open sketch's plane, else on the plane through the camera's target), and the
+  replay draws a pointer gliding to each pick and tracing each drag (`src/ui/viewport/ReplayOverlay.tsx`), with a card
+  naming the dialog a step was made with and its field values.
+- Step 4's follow-ups: an extrude or fillet grows to its size before it lands (the runtime's `replay.grow`, a preview
+  at a fraction of its distance or radius over the design before it); with no camera recorded the view turns onto a
+  sketch that opens and onto the bodies a step makes or changes; Export Video plays the replay from the start and
+  records the viewport, the pointer and the captions as WebM (`src/ui/video.ts`, MediaRecorder, at most 1920 px wide).
 
 ## What else the recording is good for
 

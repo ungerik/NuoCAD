@@ -132,6 +132,19 @@ export class CadRuntime {
         this.replay.shown = this.replay.player.at(list, req.upTo);
         return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot() };
       }
+      case "replay.grow": {
+        const rp = this.replay;
+        const list = rp?.histories[req.history];
+        const e = list?.[req.upTo - 1];
+        if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
+        const call = growCall(e, req.fraction);
+        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
+        const before = rp.player.at(list!, req.upTo - 1);
+        const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
+        if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
+        const { bodies, meshes } = this.views(r.value.bodies, false);
+        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: r.value.sketches, bodies, meshes } };
+      }
       case "replay.end":
         this.replay = null;
         this.held.clear();
@@ -236,6 +249,15 @@ export class CadRuntime {
     }
     return m;
   }
+}
+
+/** An extrude or fillet entry's call at `fraction` of its distance or radius (how it grows in a replay), or null. */
+export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" }> | null {
+  if (e.kind !== "op") return null;
+  const p = e.params as Record<string, unknown>;
+  if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
+  if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
+  return null;
 }
 
 /** A file Open refused: what is wrong with it, with the loader's code and line in the context. */

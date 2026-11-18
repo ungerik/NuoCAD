@@ -99,7 +99,10 @@ export type Request =
   /** Shows the design after the first `upTo` entries of a history. */
   | { readonly kind: "replay.show"; readonly history: History; readonly upTo: number }
   /** Ends the replay: the answer is the open document's snapshot. */
-  | { readonly kind: "replay.end" };
+  | { readonly kind: "replay.end" }
+  /** The entry `upTo` of a history (an extrude or a fillet) as it grows: the design before it with that step previewed
+   *  at `fraction` (0..1] of its distance or radius. Nothing is shown or kept; the answer has the shape of a preview. */
+  | { readonly kind: "replay.grow"; readonly history: History; readonly upTo: number; readonly fraction: number };
 
 /** One entry as the replay bar lists it: its index in the log, kind, intent, time and command (an op's). */
 export interface ReplayEntry {
@@ -125,6 +128,8 @@ export type Response =
   | { readonly kind: "replay.begun"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.shown"; readonly ok: true; readonly history: History; readonly upTo: number; readonly snapshot: Snapshot }
   | { readonly kind: "replay.shown"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "replay.grown"; readonly ok: true; readonly preview: PreviewSnapshot }
+  | { readonly kind: "replay.grown"; readonly ok: false; readonly error: ErrorBase }
   /** A defect: the runtime could not answer (whether a mutation landed is unknown until the next snapshot). */
   | { readonly kind: "failed"; readonly error: ErrorBase };
 

@@ -190,6 +190,9 @@ export interface AppState {
    *  overtaken by a later one is not adopted. */
   showReplay(upTo: number, history?: History): Promise<boolean>;
   setReplayPlaying(playing: boolean): void;
+  /** Draws entry `upTo` of the history shown (an extrude or fillet) at `fraction` of its size, as the preview over the
+   *  design before it; false when the runtime could not build it. `null` clears it. */
+  growReplay(upTo: number, fraction: number | null): Promise<boolean>;
   /** Sets the replay's track (null: keeps it) and whether the view follows it. */
   setReplayTrack(track: readonly TrackEvent[] | null, follow: boolean): void;
   /** Ends the replay and shows the open design again. */
@@ -538,9 +541,25 @@ export const useStore = create<AppState>()((set, get) => {
           return false;
         }
         adopt(r.snapshot);
-        set((s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo } }));
+        set((s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
         return true;
       });
+    },
+
+    async growReplay(upTo, fraction) {
+      const c = client;
+      const rp = get().replay;
+      if (fraction === null || !c || !rp) {
+        set({ preview: null, previewError: null, previewFor: null });
+        return false;
+      }
+      const gen = replayGen;
+      const r = await c.request({ kind: "replay.grow", history: rp.history, upTo, fraction });
+      if (gen !== replayGen || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
+      const meshes = new Map(get().meshes);
+      for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
+      set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: null });
+      return true;
     },
 
     setReplayPlaying(playing) {

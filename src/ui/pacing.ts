@@ -17,9 +17,15 @@ export interface Pace {
   readonly maxGapMs: number;
   /** even: the pause after each drawn step, in ms. */
   readonly intervalMs: number;
+  /** An extrude or fillet grows to its size before it lands (not when as fast as possible). */
+  readonly grow: boolean;
 }
 
-export const DEFAULT_PACE: Pace = { mode: "recorded", speed: 1, maxGapMs: 2000, intervalMs: 1000 };
+export const DEFAULT_PACE: Pace = { mode: "recorded", speed: 1, maxGapMs: 2000, intervalMs: 1000, grow: true };
+
+/** The fractions a growing step is drawn at, and how long the growth takes in total (ms). */
+export const GROW_FRACTIONS: readonly number[] = [0.2, 0.4, 0.6, 0.8, 1];
+export const GROW_MS = 600;
 
 /** The recording's clock for each entry, in ms from the first, with every gap capped at `maxGapMs` (and a gap that runs
  *  backwards, a clock set back, counted as none). Unparseable stamps count as no gap. */

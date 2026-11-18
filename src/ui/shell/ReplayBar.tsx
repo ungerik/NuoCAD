@@ -8,6 +8,7 @@ import { useStore } from "../store";
 import { pause, play, seek, setFollow, setHistory, setPace, shownRevision, step, stopReplay, usePace } from "../replay";
 import { label } from "../commands";
 import { stateAt } from "../track";
+import { exportReplayVideo } from "../video";
 import type { PaceMode } from "../pacing";
 
 const MODES: readonly { mode: PaceMode; label: string }[] = [
@@ -89,6 +90,13 @@ export function ReplayBar() {
         <option value="everything">Every entry</option>
         <option value="path">The final path</option>
       </select>
+ <label className="follow" title="An extrude or fillet grows to its size before it lands (not when as fast as possible)">
+        <input type="checkbox" checked={pace.grow} onChange={(e) => setPace({ grow: e.target.checked })} />
+        Grow
+      </label>
+      <button className="btn" style={{ marginLeft: 8 }} title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions" disabled={rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
+        Export Video
+      </button>
       <button className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
         End Replay
       </button>
