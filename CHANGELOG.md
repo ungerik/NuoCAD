@@ -25,6 +25,8 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   split tangent end extruding as one block (#12612, which upstream fixed in `merge_regions`; NuoCAD fuses in the
   kernel), and a curve ending beside the crossing of two others (#18214, since the pin; tested with lines, as NuoCAD has
   no splines yet).
+- **Trim at a tangent point (#5074) was already right** (Trim counts a touch within 1e-6 mm as a cut); upstream's test
+  now pins it (`tests/sketch-corners.test.ts`).
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
