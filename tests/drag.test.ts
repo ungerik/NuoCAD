@@ -692,3 +692,76 @@ describe("sketch.drag with the constraint of a snap", () => {
     expect(kinds(ops)).not.toContain("coincident");
   });
 });
+
+describe("sketch.drag from upstream's later drag fixes", () => {
+  // Value: protects=upstream a2ae3ffb (#4925): an end of a line tangent to a free circle, dragged off the line, goes where
+  // dragged and the line's other end stays still (the circle takes the change); the sketch still solves; fails_when=the
+  // solve spreads the change over the far end (0.54 mm for this 5 mm pull before the fix); why_new=package 7 ("With the
+  // sketcher's next units" TODO); seam=dragEntity's held far ends (SolveOptions.hold).
+  it("keeps the far end of a tangent line still", () => {
+    const ops = sketch();
+    const c = must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle"))).created!.curves[0]!;
+    const l = must(ops.sketch.line({ points: [[-20, 10], [20, 10]], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+    must(ops.sketch.constraintTangent({ a: l, b: c }, meta(ops, "tangent")));
+    const line = view(ops).curves.find((x) => x.id === l) as { start: string; end: string };
+    must(ops.sketch.drag({ entity: `${l}.end`, to: [5, 12] }, meta(ops, "pull its end")));
+    expectClose(pos(ops, line.start), [-20, 10], 1e-7);
+    expectClose(pos(ops, line.end), [5, 12], 1e-6);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=upstream 60efbe39 (#4585): two parallelogram linkages each held parallel and equal on both pairs of
+  // sides (redundant constraints), the upper hanging off the lower one's moving side and tied to a fixed pivot by a
+  // 30 mm rod, one degree of freedom: its free corner and its bottom side, dragged, follow most of the way and every
+  // constraint still holds; fails_when=planegcs's rank analysis under the drag's targets takes the redundant constraints
+  // for independent rows and nothing moves ("its constraints hold it where it is"); why_new=package 7; seam=dragEntity's
+  // solve without the constraints planegcs names redundant; no_claim=grabbing a side link (left, upper bottom), which
+  // planegcs still refuses (TODOS.md).
+  it("moves a linkage held by redundant parallelograms", () => {
+    const ops = sketch();
+    const at = (deg: number, r: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
+    const add = (a: readonly [number, number], b: readonly [number, number]): [number, number] => [a[0] + b[0], a[1] + b[1]];
+    const p1 = at(147.7, 80), mid = add(p1, [0, 20]), r = add(mid, at(20, 80));
+    const [bot, left, top, right] = must(ops.sketch.line({ points: [[0, 0], p1, mid, [0, 20], [0, 0]], infer: false }, meta(ops, "the lower one"))).created!.curves as string[];
+    const [ubot, uright, utop, uleft] = must(ops.sketch.line({ points: [`${left}.end`, r, add(r, [0, 20]), add(mid, [0, 20]), `${left}.end`], infer: false }, meta(ops, "the upper one"))).created!.curves as string[];
+    const [rod] = must(ops.sketch.line({ points: [`${ubot}.end`, add(r, at(-70, 30))], infer: false }, meta(ops, "the rod"))).created!.curves as string[];
+    must(ops.sketch.constraintFix({ entities: [`${bot}.start`, `${rod}.end`] }, meta(ops, "the pivots")));
+    must(ops.sketch.constraintHorizontalVertical({ line: right! }, meta(ops, "upright")));
+    for (const [l, v] of [[right, 20], [bot, 80], [ubot, 80], [uleft, 20], [rod, 30]] as const) must(ops.sketch.dimension({ entities: [l!], value: v }, meta(ops, "a length")));
+    const pairs = [[top, bot], [left, right], [utop, ubot], [uright, uleft]] as const;
+    for (const [a, b] of pairs) {
+      must(ops.sketch.constraintParallel({ a: a!, b: b! }, meta(ops, "parallel")));
+      must(ops.sketch.constraintEqual({ a: a!, b: b! }, meta(ops, "equal")));
+    }
+    must(ops.sketch.constraintParallel({ a: uleft!, b: left! }, meta(ops, "the upper one upright too")));
+    expect([view(ops).report.status, view(ops).report.dof]).toEqual(["ok", 1]);
+    const ends = (l: string) => {
+      const c = view(ops).curves.find((x) => x.id === l) as { start: string; end: string };
+      return [pos(ops, c.start), pos(ops, c.end)] as const;
+    };
+    const side = (l: string): [number, number] => {
+      const [a, b] = ends(l);
+      return [b[0] - a[0], b[1] - a[1]];
+    };
+    /** The largest error of the lengths, the pairs' equal and parallel sides and the pivots. */
+    const error = () => {
+      let e = Math.hypot(...ends(bot!)[0]); // the fixed pivot at the origin
+      for (const [l, v] of [[bot, 80], [ubot, 80], [uleft, 20], [rod, 30]] as const) e = Math.max(e, Math.abs(Math.hypot(...side(l!)) - v));
+      for (const [a, b] of pairs) {
+        const [sa, sb] = [side(a!), side(b!)];
+        e = Math.max(e, Math.abs(Math.hypot(...sa) - Math.hypot(...sb)), Math.abs(sa[0] * sb[1] - sa[1] * sb[0]) / Math.hypot(...sb));
+      }
+      return e;
+    };
+    const corner = ends(bot!)[1];
+    const r1 = must(ops.sketch.drag({ entity: `${bot}.end`, to: [corner[0] + 2, corner[1] + 2] }, meta(ops, "the free corner")));
+    expect(r1.dragged!.reached).toBeGreaterThan(0.8);
+    expect(error()).toBeLessThan(1e-6);
+    const [a, b] = ends(bot!);
+    const grab: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const r2 = must(ops.sketch.drag({ entity: bot!, from: grab, to: [grab[0] + 2, grab[1] + 2] }, meta(ops, "the bottom side")));
+    expect(r2.dragged!.reached).toBeGreaterThan(0.8);
+    expect(error()).toBeLessThan(1e-6);
+    expect(view(ops).report.status).toBe("ok");
+  });
+});

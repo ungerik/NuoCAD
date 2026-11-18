@@ -102,7 +102,8 @@ type Grab =
  * the edit's ordinary solve to judge. Throws RangeError for an entity the sketch does not have. A drag that moves
  * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`.
  */
-export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged {
+export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve): Dragged {
+  const solve = withoutRedundant(m, solveAll);
   const { path, grab, start } = plan(m, t);
   const length = pathLength(path);
   // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or
@@ -118,9 +119,13 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
   const reach = FLUNG * Math.max(extent(m) + length, 1);
   /** The geometry after the last step that held. */
   let last = found;
-  /** Whether the sketch follows the path to `s`; a step that does not is undone. */
-  const step = (s: number): boolean => {
-    if (solvedToward(m, path, s, solve)) {
+  // A point dragged alone that ends tangent lines: each step first tries with their far ends held too, and only when
+  // that cannot be solved lets them move (upstream keep_line_ends, #4925). Unheld, the solver spread the change over
+  // every free point, so a line's far end moved where the curve it is tangent to could have taken it.
+  const keep = t.with?.length ? null : tangentLineEnds(m, t.entity);
+  /** Whether the sketch follows the path to `s` (with `hold` held); a step that does not is undone. */
+  const tryStep = (s: number, hold?: readonly string[]): boolean => {
+    if (solvedToward(m, path, s, solve, hold)) {
       const now = Geometry.take(m);
       if (!now.shrankSince(last) && !now.wrappedSince(last) && !now.flungSince(last, reach) && !now.squashedSince(found)) {
         last = now;
@@ -130,6 +135,7 @@ export function dragEntity(m: SketchModel, t: DragTarget, solve: Solve): Dragged
     last.restore(m);
     return false;
   };
+  const step = (s: number): boolean => (keep !== null && tryStep(s, keep)) || tryStep(s);
   let done = 0;
   for (let i = 1; i <= n; i++) {
     const s = i / n;
@@ -216,12 +222,54 @@ function towardCursor(m: SketchModel, grab: Extract<Grab, { kind: "line" }>, to:
 
 /** Whether the sketch solves with the path's geometry at `s` as temporary targets. A solve that throws (a solver
  *  abort) is a step that did not hold; the caller's solve has already seen the abort, so the step is not cached. */
-function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve): boolean {
+function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve, hold?: readonly string[]): boolean {
   try {
-    return solve(m, { toward: targets(path, s) }).status === "ok";
+    return solve(m, { toward: targets(path, s), ...(hold ? { hold } : {}) }).status === "ok";
   } catch {
     return false;
   }
+}
+
+/**
+ * The drag's solve: the sketch without the constraints the solver reports as redundant (implied by the others), for a
+ * sketch that has them. Redundant constraints (a linkage of parallelograms held parallel and equal on both pairs of
+ * sides) are dependent only at an exact solution; under the drag's targets planegcs's rank analysis takes them for
+ * independent rows and leaves the drag no freedom, so the linkage did not move (upstream #4585, which loosened its own
+ * solver's null-space tolerance; planegcs exposes none). The others imply them, so the geometry still meets them; the
+ * points and driven values a solve writes are the sketch's own objects.
+ */
+function withoutRedundant(m: SketchModel, solve: Solve): Solve {
+  // planegcs names a few of them at a time: they go in rounds until it names none (each round one solve of a copy).
+  const redundant = new Set<string>();
+  const lite = () => m.constraints.filter((c) => !redundant.has(c.id));
+  for (let round = 0; round < m.constraints.length; round++) {
+    let named: readonly string[] = [];
+    try {
+      const r = solve(structuredClone({ ...m, constraints: lite() }));
+      named = r.status === "ok" ? r.redundant.filter((id) => !redundant.has(id)) : [];
+    } catch {
+      named = [];
+    }
+    if (!named.length) break;
+    named.forEach((id) => redundant.add(id));
+  }
+  if (!redundant.size) return solve;
+  const constraints = lite();
+  return (sk, o) => (sk === m ? solve({ ...m, constraints }, o) : solve(sk, o));
+}
+
+/** The far ends of the lines tangent to a curve that the point `entity` ends (not fixed ones), or null when it is no
+ *  point or ends none (upstream keep_line_ends). */
+function tangentLineEnds(m: SketchModel, entity: string): string[] | null {
+  const q = resolvePoint(m, entity);
+  if (!q) return null;
+  const tangent = (line: string) => m.constraints.some((k) => k.kind.kind === "tangent" && (k.kind.a === line || k.kind.b === line));
+  const far = m.curves.flatMap((c) => {
+    if (c.type !== "line" || !tangent(c.id)) return [];
+    const other = c.start === q ? c.end : c.end === q ? c.start : null;
+    return other && other !== q && !pointById(m, other).fixed ? [other] : [];
+  });
+  return far.length ? [...new Set(far)] : null;
 }
 
 /** The path the drag takes, the grab it reports, and where the grab starts (upstream plan / plan_group): a point where
