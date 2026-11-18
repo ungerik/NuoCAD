@@ -214,6 +214,7 @@ export function SketchOverlay() {
   const picks = useTool((s) => s.picks);
   const hoverHit = useTool((s) => s.hoverHit);
   const liveDim = useTool((s) => s.dim);
+  const tool = useStore((s) => s.tool);
   const edit = useDimEdit();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
@@ -257,7 +258,8 @@ export function SketchOverlay() {
   const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
   // Line midpoints selected (sel_edge) or hovered (hover_profile_edge): a 2 px triangle and "MID" (viewport.rs
   // midpoint_marker); a selected one drawn once.
-  const midIds = [...new Set([...selection.flatMap((x) => (x.kind === "skmid" ? [x.id] : [])), ...(hover?.kind === "skmid" ? [hover.id] : [])])];
+  // The hover of a midpoint belongs to no tool: a tool running (or one that just ran) leaves it unlit.
+  const midIds = [...new Set([...selection.flatMap((x) => (x.kind === "skmid" ? [x.id] : [])), ...(hover?.kind === "skmid" && !tool ? [hover.id] : [])])];
   const mids = midIds.flatMap((id) => {
     const at = lineMidpoint(sk, id);
     const s = at && p(at);

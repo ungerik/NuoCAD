@@ -767,3 +767,23 @@ describe("drawing tools' value boxes", () => {
     expectClose(radius!.at, [15, 0], 1e-9); // 2.5 × 20 px past the cursor along the radius
   });
 });
+
+describe("a line drawn on a perpendicular inference", () => {
+  // Value: protects=the QA finding that only the through-centre snap on a rim added its constraint: a free end snapped
+  // "⊥" (no point argument) keeps its inference through placed() and the Perpendicular lands; fails_when=placed() drops
+  // the inference of an end with no ref; why_new=package 7 QA; seam=toolMove/toolClick.
+  it("adds the Perpendicular", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    startTool("sketch.line");
+    const mods = { ctrl: false, alt: false, shift: false };
+    for (const q of [[30, 0], [25.2, 10.2]] as const) {
+      const s = screenOf(q);
+      toolMove(s.x, s.y, mods);
+      if (q[0] === 25.2) expect(useTool.getState().hover?.label).toBe("⊥");
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    }
+    expect(activeSketch()!.constraints.some((c) => c.kind.kind === "perpendicular")).toBe(true);
+  });
+});

@@ -793,7 +793,7 @@ export async function place(p: Pt): Promise<void> {
     const id = r?.created?.curves[0];
     if (!id || mine !== session) return;
     // The end snapped by an inference: its constraint joins the line (inference.rs commit), not with a typed angle.
-    if (b.inference && !angled && b.inference.at[0] === b.pos[0] && b.inference.at[1] === b.pos[1]) await addInferred(b.inference, id);
+    if (b.inference && !angled && Math.hypot(b.inference.at[0] - b.pos[0], b.inference.at[1] - b.pos[1]) < 1e-9) await addInferred(b.inference, id);
     if (mine !== session) return;
     // Chain: the next segment starts at this one's end point; Undo can bring it back to this one's start (#10016).
     const end: Pt = { pos: b.pos, ref: `${id}.end` };

@@ -163,12 +163,13 @@ export function effective(cmd: string, pts: readonly P2[], boxes: readonly DimBo
 
 /** The point a click places for the hover (the preview draws this one): typed values win over the cursor and drop
  *  its snap; a line's free end snaps to horizontal/vertical (sketch_dims.rs placed). */
-export function placed<H extends { pos: P2; ref?: string; inference?: { kind: string } }>(cmd: string, pts: readonly P2[], boxes: readonly DimBox[], hover: H): H | { pos: P2 } {
+export function placed<H extends { pos: P2; ref?: string; inference?: { kind: string } }>(cmd: string, pts: readonly P2[], boxes: readonly DimBox[], hover: H): H | { pos: P2; inference?: H["inference"] } {
   if (boxes.some((b) => b.locked)) return { pos: effective(cmd, pts, boxes, hover.pos) };
   // A line snapped through a circle's centre stays on that radial line: the axis snap would pull a near-horizontal
   // diameter off the centre (sketch_dims.rs placed).
   if (cmd === "sketch.line" && hover.inference?.kind === "center") return hover;
-  if (cmd === "sketch.line" && hover.ref === undefined) return { pos: effective(cmd, pts, boxes, hover.pos) };
+  // A free end keeps the inference it snapped by, which placing it commits when the end stays at its point.
+  if (cmd === "sketch.line" && hover.ref === undefined) return { pos: effective(cmd, pts, boxes, hover.pos), ...(hover.inference ? { inference: hover.inference } : {}) };
   return hover;
 }
 

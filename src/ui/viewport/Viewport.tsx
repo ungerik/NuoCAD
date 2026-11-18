@@ -523,6 +523,12 @@ export function Viewport() {
       ref={ref}
       className={`viewport ${busy ? "busy" : ""}`}
       onPointerDown={onPointerDown}
+      // A tool's click keeps the keyboard in its value box (a corner tool's radius, the Dimension tool's value), as
+      // upstream's boxes keep it: the press would otherwise take focus off the box and the typed value would be lost.
+      onMouseDown={(e) => {
+        const box = document.activeElement as HTMLElement | null;
+        if (useStore.getState().tool && box?.matches?.(".valuebox, .dimeditor") && !(e.target as HTMLElement).closest?.("input")) e.preventDefault();
+      }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
