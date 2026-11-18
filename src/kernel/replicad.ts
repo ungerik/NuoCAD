@@ -6,6 +6,8 @@
 
 import opencascade from "replicad-opencascadejs";
 import {
+  Edge,
+  getOC,
   assembleWire,
   basicFaceExtrusion,
   EdgeFinder,
@@ -80,6 +82,7 @@ function tuple(v: { x: number; y: number; z: number } | readonly number[]): Vec3
 
 /** Distance in the sketch plane from `q` to a profile segment. */
 function segmentDistance(s: ProfileSegment, q: readonly [number, number]): number {
+  if (s.kind === "bezier") return Math.min(...bezierPolyline(s).map((p, i, all) => (i ? segmentDistance({ kind: "line", from: all[i - 1]!, to: p, curveId: s.curveId }, q) : Infinity)));
   if (s.kind === "line") {
     const d = [s.to[0] - s.from[0], s.to[1] - s.from[1]], len2 = d[0]! ** 2 + d[1]! ** 2;
     const t = len2 > 0 ? Math.max(0, Math.min(1, ((q[0] - s.from[0]) * d[0]! + (q[1] - s.from[1]) * d[1]!) / len2)) : 0;
@@ -95,6 +98,28 @@ function segmentDistance(s: ProfileSegment, q: readonly [number, number]): numbe
   const off = (((ang(q) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
   if (off <= span) return radial;
   return Math.min(Math.hypot(q[0] - s.from[0], q[1] - s.from[1]), Math.hypot(q[0] - s.to[0], q[1] - s.to[1]));
+}
+
+/** A free-form segment's polyline (16 samples per Bézier piece), for distances and lengths. */
+function bezierPolyline(s: ProfileSegment & { kind: "bezier" }): Vec2[] {
+  const out: Vec2[] = [];
+  s.pieces.forEach((pts, k) => {
+    const w = s.weights?.[k] ?? pts.map(() => 1);
+    for (let i = k ? 1 : 0; i <= 16; i++) {
+      const t = i / 16;
+      let v = pts.map((p, j) => [p[0] * w[j]!, p[1] * w[j]!, w[j]!]);
+      while (v.length > 1) v = v.slice(1).map((b, j) => b.map((x, c) => v[j]![c]! * (1 - t) + x * t));
+      out.push([v[0]![0]! / v[0]![2]!, v[0]![1]! / v[0]![2]!]);
+    }
+  });
+  return out;
+}
+
+/** The length of a segment's curve (a free-form one's polyline). */
+function segmentLength(s: ProfileSegment): number {
+  if (s.kind === "circle") return 2 * Math.PI * s.r;
+  if (s.kind === "bezier") return bezierPolyline(s).reduce((sum, p, i, all) => sum + (i ? Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) : 0), 0);
+  return Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]);
 }
 
 /** Set by the first WebAssembly trap: the module's heap may be corrupt, so no later build may use it. */
@@ -117,6 +142,108 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
   return new KernelFailure(operation, detail, input);
 }
 
+/** A free-form segment as one OCCT edge: its Bézier pieces as one B-spline whose interior knots have the degree's
+ *  multiplicity (exactly the pieces, joined end to end; rational with weights), so the curve grows one wall. Its first
+ *  and last poles are `from` and `to`, where the wire's neighbours meet it. */
+function bezierEdge(s: ProfileSegment & { kind: "bezier" }, world: (p: Vec2) => [number, number, number], from: Vec2, to: Vec2): Edge {
+  const o = getOC() as unknown as OcSpline;
+  const degree = Math.max(...s.pieces.map((p) => p.length - 1));
+  // Pieces of a lower degree are raised to the highest one (degree elevation), so one B-spline holds them all.
+  const raised = s.pieces.map((p, k) => elevate(p, s.weights?.[k] ?? p.map(() => 1), degree));
+  const poles: Vec2[] = [], weights: number[] = [];
+  raised.forEach(([p, w], k) => p.forEach((q, i) => { if (k === 0 || i > 0) poles.push(q), weights.push(w[i]!); }));
+  poles[0] = from, poles[poles.length - 1] = to;
+  const n = raised.length;
+  const pa = new o.NCollection_Array1_gp_Pnt(1, poles.length);
+  poles.forEach((q, i) => {
+    const g = new o.gp_Pnt(...world(q));
+    pa.SetValue(i + 1, g);
+    g.delete();
+  });
+  const ka = new o.NCollection_Array1_double(1, n + 1), ma = new o.NCollection_Array1_int(1, n + 1);
+  for (let i = 0; i <= n; i++) ka.SetValue(i + 1, i), ma.SetValue(i + 1, i === 0 || i === n ? degree + 1 : degree);
+  // The OCCT arrays and the builder are copied into the edge: freed here (the curve is held by the edge).
+  const temp: { delete(): void }[] = [pa, ka, ma];
+  let curve: unknown;
+  if (s.weights) {
+    const wa = new o.NCollection_Array1_double(1, weights.length);
+    weights.forEach((w, i) => wa.SetValue(i + 1, w));
+    temp.push(wa);
+    curve = new o.Geom_BSplineCurve(pa, wa, ka, ma, degree, false, false);
+  } else curve = new o.Geom_BSplineCurve(pa, ka, ma, degree, false);
+  const maker = new o.BRepBuilderAPI_MakeEdge(curve);
+  temp.push(maker);
+  try {
+    return new Edge(maker.Edge() as never);
+  } finally {
+    for (const t of temp) t.delete();
+  }
+}
+
+/** A Bézier piece of degree `to` with the same curve (repeated degree elevation; homogeneous for a rational one). */
+function elevate(p: readonly Vec2[], w: readonly number[], to: number): [Vec2[], number[]] {
+  let h = p.map((q, i) => [q[0] * w[i]!, q[1] * w[i]!, w[i]!]);
+  while (h.length - 1 < to) {
+    const n = h.length - 1;
+    h = Array.from({ length: n + 2 }, (_, i) => {
+      const a = i / (n + 1);
+      const prev = h[i - 1] ?? [0, 0, 0], cur = h[i] ?? [0, 0, 0];
+      return [0, 1, 2].map((c) => a * prev[c]! + (1 - a) * cur[c]!);
+    });
+  }
+  return [h.map((x) => [x[0]! / x[2]!, x[1]! / x[2]!] as Vec2), h.map((x) => x[2]!)];
+}
+
+/** The OCCT classes bezierEdge builds with (replicad wraps none of them). */
+interface OcSpline {
+  NCollection_Array1_gp_Pnt: new (lo: number, hi: number) => { SetValue(i: number, v: unknown): void; delete(): void };
+  NCollection_Array1_double: new (lo: number, hi: number) => { SetValue(i: number, v: number): void; delete(): void };
+  NCollection_Array1_int: new (lo: number, hi: number) => { SetValue(i: number, v: number): void; delete(): void };
+  gp_Pnt: new (x: number, y: number, z: number) => { delete(): void };
+  Geom_BSplineCurve: new (...args: unknown[]) => unknown;
+  BRepBuilderAPI_MakeEdge: new (c: unknown) => { Edge(): unknown; delete(): void };
+}
+
+/** Relative error OCCT's adaptive integration is run to on a body with a free-form face. */
+const MEASURE_EPS = 1e-9;
+
+/** Whether a body has a face that is not a plane, cylinder, cone, sphere or torus (a spline's wall). */
+function freeForm(shape: Shape3D): boolean {
+  return shape.faces.some((f) => !["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(f.geomType));
+}
+
+/** Volume and centre of mass. OCCT's fixed-order Gauss integration is off by about 1e-5 of the volume over a spline's
+ *  wall; a body with a free-form face is integrated by Gauss–Kronrod span by span instead (VolumePropertiesGK, exact to
+ *  rounding on a spline's extrusion, measured 2026-11-18). Its surface area keeps the fixed-order integration: OCCT's
+ *  adaptive SurfaceProperties wanders by 1e-3 over the same wall, and it has no Gauss–Kronrod surface variant. */
+function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
+  if (!freeForm(shape)) {
+    const props = measureShapeVolumeProperties(shape);
+    return { volume: props.volume, centerOfMass: [...props.centerOfMass] as unknown as Vec3 };
+  }
+  const o = getOC() as unknown as OcProps;
+  const props = new o.GProp_GProps();
+  try {
+    o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
+    const c = props.CentreOfMass();
+    try {
+      return { volume: props.Mass(), centerOfMass: [c.X(), c.Y(), c.Z()] };
+    } finally {
+      c.delete();
+    }
+  } finally {
+    props.delete();
+  }
+}
+
+/** The OCCT property classes volumeProperties uses (replicad wraps only the fixed-order ones). */
+interface OcProps {
+  GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; delete(): void };
+  BRepGProp: {
+    VolumePropertiesGK(s: unknown, p: unknown, eps: number, onlyClosed: boolean, isUseSpan: boolean, cgFlag: boolean, iFlag: boolean, skipShared: boolean): number;
+  };
+}
+
 export class ReplicadKernel implements GeometryKernel {
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrude");
@@ -128,7 +255,7 @@ export class ReplicadKernel implements GeometryKernel {
       if (outer.length < 3 && !outer.some((s) => s.kind !== "line")) throw new KernelFailure("extrude", "profile needs at least three points", `${outer.length} points`);
     }
     // A side below OCCT's tolerance collapses its wall: the solid would come out without it, or with two faces on one curve.
-    const tiny = segments.find((s) => (s.kind === "circle" ? s.r : Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1])) < MIN_LENGTH_MM);
+    const tiny = segments.find((s) => (s.kind === "circle" ? s.r : s.kind === "bezier" ? segmentLength(s) : Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1])) < MIN_LENGTH_MM);
     if (tiny) throw new KernelFailure("extrude", `profile side ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm, so the extrusion would not have ${segments.length} walls and two caps`, summary);
     // Distance along the normal to start from, and the length to extrude: the plane carries the offset.
     let start = 0;
@@ -140,7 +267,7 @@ export class ReplicadKernel implements GeometryKernel {
     const origin = add(frame.origin, frame.normal, start);
     // OCCT does not return on an infinite extrusion (an infinite distance, or an origin far out that the start
     // offset overflows): refuse before it is called. A huge finite one is OCCT's own fast failure.
-    const coords = segments.flatMap((s) => (s.kind === "circle" ? [...s.center, s.r] : s.kind === "arc" ? [...s.from, ...s.to, ...s.mid] : [...s.from, ...s.to]));
+    const coords = segments.flatMap((s) => (s.kind === "circle" ? [...s.center, s.r] : s.kind === "arc" ? [...s.from, ...s.to, ...s.mid] : s.kind === "bezier" ? [...s.from, ...s.to, ...s.pieces.flat(2), ...(s.weights?.flat() ?? [])] : [...s.from, ...s.to]));
     if (![length, ...origin, ...coords].every(Number.isFinite)) throw new KernelFailure("extrude", "extent, origin and profile must be finite", JSON.stringify(extent));
     // OCCT does not return on a prism of 1e308 mm either, nor on a zero direction: both are refused here.
     if ([length, ...origin, ...coords].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("extrude", `extent, origin and profile must lie within ±${MODELLING_RANGE_MM} mm`, JSON.stringify(extent));
@@ -164,7 +291,7 @@ export class ReplicadKernel implements GeometryKernel {
           if (s.kind === "circle") throw new KernelFailure("extrude", "a circle is a loop on its own", summary);
           // Consecutive pieces meet at one point, and the loop closes exactly at its start.
           const to = i === segs.length - 1 ? first.from : s.to;
-          const e = s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : makeLine(world(from), world(to));
+          const e = s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : s.kind === "bezier" ? bezierEdge(s, world, from, to) : makeLine(world(from), world(to));
           from = to;
           return e;
         });
@@ -279,12 +406,12 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("measure");
     const { shape } = body as ReplicadBody;
     try {
-      const props = measureShapeVolumeProperties(shape);
+      const props = volumeProperties(shape);
       const [min, max] = shape.boundingBox.bounds;
       return {
         volume_mm3: props.volume,
         area_mm2: measureArea(shape),
-        center_of_mass: [...props.centerOfMass] as unknown as Vec3,
+        center_of_mass: props.centerOfMass,
         bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
         faces: shape.faces.length,
         edges: shape.edges.length,

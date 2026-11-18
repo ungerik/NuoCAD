@@ -6,6 +6,7 @@
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
 import type { Vec2 } from "../kernel/types.js";
+import { checkSpline, nearestOnSpline, splineRefusal } from "./spline.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -50,7 +51,20 @@ export interface SketchArc {
   construction: boolean;
 }
 
-export type SketchCurve = SketchLine | SketchCircle | SketchArc;
+/** A spline (upstream CurveKind::Spline): through its `points` (fit points; a natural cubic, chord-length spaced) or,
+ *  with `control`, a clamped uniform B-spline of `degree` over them. A `periodic` fit spline closes smoothly: its last
+ *  point is its first. Its ends are its first and last points (none when periodic). Defined in curves.ts and spline.ts. */
+export interface SketchSpline {
+  readonly id: string;
+  readonly type: "spline";
+  readonly points: readonly string[];
+  readonly control: boolean;
+  readonly degree: number;
+  readonly periodic: boolean;
+  construction: boolean;
+}
+
+export type SketchCurve = SketchLine | SketchCircle | SketchArc | SketchSpline;
 
 /** Angles are radians in the model; commands take and report degrees. */
 export type ConstraintKind =
@@ -164,9 +178,9 @@ export function constraintRefs(kind: ConstraintKind): { points: string[]; curves
   return { points, curves };
 }
 
-/** A curve's end points: a line's or an arc's (a circle has none). */
+/** A curve's end points: a line's, an arc's or an open spline's (a circle and a periodic spline have none). */
 export function endsOf(c: SketchCurve): string[] {
-  return c.type === "circle" ? [] : [c.start, c.end];
+  return curveEnds(c) ?? [];
 }
 
 /** The points a curve is built on. */
@@ -175,7 +189,15 @@ export function curvePoints(c: SketchCurve): string[] {
     case "line": return [c.start, c.end];
     case "circle": return [c.center];
     case "arc": return [c.center, c.start, c.end];
+    case "spline": return [...new Set(c.points)];
   }
+}
+
+/** A curve's two ends (start, end); none for a circle or a closed (periodic) spline. */
+export function curveEnds(c: SketchCurve): [string, string] | null {
+  if (c.type === "circle" || (c.type === "spline" && c.periodic)) return null;
+  if (c.type === "spline") return [c.points[0]!, c.points[c.points.length - 1]!];
+  return [c.start, c.end];
 }
 
 function idTaken(m: SketchModel, id: string): boolean {
@@ -267,12 +289,38 @@ export function addArc(m: SketchModel, center: PointArg, start: PointArg, end: P
   return a;
 }
 
+/** A spline over `points` (upstream sketch_create.rs spline): each an existing point or a position for a new point of
+ *  its own (`<id>.start`, `<id>.p<i>`, `<id>.end`); a periodic one closes on its first point. Checked as upstream's
+ *  add_curve checks it (spline.ts checkSpline). */
+export function addSpline(m: SketchModel, points: readonly PointArg[], control: boolean, degree: number, periodic: boolean, id?: string): SketchSpline {
+  checkSize(m);
+  const sid = curveId(m, "s", id);
+  const n = points.length;
+  const ids = points.map((a, i) => a.ref ?? ownPoint(m, sid, i === 0 ? "start" : i === n - 1 && !periodic ? "end" : `p${i}`, a.pos).id);
+  if (periodic && ids[0] !== ids[n - 1]) ids.push(ids[0]!);
+  const s: SketchSpline = { id: sid, type: "spline", points: ids, control, degree, periodic, construction: false };
+  checkSpline(m, s);
+  m.curves.push(s);
+  return s;
+}
+
+/** Curve `c` under a new id, its points renamed by `point`. */
+export function renameCurve(c: SketchCurve, id: string, point: (p: string) => string): SketchCurve {
+  switch (c.type) {
+    case "line": return { ...c, id, start: point(c.start), end: point(c.end) };
+    case "circle": return { ...c, id, center: point(c.center) };
+    case "arc": return { ...c, id, center: point(c.center), start: point(c.start), end: point(c.end) };
+    case "spline": return { ...c, id, points: c.points.map(point) };
+  }
+}
+
 /** A curve as a step recorded it (sketchops.ts SketchDecision), under its own id and on its own points. */
 export function placeCurve(m: SketchModel, c: SketchCurve): void {
   checkSize(m);
   curveId(m, c.id[0]!, c.id);
   for (const p of curvePoints(c)) pointById(m, p);
   if (c.type === "circle" && !radiusInRange(c.r)) throw new RangeError(`radius ${c.r} out of range`);
+  if (c.type === "spline") checkSpline(m, c);
   m.curves.push(structuredClone(c));
 }
 
@@ -335,8 +383,10 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     if (type(id) !== "line") throw new RangeError(`${what} ${id} must be a line`);
   };
   const round = (id: string, what: string) => {
-    if (type(id) === "line") throw new RangeError(`${what} ${id} must be a circle or an arc`);
+    if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be a circle or an arc`);
   };
+  const refused = splineRefusal(m, k);
+  if (refused) throw new RangeError(refused);
   switch (k.kind) {
     case "horizontal":
     case "vertical":
@@ -392,6 +442,10 @@ export function resolvePoint(m: SketchModel, ref: string): string | null {
 /** The point curve `c`'s role names (`start`, `end`, `center`; a reversed arc swaps start and end), by the role alone. */
 export function curveRolePoint(c: SketchCurve, role: string): string | undefined {
   if (c.type === "arc" && c.reversed) role = role === "start" ? "end" : role === "end" ? "start" : role;
+  if (c.type === "spline") {
+    const ends = curveEnds(c);
+    return ends && role === "start" ? ends[0] : ends && role === "end" ? ends[1] : undefined;
+  }
   if (role === "center") return c.type === "line" ? undefined : c.center;
   if (c.type === "circle") return undefined;
   return role === "start" ? c.start : role === "end" ? c.end : undefined;
@@ -411,7 +465,7 @@ export function radiusOf(m: SketchModel, c: SketchCurve): number {
 }
 
 export function centerOf(m: SketchModel, c: SketchCurve): Vec2 {
-  if (c.type === "line") throw new RangeError(`${c.id} is not round`);
+  if (c.type === "line" || c.type === "spline") throw new RangeError(`${c.id} is not round`);
   return pointById(m, c.center).pos;
 }
 
@@ -436,6 +490,7 @@ export function arcAnglesAt(c: Vec2, s: Vec2, e: Vec2): [number, number] {
 
 /** The nearest point of a curve to `q`. */
 export function projectOnCurve(m: SketchModel, c: SketchCurve, q: Vec2): Vec2 {
+  if (c.type === "spline") return nearestOnSpline(m, c, q);
   if (c.type === "line") {
     const [a, b] = lineEnds(m, c);
     const t = along(a, b, q, 0);

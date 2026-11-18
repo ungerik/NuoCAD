@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: fit point splines in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin is still `122f1135`).
+Ported `sketch.spline.fit_point` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+
+- **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
+  click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
+  upstream's: a natural cubic through the points, chord-length spaced, or with `periodic` a cyclic one.
+- **Its points are ordinary sketch points:** drag them to reshape the curve, join an end to a line's end, dimension
+  or fix them. The curve itself takes no constraint yet: a point on it, Tangent, Equal and a dimension of it are
+  refused with why (planegcs has no natural cubic through fit points; the choice of what comes next is open).
+- **Regions and solids:** the profile finder cuts a spline exactly where lines, circles and other splines cross it and
+  keeps its exact curve up to each crossing (#18415); Extrude builds it as one B-spline edge, so it grows one wall. A
+  body with a free-form face measures its volume by Gauss–Kronrod span by span (OCCT's default was 1e-5 off).
+- **Editing:** Mirror, Move, Delete and Construction take the whole spline; Trim and Extend of lines and arcs stop at
+  it. Trim, Break and Extend of the spline itself are refused (its pieces would need splines of their own).
+- **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).

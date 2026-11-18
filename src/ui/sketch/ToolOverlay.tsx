@@ -19,7 +19,8 @@ import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
+import { isSplineTool, splinePreview } from "./splineTool";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -100,7 +101,8 @@ export function ToolPreview() {
     });
     const boxes = [...st.history, ...st.boxes];
     const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
-    const shape = previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx).flatMap(segs);
+    const closing = isSplineTool(cmd) && st.cursorPx ? splineClosing(sk, cmd, st, st.cursorPx.x, st.cursorPx.y) : false;
+    const shape = (isSplineTool(cmd) ? splinePreview(cmd, st.pts.map((p) => p.pos), e, closing) : previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx)).flatMap(segs);
     // A Trim drag shows the pieces letting go removes, then its path (sketch_tools.rs show: 4 px `error` at 0.8, the path
     // 1.5 px `sketch_accent`).
     if (cmd === "sketch.trim" && st.trimPath) {

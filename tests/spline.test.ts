@@ -1,0 +1,191 @@
+// Splines in the sketcher, ported from solidcraft's crates/engine/src/cmd/sketch_create.rs (spline, spline_fit,
+// spline_cv3) and crates/sketch/src/model.rs (CurveKind::Spline), called through PilotCadOps as an agent would. Expected
+// areas are worked out apart from the code under test (a natural or cyclic cubic solved with numpy, Gauss–Legendre
+// areas; the cubic Bézier square in closed form), and upstream's tests give the shapes: ellipse_splines_conic and
+// circles_arcs_and_splines_trim_along_a_path (sketch_modify_tests.rs), drawing_commands_return_the_ids_they_create
+// (sketch_ids_tests.rs). What NuoCAD refuses on a spline (its curve in a constraint, Trim, Break and Extend of it) is
+// pinned here too.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { DocumentLog } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
+import { splinePoint } from "../src/sketch/curves.js";
+import { SPLINE_UNCUT } from "../src/sketch/modify.js";
+import type { SketchSpline } from "../src/sketch/model.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+function open(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  return ops;
+}
+
+const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const spline = (ops: PilotCadOps, id: string) => view(ops).curves.find((c) => c.id === id) as SketchSpline;
+const areas = (ops: PilotCadOps) => view(ops).profiles.map((p) => p.area).sort((a, b) => b - a);
+/** The spline's curve at `t` in [0, 1], from where its points are now. */
+const at = (ops: PilotCadOps, id: string, t: number) => {
+  const s = spline(ops, id);
+  return splinePoint(s.points.map((p) => pos(ops, p)), s.control, s.degree, s.periodic, t);
+};
+
+function extrudeAll(ops: PilotCadOps): number {
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 mm")));
+  return ops.getState().bodies[0]!.measures.volume_mm3;
+}
+
+describe("sketch.spline.fit_point", () => {
+  it("draws a spline through its points, its own points named after it (upstream drawing_commands_return_the_ids_they_create)", () => {
+    const ops = open();
+    const r = must(ops.sketch.splineFitPoint({ points: [[5, 5], [10, 10], [20, 5]] }, meta(ops, "a spline")));
+    expect(r.created).toEqual({ points: ["s1.start", "s1.p1", "s1.end"], curves: ["s1"], constraints: [], dimensions: [] });
+    expect(spline(ops, "s1")).toMatchObject({ type: "spline", points: ["s1.start", "s1.p1", "s1.end"], control: false, degree: 3, periodic: false });
+    // Three free points: six degrees of freedom; the curve adds none.
+    expect((r.evaluation.sketch as { dof: number }).dof).toBe(6);
+    expectClose(at(ops, "s1", 0), [5, 5]);
+    expectClose(at(ops, "s1", 0.5), [10, 10]);
+    expectClose(at(ops, "s1", 1), [20, 5]);
+  });
+
+  it("closed by a line, it bounds one region of the exact area, and extrudes to its volume", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "an arch")));
+    must(ops.sketch.line({ points: ["s1.end", "s1.start"] }, meta(ops, "its chord")));
+    // Natural cubic through the three points: Béziers (0,0) (10/3,5) (20/3,10) (10,10) and its mirror image, worked out
+    // by hand; the area under them is 125 exactly (rational arithmetic).
+    expect(areas(ops)).toHaveLength(1);
+    expectClose(areas(ops)[0]!, 125, 1e-9);
+    expectClose(extrudeAll(ops), 1250, 1e-6);
+    // One wall for the spline, one for the line, two caps.
+    expect(ops.getState().bodies).toHaveLength(1);
+  });
+
+  it("upstream ellipse_splines_conic: a fit spline closed by a line is one profile; moving a fit point reshapes it", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[100, 0], [110, 8], [120, 3], [130, 0]] }, meta(ops, "a spline")));
+    must(ops.sketch.line({ points: ["s1.end", "s1.start"] }, meta(ops, "closed by a line")));
+    expect(areas(ops)).toHaveLength(1);
+    expectClose(areas(ops)[0]!, 122.06258338151832, 1e-9); // numpy natural cubic, 20-point Gauss–Legendre
+    must(ops.sketch.drag({ entity: "s1.p1", to: [110, 12] }, meta(ops, "a fit point up")));
+    expectClose(pos(ops, "s1.p1"), [110, 12], 1e-9);
+    expect(areas(ops)).toHaveLength(1);
+    expect(areas(ops)[0]!).toBeGreaterThan(122.07);
+  });
+
+  it("periodic closes smoothly through its first point: one region, with no line", () => {
+    const ops = open();
+    const r = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 0], [10, 10], [0, 10]], periodic: true }, meta(ops, "a closed spline")));
+    expect(spline(ops, "s1").points).toEqual(["s1.start", "s1.p1", "s1.p2", "s1.p3", "s1.start"]);
+    expect(r.created!.points).toHaveLength(4);
+    // The cyclic cubic through the square's corners (numpy, 20-point Gauss–Legendre): it bulges past the square.
+    expectClose(areas(ops)[0]!, 152.49999999999997, 1e-9);
+    expectClose(extrudeAll(ops), 1525, 1e-6);
+  });
+
+  it("a periodic spline given its first point again closes on that point", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], periodic: true }, meta(ops, "closed twice")));
+    expect(spline(ops, "s1").points).toEqual(["s1.start", "s1.p1", "s1.p2", "s1.p3", "s1.start"]);
+    expectClose(areas(ops)[0]!, 152.49999999999997, 1e-9);
+  });
+
+  it("a line across its hump cuts both: the hump is a region, and Trim takes the line's piece under it (upstream circles_arcs_and_splines_trim_along_a_path)", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[-20, -20], [-10, 5], [10, 5], [20, -20]], connect: false }, meta(ops, "a hump")));
+    must(ops.sketch.line({ points: [[-30, 0], [30, 0]] }, meta(ops, "across it")));
+    // Where the natural cubic crosses y = 0 (bisection on the numpy spline) and the area above it (30-point Gauss).
+    const x0 = 14.970721640509211;
+    expect(areas(ops)).toHaveLength(1);
+    expectClose(areas(ops)[0]!, 162.7084165398672, 1e-8);
+    const t = must(ops.sketch.trim({ curve: "l1", at: [0, 0] }, meta(ops, "the line under the hump")));
+    expect(t.created!.curves).toHaveLength(1);
+    const ends = view(ops).curves.filter((c) => c.type === "line").flatMap((c) => (c.type === "line" ? [pos(ops, c.start), pos(ops, c.end)] : []));
+    expect(ends.some((q) => Math.abs(q[0] + x0) < 1e-6 && Math.abs(q[1]) < 1e-9)).toBe(true);
+    expect(ends.some((q) => Math.abs(q[0] - x0) < 1e-6 && Math.abs(q[1]) < 1e-9)).toBe(true);
+    // The new ends stay where they were cut: a spline's curve takes no point-on-curve constraint.
+    expect(view(ops).constraints.some((c) => c.kind.kind === "point_on_curve")).toBe(false);
+  });
+
+  it("its points take point constraints and dimensions, and an end joins a line's end", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "a spline")));
+    must(ops.sketch.line({ points: [[20, 0], [20, -10]], connect: false }, meta(ops, "a line apart")));
+    must(ops.sketch.constraintCoincident({ a: "s1.end", b: "l1.start" }, meta(ops, "joined")));
+    must(ops.sketch.dimension({ entities: ["s1.start", "s1.p1"], type: "horizontal", value: 12 }, meta(ops, "12 across")));
+    expectClose(pos(ops, "s1.p1")[0] - pos(ops, "s1.start")[0], 12, 1e-9);
+    must(ops.sketch.constraintFix({ entity: "s1.p1" }, meta(ops, "held")));
+  });
+
+  it("its curve takes no constraint, and refuses with why: point on it, tangent, equal, a dimension", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "a spline")));
+    must(ops.sketch.line({ points: [[20, 0], [30, 0]] }, meta(ops, "a line from its end")));
+    must(ops.sketch.point({ point: [10, 12] }, meta(ops, "a point")));
+    expect(refused(ops.sketch.constraintCoincident({ a: "p1", b: "s1" }, meta(ops, "on the curve")), "BadParams").what).toContain("a point cannot be held on its curve");
+    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")), "BadParams").what).toContain("tangency to a spline is not supported yet");
+    refused(ops.sketch.constraintEqual({ a: "s1", b: "l1" }, meta(ops, "equal")), "BadParams");
+    expect(refused(ops.sketch.dimension({ entities: ["s1"] }, meta(ops, "its size")), "BadParams").what).toContain("dimension its points instead");
+  });
+
+  it("Trim, Break and Extend refuse the spline itself; Break at its end shared with a line pulls them apart", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]], connect: false }, meta(ops, "a spline")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 20]] }, meta(ops, "across it")));
+    must(ops.sketch.line({ points: ["s1.end", [30, 0]] }, meta(ops, "from its end")));
+    expect(refused(ops.sketch.trim({ curve: "s1", at: [3, 5] }, meta(ops, "trim it")), "BadParams").what).toContain(SPLINE_UNCUT);
+    expect(refused(ops.sketch.break({ curve: "s1", at: [3, 5] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
+    expect(refused(ops.sketch.extend({ curve: "s1", at: [0, 0] }, meta(ops, "extend it")), "BadParams").what).toContain(SPLINE_UNCUT);
+    must(ops.sketch.break({ curve: "s1", at: [20, 0] }, meta(ops, "apart at its end")));
+    const s = spline(ops, "s1"), l = view(ops).curves.find((c) => c.id === "l2")!;
+    expect(l.type === "line" && s.points.includes(l.start)).toBe(false);
+  });
+
+  it("mirror, move, construction and delete take the whole spline", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]], connect: false }, meta(ops, "a spline")));
+    must(ops.sketch.move({ entities: ["s1"], translate: [0, 30] }, meta(ops, "up")));
+    expectClose(at(ops, "s1", 0.5), [10, 40], 1e-9);
+    must(ops.sketch.line({ points: [[0, 25], [20, 25]] }, meta(ops, "a mirror line")));
+    // The copy runs through the mirror images of its points, held symmetric to them.
+    const m = must(ops.sketch.mirror({ entities: ["s1"], line: "l1" }, meta(ops, "mirrored")));
+    const copy = m.created!.curves.find((c) => c.startsWith("s"))!;
+    expectClose(at(ops, copy, 0.5), [10, 10], 1e-9);
+    expect(m.created!.constraints).toHaveLength(3);
+    must(ops.sketch.construction({ curves: [copy] }, meta(ops, "a guide")));
+    expect(spline(ops, copy).construction).toBe(true);
+    must(ops.sketch.delete({ entities: ["s1"] }, meta(ops, "gone")));
+    expect(view(ops).curves.some((c) => c.id === "s1")).toBe(false);
+    expect(view(ops).points.some((p) => p.id.startsWith("s1."))).toBe(false);
+  });
+
+  it("refuses what upstream refuses, with a typed error: too few or too many points, repeated points, a bad periodic", () => {
+    const ops = open();
+    refused(ops.sketch.splineFitPoint({ points: [[0, 0]] }, meta(ops, "one point")), "BadParams");
+    refused(ops.sketch.splineFitPoint({ points: Array.from({ length: 501 }, (_, i) => [i, i % 2] as [number, number]) }, meta(ops, "501 points")), "BadParams");
+    expect(refused(ops.sketch.splineFitPoint({ points: [[0, 0], [0, 0], [5, 5]] }, meta(ops, "doubled")), "BadParams").what).toContain("consecutive points must differ");
+    refused(ops.sketch.splineFitPoint({ points: [[0, 0], [5, 5]], periodic: true }, meta(ops, "two points round")), "BadParams");
+    refused(ops.sketch.splineFitPoint({ points: [[0, 0], [5, 5]], periodic: "yes" as never }, meta(ops, "not a flag")), "BadParams");
+    refused(ops.sketch.splineFitPoint({ points: [[0, 0], "2 * d1" as never] }, meta(ops, "an expression")), "BadParams");
+    refused(ops.sketch.splineFitPoint({ points: [[0, 0], [5, 5]], degree: 5 } as never, meta(ops, "a degree")), "BadParams");
+    expect(view(ops).curves).toHaveLength(0);
+  });
+
+  // Porting guide §10: the step records the ids it minted; an earlier amend and a cold replay keep them.
+  it("keeps its ids after an earlier amend, and replays from the log", () => {
+    const ops = open();
+    const first = must(ops.sketch.line({ points: [[0, -10], [20, -10]] }, meta(ops, "a line first")));
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "a spline")));
+    must(ops.sketch.line({ points: ["s1.end", "s1.start"] }, meta(ops, "closed")));
+    must(ops.amend(first.feature!, { points: [[0, -20], [20, -20]] }, meta(ops, "lower")));
+    expect(spline(ops, "s1").points).toEqual(["s1.start", "s1.p1", "s1.end"]);
+    expectClose(areas(ops)[0]!, 125, 1e-9);
+    const log = new DocumentLog();
+    for (const e of ops.entries()) log.append(e.entry);
+    const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
+    expect(fresh.model.curves).toEqual(view(ops).curves);
+    expect(fresh.model.points).toEqual(view(ops).points);
+  });
+});

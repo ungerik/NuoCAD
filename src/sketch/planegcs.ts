@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
-import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { coincidentGroups, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
@@ -103,7 +103,7 @@ export class PlanegcsSolver implements SketchSolver {
     }
     const curves = new Set<string>();
     for (const c of model.curves) {
-      const own = c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
+      const own = curvePoints(c);
       if (!own.every((p) => points.has(p))) continue;
       if (c.type === "circle" && base !== 0 && dofWith(pinRadius("#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
@@ -144,6 +144,8 @@ function curvePrims(m: SketchModel, c: SketchCurve): Primitive[] {
         { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id },
       ];
     }
+    // A spline's curve is not in the solver: its points are (model.ts splineRefusal keeps constraints off the curve).
+    case "spline": return [];
   }
 }
 
@@ -185,7 +187,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       const at = sharedEnd(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];
-      const order = { line: 0, circle: 1, arc: 2 } as const;
+      const order = { line: 0, circle: 1, arc: 2, spline: 3 } as const;
       if (order[type(a)] > order[type(b)]) [a, b] = [b, a];
       const ta = type(a), tb = type(b);
       if (ta === "line" && tb === "circle") return one({ type: "tangent_lc", l_id: a, c_id: b });
@@ -206,7 +208,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
     }
     case "concentric": {
       const ca = curveById(m, k.a), cb = curveById(m, k.b);
-      if (ca.type === "line" || cb.type === "line") throw new RangeError("concentric needs circles or arcs");
+      if (ca.type === "line" || cb.type === "line" || ca.type === "spline" || cb.type === "spline") throw new RangeError("concentric needs circles or arcs");
       return one({ type: "p2p_coincident", p1_id: ca.center, p2_id: cb.center });
     }
     case "fix":
@@ -254,7 +256,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
  */
 function sharedEnd(m: SketchModel, aId: string, bId: string): { point: string; angle: number } | null {
   const a = curveById(m, aId), b = curveById(m, bId);
-  if (a.type === "circle" || b.type === "circle") return null;
+  if (a.type === "circle" || b.type === "circle" || a.type === "spline" || b.type === "spline") return null;
   const groups = coincidentGroups(m);
   const root = (p: string) => groups.get(p) ?? p;
   for (const p of [a.start, a.end]) {
@@ -273,7 +275,7 @@ function tangentAt(m: SketchModel, c: SketchCurve, p: string): [number, number] 
     const [s, e] = lineEnds(m, c);
     return [e[0] - s[0], e[1] - s[1]];
   }
-  if (c.type === "circle") throw new RangeError(`${c.id} has no ends`);
+  if (c.type === "circle" || c.type === "spline") throw new RangeError(`${c.id} has no ends planegcs parametrises`);
   const ctr = pointById(m, c.center).pos, q = pointById(m, p).pos;
   return [-(q[1] - ctr[1]), q[0] - ctr[0]];
 }

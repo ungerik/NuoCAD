@@ -234,7 +234,7 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     return e;
   };
   const e = entity(t.entity);
-  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : centerOf(m, e)));
+  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : e.type === "spline" ? pos(e.points[0]!) : centerOf(m, e)));
   // A selection, a point and a line slide by the cursor's move from where the grab starts.
   const d = sub(t.to, start);
   const follow = (q: string): Grab => ({ kind: "point", point: q, was: pos(q), from: start });
@@ -250,12 +250,13 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
       for (const q of curvePoints(x)) pts.add(q);
       if (x.type === "circle") radii.set(x.id, x.r);
     }
-    const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : follow(e.center);
+    const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : e.type === "spline" ? follow(e.points[0]!) : follow(e.center);
     return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii: [...radii] }, grab, start };
   }
-  if (typeof e === "string" || e.type === "line") {
-    const pts = typeof e === "string" ? [e] : [e.start, e.end];
-    const grab = typeof e === "string" ? follow(e) : lineGrab(m, e, start);
+  if (typeof e === "string" || e.type === "line" || e.type === "spline") {
+    // A spline slides whole, every one of its points by the cursor's move (its curve is not in the solver).
+    const pts = typeof e === "string" ? [e] : curvePoints(e);
+    const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : lineGrab(m, e, start);
     return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [] }, grab, start };
   }
   // A cursor on the centre leaves the radius as it is.
@@ -314,7 +315,8 @@ function stepCount(m: SketchModel, path: Path, length: number): number {
   let size = Infinity;
   for (const c of m.curves) {
     if (!curvePoints(c).some((q) => moved.has(q))) continue;
-    const s = c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+    // A spline's size is its shortest span between consecutive points.
+    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : radiusOf(m, c);
     if (s > 1e-9) size = Math.min(size, s);
   }
   if (!Number.isFinite(size)) return 1;
@@ -361,7 +363,7 @@ class Geometry {
     for (const c of m.curves) {
       if (c.type === "line") lengths.set(c.id, dist(at(c.start), at(c.end)));
       else if (c.type === "circle") radii.set(c.id, c.r);
-      else {
+      else if (c.type === "arc") {
         radii.set(c.id, dist(at(c.center), at(c.start)));
         const [a0, a1] = arcAnglesAt(at(c.center), at(c.start), at(c.end));
         sweeps.set(c.id, a1 - a0);

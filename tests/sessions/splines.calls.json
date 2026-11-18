@@ -1,0 +1,20 @@
+{
+  "description": "Fit point splines on one XY sketch: an arch closed by a line, a closed (periodic) spline, a hump a line cuts, a fit point dragged and a spline mirrored; the refused constraints and edits on a spline's curve; then an extrude of every region.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an arch through three points", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[0, 0], [10, 10], [20, 0]] } } },
+    { "intent": "its chord closes it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["s1.end", "s1.start"] } } },
+    { "intent": "a closed spline round a square's corners", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[40, 0], [50, 0], [50, 10], [40, 10]], "periodic": true } } },
+    { "intent": "a hump", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[60, -20], [70, 5], [90, 5], [100, -20]], "connect": false } } },
+    { "intent": "a line across the hump", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, 0], [110, 0]] } } },
+    { "intent": "the line under the hump goes", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.0", "at": [80, 0] } } },
+    { "intent": "the arch's top higher", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "s1.p1", "to": [10, 14] } } },
+    { "intent": "a mirror line under the arch", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, -30], [20, -30]] } } },
+    { "intent": "the arch mirrored below it", "call": { "op": "sketch.edit", "command": "sketch.mirror", "params": { "entities": ["s1"], "line": "$8.created.curves.0" } } },
+    { "intent": "a point on the arch's curve", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "s1.p1", "b": "s2" } } },
+    { "intent": "the arch tangent to its chord", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "s1", "b": "$2.created.curves.0" } } },
+    { "intent": "trim the hump", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "s3", "at": [80, 4] } } },
+    { "intent": "the finished splines", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "every region 4 mm", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }
+  ]
+}

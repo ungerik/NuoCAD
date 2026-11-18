@@ -1473,12 +1473,12 @@
     {
       "id": "sketch.spline.fit_point",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:135",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "source": "crates/engine/src/cmd/sketch_create.rs:127",
+      "target": "src/ops/sketchops.ts#drawSpline",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: spline, spline_fit, point_list, CurveKind::Spline, curves.rs, periodic.rs: points (2 to 500, [x,y] or point refs, consecutive points differ), periodic? (a cubic fit spline closed smoothly through its first point, 3 distinct points; a last point on the first is that point), construction?, connect?; natural cubic through the points, chord-length spaced. Its points are solver points; its curve is not in planegcs (no natural cubic there), so a constraint naming the curve (point on it, tangent, equal, a dimension) is refused with why. Profiles cut it exactly against lines, circles and other splines and keep its exact curve up to each crossing (#18415); the kernel builds it as one B-spline edge (one wall); a body with a free-form face measures its volume by Gauss-Kronrod span by span. Trim, Break and Extend refuse the spline itself (they cut lines and arcs where it crosses them; Break at a shared end separates). Not ported: tangent handles (sketch.spline.handles), insert/remove/reverse, snapping a click onto its curve, the free-form break that splits it into exact pieces; decision: adapt, ported"
     },
     {
       "id": "sketch.text",

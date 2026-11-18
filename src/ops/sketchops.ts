@@ -16,12 +16,15 @@ import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/t
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
+import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { SPLINE_DEGREE } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
   addConstraint,
   addLine,
   addLineAt,
+  addSpline,
   addPoint,
   centerOf,
   circumcircle,
@@ -45,6 +48,7 @@ import {
   projectOnCurve,
   radiusOf,
   rectangleTwoPoint,
+  renameCurve,
   reflect,
   resolvePoint,
   CONNECT_TOL,
@@ -116,6 +120,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.polygon.inscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.circumscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
+  "sketch.spline.fit_point": ["points", "periodic", "construction", "connect", "sketch"],
   "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.center_point": ["center", "end", "width", "construction", "connect", "sketch"],
@@ -426,10 +431,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   const id = renamed;
   m.points = m.points.map((q) => (made.has(q.id) ? { ...q, id: id(q.id) } : q));
   m.curves = m.curves.map((c) => {
-    if (!made.has(c.id)) return c;
-    if (c.type === "line") return { ...c, id: id(c.id), start: id(c.start), end: id(c.end) };
-    if (c.type === "circle") return { ...c, id: id(c.id), center: id(c.center) };
-    return { ...c, id: id(c.id), center: id(c.center), start: id(c.start), end: id(c.end) };
+    return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   recount([...made].map(id));
@@ -610,6 +612,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (!on) throw new RangeError("the points must differ");
       return draw(...regularPolygon(m, on.c, on.rv, on.start, n, true));
     }
+    case "sketch.spline.fit_point": return draw([drawSpline(m, p, false)]);
     case "sketch.slot.center_to_center":
       return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
     case "sketch.slot.overall": {
@@ -677,7 +680,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
       // Two circles or arcs (upstream #5038): the second lies on the first, Concentric and Equal in one step, the first
       // staying put. A half already there is not added again.
-      if (!pa && !pb && ca && cb && ca.type !== "line" && cb.type !== "line" && ca.id !== cb.id) {
+      if (!pa && !pb && ca && cb && (ca.type === "circle" || ca.type === "arc") && (cb.type === "circle" || cb.type === "arc") && ca.id !== cb.id) {
         const pair = (x: string, y: string) => (x === ca.id && y === cb.id) || (x === cb.id && y === ca.id);
         const has = (kind: "concentric" | "equal") => m.constraints.some((c) => !c.driven && c.kind.kind === kind && pair(c.kind.a, c.kind.b));
         const ids: string[] = [];
@@ -1017,7 +1020,8 @@ export const COLLAPSES = "that would over-constrain the sketch (it can only hold
 export function collapsed(before: SketchModel, after: SketchModel): boolean {
   const size = (m: SketchModel, id: string): number | null => {
     const c = m.curves.find((x) => x.id === id);
-    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+    // A spline has no size of its own to shrink: its points are held as points are.
+    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
@@ -1064,7 +1068,7 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
       const near = (i: string, j: string) => dist(mirror(i), pos(j));
       const crossed = near(ca.start, cb.end) + near(ca.end, cb.start) < near(ca.start, cb.start) + near(ca.end, cb.end);
       pairs = crossed ? [[ca.start, cb.end], [ca.end, cb.start]] : [[ca.start, cb.start], [ca.end, cb.end]];
-    } else if (ca.type !== "line" && cb.type !== "line") {
+    } else if ((ca.type === "circle" || ca.type === "arc") && (cb.type === "circle" || cb.type === "arc")) {
       pairs = [[ca.center, cb.center]];
       equal = [ca.id, cb.id];
     } else throw new RangeError("symmetry needs two lines or two circles/arcs");
@@ -1507,7 +1511,7 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
   const len = dist(pa, pb);
   const u: Vec2 = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
   for (const o of m.curves) {
-    if (o.id === lineId || !curvePoints(o).includes(l.start) || (o.type !== "line" && o.center === l.start)) continue;
+    if (o.id === lineId || !curvePoints(o).includes(l.start) || ((o.type === "circle" || o.type === "arc") && o.center === l.start)) continue;
     if (o.type === "arc") {
       const c = centerOf(m, o), rl = dist(pa, c);
       if (rl > 0 && Math.abs(((pa[0] - c[0]) * u[0] + (pa[1] - c[1]) * u[1]) / rl) < 1e-9) return { kind: "tangent", a: o.id, b: lineId };
@@ -1560,6 +1564,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
         : o === "vertical" ? { kind: "distance_y", a: c.start, b: c.end, value: Math.abs(b[1] - a[1]) }
         : { kind: "length", curve: c.id, value: dist(a, b) };
     } else {
+      if (c.type === "spline") throw new RangeError(`${c.id} is a spline: dimension its points instead`);
       const r = radiusOf(m, c);
       const diameter = ty === "diameter" || (ty !== "radius" && c.type === "circle");
       k = diameter ? { kind: "diameter", curve: c.id, value: 2 * r } : { kind: "radius", curve: c.id, value: r };
@@ -1748,6 +1753,19 @@ function materialize(m: SketchModel, t: AlignTarget): string {
 function heldMidpoint(m: SketchModel, line: string): string | null {
   const held = m.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === line && !c.driven);
   return held ? (held.kind as { point: string }).point : null;
+}
+
+/** Upstream sketch_create.rs spline: a spline through (or, `control`, over) the `points`, cubic; `periodic` closes a fit
+ *  spline smoothly through its first point again (a last point on the first is that point). */
+function drawSpline(m: SketchModel, p: Record<string, unknown>, control: boolean): string {
+  const list = p["points"];
+  if (!Array.isArray(list) || list.length < 2 || list.length > MAX_SPLINE_POINTS) throw new RangeError(`a spline needs 2 to ${MAX_SPLINE_POINTS} points`);
+  const periodic = p["periodic"] === true;
+  if (periodic && control) throw new RangeError("periodic mode requires a cubic fit spline");
+  const args = list.map((v, i) => pointArg(m, v, `points/${i}`));
+  const first = args[0]!, last = args.at(-1)!;
+  if (periodic && args.length > 1 && ((first.ref !== undefined && first.ref === last.ref) || dist(first.pos, last.pos) < CONNECT_TOL)) args.pop();
+  return addSpline(m, args, control, SPLINE_DEGREE, periodic).id;
 }
 
 /** A point argument (upstream parg plus snap_points' string forms). */

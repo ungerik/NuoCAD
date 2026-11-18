@@ -166,7 +166,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
       case "concentric": {
         for (const id of [k.a, k.b]) {
           const cu = sk.curves.find((x) => x.id === id);
-          if (cu && cu.type !== "line") put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
+          if (cu && (cu.type === "circle" || cu.type === "arc")) put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
         }
         break;
       }
@@ -267,7 +267,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "radius":
       case "diameter": {
         const cu = sk.curves.find((x) => x.id === k.curve);
-        if (!cu || cu.type === "line") continue;
+        if (!cu || cu.type === "line" || cu.type === "spline") continue;
         const ctr = P(cu.center);
         if (!ctr) continue;
         const r = k.kind === "radius" ? value : value / 2;

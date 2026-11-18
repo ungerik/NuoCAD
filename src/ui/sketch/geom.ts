@@ -1,9 +1,10 @@
-// Sketch geometry as the UI draws and picks it, in sketch coordinates: curve polylines (lines, arcs, circles), the
+// Sketch geometry as the UI draws and picks it, in sketch coordinates: curve polylines (lines, arcs, circles, splines), the
 // screen-space hit test of ui-egui viewport.rs `pick` for sketch entities (points within 8 px, curves within 6 px, the
 // open sketch's 2 px more), and the read-only model view the core's measuring functions take.
 
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
+import { splineCurve } from "../../sketch/spline";
 
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;
@@ -26,6 +27,7 @@ export function pointAt(sk: SketchView, id: string): P2 | undefined {
 
 /** A curve as a polyline: a line's two ends, an arc counter-clockwise from start to end, a circle closed. */
 export function curvePolyline(sk: SketchView, c: SketchCurve, maxStep = Math.PI / 48): P2[] {
+  if (c.type === "spline") return splineCurve(asModel(sk), c);
   if (c.type === "line") {
     const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
     return a && b ? [a, b] : [];
