@@ -12,6 +12,9 @@ import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall, offsetCall } from "./calls";
 import { PatternDialog } from "./PatternDialog";
+import { extrudeCall, filletCall } from "./calls";
+import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
+import { Icon } from "../icons/Icon";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
  *  these fields on this design has answered with an error; `current` once that preview has answered. */
@@ -335,6 +338,7 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
 }
 
 // ---- sketch palette (sketch_palette.rs): options, status and Finish Sketch while a sketch is open ----------------------
+// Options: the Line Type row (sketch/lineType.ts), Snap, Sketch Grid and Look At.
 
 export function SketchPalette() {
   const snap = useStore((s) => s.snapshot);
@@ -348,6 +352,7 @@ export function SketchPalette() {
     <div className="palette" onPointerDown={(e) => e.stopPropagation()}>
       <div className="section">Options</div>
       <div className="opts">
+        <LineTypeRow sketch={sk ?? null} />
         <label>
           Snap
           <input type="checkbox" checked={snapOn} onChange={(e) => useStore.getState().setSnap(e.target.checked)} />
@@ -369,6 +374,34 @@ export function SketchPalette() {
           Finish Sketch
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The palette's Line Type row (sketch_palette.rs show): four 36 × 28 icon buttons, Normal, Construction, Centerline,
+ *  Infinite. With curves selected the pressed ones are their types and a click gives them one; with none the pressed one
+ *  is the drawing mode and a click sets it. Centerline and Infinite are upstream line types NuoCAD does not have yet. */
+function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
+  const mode = useDrawingLineType();
+  const selection = useStore((s) => s.selection);
+  const ids = new Set(selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])));
+  const picked = (sketch?.curves ?? []).filter((c) => ids.has(c.id));
+  const on = (i: number) => (picked.length ? picked.some((c) => (i === 1 ? c.construction : i === 0 ? !c.construction : false)) : mode === i);
+  const types = [["normal", "Normal"], ["construction", "Construction"], ["centerline", "Centerline"], ["infinite", "Infinite"]] as const;
+  return (
+    <div className="linetype">
+      <span>Linetype</span>
+      <span className="buttons">
+        {types.map(([icon, name], i) => {
+          const ported = i < 2;
+          const tip = !ported ? `${name}\nnot ported to NuoCAD yet` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
+          return (
+            <button key={icon} className={`btn ${on(i) ? "active" : ""}`} title={tip} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
+              <Icon id={icon} size={20} opacity={ported ? 1 : 0.4} {...(i ? { accent: "construction" as const } : {})} />
+            </button>
+          );
+        })}
+      </span>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, commitDimension, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
@@ -22,6 +22,7 @@ import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 import { expectClose } from "./support.js";
 import { lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
+import { chooseLineType, drawingLineType } from "../src/ui/sketch/lineType.js";
 import type { P2, SnapCurve } from "../src/ui/sketch/snap.js";
 
 /** The params of a call, or undefined for none. */
@@ -384,5 +385,47 @@ describe("the Line tool's inferences", () => {
     const [a, b] = [sk.points.find((p) => p.id === (line as { start: string }).start)!.pos, sk.points.find((p) => p.id === (line as { end: string }).end)!.pos];
     expect(Math.abs((b[0] - a[0]) * a[1] - (b[1] - a[1]) * a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(1e-6); // through (0, 0)
     expect(Math.abs(Math.hypot(b[0], b[1]) - 10)).toBeLessThan(1e-6);
+  });
+});
+
+describe("the construction drawing mode", () => {
+  // Value: protects=ui-egui sketch_palette.rs (mode, toggle_construction, apply_mode), the "Continue the UI port" (1)
+  // item: X with nothing selected switches the drawing mode, curves a tool draws then are construction, X with curves
+  // selected switches them instead, the palette's buttons give a selection a type, and another sketch starts Normal;
+  // fails_when=X says the mode is not ported, a drawn rectangle stays normal, or the mode leaks into the next sketch;
+  // why_new=package 7; seam=the keydown listener, the Rectangle tool and lineType.ts.
+  it("draws construction curves until switched back", async () => {
+    await sketchOnXY();
+    const key = await standInKeys();
+    key("x");
+    expect(drawingLineType()).toBe(1);
+    startTool("sketch.rectangle.two_point");
+    for (const p of [[0, 0], [20, 10]] as const) {
+      const s = screenOf([p[0] + 5, p[1] + 5]);
+      toolMove(s.x, s.y, { ctrl: false, alt: false, shift: false });
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    }
+    const sk = activeSketch()!;
+    expect(sk.curves).toHaveLength(4);
+    expect(sk.curves.every((c) => c.construction)).toBe(true);
+    endTool();
+    key("x");
+    expect(drawingLineType()).toBe(0);
+    // With curves selected, X switches them, and Normal gives them back their type.
+    useStore.setState({ selection: [{ kind: "skcurve", id: sk.curves[0]!.id }] });
+    key("x");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves[0]!.construction).toBe(false);
+    await chooseLineType(1);
+    expect(activeSketch()!.curves[0]!.construction).toBe(true);
+    expect(drawingLineType()).toBe(0);
+    // Another sketch starts Normal.
+    useStore.setState({ selection: [] });
+    key("x");
+    expect(drawingLineType()).toBe(1);
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another");
+    expect(drawingLineType()).toBe(0);
   });
 });

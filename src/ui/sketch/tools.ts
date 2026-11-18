@@ -25,6 +25,7 @@ import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
 import { inferenceConstraint, type Inference } from "./inference";
+import { applyLineType } from "./lineType";
 import { layoutDimensions } from "./annotate";
 import { startDimensionEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
@@ -765,9 +766,13 @@ async function edit(call: OpCall, intent: string): Promise<OpResult | null> {
 /** Geometry and typed values are committed as one step (tools.rs draw): sketch.draw.dimensioned when a box is typed. */
 async function draw(cmd: string, params: Record<string, unknown>, boxes: readonly DimBox[], intent: string): Promise<OpResult | null> {
   const dims = dimensionsOf(boxes);
-  if (!Object.keys(dims).length) return edit({ op: "sketch.edit", command: cmd, params } as OpCall, intent);
   const text = Object.entries(dims).map(([k, v]) => `${k} ${k === "angle" || k === "sweep" ? `${v}°` : `${v} mm`}`).join(", ");
-  return edit({ op: "sketch.edit", command: "sketch.draw.dimensioned", params: { command: cmd as "sketch.line", params, dimensions: dims } }, `${intent} (${text})`);
+  const r = !Object.keys(dims).length
+    ? await edit({ op: "sketch.edit", command: cmd, params } as OpCall, intent)
+    : await edit({ op: "sketch.edit", command: "sketch.draw.dimensioned", params: { command: cmd as "sketch.line", params, dimensions: dims } }, `${intent} (${text})`);
+  // The curves a CREATE tool drew take the drawing line type (sketch_palette.rs apply_mode); Move draws none.
+  if (r && cmd !== "sketch.move") await applyLineType(r.created?.curves ?? []);
+  return r;
 }
 
 async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[]): Promise<boolean> {

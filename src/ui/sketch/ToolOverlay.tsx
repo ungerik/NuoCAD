@@ -10,7 +10,7 @@ import { useThree } from "@react-three/fiber";
 import { escapeTwice } from "../actions";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
-import { camera, halfHeight } from "../viewport/camera";
+import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { disposeMaterial, lineMaterial, segmentsWith, type LineStyle } from "../viewport/lines";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { useShallow } from "zustand/react/shallow";
@@ -19,6 +19,7 @@ import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
 import { axisAligned, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
 import { draftView } from "./draft";
+import { useDrawingLineType } from "./lineType";
 import type { DimView } from "./annotate";
 import { READOUT, readoutText } from "./readout";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
@@ -100,6 +101,7 @@ export function ToolPreview() {
   const theme = useStore((s) => s.theme);
   useStore((s) => s.snapshot);
   const st = useTool(useShallow(previewState(cmd)));
+  const lineType = useDrawingLineType();
   const invalidate = useThree((s) => s.invalidate);
   // One material per line style for the tool's lifetime (P3: a material made and freed on every move freed its GL
   // program, and the next frame compiled it again); the lines' geometry is per move.
@@ -164,7 +166,10 @@ export function ToolPreview() {
       if (!hit) extendCache.current = { model, id: st.hoverHit.id, atB, piece: grown };
       if (grown) out.push(lineSegments(segs(grown), { color: THEMES[theme].preview_new, width: 2, depthTest: false }));
     }
-    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
+    // In Construction mode the shape is dashed as construction curves are (tools.rs paint_sketch_path with the mode).
+    const minor = gridStep(halfHeight(camera.get())).minor;
+    const dashed = lineType === 1 ? { dashed: { dash: 0.3 * minor, gap: 0.2 * minor } } : {};
+    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false, ...dashed }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;
     if (g) {
@@ -173,7 +178,7 @@ export function ToolPreview() {
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, model, cmd, st, theme]);
+  }, [sk, model, cmd, st, theme, lineType]);
   useEffect(() => {
     // Nothing drawn before or now (a tool with no preview): no frame to render.
     if (lines.length || drawn.current) invalidate();

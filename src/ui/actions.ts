@@ -8,6 +8,7 @@ import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { newPatternDialog } from "./dialogs/pattern";
+import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
@@ -122,13 +123,9 @@ export async function start(id: string): Promise<void> {
     return;
   }
   switch (id) {
-    case "sketch.construction": {
-      // With curves selected they switch; with nothing selected there is no drawing mode to toggle yet.
-      const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
-      if (!curves.length) return s.say("Normal/Construction: select sketch curves first (the construction drawing mode is not ported yet)", true);
-      await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
-      return;
-    }
+    case "sketch.construction":
+      // With curves selected they switch; with nothing selected the drawing mode does (sketch/lineType.ts).
+      return toggleConstruction();
     case "sketch.edit": {
       // The selected sketch (its browser row or its timeline item), or the sketch a selected extrude was built from, else
       // the last one, opens again (upstream edit_sketch). A selected feature built from no sketch is refused rather than
