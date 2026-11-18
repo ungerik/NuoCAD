@@ -32,6 +32,9 @@ export interface FileIO {
 }
 
 let io: FileIO | null = null;
+/** Counts the designs Open and New Design put in place of the open one: a Save that returns after one of them must not
+ *  name the design that replaced it (two Saves of the same design leave it as it is). */
+let replaced = 0;
 
 /** Sets the browser IO (tests pass a stand-in). */
 export function setFileIO(x: FileIO | null): void {
@@ -56,6 +59,7 @@ export function designName(fileName: string): string {
 /** Save (or Save As…, `as`): the design to its file. */
 export async function saveDesign(as = false): Promise<boolean> {
   const s = useStore.getState();
+  const design = replaced;
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
   const doc = useStore.getState().doc;
@@ -73,7 +77,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   if (!written) return false; // cancelled
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
-  if (useStore.getState().doc !== doc) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
+  if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
@@ -127,6 +131,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
+  replaced++;
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
@@ -159,6 +164,7 @@ export async function newDesign(): Promise<boolean> {
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
+  replaced++;
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
   return true;

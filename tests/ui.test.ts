@@ -4344,8 +4344,9 @@ describe("replay edge cases found in review", () => {
     setFileIO(null);
   });
 
-  // Value: protects=a Save that returns after Open replaced the design leaves the opened design's file alone;
-  // fails_when=the saved design's name and handle are put on the opened one (its next Save overwrites the other file);
+  // Value: protects=a Save that returns after Open or New Design replaced the design leaves the new design's file alone,
+  // and two overlapping Saves of one design both count; fails_when=the saved design's name and handle are put on the
+  // opened or new one (its next Save overwrites the other file), or the later of two Saves reports a switch;
   // why_new=/ship review (adversarial); seam=saveDesign and openFile with a stand-in FileIO whose save waits;
   // no_claim=the browser's permission prompt.
   it("keeps an opened design's file when a Save returns after the Open", async () => {
@@ -4365,6 +4366,21 @@ describe("replay edge cases found in review", () => {
     release();
     expect(await saving).toBe(true);
     expect([useStore.getState().doc.name, useStore.getState().doc.handle]).toEqual(["other", "h:other"]);
+    // The first Save of an untitled design, and New Design while it waits: the new design stays untitled.
+    const { newDesign } = await import("../src/ui/file.js");
+    useStore.setState({ doc: UNTITLED });
+    const first = saveDesign();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await newDesign()).toBe(true);
+    release();
+    expect(await first).toBe(true);
+    expect([useStore.getState().doc.name, useStore.getState().doc.handle]).toEqual(["Untitled", null]);
+    // Two Saves of the same design that overlap: the later one still records what it wrote.
+    held = false;
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "another sketch");
+    const [a, b] = await Promise.all([saveDesign(), saveDesign()]);
+    expect([a, b, useStore.getState().doc.savedRevision]).toEqual([true, true, useStore.getState().snapshot!.state.revision]);
+    expect(useStore.getState().status?.text).not.toContain("another design");
     setFileIO(null);
   });
 
