@@ -122,6 +122,9 @@ export async function start(id: string): Promise<void> {
       await s.mutate(pre, `${label(id)} on the selection`);
       return;
     }
+    // A drawing tool starts with nothing selected, so Construction then switches the drawing mode instead of the
+    // curves picked before (upstream c1aa8e43d, #17440). Move works on the selection, so it keeps it.
+    if (TOOLS[id]!.kind === "draw" && id !== "sketch.move" && s.selection.length) s.select(null);
     startTool(id);
     return;
   }

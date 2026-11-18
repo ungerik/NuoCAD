@@ -647,3 +647,24 @@ describe("a Line chain and Undo", () => {
     expectClose(sk.points.find((p) => p.id === line.start)!.pos, [3, 3], 1e-9);
   });
 });
+
+describe("starting a drawing tool", () => {
+  // Value: protects=upstream c1aa8e43d (#17440): a drawing tool starts with nothing selected, so X then switches the
+  // drawing mode instead of the curve picked before; Move keeps its selection; fails_when=Construction after starting
+  // the Line tool converts the old selection; why_new=package 7 (sketch-tool UI triage); seam=start.
+  it("clears the selection, except for Move", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 10], radius: 5 } }, "a circle");
+    useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
+    await start("sketch.line");
+    expect(useStore.getState().selection).toEqual([]);
+    await start("sketch.construction");
+    expect(drawingLineType()).toBe(1);
+    expect(activeSketch()!.curves[0]!.construction).toBe(false);
+    await chooseLineType(0);
+    endTool();
+    useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
+    await start("sketch.move");
+    expect(useStore.getState().selection).toEqual([{ kind: "skcurve", id: "c1" }]);
+  });
+});
