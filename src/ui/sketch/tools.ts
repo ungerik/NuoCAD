@@ -760,6 +760,12 @@ function arg(p: Pt): unknown {
   return p.ref ?? [p.pos[0], p.pos[1]];
 }
 
+/** A circle's or centre arc's centre (tools.rs run_shape): a midpoint or on-curve snap as itself, so the centre is held
+ *  there; anything else, an existing point included, as its place. */
+function centreArg(p: Pt): unknown {
+  return p.ref?.startsWith("mid:") || p.ref?.startsWith("on:") ? p.ref : xy(p);
+}
+
 function xy(p: Pt): [number, number] {
   return [p.pos[0], p.pos[1]];
 }
@@ -859,8 +865,10 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       intent = `a tangent arc from ${p[0]!.ref}`;
       break;
     case "sketch.circle.center":
-      // A second click snapped to a point keeps the circle on that point (upstream #3099).
-      params = { center: arg(p[0]!), radius: d(0, 1), ...(p[1]!.ref ? { through: p[1]!.ref } : {}) };
+      // A centre snapped to an existing point goes as its place, where `connect` ties them with a Coincident the sketch
+      // shows (#7299); a midpoint or on-curve snap goes as itself. A second click snapped to a point keeps the circle on
+      // that point (upstream #3099).
+      params = { center: centreArg(p[0]!), radius: d(0, 1), ...(p[1]!.ref ? { through: p[1]!.ref } : {}) };
       intent = `a circle of diameter ${formatLength(2 * d(0, 1))}`;
       break;
     case "sketch.arc.three_point":
@@ -869,7 +877,8 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       break;
     case "sketch.arc.center_point": {
       const sweep = lockedValue(boxes, "Sweep");
-      params = sweep !== null ? { center: arg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: arg(p[0]!), start: arg(p[1]!), end: xy(p[2]!) };
+      // The centre as the circle's (#7299, upstream fac811565).
+      params = sweep !== null ? { center: centreArg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: centreArg(p[0]!), start: arg(p[1]!), end: xy(p[2]!) };
       intent = `an arc of radius ${formatLength(d(0, 1))} about its centre`;
       break;
     }
