@@ -157,7 +157,8 @@ export interface SketchEditParams {
   /** `point`: [x, y], or a snap that holds the point there: "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y". */
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
-  "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
+  /** `a`, `b`: points, curves, or a line's middle as {midpoint: <line>} (a point tied there stands for it). */
+  "sketch.constraint.coincident": { a: AlignPoint; b: AlignPoint; sketch?: string };
   "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
   "sketch.constraint.equal": { a: string; b: string; sketch?: string } | { curves: string[]; sketch?: string };
   /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
@@ -1587,7 +1588,11 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return Array.isArray(p["curves"]) && p["curves"].length >= 2 && p["curves"].length <= MAX_EQUAL_CURVES && p["curves"].every((x) => typeof x === "string")
         ? null
         : badParams(id, "/curves", `2 to ${MAX_EQUAL_CURVES} line or circle/arc ids, each made equal to the first`, p["curves"]);
-    case "sketch.constraint.coincident":
+    case "sketch.constraint.coincident": {
+      // A line's middle as {midpoint: <line>} (upstream #10311), as Horizontal/Vertical takes it.
+      const operand = (k: string) => (isAlignPoint(p[k]) ? null : badParams(id, `/${k}`, "a sketch entity id, or {midpoint: <line id>}", p[k]));
+      return operand("a") ?? operand("b");
+    }
     case "sketch.constraint.tangent":
     case "sketch.constraint.parallel":
     case "sketch.constraint.perpendicular":

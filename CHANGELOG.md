@@ -37,6 +37,10 @@ the pin-move session moves). Each unit below landed in its own commit.
   with a curve is what moves (the line turns about its far end); at a joint only the tangent is added, and it is
   reported redundant when it already holds. The Tangent tool now picks end points, and Parallel, Perpendicular, Equal
   and Collinear pick the curve under a click on an end, as upstream (#12092).
+- **Coincident with a line's middle (upstream #10311):** `a` or `b` may be `{midpoint: <line>}`; the point a Midpoint
+  constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve
+  in one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one
+  (upstream sends a selected midpoint; selecting a midpoint without a tool is not ported).
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there

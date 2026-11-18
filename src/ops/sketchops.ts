@@ -675,8 +675,19 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       return constrain(m, created, { kind: horizontal ? "horizontal" : "vertical", curve: l }, null, null);
     }
     case "sketch.constraint.coincident": {
-      const aRef = str(p["a"], "a"), bRef = str(p["b"], "b");
+      // A line's middle, {midpoint: <line>} as a selected midpoint is sent (upstream #10311): the point a Midpoint
+      // constraint holds there stands for it, placed with one when there is none.
+      const middle = (k: "a" | "b"): string | null => {
+        const v = p[k];
+        if (v === null || typeof v !== "object" || Array.isArray(v)) return null;
+        const line = curveRef(m, (v as { midpoint?: unknown }).midpoint, `${k}.midpoint`);
+        if (curveById(m, line).type !== "line") throw new RangeError(`${k}: a midpoint needs a line, and ${line} is not one`);
+        return materialize(m, { midpoint: line });
+      };
+      const midA = middle("a"), midB = middle("b");
+      const aRef = midA ?? str(p["a"], "a"), bRef = midB ?? str(p["b"], "b");
       const pa = resolvePoint(m, aRef), pb = resolvePoint(m, bRef);
+      if ((midA || midB) && pa === pb) throw new RangeError("that point is already the line's midpoint");
       const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
       // Two circles or arcs (upstream #5038): the second lies on the first, Concentric and Equal in one step, the first
       // staying put. A half already there is not added again.

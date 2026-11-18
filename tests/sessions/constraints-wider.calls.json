@@ -1,5 +1,5 @@
 {
-  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle.",
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
@@ -18,6 +18,9 @@
     { "intent": "centre the circle on the point (Concentric with a point)", "call": { "op": "sketch.edit", "command": "sketch.constraint.concentric", "params": { "a": "$12.created.curves.0", "b": "$13.created.points.0" } } },
     { "intent": "a line heading past the small circle", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, 50], [80, 50]] } } },
     { "intent": "its end onto the circle, tangent there", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "$15.created.points.1", "b": "$12.created.curves.0" } } },
+    { "intent": "a slanted line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-30, -10], [-10, 0]], "connect": false } } },
+    { "intent": "a point below it", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [-18, -20] } } },
+    { "intent": "the line's middle onto the point", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": { "midpoint": "$17.created.curves.0" }, "b": "$18.created.points.0" } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

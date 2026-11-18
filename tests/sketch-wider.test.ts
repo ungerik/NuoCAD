@@ -317,3 +317,52 @@ describe("Tangent from a line's or arc's end point (#12092, #13356)", () => {
     }
   });
 });
+
+describe("Coincident with a line's middle, {midpoint: line} (#10311)", () => {
+  const lineMid = (ops: PilotCadOps, id: string): [number, number] => {
+    const l = view(ops).curves.find((c) => c.id === id) as { start: string; end: string };
+    const a = pos(ops, l.start), b = pos(ops, l.end);
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  };
+
+  // Value: protects=the middle goes onto the other line or onto the point, first or second pick, through a point tied
+  // there by a Midpoint constraint, in one step; fails_when=the refusal of a non-string operand stays, or the middle does
+  // not move there; why_new=the wider input; seam=the coincident case's middle(); no_claim=the context menu.
+  it("takes a line's middle either way round (coincident_takes_a_line_midpoint_either_way_round)", () => {
+    for (const other of ["l2", "target"] as const) {
+      for (const reverse of [false, true]) {
+        const ops = open();
+        must(ops.sketch.line({ points: [[10, 10], [30, 20]], infer: false, connect: false }, meta(ops, "l1")));
+        must(ops.sketch.line({ points: [[0, 40], [60, 40]], infer: false, connect: false }, meta(ops, "l2")));
+        const target = must(ops.sketch.point({ point: [24, 50] }, meta(ops, "target"))).created!.points[0]!;
+        must(ops.sketch.constraintFix({ entities: ["l2", target], fixed: true }, meta(ops, "hold them")));
+        const o = other === "l2" ? "l2" : target;
+        const middle = { midpoint: "l1" };
+        const rev = ops.getState().revision;
+        const r = must(ops.sketch.constraintCoincident(reverse ? { a: o, b: middle } : { a: middle, b: o }, meta(ops, "the middle there")));
+        const what = `${other} ${reverse}`;
+        expect(r.created!.points.length, what).toBe(1);
+        expect(ops.getState().revision).toBe(rev + 1);
+        const mid = lineMid(ops, "l1");
+        if (other === "l2") expect(mid[1], what).toBeCloseTo(40, 6);
+        else expect(near(mid, [24, 50]), what).toBe(true);
+        expect(view(ops).constraints.some((c) => c.kind.kind === "midpoint")).toBe(true);
+      }
+    }
+  });
+
+  // Value: protects=a middle Coincident cannot take is refused and changes nothing; fails_when=one lands; why_new=the
+  // wider input; seam=middle() and the same-point check.
+  it("refuses a middle it cannot take (coincident_refuses_a_midpoint_it_cannot_take_atomically)", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 10], [30, 20]], infer: false, connect: false }, meta(ops, "l1")));
+    must(ops.sketch.circleCenter({ center: [40, 50], radius: 3 }, meta(ops, "c1")));
+    const tied = must(ops.sketch.point({ point: "mid:l1" }, meta(ops, "a point at the middle"))).created!.points[0]!;
+    const rev = ops.getState().revision;
+    for (const [a, b] of [[{ midpoint: "c1" }, "origin"], [{ midpoint: "missing" }, "origin"], [{ midpoint: "l1" }, { midpoint: "l1" }], [{ midpoint: "l1" }, tied], [{ midpoint: "l1", x: 1 }, "origin"], [{ midpoint: 3 }, "origin"]] as const) {
+      const r = ops.sketch.constraintCoincident({ a, b } as never, meta(ops, "refused"));
+      expect(r.ok, JSON.stringify([a, b])).toBe(false);
+    }
+    expect(ops.getState().revision).toBe(rev);
+  });
+});

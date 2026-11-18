@@ -114,6 +114,7 @@ export function hint(id: string): string {
     case "sketch.point": return "Point: click where it goes";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
+    case "sketch.constraint.coincident": return "Coincident: pick two points, or a point and a curve; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
@@ -372,7 +373,7 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+    const offered = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
     const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
@@ -580,8 +581,12 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return;
   }
   if (kind.kind === "pick") {
-    if (!hit || st.picks.includes(hit.id)) return;
-    const picks = [...st.picks, hit.id];
+    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (upstream #10311 sends a selected
+    // midpoint; NuoCAD selects no midpoints without a tool yet).
+    const mid = cmd === "sketch.constraint.coincident" && mods.shift ? midpointAt(sk, x, y, 12) : null;
+    const id = mid ? `mid:${mid.line}` : hit?.id;
+    if (!id || st.picks.includes(id)) return;
+    const picks = [...st.picks, id];
     if (kind.n === 0 || picks.length < kind.n) return void useTool.setState({ picks });
     useTool.setState({ picks: [] });
     await runPick(cmd, picks);
@@ -787,7 +792,7 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: alignArg(k[0]!), b: alignArg(k[1]!) } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
 }
 

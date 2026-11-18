@@ -7,7 +7,9 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { endTool, preselectionCall, startTool, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, endTool, preselectionCall, projector, startTool, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { syncCamera, view } from "../src/ui/viewport/view.js";
 import { useStore } from "../src/ui/store.js";
 import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
@@ -30,6 +32,10 @@ async function connected(): Promise<CadRuntime> {
   endTool();
   useStore.setState({ dialog: null, sketchReport: null, selection: [], busy: false, messages: [], status: null, replay: null });
   await useStore.getState().connect(inProcess(rt));
+  view.width = 800;
+  view.height = 600;
+  camera.set({ ...DEFAULT_CAMERA, distance: 60 });
+  syncCamera(camera.get());
   return rt;
 }
 
@@ -104,5 +110,37 @@ describe("the Polygon tool", () => {
     expect(rt.ops.sketches().at(-1)!.curves.some((c) => c.type === "circle" && c.construction)).toBe(true);
     toolEscape(); // nothing picked: the tool ends
     expect(useStore.getState().tool).toBeNull();
+  });
+});
+
+describe("the Coincident tool and a line's middle", () => {
+  // Value: protects=a person puts a line's middle on a point by Shift-clicking the middle, then the point; fails_when=the
+  // Shift-click picks the line or an end, or the call sends "mid:" text the command refuses; why_new=upstream #10311's
+  // {midpoint: line} operand; seam=the pick tool's Shift branch and runPick's alignArg; no_claim=selecting a midpoint
+  // without a tool (not ported).
+  it("Shift-clicks a line's middle and a point", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-10, 5], [10, 15]], connect: false } }, "a slanted line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [3, -8] } }, "a point");
+    startTool("sketch.constraint.coincident");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const mid = at([0, 10]);
+    await toolClick(mid.x, mid.y, false, { shift: true });
+    expect(useTool.getState().picks).toEqual(["mid:l1"]);
+    const pointId = sk.points.find((q) => q.pos[0] === 3 && q.pos[1] === -8)!.id;
+    const pt = at([3, -8]);
+    const before = rt.ops.getState().revision;
+    await toolClick(pt.x, pt.y, false);
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    const after = rt.ops.sketches().at(-1)!;
+    const l = after.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const p = (id: string) => after.points.find((q) => q.id === id)!.pos;
+    const m: [number, number] = [(p(l.start)[0] + p(l.end)[0]) / 2, (p(l.start)[1] + p(l.end)[1]) / 2];
+    const target = p(pointId);
+    expect(Math.hypot(m[0] - target[0], m[1] - target[1])).toBeLessThan(1e-6);
+    endTool();
   });
 });
