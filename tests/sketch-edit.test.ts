@@ -169,3 +169,28 @@ describe("sketch.edit of a sketch with a hole", () => {
     expectClose(volume(ops), (1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 10, 1e-6);
   });
 });
+
+// Upstream 4ad812eac (#17968, ported at 578451de): a second sketch may not take a name another sketch on the path has,
+// ASCII case ignored, so a name an extrude or Edit Sketch is given always means one sketch. Checked when the step lands
+// (sketch.create and an amend of its name), never on replay: a log written before keeps its duplicates.
+describe("sketch names", () => {
+  it("refuses a sketch name already in use, ignoring ASCII case, at create and amend", () => {
+    const { ops, sketch } = plate();
+    const rev = ops.getState().revision;
+    const clash = refused(ops.sketch.create({ plane: "XZ", name: "platesketch" }, meta(ops, "the same name, other case")), "BadParams");
+    expect(clash.what).toContain(`sketch ${sketch} is called platesketch`);
+    expect(ops.getState().revision).toBe(rev);
+    const other = must(ops.sketch.create({ plane: "XZ", name: "Side" }, meta(ops, "another name")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    refused(ops.amend(other.feature!, { name: "PLATESKETCH" }, meta(ops, "rename it onto the first")), "BadParams");
+    must(ops.amend(other.feature!, { name: "Side" }, meta(ops, "its own name again")));
+    must(ops.sketch.edit({ sketch: "PlateSketch" }, meta(ops, "by name: still one sketch")));
+  });
+
+  it("frees a name when its sketch leaves the path", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "a sketch")));
+    must(ops.edit.undo(meta(ops, "not that one")));
+    must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "the name again")));
+  });
+});

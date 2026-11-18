@@ -1389,7 +1389,7 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
-        "name"
+        "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
         "plane: {face, body, index, path, fixed} (face attachment: a later unit)",

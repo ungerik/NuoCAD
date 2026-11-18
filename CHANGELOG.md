@@ -4,6 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).
+
+- **A sketch's name belongs to one sketch.** `sketch.create` refuses a name another sketch in the design already has,
+  ignoring ASCII case as upstream does (`PlateSketch` and `platesketch` clash), and so does an amend that renames a
+  sketch onto one. Before, NuoCAD accepted the duplicate and refused only later, when Edit Sketch named it ambiguously. A name is free again once its sketch leaves the design (undone or deleted). Designs saved earlier with
+  duplicate names still open and replay: the check runs when a step is made, not on replay. The app's own Create
+  Sketch never passes a name, so only agents and scripts see the refusal.
+
 ## Unreleased: pin moved to 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (2026-11-18, Cargo version 0.45.0-rc.3), the new

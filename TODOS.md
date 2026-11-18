@@ -116,6 +116,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Upstream's roadmap moved:** `ROADMAP.md` is now the short user page; the milestone status is in
   `docs/roadmap-detail.md` (#16369). AGENTS.md, guide §13.3 and §13.4 step 1, and the `solidcraft-sync` skill's step 1
   still say to diff `ROADMAP.md`; point them at both files, or the next sync's roadmap step reads nothing.
+- **Sketch names:** a duplicate name is refused at `sketch.create` from this pin on (ASCII case ignored, as upstream),
+  but `sketch.edit` still finds a sketch by its name matching case exactly, and `solid.extrude` takes a step id only;
+  upstream ignores ASCII case and extrudes by name too.
 - **Why:** Behaviour inside ported commands, UI commits and process drift are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage (human M / CC M). **Priority:** P2. **Depends on:** the
   sketch packages for their bullets; nothing for the rest.
