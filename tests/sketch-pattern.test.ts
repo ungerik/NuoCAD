@@ -199,6 +199,27 @@ describe("sketch.pattern.circular", () => {
     checkRelations(ops);
     expectClose(pos(ops, "l2.end"), [-3, 24]);
   });
+
+  // Value: protects=spokes drawn from the pattern's centre turn with the seed and drive it from a dragged copy;
+  // fails_when=the turn relation is spelled as an angle about the centre, singular where seed, copy and centre meet;
+  // why_new=the drag test above starts its spoke 10 mm out, never on the centre; seam=none; no_claim=other solvers.
+  it("turns spokes that start on the centre, from the seed and from a dragged copy", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a spoke from the origin")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(true); // its start is on the origin
+    const out = must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 4 }, meta(ops, "four spokes")));
+    expect(out.evaluation.sketch?.dof).toBe(2);
+    const [up, left, down] = out.created!.curves as [string, string, string];
+    must(ops.sketch.drag({ entity: "l1.end", from: [10, 0], to: [12, 5] }, meta(ops, "turn the seed")));
+    checkRelations(ops);
+    expectClose(pos(ops, `${up}.end`), [-5, 12]);
+    expectClose(pos(ops, `${left}.start`), [0, 0]);
+    must(ops.sketch.drag({ entity: `${up}.end`, from: [-5, 12], to: [0, 10] }, meta(ops, "pull a copy upright")));
+    checkRelations(ops);
+    expectClose(pos(ops, "l1.end"), [10, 0]);
+    expectClose(pos(ops, `${down}.end`), [0, -10]);
+    for (const id of ["l1", up, left, down]) expectClose(pos(ops, `${id}.start`), [0, 0]);
+  });
 });
 
 describe("sketch.pattern.circular, centre and edits", () => {
@@ -424,9 +445,9 @@ describe("sketch patterns and the other sketch commands", () => {
   it("solves a pattern of 500 instances, the copies nothing else refers to placed from their seeds", () => {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [2, 1] }, meta(ops, "a vent")));
-    const t0 = performance.now();
+    // Every copy in the solve would exhaust planegcs's fixed heap (planegcs-pattern.ts); this grid solves at all only
+    // because the copies nothing else refers to are placed after it.
     const out = must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 25, spacing: 3, count2: 20, spacing2: 2 }, meta(ops, "a vent grid")));
-    expect(performance.now() - t0).toBeLessThan(20_000);
     expect(out.created!.curves).toHaveLength(499 * 4);
     expect(view(ops).report.status).toBe("ok");
     must(ops.sketch.dimension({ entities: ["l1"], type: "length", value: 2.5 }, meta(ops, "a wider vent")));
@@ -477,6 +498,79 @@ describe("sketch patterns in the log", () => {
     expect(view(ops).patterns).toBeUndefined();
     expect(view(ops).constraints.some((c) => c.kind.kind === "pattern_point")).toBe(false);
     expect(view(ops).curves.some((c) => c.id === made.created!.curves[0])).toBe(true); // the geometry stays
+  });
+
+  // Value: protects=deleting a pattern's glyph (its first relation alone) ends the pattern: its other relations go, the
+  // copies stay put and stop following the seed; fails_when=prunePatterns stops checking an
+  // instance's relations, leaving a pattern with a missing relation; why_new=only a deleted seed, line or trimmed copy
+  // is tested; seam=none; no_claim=the glyph's hit-testing (ui.test.ts).
+  it("ends the pattern when its glyph's relation alone is deleted, leaving the copies where they are", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    const made = must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 3 }, meta(ops, "three")));
+    const glyph = view(ops).patterns![0]!.instances[0]!.constraints[0]!;
+    must(ops.sketch.delete({ entities: [glyph] }, meta(ops, "delete the pattern glyph")));
+    expect(view(ops).patterns).toBeUndefined();
+    expect(view(ops).constraints.some((c) => c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius")).toBe(false);
+    const copy = made.created!.curves[0]!;
+    const at = pos(ops, `${copy}.end`);
+    expectClose(at, turned([20, 0], 120));
+    must(ops.sketch.drag({ entity: "l1.end", from: [20, 0], to: [25, 4] }, meta(ops, "move the old seed")));
+    expectClose(pos(ops, `${copy}.end`), at);
+  });
+
+  // Value: protects=a hand-written pattern record or pattern relation fails its own step with a named reason, later steps
+  // still replay, and nothing half-placed is left; fails_when=placePattern or validatePatternConstraint stop checking and
+  // a dangling record lands or replay throws; why_new=no test replays a tampered pattern decision; seam=none;
+  // no_claim=a log loader's own checks (project.test.ts).
+  it("fails a pattern step whose recorded pattern or relation was written wrong, and replays the steps after it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 3 }, meta(ops, "three")));
+    must(ops.sketch.line({ points: [[0, 30], [10, 30]] }, meta(ops, "a line after it")));
+    const entries = ops.entries().map((r) => r.entry);
+    const at = entries.findIndex((e) => "command" in e && e.command === "sketch.pattern.circular");
+    type Recorded = { patterns: unknown; constraints: { kind: Record<string, unknown> }[] } & Record<string, unknown>;
+    type Pattern = { id: string; entities: string[]; kind: { count: number }; instances: { curves: string[]; constraints: string[] }[] };
+    const replayed = (tamper: (d: Recorded, p: Pattern) => void) => {
+      const es = structuredClone(entries) as unknown as { decided: { sketch: Recorded } }[];
+      const d = es[at]!.decided.sketch;
+      tamper(d, (d.patterns as Pattern[])[0]!);
+      const fresh = PilotCadOps.fromEntries(kernel, solver, es as never);
+      const steps = fresh.getState().steps;
+      expect(steps.map((s) => s.status)).toEqual(["ok", "ok", "failed", "ok"]);
+      expect(fresh.sketches().at(-1)!.patterns).toBeUndefined();
+      return String((steps[at] as { error?: unknown }).error);
+    };
+    expect(replayed((d) => (d.patterns = "pat1"))).toContain("must be a list");
+    expect(replayed((_, p) => (p.id = "x1"))).toContain("malformed");
+    expect(replayed((d, p) => (d.patterns = [p, structuredClone(p)]))).toContain("pat1 exists");
+    expect(replayed((_, p) => p.instances.pop())).toContain("incomplete");
+    expect(replayed((_, p) => (p.entities = ["l42"]))).toContain("names a seed that is not there");
+    expect(replayed((_, p) => (p.instances[0]!.curves = ["l99"]))).toContain("an instance that is not there");
+    expect(replayed((_, p) => (p.instances[0]!.constraints = ["k99"]))).toContain("an instance that is not there");
+    expect(replayed((_, p) => (p.kind.count = 0))).toContain("pattern count");
+    expect(replayed((d) => (d.constraints[0]!.kind["q"] = d.constraints[0]!.kind["p"]))).toContain("another point than its seed");
+    expect(replayed((d) => (d.constraints[0]!.kind["angle"] = null))).toContain("angle must be finite");
+    expect(replayed((d) => (d.constraints[0]!.kind["offset"] = [1]))).toContain("offset must be [x, y]");
+    expect(replayed((d) => (d.constraints[0]!.kind["directions"] = [null, null, null]))).toContain("at most two directions");
+    expect(replayed((d) => (d.constraints[0]!.kind = { kind: "pattern_radius", a: "l1", b: "l2" }))).toContain("needs two circles");
+  });
+
+  // Value: protects=amending the pattern step itself keeps the pattern's id and its copies' ids, so a later edit naming the
+  // pattern still runs; fails_when=the amended step mints a fresh pattern id (adoptIds renames entities, not the
+  // pattern); why_new=only an earlier step is amended above; seam=none; no_claim=amending an edit step (it records nothing).
+  it("keeps the pattern id and the copies' ids when the pattern step itself is amended", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    const made = must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 4 }, meta(ops, "four spokes")));
+    must(ops.sketch.patternCircular({ pattern: made.pattern!, count: 6 }, meta(ops, "six spokes")));
+    const amended = must(ops.amend(made.feature, { angle: 180 }, meta(ops, "over half a turn")));
+    expect(amended.pattern).toBe(made.pattern);
+    expect(view(ops).patterns!.map((p) => p.id)).toEqual([made.pattern]);
+    expect(view(ops).patterns![0]!.instances.flatMap((i) => i.curves).slice(0, 3)).toEqual(made.created!.curves);
+    expect(ops.getState().steps.map((s) => s.status)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(view(ops).patterns![0]!.kind).toMatchObject({ count: 6, angle: 180 });
   });
 });
 

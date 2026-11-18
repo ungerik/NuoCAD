@@ -440,6 +440,14 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
       if (n) m.counters[n[1]!] = Math.max(m.counters[n[1]!] ?? 0, Number(n[2]));
     }
   };
+  // A re-run pattern keeps the id its earlier record gave it, so a later edit by that id still finds it (the re-run minted
+  // the next `pat` id; recount puts the counter back).
+  const was: unknown = Array.isArray(prior.patterns) ? (prior.patterns[0] as { id?: unknown } | undefined)?.id : undefined;
+  if (edit.pattern && typeof was === "string" && /^pat\d+$/.test(was) && edit.pattern.pattern !== was && !(m.patterns ?? []).some((x) => x.id === was)) {
+    const from = edit.pattern.pattern;
+    m.patterns = (m.patterns ?? []).map((x) => (x.id === from ? { ...x, id: was } : x));
+    edit = { ...edit, pattern: { ...edit.pattern, pattern: was } };
+  }
   if (!map.size) {
     recount([...made]);
     return edit;

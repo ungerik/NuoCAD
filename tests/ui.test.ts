@@ -4789,6 +4789,14 @@ describe("the sketch pattern dialogs", () => {
     expect(sk.patterns).toHaveLength(1);
     const glyph = sk.patterns![0]!.instances[0]!.constraints[0]!;
     expect(patternGlyph(sk, glyph)).toEqual({ at: "origin", icon: "sketch_circ_pattern" });
+    // Extended. Value: protects=one glyph per pattern however many relations it holds, and a click on it names the relation
+    // a double-click edits; fails_when=layoutGlyphs draws a glyph per pattern relation or none; why_new=only patternGlyph
+    // was checked, not the layout that calls it; seam=none; no_claim=the glyph's look.
+    const patternRelations = sk.constraints.filter((c) => c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius");
+    expect(patternRelations).toHaveLength(6);
+    const glyphs = layoutGlyphs(sk, projector(sk)).filter((g) => patternRelations.some((c) => c.id === g.id));
+    expect(glyphs.map((g) => [g.id, g.icon])).toEqual([[glyph, "sketch_circ_pattern"]]);
+    expect(sketchSelAt(sk, glyphs[0]!.x, glyphs[0]!.y)).toEqual({ kind: "skcons", id: glyph });
     expect(editPatternOf(sk, glyph)).toBe(true);
     d = useStore.getState().dialog as PatternDialogState;
     expect(d.editing).toBe(sk.patterns![0]!.id);
