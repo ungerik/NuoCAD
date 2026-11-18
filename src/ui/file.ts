@@ -59,9 +59,10 @@ export function designName(fileName: string): string {
 /** Save (or Save As…, `as`): the design to its file. */
 export async function saveDesign(as = false): Promise<boolean> {
   const s = useStore.getState();
-  const design = replaced;
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
+  // The design the log is of: an Open or New Design queued before this Save has landed by now, so both name it.
+  const design = replaced;
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);
