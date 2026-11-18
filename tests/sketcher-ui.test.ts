@@ -7,7 +7,7 @@ import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, setBox, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
@@ -680,5 +680,28 @@ describe("constraint glyphs zoomed out", () => {
     const scaled = (k: number) => (p: readonly [number, number]) => ({ x: p[0] * k, y: -p[1] * k });
     expect(layoutGlyphs(sk, scaled(2)).length).toBeGreaterThan(0);
     expect(layoutGlyphs(sk, scaled(1.9))).toEqual([]);
+  });
+});
+
+describe("Fillet and Chamfer on several corners", () => {
+  // Value: protects=upstream 8be56316f (#8998): the corner tools take every corner clicked (a corner clicked again is
+  // let go) and cut them alike in one step with `points`; fails_when=a second click replaces the first corner, or each
+  // corner needs its own Enter; why_new=package 7 (sketch-tool UI triage); seam=toolClick and enterBoxes.
+  it("rounds every corner clicked in one step", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    startTool("sketch.fillet");
+    for (const c of [[5, 5], [25, 5], [25, 15], [25, 15]] as const) {
+      const s = screenOf(c);
+      await toolClick(s.x, s.y, false);
+    }
+    expect(useTool.getState().pts).toHaveLength(2); // the third corner clicked twice is let go
+    setBox(0, "2");
+    const steps = rt.ops.foldedSteps().length;
+    await enterBoxes();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ radius: 2 });
+    expect(activeSketch()!.curves.filter((c) => c.type === "arc")).toHaveLength(2);
   });
 });

@@ -133,10 +133,10 @@ export function hint(id: string): string {
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
     case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
-    case "sketch.fillet": return "Fillet: click a corner, or two lines or arcs, type the radius, Enter";
+    case "sketch.fillet": return "Fillet: click the corners, or a corner's two lines or arcs, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
     case "sketch.chamfer.two_distance":
-    case "sketch.chamfer.distance_angle": return "Chamfer: click a corner, or two lines, type the values, Enter";
+    case "sketch.chamfer.distance_angle": return "Chamfer: click the corners, or a corner's two lines, type the values, Enter";
     case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
@@ -624,9 +624,14 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
   if (kind.kind === "corner") {
-    // A corner point: the values to apply appear beside it, and Enter (enterBoxes) applies them.
+    // A corner point: the values to apply appear beside the first, and Enter (enterBoxes) applies them. More corners
+    // clicked are cut alike in the same step, and a corner clicked again is let go (upstream 8be56316f, #8998).
     if (hit?.kind === "point") {
-      useTool.setState({ pts: [{ pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }], picks: [], boxes: cornerBoxes(cmd), focus: 0 });
+      const held = st.pts.filter((q) => q.ref); // a curve pair's point carries no ref
+      const pts = held.some((q) => q.ref === hit.id) ? held.filter((q) => q.ref !== hit.id) : [...held, { pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }];
+      const picks = pts.map((q) => q.ref!);
+      if (!pts.length) return void useTool.setState({ pts, picks, boxes: [], focus: null });
+      useTool.setState({ pts, picks, boxes: held.length ? st.boxes : cornerBoxes(cmd), focus: held.length ? (st.focus ?? 0) : 0 });
       return;
     }
     // Or its two curves (sketch_corner_ui_tests.rs, #1824): two lines that share no end, which the command brings to
@@ -1148,21 +1153,21 @@ export function cycleBox(backwards: boolean): void {
 
 /** A corner tool's Enter: the corner picked, cut with the values in its boxes. */
 async function applyCorner(cmd: string, st: ToolState): Promise<void> {
-  // A corner point, or the two curves picked for it.
-  const pair = st.picks.length === 2 ? { a: st.picks[0]!, b: st.picks[1]! } : null;
-  const corner = st.pts[0]?.ref;
-  if ((!corner && !pair) || useStore.getState().busy) return;
-  const at = pair ? { a: pair.a, b: pair.b } : { point: corner };
+  // The corner points picked, or the two curves picked for one corner.
+  const corners = st.pts.flatMap((q) => (q.ref ? [q.ref] : []));
+  const pair = !corners.length && st.picks.length === 2 ? { a: st.picks[0]!, b: st.picks[1]! } : null;
+  if ((!corners.length && !pair) || useStore.getState().busy) return;
   const values = st.boxes.map((b) => (b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text)));
   if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values (expressions are not ported yet)`, true);
   const [v0, v1] = values as number[];
+  const at = pair ? { a: pair.a, b: pair.b } : corners.length > 1 ? { points: corners } : { point: corners[0] };
   const params: Record<string, unknown> =
     cmd === "sketch.fillet" ? { ...at, radius: v0 }
     : cmd === "sketch.chamfer.two_distance" ? { ...at, distance: v0, distance2: v1 }
     : cmd === "sketch.chamfer.distance_angle" ? { ...at, distance: v0, angle: v1 }
     : { ...at, distance: v0 };
   const mine = session;
-  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${pair ? `${pair.a} and ${pair.b}` : corner}`);
+  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${pair ? `${pair.a} and ${pair.b}` : corners.join(", ")}`);
   if (r && mine === session) useTool.setState({ pts: [], picks: [], boxes: [], focus: null });
 }
 
