@@ -1,0 +1,254 @@
+// The log out and in (docs/plans/2026-11-18-construction-replay.md step 1): the log file and its checking loader
+// (src/log/file.ts), the project zip (src/project/container.ts), a fixed clock and id minter that make a script build
+// the same log twice, redo read from the log's head entries, and the runtime's log, open and new requests.
+
+import { zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { DocumentLog } from "../src/log/document.js";
+import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
+import { COMMAND_IDS, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
+import { sha256Bytes } from "../src/ops/sha256.js";
+import { assetName, crc32, isZip, MAX_ENTRIES, newProject, PROJECT_CODES, readProject, sessionsOf, writeProject } from "../src/project/container.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { box, kernel, meta, must, solver } from "./support.js";
+
+/** A clock that ticks one second per read from a fixed start, and a seeded randomness: the same script, the same log. */
+function fixed(): OpsOptions {
+  let t = Date.UTC(2026, 10, 18, 9, 0, 0);
+  let seed = 42;
+  return {
+    now: () => (t += 1000),
+    random: () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31),
+  };
+}
+
+/** A box with a fillet, an undo and a redo, an amend, and two undos left at the end (so redo has somewhere to go). */
+function build(ops: PilotCadOps): void {
+  const { extrude } = box(ops);
+  must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
+  must(ops.undo(meta(ops, "undo")));
+  must(ops.redo(meta(ops, "redo")));
+  must(ops.amend(extrude.feature, { distance: 12 }, meta(ops, "thinner")));
+  must(ops.undo(meta(ops, "undo")));
+  must(ops.undo(meta(ops, "undo")));
+}
+
+/** What a document builds, for comparing two documents. */
+function built(ops: PilotCadOps) {
+  const s = ops.getState();
+  return {
+    revision: s.revision,
+    head: s.head,
+    steps: s.steps.map((x) => [x.stepId, x.command, x.status]),
+    bodies: s.bodies.map((b) => ({ name: b.name, volume: b.measures.volume_mm3, faces: b.measures.faces, edges: b.measures.edges })),
+    sketches: ops.sketches().map((k) => [k.stepId, k.points.map((p) => p.id), k.curves.map((c) => c.id), k.report.dof]),
+  };
+}
+
+describe("the log file", () => {
+  // Value: protects=a saved log opens as the design it was: the same entries, the same bodies, sketches and statuses, and
+  // written again byte for byte; fails_when=the serialiser drops a field (decided, intent, at), the loader recomputes a
+  // record differently, or fromEntries replays other than the live document did; why_new=save and open are new;
+  // seam=PilotCadOps.entries → serializeLog → parseLog → fromEntries; no_claim=the UI's Save and Open (below).
+  it("round-trips a design through the file: same log, same result", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    build(ops);
+    const text = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z");
+    expect(text.split("\n")[0]).toBe(JSON.stringify({ kind: "header", schema: LOG_SCHEMA, app: "NuoCAD", saved: "2026-11-18T10:00:00.000Z" }));
+    const parsed = parseLog(text, COMMAND_IDS);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    expect(parsed.log.entries).toEqual(ops.entries());
+    expect(parsed.log.warnings).toEqual([]);
+    const loaded = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+    expect(built(loaded)).toEqual(built(ops));
+    expect(serializeLog(loaded.entries(), "2026-11-18T10:00:00.000Z")).toBe(text);
+  });
+
+  // Value: protects=a script that builds a design twice gets the same log (the plan's "stamps a test cannot fix");
+  // fails_when=an entry's `at` or a step id reads the wall clock or Math.random behind the options; why_new=the clock and
+  // minter are new options; seam=PilotCadOps options; no_claim=the runtime's operationIds (a session id of its own).
+  it("builds the same log twice with a fixed clock and randomness", () => {
+    const a = new PilotCadOps(kernel, solver, fixed());
+    const b = new PilotCadOps(kernel, solver, fixed());
+    build(a);
+    build(b);
+    // operationIds are the caller's (support.ts meta counts them across the file); everything the ops stamp is the same.
+    const stamped = (o: PilotCadOps) => JSON.stringify(o.entries().map((r) => ({ ...r, entry: { ...r.entry, operationId: "" } })));
+    expect(stamped(b)).toBe(stamped(a));
+    expect(a.entries()[0]!.entry.at).toBe("2026-11-18T09:00:02.000Z"); // one tick for its step id, one for its stamp
+  });
+
+  // Value: protects=redo comes from the log's head entries, so a loaded document redoes what the saved one could, and an
+  // edit after an undo still ends redo; fails_when=redo reads an in-memory stack again (a loaded document has nothing to
+  // redo), or the stack read from the entries treats a redo as an undo; why_new=TODOS "get_state payload and redo from the
+  // log" (its second half); seam=DocumentLog.redoTarget through PilotCadOps.redo; no_claim=redo across a preview (unchanged).
+  it("redoes a loaded document's undos, and an edit ends redo", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    build(ops);
+    const loaded = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const volume = (o: PilotCadOps) => o.getState().bodies[0]!.measures.volume_mm3;
+    expect(volume(loaded)).toBeCloseTo(40 * 30 * 20, 3); // both undos: the box at 20 mm, no fillet
+    for (const o of [ops, loaded]) {
+      must(o.redo(meta(o, "redo")));
+      must(o.redo(meta(o, "redo")));
+    }
+    expect(built(loaded)).toEqual(built(ops));
+    expect(volume(loaded)).toBeLessThan(40 * 30 * 12); // filleted and 12 mm thick: both undos redone
+    expect(loaded.redo(meta(loaded, "redo")).ok).toBe(false);
+    must(loaded.undo(meta(loaded, "undo")));
+    must(loaded.retract(loaded.foldedSteps().at(-1)!.stepId, meta(loaded, "an edit")));
+    const r = loaded.redo(meta(loaded, "redo"));
+    expect(r.ok ? null : r.error.code).toBe("Disabled");
+  });
+
+  // Value: protects=each refusal the loader owes (TODOS "A log loader that checks what it loads", docs/design.md's two
+  // refusals) with its stable code and line, and the torn last line dropped rather than refused; fails_when=a check goes
+  // (a head past its own index would hang path(), a missing line would load a different design silently);
+  // why_new=the loader is new; seam=parseLog; no_claim=params a replay refuses (replay checks what it reads).
+  it("refuses what replay cannot survive, with a code and a line", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    box(ops);
+    must(ops.undo(meta(ops, "undo")));
+    const lines = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z").trimEnd().split("\n");
+    const text = (ls: string[]) => ls.join("\n") + "\n";
+    const record = (i: number) => JSON.parse(lines[i]!) as { index: number; parent: number; revision: number; entry: Record<string, unknown> };
+    const withRecord = (i: number, change: (r: ReturnType<typeof record>) => void) => {
+      const r = record(i);
+      change(r);
+      return text(lines.map((l, k) => (k === i ? JSON.stringify(r) : l)));
+    };
+    const refusal = (t: string) => {
+      const p = parseLog(t, COMMAND_IDS);
+      return p.ok ? null : [p.error.code, p.error.line];
+    };
+    expect(refusal("")).toEqual([LOG_CODES.header, undefined]);
+    expect(refusal(text(lines.slice(1)))).toEqual([LOG_CODES.header, 1]);
+    expect(refusal(text([JSON.stringify({ kind: "header", schema: LOG_SCHEMA + 1 }), ...lines.slice(1)]))).toEqual([LOG_CODES.newer, 1]);
+    expect(refusal(text([...lines.slice(0, 2), "not json", ...lines.slice(2)]))).toEqual([LOG_CODES.line, 3]);
+    expect(refusal(withRecord(1, (r) => (r.entry["command"] = "solid.loft")))).toEqual([LOG_CODES.command, 2]);
+    expect(refusal(withRecord(2, (r) => (r.entry["kind"] = "branch")))).toEqual([LOG_CODES.entry, 3]);
+    expect(refusal(withRecord(2, (r) => delete r.entry["intent"]))).toEqual([LOG_CODES.entry, 3]);
+    const last = lines.length - 1; // the undo
+    expect(refusal(withRecord(last, (r) => (r.entry["to"] = last - 1)))).toEqual([LOG_CODES.head, last + 1]); // its own index
+    expect(refusal(withRecord(last, (r) => (r.entry["to"] = -2)))).toEqual([LOG_CODES.head, last + 1]);
+    expect(refusal(text([lines[0]!, ...lines.slice(2)]))).toEqual([LOG_CODES.order, 2]); // a line missing
+    expect(refusal(text([lines[0]!, lines[2]!, lines[1]!, ...lines.slice(3)]))).toEqual([LOG_CODES.order, 2]); // two swapped
+    expect(refusal(withRecord(2, (r) => (r.entry["operationId"] = record(1).entry["operationId"])))).toEqual([LOG_CODES.operation, 3]);
+    // A torn last line is dropped with a warning; a whole last line without its newline is kept.
+    const torn = parseLog(text(lines) + lines[1]!.slice(0, 30), COMMAND_IDS);
+    expect(torn.ok && [torn.log.entries.length, torn.log.warnings.length]).toEqual([lines.length - 1, 1]);
+    const unterminated = parseLog(lines.join("\n"), COMMAND_IDS);
+    expect(unterminated.ok && [unterminated.log.entries.length, unterminated.log.warnings]).toEqual([lines.length - 1, []]);
+  });
+
+  // Value: protects=a head entry that names no earlier entry is refused when appended, and path() throws rather than
+  // loops on a parent that does not point backwards; fails_when=either guard goes (one malformed entry hangs the
+  // worker on every replay); why_new=TODOS "A log loader that checks what it loads"; seam=DocumentLog; no_claim=none.
+  it("refuses a head entry past its own index and a cycle", () => {
+    const log = new DocumentLog();
+    const m = { intent: "x", operationId: "o", at: "2026-11-18T00:00:00.000Z" };
+    log.append({ kind: "op", stepId: "S1", command: "sketch.create", params: { plane: "XY" }, ...m });
+    expect(() => log.append({ kind: "head", to: 1, ...m, operationId: "o2" })).toThrow(RangeError);
+    expect(() => log.append({ kind: "head", to: -2, ...m, operationId: "o3" })).toThrow(RangeError);
+    log.append({ kind: "head", to: -1, ...m, operationId: "o4" });
+    expect(log.redoTarget()).toBe(0);
+    const cyclic = log as unknown as { entries: { index: number; parent: number }[] };
+    cyclic.entries[0] = { ...cyclic.entries[0]!, parent: 0 };
+    log.append({ kind: "head", to: 0, ...m, operationId: "o5" });
+    expect(() => log.path()).toThrow(/parent comes before its child/);
+  });
+});
+
+describe("the project file", () => {
+  const log = () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    box(ops);
+    return serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z");
+  };
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+
+  // Value: protects=the container holds the log, assets by their hash, session tracks and files this app does not know,
+  // and writes the same bytes for the same project; fails_when=an unknown file is dropped on save, an asset's name is not
+  // its hash, or the writer is not deterministic; why_new=the project file is new; seam=writeProject/readProject;
+  // no_claim=assets referenced from log entries (no command references one yet).
+  it("round-trips the log, assets, sessions and unknown files", () => {
+    const files = new Map([[assetName(png, "png"), png], ["sessions/s1.jsonl", new TextEncoder().encode('{"kind":"header"}\n')], ["thumbnails/later.bin", new Uint8Array([9])]]);
+    const project = { manifest: { format: "nuocad-project/1", writer: "a later NuoCAD" }, log: log(), files };
+    const bytes = writeProject(project);
+    expect(isZip(bytes)).toBe(true);
+    expect(writeProject(project)).toEqual(bytes);
+    const r = readProject(bytes);
+    if (!r.ok) throw new Error(r.error.what);
+    expect(r.project.log).toBe(project.log);
+    expect(r.project.manifest).toEqual(project.manifest);
+    expect([...r.project.files.keys()].sort()).toEqual([...files.keys()].sort());
+    expect(r.project.files.get(`assets/${sha256Bytes(png)}.png`)).toEqual(png);
+    expect([...sessionsOf(r.project).keys()]).toEqual(["s1"]);
+  });
+
+  // Value: protects=the reader's refusals for hostile input (upstream's container bounds): traversal, a duplicate name, an
+  // asset whose hash does not match, too many entries, ZIP64, a damaged CRC, a newer or foreign manifest, a missing log,
+  // something that is not a zip; fails_when=any check goes; why_new=the project file is new; seam=readProject on crafted
+  // bytes; no_claim=the 256/512 MiB bounds (they share the size check with the entry count; a test file that size is
+  // too slow for the suite).
+  it("refuses hostile and damaged zips", () => {
+    const enc = new TextEncoder();
+    const base = { "manifest.json": enc.encode('{"format":"nuocad-project/1"}'), "log.jsonl": enc.encode(log()) };
+    const code = (bytes: Uint8Array) => {
+      const r = readProject(bytes);
+      return r.ok ? "ok" : r.error.code;
+    };
+    expect(code(zipSync(base))).toBe("ok");
+    expect(code(zipSync({ ...base, "../evil.txt": enc.encode("x") }))).toBe(PROJECT_CODES.path);
+    expect(code(zipSync({ ...base, "/etc/passwd": enc.encode("x") }))).toBe(PROJECT_CODES.path);
+    expect(code(zipSync({ ...base, "a\\b.txt": enc.encode("x") }))).toBe(PROJECT_CODES.path);
+    expect(code(zipSync({ ...base, [`assets/${"0".repeat(64)}.png`]: png }))).toBe(PROJECT_CODES.asset);
+    expect(code(zipSync({ ...base, "assets/picture.png": png }))).toBe(PROJECT_CODES.asset);
+    expect(code(zipSync({ ...base, "manifest.json": enc.encode('{"format":"nuocad-project/2"}') }))).toBe(PROJECT_CODES.newer);
+    expect(code(zipSync({ ...base, "manifest.json": enc.encode('{"format":"solidcraft-container/1"}') }))).toBe(PROJECT_CODES.format);
+    expect(code(zipSync({ "manifest.json": base["manifest.json"] }))).toBe(PROJECT_CODES.format);
+    expect(code(enc.encode(log()))).toBe(PROJECT_CODES.zip);
+    // A duplicate: two entries renamed alike in their local and central headers.
+    const dup = zipSync({ ...base, "a.txt": enc.encode("1"), "b.txt": enc.encode("2") }, { level: 0 });
+    for (let i = 0; i < dup.length - 4; i++) if (dup[i] === 0x62 && dup[i + 1] === 0x2e && dup[i + 2] === 0x74 && dup[i + 3] === 0x78) dup[i] = 0x61;
+    expect(code(dup)).toBe(PROJECT_CODES.duplicate);
+    // A damaged byte in a stored part: its CRC no longer matches.
+    const stored = zipSync({ ...base, "notes.txt": enc.encode("hello hello") }, { level: 0 });
+    const at = Buffer.from(stored).indexOf("hello hello");
+    stored[at] = stored[at]! ^ 1;
+    expect(code(stored)).toBe(PROJECT_CODES.crc);
+    // ZIP64: the end record's entry count at its marker value.
+    const z64 = zipSync(base);
+    const eocd = z64.length - 22;
+    z64[eocd + 8] = z64[eocd + 9] = z64[eocd + 10] = z64[eocd + 11] = 0xff;
+    expect(code(z64)).toBe(PROJECT_CODES.unsupported);
+    const many: Record<string, Uint8Array> = { ...base };
+    for (let i = 0; i < MAX_ENTRIES; i++) many[`x/${i}`] = new Uint8Array();
+    expect(code(zipSync(many, { level: 0 }))).toBe(PROJECT_CODES.bounds);
+    expect(crc32(enc.encode("123456789"))).toBe(0xcbf43926); // the CRC-32 check value
+  });
+});
+
+describe("the runtime's log, open and new", () => {
+  // Value: protects=Open replaces the document only with a log that loads, and New empties it; a refused file names its
+  // code and leaves the design; fails_when=a refused open half-replaces the document, or the opened document is not the
+  // saved one; why_new=the protocol requests are new; seam=CadRuntime.handle; no_claim=the browser's file pickers.
+  it("answers the log, opens it in place of the design, and starts a new one", () => {
+    const rt = new CadRuntime(kernel, solver, fixed());
+    box(rt.ops);
+    const saved = rt.handle({ kind: "log" });
+    if (saved.kind !== "log") throw new Error(saved.kind);
+    expect(saved.revision).toBe(4);
+    const before = built(rt.ops);
+    const fresh = rt.handle({ kind: "new" });
+    expect(fresh.kind === "snapshot" && fresh.snapshot.state.revision).toBe(0);
+    const refused = rt.handle({ kind: "open", log: saved.log.replace('"solid.extrude"', '"solid.loft"') });
+    expect(refused.kind === "opened" && !refused.ok && refused.error.context["code"]).toBe(LOG_CODES.command);
+    expect(rt.ops.getState().revision).toBe(0);
+    const opened = rt.handle({ kind: "open", log: saved.log });
+    expect(opened.kind === "opened" && opened.ok && opened.snapshot.bodies.map((b) => b.name)).toEqual(["Box"]);
+    expect(opened.kind === "opened" && opened.ok && Object.keys(opened.snapshot.meshes).length).toBe(1); // every mesh sent again
+    expect(built(rt.ops)).toEqual(before);
+    expect(newProject("x").manifest).toEqual({ format: "nuocad-project/1" });
+  });
+});

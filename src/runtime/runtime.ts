@@ -3,8 +3,9 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { PilotCadOps, type DisplayBody, type Meta, type OpResult, type State } from "../ops/cadops.js";
-import { badParams, internal, type Result } from "../ops/errors.js";
+import { COMMAND_IDS, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { badParams, internal, type ErrorBase, type Result } from "../ops/errors.js";
+import { parseLog, serializeLog } from "../log/file.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { BodyView, OpCall, PickRef, PreviewSnapshot, Request, Response, Snapshot } from "./protocol.js";
 
@@ -12,7 +13,7 @@ import type { BodyView, OpCall, PickRef, PreviewSnapshot, Request, Response, Sna
 const MESH_TOLERANCE = 0.01;
 
 export class CadRuntime {
-  readonly ops: PilotCadOps;
+  private _ops: PilotCadOps;
   private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[] }>();
@@ -24,9 +25,15 @@ export class CadRuntime {
 
   constructor(
     private readonly kernel: GeometryKernel,
-    solver: SketchSolver,
+    private readonly solver: SketchSolver,
+    private readonly options: OpsOptions = {},
   ) {
-    this.ops = new PilotCadOps(kernel, solver);
+    this._ops = new PilotCadOps(kernel, solver, options);
+  }
+
+  /** The open document (Open and New Design replace it). */
+  get ops(): PilotCadOps {
+    return this._ops;
   }
 
   /** Answers a request; a defect anywhere (the ops, a snapshot, a malformed request) comes back as `failed`. */
@@ -61,8 +68,23 @@ export class CadRuntime {
         const r = this.ops.inspect.measure(req.body ? { body: req.body } : {});
         return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
       }
+      case "log":
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
+      case "open": {
+        const parsed = parseLog(req.log, COMMAND_IDS);
+        if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
+        // A fresh document on the same kernel and solver, adopted only once it has replayed.
+        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
+        this._ops = ops;
+        this.held.clear();
+        return { kind: "opened", ok: true, snapshot: this.snapshot(), warnings: parsed.log.warnings };
+      }
+      case "new":
+        this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
+        this.held.clear();
+        return { kind: "snapshot", snapshot: this.snapshot() };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview or measure", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview, measure, log, open or new", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -160,6 +182,17 @@ export class CadRuntime {
     }
     return m;
   }
+}
+
+/** A file Open refused: what is wrong with it, with the loader's code and line in the context. */
+export function fileRefused(code: string, what: string, line?: number): ErrorBase {
+  return {
+    code: "BadParams",
+    what: `${code}: ${what}`,
+    recovery: "open another file; the design that was open stays as it was",
+    sideEffects: "none",
+    context: { code, ...(line ? { line } : {}) },
+  };
 }
 
 function faceRefs(b: DisplayBody, mesh: BodyMesh): PickRef[] {

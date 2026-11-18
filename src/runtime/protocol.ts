@@ -84,7 +84,13 @@ export type Request =
   | { readonly kind: "snapshot" }
   | { readonly kind: "mutate"; readonly mutation: Mutation }
   | { readonly kind: "preview"; readonly call: OpCall }
-  | { readonly kind: "measure"; readonly body?: string };
+  | { readonly kind: "measure"; readonly body?: string }
+  /** The document's log as a file (src/log/file.ts), for Save. */
+  | { readonly kind: "log" }
+  /** Replaces the document with the one a log file holds (Open); the document stays as it was when the file is refused. */
+  | { readonly kind: "open"; readonly log: string }
+  /** Replaces the document with an empty one (New Design). */
+  | { readonly kind: "new" };
 
 export type Response =
   | { readonly kind: "snapshot"; readonly snapshot: Snapshot }
@@ -94,6 +100,9 @@ export type Response =
   | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
   | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "log"; readonly log: string; readonly revision: number }
+  | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
+  | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }
   /** A defect: the runtime could not answer (whether a mutation landed is unknown until the next snapshot). */
   | { readonly kind: "failed"; readonly error: ErrorBase };
 

@@ -34,6 +34,7 @@ input { font: inherit; }
 .appbar .doctab { height: 29px; border-radius: 5px 5px 0 0; display: flex; align-items: center; padding: 0 12px; font-size: 13px; color: var(--app_bar_text); background: var(--app_bar); position: relative; }
 .appbar .doctab.home { width: 66px; justify-content: center; }
 .appbar .doctab.active { background: var(--toolbar); color: var(--text); width: 220px; }
+.appbar .doctab .dirty { margin-left: 6px; opacity: 0.7; }
 .appbar .doctab .close { position: absolute; right: 5px; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; opacity: 0.5; cursor: default; }
 .appbar .right { position: absolute; right: 12px; display: flex; align-items: center; gap: 6px; }
 .appbar .version { color: #a0a8b6; font-size: 11px; margin-left: 8px; }

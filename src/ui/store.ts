@@ -11,6 +11,7 @@ import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase } from "../ops/errors";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, Response, Snapshot } from "../runtime/protocol";
+import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 
@@ -79,6 +80,22 @@ export interface Status {
   readonly at: number;
 }
 
+/** The open design as a file: its name, the revision last saved or opened, the project file it came from (its other
+ *  files are written back on save) and where Save writes it (a browser file handle, when the browser gives one). */
+export interface DocFile {
+  readonly name: string;
+  readonly savedRevision: number;
+  readonly project: Project | null;
+  readonly handle: unknown;
+}
+
+export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
+
+/** Whether the design has changes its file does not hold. */
+export function unsaved(s: Pick<AppState, "snapshot" | "doc">): boolean {
+  return (s.snapshot?.state.revision ?? 0) !== s.doc.savedRevision;
+}
+
 export interface AppState {
   readonly ready: boolean;
   readonly startError: string | null;
@@ -113,6 +130,7 @@ export interface AppState {
   /** Bumped when the camera should look at the open sketch (Viewport reacts). */
   readonly lookAtSketch: number;
   readonly fitRequest: number;
+  readonly doc: DocFile;
 
   connect(transport: Transport): Promise<void>;
   mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
@@ -138,6 +156,12 @@ export interface AppState {
   setSnap(v: boolean): void;
   requestLookAtSketch(): void;
   requestFit(): void;
+  /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
+   *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
+  replaceDocument(req: { kind: "open"; log: string } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
+  fetchLog(): Promise<{ ok: true; log: string; revision: number } | { ok: false; error: ErrorBase }>;
+  setDoc(doc: DocFile): void;
 }
 
 let client: RuntimeClient | null = null;
@@ -189,6 +213,17 @@ export const useStore = create<AppState>()((set, get) => {
         : true,
       ),
     }));
+  };
+
+  /** Runs `run` after everything queued before it has answered; busy holds until the queue is empty. */
+  const enqueue = <T,>(run: () => Promise<T>): Promise<T> => {
+    queued++;
+    set({ busy: true });
+    const done = queue.then(run, run).finally(() => {
+      if (--queued === 0) set({ busy: false });
+    });
+    queue = done.catch(() => undefined);
+    return done;
   };
 
   const runPreview = (call: OpCall | null): void => {
@@ -250,6 +285,7 @@ export const useStore = create<AppState>()((set, get) => {
     snap: true,
     lookAtSketch: 0,
     fitRequest: 0,
+    doc: UNTITLED,
 
     async connect(transport) {
       client = new RuntimeClient(transport);
@@ -291,13 +327,7 @@ export const useStore = create<AppState>()((set, get) => {
         else get().say(`${name} done`);
         return { ok: true, result: r.result };
       };
-      queued++;
-      set({ busy: true });
-      const done = queue.then(run, run).finally(() => {
-        if (--queued === 0) set({ busy: false });
-      });
-      queue = done.catch(() => undefined);
-      return done;
+      return enqueue(run);
     },
 
     settled() {
@@ -398,6 +428,43 @@ export const useStore = create<AppState>()((set, get) => {
 
     requestFit() {
       set((s) => ({ fitRequest: s.fitRequest + 1 }));
+    },
+
+    replaceDocument(req) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      const run = async (): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }> => {
+        const r = await c.request(req);
+        const snap = r.kind === "snapshot" ? r.snapshot : r.kind === "opened" && r.ok ? r.snapshot : null;
+        if (!snap) {
+          const error = r.kind === "opened" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
+          if (r.kind === "failed") {
+            // Whether the document changed is unknown: read it again.
+            const fresh = await c.request({ kind: "snapshot" });
+            if (fresh.kind === "snapshot") adopt(fresh.snapshot);
+          }
+          return { ok: false, error };
+        }
+        get().openDialog(null);
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), meshes: new Map() });
+        adopt(snap);
+        return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
+      };
+      return enqueue(run);
+    },
+
+    fetchLog() {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request({ kind: "log" });
+        if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision };
+        return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
+    },
+
+    setDoc(doc) {
+      set({ doc });
     },
   };
 });

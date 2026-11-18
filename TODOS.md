@@ -84,7 +84,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Owner request and decisions, 2026-11-18: a zip as the file, the session track as a sidecar in it, replay that appends the recorded entries as they are first (re-deciding each step from a fresh call later), and a replay that is view-only (camera, selection and Measure work; the construction is locked). The plan lists what is still open: the fingerprint, which histories to offer, where the controls go.
 - **Effort:** human XL / CC L. **Priority:** P2. **Depends on:** "A log loader that checks what it loads".
 
-## P2 — The project file: a zip of the log and its assets
+## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
 
 - **What:** One file per project: a zip that holds the document's entry stream (`log.jsonl`), a small manifest with the container's own format version, and every binary the project uses as a file named by its content hash (`assets/<sha256>.<ext>`), which log entries reference by that name. It is the general container, sized for what comes later: reference images behind sketches (the next item), session recordings for replay (camera, selection, tools; one sidecar per recorded session), textures, material maps and environment images for renderings, imported STEP and mesh files, a thumbnail. Rules to settle with it: a reader keeps files it does not know when it writes the project back; identical content is stored once; the log stays readable on its own (a project without assets is still a plain entry stream, and test fixtures stay plain JSONL); the manifest version is separate from the log's schema version, so a new asset kind does not migrate the log.
 - **Why:** Save and open do not exist yet (`file.save` is `not_started` in the ledger; the log lives only in the worker's memory). Three features wait on the same container, and each would otherwise invent its own.
@@ -92,6 +92,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** A zip is opaque to `git diff`, and it cannot be appended to cheaply: autosave writes entries to working storage (OPFS or IndexedDB in the browser) and the zip is written on save and export. The reader takes hostile input: it needs bounds on entry count and expanded size, and must refuse path traversal, duplicate names and a hash that does not match.
 - **Context:** Owner decision, 2026-11-18 (zip confirmed for recordings, then widened to the whole project); built in step 1 of `docs/plans/2026-11-18-construction-replay.md`, which has the layout. `docs/design.md` "The Document Specification" already separates the entry stream from its storage, and "Log schema versioning" proposes the header entry. Upstream made the same choice: `docs/design-container.md` at `122f1135` (`.sc`: `container.json`, `document.json`, `blobs/<sha256>.<step|mesh|png|jpeg>`, at most 10,000 entries, 256 MiB per part, 512 MiB in total, ZIP64 and path traversal refused, nothing extracted to disk, plain JSON still read and written). Take its bounds and refusals; the layout differs because NuoCAD's document is a log. `src/ops/sha256.ts` already hashes.
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** "A log loader that checks what it loads" (the zip reader hands it the entry stream).
+- **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first), autosave to OPFS or IndexedDB.
+
 
 ## P2 — Reference image behind a sketch (upstream's canvases)
 
@@ -170,23 +172,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — A log loader that checks what it loads
+## DONE (2026-11-18) — A log loader that checks what it loads
 
-- **What:** No log loader exists yet. When one lands, it must refuse what replay cannot survive. Today `DocumentLog.fold` checks a resolution's choice and decision shape and replay checks recorded id counters and constraint kinds, but `DocumentLog.append` takes a `head` entry's `to` unchecked: a `to` past its own index makes a later entry its own parent (`path()` then loops forever) or points `path()` at an entry that does not exist. Check `-1 <= to < index` on append and `parent < index` on load, and have `path()` throw on a cycle.
-- **Why:** One malformed entry would hang the worker on every replay.
-- **Pros:** Hand-written and imported logs fail loudly at load.
-- **Cons:** None.
-- **Context:** /ship re-run security specialist 2026-10-22 (D3 item 13, deferred; predates the branch).
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
+- **What:** `parseLog` (`src/log/file.ts`) refuses a schema newer than the code, an unknown command, a record whose index, parent or revision is not what the entries before it give, a head target outside `-1 <= to < index`, a repeated operationId and malformed lines, each with a stable `E_LOG_*` code and its line; a torn last line is dropped with a warning. `DocumentLog.append` refuses a bad head target and `path()` throws on a parent that does not point backwards. Negative fixtures in `scripts/tests/run.sh` through `scripts/project.ts check`.
 
-## P2 — get_state payload and redo from the log
+## P2 — get_state payload
 
-- **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. Redo comes from an in-memory stack (`PilotCadOps.undone`), so it does not survive reloading a saved log; derive it from the head entries instead.
-- **Why:** MCP payloads are model context; a reloaded document should behave like the one that was saved.
-- **Pros:** Smaller tool results; redo that survives a restart.
+- **What:** `get_state` returns every step's face and edge geometry (about 90% of its payload); return roles and indexes by default and geometry on request. (Its second half, redo from the log's head entries, landed 2026-11-18: `DocumentLog.redoTarget`.)
+- **Why:** MCP payloads are model context.
+- **Pros:** Smaller tool results.
 - **Cons:** Changes `get_state`'s shape and the spec.
 - **Context:** /ship review pass 2, decision D10 (deferred to the unit that owns each: runtime/MCP).
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit and a log loader.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
 ## DONE (2026-10-21) — Freeze replay-derived decisions when a step lands
 

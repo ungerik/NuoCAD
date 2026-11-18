@@ -66,6 +66,8 @@ export class DocumentLog {
   private readonly byOperation = new Map<string, LogEntry>();
   private _head = -1;
   private _revision = 0;
+  /** Where redo goes, latest last: the head each undo moved off, read from the `head` entries (redoTarget). */
+  private undone: number[] = [];
 
   get revision(): number {
     return this._revision;
@@ -85,6 +87,7 @@ export class DocumentLog {
     for (const [k, v] of this.byOperation) c.byOperation.set(k, v);
     c._head = this._head;
     c._revision = this._revision;
+    c.undone = [...this.undone];
     return c;
   }
 
@@ -93,15 +96,30 @@ export class DocumentLog {
     return this.byOperation.get(operationId);
   }
 
-  /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. */
+  /** Appends any entry; a `head` entry moves the head, every other entry becomes the new head. A `head` entry's target
+   *  is an earlier entry or -1 (the empty design): anything else would make `path()` loop or read past the log. */
   append(entry: Entry): LogEntry {
     const index = this.entries.length;
+    if (entry.kind === "head" && !(Number.isInteger(entry.to) && entry.to >= -1 && entry.to < index)) {
+      throw new RangeError(`a head entry at index ${index} moves to ${String(entry.to)}: it must be an earlier entry or -1`);
+    }
     const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
     this.entries.push(record);
     this.byOperation.set(entry.operationId, record);
     this._revision = record.revision;
+    if (entry.kind !== "head") this.undone = [];
+    // A move to where the last undo came from is a redo; any other move is an undo (or a jump back) whose origin a
+    // redo returns to. An undo moves to an ancestor of the head and the redo target is a descendant, so the two never
+    // meet: the stack read from the entries is the one the app kept while they were made.
+    else if (entry.to === this.undone.at(-1)) this.undone.pop();
+    else this.undone.push(this._head);
     this._head = entry.kind === "head" ? entry.to : index;
     return record;
+  }
+
+  /** The entry a redo moves the head to, or undefined when nothing was undone since the last edit. */
+  redoTarget(): number | undefined {
+    return this.undone.at(-1);
   }
 
   /** Entries on the ancestor path root→head, in log order, `head` entries excluded (they are cursor moves). */
@@ -111,6 +129,8 @@ export class DocumentLog {
     while (i >= 0) {
       const e = this.entries[i]!;
       if (e.entry.kind !== "head") out.push(e);
+      // Parents point backwards (append guarantees it); a log built any other way must not hang the replay.
+      if (e.parent >= i) throw new RangeError(`log entry ${i} names parent ${e.parent}: a parent comes before its child`);
       i = e.parent;
     }
     return out.reverse();
@@ -191,7 +211,7 @@ function copy<T>(value: T): T {
 
 /** ULID-shaped step ids: time-ordered, unique, never reused (design.md "Entity IDs"). */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-export function mintStepId(now = Date.now()): string {
+export function mintStepId(now = Date.now(), random: () => number = Math.random): string {
   let t = now;
   let time = "";
   for (let i = 0; i < 10; i++) {
@@ -199,6 +219,6 @@ export function mintStepId(now = Date.now()): string {
     t = Math.floor(t / 32);
   }
   let rand = "";
-  for (let i = 0; i < 16; i++) rand += ALPHABET[Math.floor(Math.random() * 32)];
+  for (let i = 0; i < 16; i++) rand += ALPHABET[Math.floor(random() * 32)];
   return time + rand;
 }

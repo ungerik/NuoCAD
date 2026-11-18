@@ -3,8 +3,8 @@
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
 // nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
-// Ctrl+S, N and O say they are not ported (the browser would save the page), from a text field too, and leaving the
-// page asks first once the design was edited: it lives only in the runtime.
+// Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
+// browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
@@ -12,7 +12,8 @@ import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
-import { useStore } from "./store";
+import { newDesign, openDesign, saveDesign } from "./file";
+import { unsaved, useStore } from "./store";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
@@ -71,12 +72,14 @@ function startHold(key: string, shift: boolean, now: number): void {
 
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
-  // Ctrl+S, N and O are not ported: say so, also from a text field or a box that keeps its keys to itself (a value box,
-  // the S box): this listener runs in the capture phase, first. preventDefault keeps the browser from saving the page
-  // (S) or opening a file (O); a new window (N) is the browser's to open, the notice still says why nothing else happens.
+  // The file keys, also from a text field or a box that keeps its keys to itself (a value box, the S box): this listener
+  // runs in the capture phase, first. preventDefault keeps the browser from saving the page (S) or opening a file (O);
+  // Chrome keeps Ctrl+N for a new window, so New Design is in the File menu.
   const fileKey = (e: KeyboardEvent) => {
-    const notYet = { s: "Save", n: "New Design", o: "Open" }[(e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey ? e.key.toLowerCase() : ""];
-    if (notYet) e.preventDefault(), void (e.repeat || useStore.getState().say(`${notYet} is not ported to NuoCAD yet`, true));
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : null;
+    if (run) e.preventDefault(), void (e.repeat || run());
   };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
@@ -176,9 +179,9 @@ export function installKeys(): () => void {
     shiftChanged(false);
     hold = null;
   };
-  // The design lives only in the runtime (saving is not ported): a reload or a closed tab asks first once it was edited.
+  // The design lives in the runtime until it is saved: a reload or a closed tab asks first while it has unsaved changes.
   const leave = (e: BeforeUnloadEvent) => {
-    if ((useStore.getState().snapshot?.state.revision ?? 0) > 0) e.preventDefault();
+    if (unsaved(useStore.getState())) e.preventDefault();
   };
   addEventListener("pointermove", move, true);
   addEventListener("keydown", fileKey, true);

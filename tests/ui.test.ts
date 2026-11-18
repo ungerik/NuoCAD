@@ -31,7 +31,7 @@ import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/
 import { applyDimensionEdit, dimensionAmend, dofLine, sketchSelAt, startDimensionEdit, useAnnotationPointer, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
-import { mergeMeshes, picksEdge, previewKey, useStore, type Dialog } from "../src/ui/store.js";
+import { mergeMeshes, picksEdge, previewKey, UNTITLED, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
@@ -2042,22 +2042,30 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().menus).toBe(base);
   });
 
-  // Value: protects=the design lives only in the runtime: leaving the page (reload, a closed tab) asks first once it was
-  // edited, and Ctrl+S, N and O say they are not ported instead of letting the browser save or open a page;
-  // fails_when=a reload drops an edited design without asking, a blank one (or one not connected yet) asks, Ctrl+S, N or
-  // O reach the browser (also from a text field, or from a box that stops the key's propagation: the listener is not
-  // in the capture phase), or Ctrl+Shift+S is taken;
-  // why_new=/ship review Red Team (the capture phase: 2026-10-25 design review); seam=the key listeners with stand-in
-  // events and an in-process runtime; no_claim=the browser's own leave dialog (it decides what to show), keys the
-  // browser keeps (Ctrl+N, Ctrl+W in Chrome), and real DOM propagation (the stand-in records the capture flag).
-  it("asks before leaving an edited design and keeps Ctrl+S from the browser", async () => {
+  // Value: protects=leaving the page asks first only while the design has changes its file does not hold, and Ctrl+S,
+  // Ctrl+Shift+S, Ctrl+O and Ctrl+N save, save as, open and start a new design instead of letting the browser save or open
+  // a page (also from a text field, or from a box that stops the key's propagation); fails_when=a reload drops unsaved
+  // work without asking, a saved design still asks, a file key reaches the browser, or the listener is not in the capture
+  // phase; why_new=/ship review Red Team (the capture phase: 2026-10-25 design review), Save and Open
+  // (docs/plans/2026-11-18-construction-replay.md step 1); seam=the key listeners with stand-in events, a stand-in FileIO
+  // and an in-process runtime; no_claim=the browser's own leave dialog and file pickers, keys the browser keeps (Ctrl+N,
+  // Ctrl+W in Chrome), and real DOM propagation (the stand-in records the capture flag).
+  it("asks before leaving unsaved work, and the file keys save, open and start anew", async () => {
     const { handlers, ev } = await keyListeners();
     const leaving = () => {
       let asked = false;
       handlers.get("beforeunload")!({ preventDefault: () => (asked = true) });
       return asked;
     };
-    useStore.setState({ snapshot: null });
+    const { setFileIO } = await import("../src/ui/file.js");
+    const calls: string[] = [];
+    let disk: Uint8Array | null = null;
+    setFileIO({
+      pick: async () => (calls.push("pick"), disk && { name: "plate.nuocad", bytes: disk }),
+      save: async (name, bytes, handle) => (calls.push(`save ${name} ${handle === null ? "ask" : "same"}`), (disk = bytes), { name: "plate.nuocad", handle: "h" }),
+      confirm: () => (calls.push("confirm"), true),
+    });
+    useStore.setState({ snapshot: null, doc: UNTITLED });
     expect(leaving()).toBe(false); // not connected yet
     await connected();
     expect(leaving()).toBe(false);
@@ -2065,21 +2073,79 @@ describe("app state and sketch tools", () => {
     expect(leaving()).toBe(true);
     // The capture-phase listener has them before a value box or the S box can keep the key to itself.
     const fileKey = handlers.get("keydown:capture")!;
-    let prevented = false;
-    fileKey({ ...ev("s", 1000, { meta: true }), preventDefault: () => (prevented = true) });
-    expect(prevented).toBe(true);
-    expect(useStore.getState().status).toMatchObject({ text: "Save is not ported to NuoCAD yet", error: true });
-    const pressed = (key: string, o: { ctrl?: boolean; shift?: boolean } = {}, tagName = "DIV") => {
+    const press = async (key: string, o: { ctrl?: boolean; shift?: boolean } = {}, tagName = "DIV") => {
       let p = false;
       fileKey({ ...ev(key, 2000, { ctrl: true, ...o }), target: { tagName }, preventDefault: () => (p = true) });
+      await new Promise((r) => setTimeout(r, 20));
+      await useStore.getState().settled();
       return p;
     };
-    for (const [key, name] of [["n", "New Design"], ["o", "Open"]] as const) {
-      expect([pressed(key), useStore.getState().status?.text]).toEqual([true, `${name} is not ported to NuoCAD yet`]);
-    }
-    expect(pressed("S", { shift: true })).toBe(false); // Ctrl+Shift+S is not Save
-    useStore.getState().say("cleared");
-    expect([pressed("s", {}, "INPUT"), useStore.getState().status?.text]).toEqual([true, "Save is not ported to NuoCAD yet"]); // from a field too
+    expect(await press("s", {}, "INPUT")).toBe(true); // from a field too
+    expect(calls).toEqual(["save Untitled.nuocad ask"]);
+    expect([leaving(), useStore.getState().doc.name, useStore.getState().status?.text]).toEqual([false, "plate", "Saved plate.nuocad"]);
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "the outline");
+    expect(await press("s")).toBe(true);
+    expect(calls.at(-1)).toBe("save plate.nuocad same");
+    expect(await press("S", { shift: true })).toBe(true); // Save As asks again
+    expect(calls.at(-1)).toBe("save plate.nuocad ask");
+    const revision = useStore.getState().snapshot!.state.revision;
+    expect(await press("n")).toBe(true);
+    expect([useStore.getState().snapshot!.state.revision, useStore.getState().doc.name, calls.includes("confirm")]).toEqual([0, "Untitled", false]);
+    expect(await press("o")).toBe(true);
+    expect(calls.at(-1)).toBe("pick");
+    const s = useStore.getState();
+    expect([s.snapshot!.state.revision, s.doc.name, s.snapshot!.state.activeSketch !== null, s.tab, leaving()]).toEqual([revision, "plate", true, "SKETCH", false]);
+    // Unsaved work asks before it goes.
+    await mutated({ op: "undo" }, "undo");
+    expect(await press("n")).toBe(true);
+    expect(calls.at(-1)).toBe("confirm");
+    setFileIO(null);
+  });
+
+  // Value: protects=a design saved in the app opens as it was: its timeline, undo and redo (the plan's first "Done when"),
+  // the project's other files kept on the next save, and a refused file leaving the open design alone; fails_when=Open
+  // drops the redo the saved design had, or the opened project's assets are lost on save, or a broken file replaces the
+  // design; why_new=Save and Open; seam=the store and src/ui/file.ts with a stand-in FileIO over an in-process runtime;
+  // no_claim=the browser's pickers and downloads.
+  it("saves and opens a design with its timeline, undo and redo", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { readProject, writeProject } = await import("../src/project/container.js");
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => null, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
+    await mutated({ op: "undo" }, "undo");
+    const before = useStore.getState().snapshot!;
+    // A project with an asset this app does not use yet: it survives Open and Save.
+    expect(await saveDesign()).toBe(true);
+    const r = readProject(disk!);
+    if (!r.ok) throw new Error(r.error.what);
+    const asset = new Uint8Array([1, 2, 3]);
+    const { assetName } = await import("../src/project/container.js");
+    const withAsset = writeProject({ ...r.project, files: new Map([[assetName(asset, "bin"), asset]]) });
+    await connected(); // a reloaded page
+    useStore.setState({ doc: UNTITLED });
+    expect(await openFile({ name: "plate.nuocad", bytes: withAsset })).toBe(true);
+    const after = useStore.getState().snapshot!;
+    expect(featureList(after)).toEqual(featureList(before));
+    expect([after.state.revision, after.state.head, after.bodies.length]).toEqual([before.state.revision, before.state.head, 0]);
+    await mutated({ op: "redo" }, "redo");
+    expect(useStore.getState().snapshot!.bodies.map((b) => b.name)).toEqual(["Body1"]);
+    await mutated({ op: "undo" }, "undo");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(await saveDesign()).toBe(true);
+    const again = readProject(disk!);
+    expect(again.ok && [...again.project.files.keys()]).toEqual([assetName(asset, "bin")]);
+    // A broken file is refused and the design stays.
+    const kept = useStore.getState().snapshot!.state.revision;
+    expect(await openFile({ name: "broken.jsonl", bytes: new TextEncoder().encode('{"kind":"header","schema":99}\n') })).toBe(false);
+    expect(useStore.getState().status?.text).toContain("E_LOG_SCHEMA_NEWER");
+    expect(useStore.getState().snapshot!.state.revision).toBe(kept);
+    setFileIO(null);
   });
 
   // Value: protects=a held arrow stops turning the view on the next frame once the keyboard goes elsewhere (the S box or

@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: save and open a design, the log out and in (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; the `file.save` and `file.new` ledger rows).
+NuoCAD's own feature, step 1 of `docs/plans/2026-11-18-construction-replay.md`:
+
+- **File › New Design, Open…, Save and Save As… work** (Ctrl+S, Ctrl+Shift+S, Ctrl+O). Save writes a project file,
+  `<name>.nuocad`: a zip of `manifest.json` (`nuocad-project/1`), `log.jsonl` (the document's log, line 1 a header with
+  the log schema) and every other file the opened project carried. Open reads a project or a bare log and replaces the
+  design once it has replayed; a file it refuses leaves the design as it was. The document tab shows the file's name
+  and a dot while there are unsaved changes, and leaving the page asks only then. Where the browser lets a page keep a
+  file (Chromium), Save writes the same file again; elsewhere it downloads a copy.
+- **The loader checks what it loads.** A schema newer than the app, a command it does not know, a line missing, repeated
+  or out of order, a head entry that names no earlier entry, a repeated operationId: each refused with an `E_LOG_*` code
+  and its line. A torn last line is dropped with a warning. The zip reader takes upstream's container bounds (10,000
+  entries, 256 MiB per part, 512 MiB in total) and refuses ZIP64, traversal, duplicate names, a bad CRC or an asset that
+  does not hash to its name (`E_PROJECT_*`). `bun scripts/project.ts check <file>` runs both outside the app.
+- **Redo is read from the log**, so a reopened design redoes what the saved one could.
+- **`PilotCadOps` takes a clock and a randomness** (`OpsOptions`), so a script builds the same log twice, and
+  `PilotCadOps.fromEntries` builds a document from recorded entries.
+- `fflate` 0.8.2 (MIT, in `NOTICE`) inflates and writes the zip.
+
 ## Unreleased: shared packages at their newest releases (2026-11-18)
 
 Not a port iteration. NuoCAD moves to the versions Wingwright Studio shares with it, so the two resolve one OCCT when

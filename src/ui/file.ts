@@ -1,0 +1,193 @@
+// File › New Design, Open… and Save (docs/plans/2026-11-18-construction-replay.md step 1). Save writes the project file
+// (src/project/container.ts): the log the runtime holds, with every other file the opened project carried written back.
+// Open reads a project file or a bare log (a JSON Lines file whose line 1 is the log header) and replaces the design
+// once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
+// file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
+
+import { isZip, newProject, PROJECT_EXTENSION, readProject, writeProject, type Project } from "../project/container";
+import { endTool } from "./sketch/tools";
+import { UNTITLED, unsaved, useStore } from "./store";
+
+/** A file the user picked: its name, its bytes, and the handle Save may write back to. */
+export interface PickedFile {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  readonly handle?: unknown;
+}
+
+/** The browser's part, replaceable in tests. */
+export interface FileIO {
+  /** Asks for a file to open; null when the user cancels. */
+  pick(): Promise<PickedFile | null>;
+  /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
+   *  the user cancels. */
+  save(suggestedName: string, bytes: Uint8Array, handle: unknown): Promise<{ name: string; handle: unknown } | null>;
+  /** Asks the user to confirm dropping unsaved changes. */
+  confirm(text: string): boolean;
+}
+
+let io: FileIO | null = null;
+
+/** Sets the browser IO (tests pass a stand-in). */
+export function setFileIO(x: FileIO | null): void {
+  io = x;
+}
+
+function fileIO(): FileIO {
+  return (io ??= browserIO());
+}
+
+/** A design's name from its file name: the extension goes. */
+export function designName(fileName: string): string {
+  return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
+}
+
+/** Save (or Save As…, `as`): the design to its file. */
+export async function saveDesign(as = false): Promise<boolean> {
+  const s = useStore.getState();
+  const r = await s.fetchLog();
+  if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
+  const doc = useStore.getState().doc;
+  const project: Project = { ...(doc.project ?? newProject("")), log: r.log };
+  let written: { name: string; handle: unknown } | null;
+  try {
+    written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, writeProject(project), as ? null : doc.handle);
+  } catch (e) {
+    return s.say(`Save: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  }
+  if (!written) return false; // cancelled
+  useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
+  s.say(`Saved ${written.name}`);
+  return true;
+}
+
+/** Open…: asks for a file, then opens it. */
+export async function openDesign(): Promise<boolean> {
+  if (!dropChanges("Open")) return false;
+  let picked: PickedFile | null;
+  try {
+    picked = await fileIO().pick();
+  } catch (e) {
+    return useStore.getState().say(`Open: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  }
+  return picked ? openFile(picked) : false;
+}
+
+/** Opens a picked file: a project, or a bare log. */
+export async function openFile(file: PickedFile): Promise<boolean> {
+  const s = useStore.getState();
+  const read = readDesignFile(file.bytes);
+  if (!read.ok) return s.say(`Open ${file.name}: ${read.what}`, true), false;
+  endTool();
+  const r = await s.replaceDocument({ kind: "open", log: read.project.log });
+  if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
+  // A bare log is saved as a project under a new name: its handle names a log file, not a project.
+  const handle = read.zip ? (file.handle ?? null) : null;
+  useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
+  s.say(`Opened ${file.name}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
+  useStore.getState().requestFit();
+  return true;
+}
+
+/** A design file's project: a zip as it is, a bare log wrapped in an empty project. */
+export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project; zip: boolean } | { ok: false; what: string } {
+  if (isZip(bytes)) {
+    const r = readProject(bytes);
+    return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, what: `${r.error.code}: ${r.error.what}` };
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return { ok: false, what: "the file is neither a NuoCAD project nor a log (it is not a zip and not UTF-8 text)" };
+  }
+  return { ok: true, project: newProject(text), zip: false };
+}
+
+/** New Design: an empty design in place of this one. */
+export async function newDesign(): Promise<boolean> {
+  if (!dropChanges("New Design")) return false;
+  endTool();
+  const s = useStore.getState();
+  const r = await s.replaceDocument({ kind: "new" });
+  if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
+  useStore.getState().setDoc(UNTITLED);
+  return true;
+}
+
+/** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. */
+function dropChanges(what: string): boolean {
+  const s = useStore.getState();
+  if (!unsaved(s)) return true;
+  return fileIO().confirm(`${what}: the changes to ${s.doc.name} since it was last saved will be lost. Continue?`);
+}
+
+/** The File System Access API where the browser has it (Chromium), else a file input and a download. */
+interface FsHandle {
+  readonly name: string;
+  getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>;
+  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }>;
+}
+type FsWindow = {
+  showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]>;
+  showSaveFilePicker?: (o: unknown) => Promise<FsHandle>;
+};
+const TYPES = [{ description: "NuoCAD project", accept: { "application/zip": [PROJECT_EXTENSION] } }];
+
+function aborted(e: unknown): boolean {
+  return e instanceof Error && e.name === "AbortError";
+}
+
+function browserIO(): FileIO {
+  const w = globalThis as unknown as FsWindow;
+  return {
+    async pick() {
+      if (w.showOpenFilePicker) {
+        try {
+          const [h] = await w.showOpenFilePicker({ types: [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }] });
+          if (!h) return null;
+          const f = await h.getFile();
+          return { name: h.name, bytes: new Uint8Array(await f.arrayBuffer()), handle: h };
+        } catch (e) {
+          if (aborted(e)) return null;
+          throw e;
+        }
+      }
+      return new Promise((resolve) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = `${PROJECT_EXTENSION},.jsonl,.zip`;
+        input.onchange = async () => {
+          const f = input.files?.[0];
+          resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);
+        };
+        input.oncancel = () => resolve(null);
+        input.click();
+      });
+    },
+    async save(suggestedName, bytes, handle) {
+      if (w.showSaveFilePicker) {
+        try {
+          const h = (handle as FsHandle | null) ?? (await w.showSaveFilePicker({ suggestedName, types: TYPES }));
+          const out = await h.createWritable();
+          await out.write(bytes);
+          await out.close();
+          return { name: h.name, handle: h };
+        } catch (e) {
+          if (aborted(e)) return null;
+          throw e;
+        }
+      }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = suggestedName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return { name: suggestedName, handle: null };
+    },
+    confirm(text) {
+      return globalThis.confirm(text);
+    },
+  };
+}

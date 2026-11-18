@@ -4,7 +4,8 @@
 import { useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
-import { useStore } from "../store";
+import { newDesign, openDesign, saveDesign } from "../file";
+import { unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
 import { Menu, type MenuItem } from "./Menu";
 
@@ -28,12 +29,14 @@ export function AppBar() {
   const setTheme = useStore((s) => s.setTheme);
   const revision = useStore((s) => s.snapshot?.state.revision ?? 0);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
+  const doc = useStore((s) => s.doc);
+  const dirty = useStore(unsaved);
 
   const fileItems: MenuItem[] = [
-    { label: "New Design", key: "Ctrl+N", disabled: NOT_YET },
-    { label: "Open…", key: "Ctrl+O", disabled: NOT_YET },
-    { label: "Save", key: "Ctrl+S", disabled: NOT_YET },
-    { label: "Save As…", disabled: NOT_YET },
+    { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
+    { label: "Open…", key: "Ctrl+O", run: () => void openDesign() },
+    { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
+    { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
     "sep",
     { label: "Export STEP…", disabled: NOT_YET },
     { label: "Save as mesh…", disabled: NOT_YET },
@@ -72,8 +75,9 @@ export function AppBar() {
       </button>
       <div className="tabs" style={{ left: 240 }}>
         <div className="doctab home" title="The start page is not ported to NuoCAD yet">Home</div>
-        <div className="doctab active">
-          Untitled
+        <div className="doctab active" title={dirty ? `${doc.name}: changed since it was last saved` : doc.name}>
+          {doc.name}
+          {dirty && <span className="dirty">•</span>}
           <span className="close" title="Closing a design is not ported to NuoCAD yet">×</span>
         </div>
       </div>
