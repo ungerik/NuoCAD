@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on
+top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-construction-replay.md`):
+
+- **Record a voice note while you work:** hold V, or hold the mouse's forward side button, and speak; or click the
+  microphone in the app bar to start and again to stop. **Preferences › Voice Notes…** sets the key and the mouse button
+  (middle, back or forward), each either *hold to speak* or *press to start, again to stop*, kept in the browser; it
+  also lists the design's notes to listen to or delete. A note belongs to the step the design is at when you start
+  speaking. During a replay of the open design it belongs to the step shown, so a finished design can be narrated as a
+  tutorial.
+- **Notes are saved in the project file:** each clip is an asset (`assets/<sha256>.webm`) and `audio.jsonl` lists them
+  with their revision and duration. A new or deleted note counts as an unsaved change.
+- **The replay plays them** (the bar's **Audio** box, on by default when the design has notes): each note plays at its
+  step, and the next step waits until it ends, in every pace, *as fast as possible* included. In recorded time the wait
+  moves the later steps with it, so their gaps keep their length. With only the final path shown, a note recorded during
+  a step the path leaves out plays with the step before it. **Export Video** records the notes as the video's sound.
+- **The SDK:** `addAudio`, `removeAudio` and `audioOf` in `src/project/audio.ts` add, remove and read notes on a project,
+  and `bun scripts/project.ts audio <file.nuocad> <clip> --at <revision> [--duration <seconds>]` adds one to a saved file
+  (a WAV's duration is read from it). `check` counts the notes. A refusal is `E_AUDIO`.
+
 ## Unreleased: resolved transforms and mirrored placements in the extensions plan (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Plan text only, brought
