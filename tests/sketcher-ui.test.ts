@@ -2,9 +2,18 @@
 // clicks in the sketcher, driven through the store and the tool state machine as the viewport drives them.
 
 import { describe, expect, it } from "vitest";
+import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
+import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
+import { sketchSelAt } from "../src/ui/sketch/SketchOverlay.js";
+import { activeSketch, preselectionCall } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
-import { connected } from "./ui-support.js";
+import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
+
+/** The params of a call, or undefined for none. */
+function paramsOf(call: unknown): unknown {
+  return (call as { params?: unknown } | null)?.params;
+}
 
 /** The labels of a menu, separators as "-". */
 function labels(items: ReturnType<typeof emptySpaceItems>): string[] {
@@ -26,5 +35,76 @@ describe("the right-click menu over empty space", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(useStore.getState().dialog?.kind).toBe("createSketch");
     expect(useStore.getState().snapshot?.state.activeSketch ?? null).toBeNull();
+  });
+});
+
+describe("a line's midpoint with no tool out", () => {
+  // Value: protects=upstream 4f4b1fc2 (#5159): within 8 px of a line's middle the hover and a click take the midpoint,
+  // ahead of the point a MidPoint holds there; Horizontal/Vertical lines up two selected midpoints; a drag from a free
+  // midpoint moves the line, from a held one the point (#10510); fails_when=the line or the held point is selected
+  // instead, the preselection sends point ids, or the drag grabs the wrong entity; why_new=package 7 (small UI ports);
+  // seam=sketchSelAt, preselectionCall and the drag gesture, as the viewport calls them.
+  it("is selected, lined up with another and dragged by", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 20], [30, 26]], infer: false } }, "another");
+    const sk = activeSketch()!;
+    const m1 = screenOf([10, 5]);
+    expect(sketchSelAt(sk, m1.x + 5, m1.y)).toEqual({ kind: "skmid", id: "l1" });
+    // Past 8 px the line itself is under the pointer again.
+    const along = screenOf([14, 7]);
+    expect(sketchSelAt(sk, along.x, along.y)).toEqual({ kind: "skcurve", id: "l1" });
+
+    // A drag from the middle of a free line moves the line.
+    const press = screenOf([10, 5]), moved = screenOf([10, 1]);
+    expect(dragPress(press.x, press.y)).toBe(true);
+    dragMove(moved.x, moved.y);
+    await dragRelease();
+    await useStore.getState().settled();
+    const drag = rt.ops.foldedSteps().at(-1)!;
+    expect([drag.command, (drag.params as { entity: string }).entity]).toEqual(["sketch.drag", "l1"]);
+
+    // Two midpoints selected: Horizontal/Vertical lines them up at once.
+    const sel = [{ kind: "skmid" as const, id: "l1" }, { kind: "skmid" as const, id: "l2" }];
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", sel))).toEqual({ points: [{ midpoint: "l1" }, { midpoint: "l2" }] });
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, { kind: "skpoint", id: "l2.start" }]))).toEqual({ points: [{ midpoint: "l1" }, "l2.start"] });
+    expect(preselectionCall("sketch.constraint.horizontal_vertical", [sel[0]!, sel[0]!])).toBeNull();
+    useStore.setState({ selection: sel });
+    await start("sketch.constraint.horizontal_vertical");
+    await useStore.getState().settled();
+    const after = activeSketch()!;
+    const mid = (id: string) => {
+      const l = after.curves.find((c) => c.id === id) as { start: string; end: string };
+      const a = after.points.find((p) => p.id === l.start)!.pos, b = after.points.find((p) => p.id === l.end)!.pos;
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    };
+    const [a, b] = [mid("l1"), mid("l2")];
+    expect(Math.min(Math.abs(a[0]! - b[0]!), Math.abs(a[1]! - b[1]!))).toBeLessThan(1e-6);
+    // Lining them up held a point at each middle: a drag from there moves that point (#10510).
+    const held = activeSketch()!.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === "l1")!.kind as { point: string };
+    const from = screenOf(mid("l1") as [number, number]), to = screenOf([mid("l1")[0]!, mid("l1")[1]! - 4]);
+    expect(dragPress(from.x, from.y)).toBe(true);
+    dragMove(to.x, to.y);
+    await dragRelease();
+    await useStore.getState().settled();
+    expect((rt.ops.foldedSteps().at(-1)!.params as { entity: string }).entity).toBe(held.point);
+
+  });
+
+  it("drags the point a MidPoint holds at the middle", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: "mid:l1" } }, "a point at its middle");
+    const sk = activeSketch()!;
+    const held = sk.points.find((p) => p.id !== "origin" && !p.id.includes("."))!.id;
+    const m = screenOf([10, 5]);
+    // The midpoint still wins over the point held there.
+    expect(sketchSelAt(sk, m.x, m.y)).toEqual({ kind: "skmid", id: "l1" });
+    const to = screenOf([10, 1]);
+    expect(dragPress(m.x, m.y)).toBe(true);
+    dragMove(to.x, to.y);
+    await dragRelease();
+    await useStore.getState().settled();
+    expect((rt.ops.foldedSteps().at(-1)!.params as { entity: string }).entity).toBe(held);
   });
 });

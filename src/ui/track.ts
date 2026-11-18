@@ -161,7 +161,7 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons", "skmid"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {

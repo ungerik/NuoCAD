@@ -22,6 +22,7 @@ import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
+import { alignmentPoints } from "./midpoints";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -834,6 +835,9 @@ async function runPick(cmd: string, k: readonly string[]): Promise<void> {
 
 /** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
 export function preselectionCall(cmd: string, sel: readonly { kind: string; id?: string }[]): OpCall | null {
+  // Two points, line midpoints among them, line up (selection.rs alignment_points, upstream #5159).
+  const aligned = cmd === "sketch.constraint.horizontal_vertical" && sel.some((s) => s.kind === "skmid") ? alignmentPoints(sel) : null;
+  if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };
   const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
   if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
   const [a, b] = ids as string[];

@@ -124,6 +124,7 @@ input { font: inherit; }
 /* Sketch annotations (viewport.rs glyphs, dim_view.rs): 15 px glyph boxes, 12 pt dimension text on a viewport-coloured box. */
 .sketch-overlay .dimtext { font-size: 13px; font-family: inherit; }
 .sketch-overlay .dimbox { fill: var(--viewport_top); opacity: 0.85; }
+.sketch-overlay .midtext { font-size: 13px; font-family: inherit; dominant-baseline: text-after-edge; }
 .sketch-overlay .glyphtext { font-size: 10.5px; font-weight: 600; fill: var(--glyph_text); }
 .glyphicon { position: absolute; width: 13px; height: 13px; pointer-events: none; }
 .glyphtip { position: absolute; background: var(--panel); color: var(--text); border-radius: 3px; padding: 3px; font-size: 11px; white-space: nowrap; pointer-events: none; }

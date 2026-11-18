@@ -19,6 +19,7 @@ import { view } from "../viewport/view";
 import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { LooseEndMarkers } from "./LooseEnds";
+import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
@@ -40,12 +41,16 @@ export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] 
   return { glyphs: layoutGlyphs(sk, p, dims), dims };
 }
 
-/** The entity of the open sketch under (x, y): a dimension or glyph, else a point, else a curve. Also tells the hovered
- *  glyph's label where the pointer is (useAnnotationPointer), or that it is off the annotations. */
+/** The entity of the open sketch under (x, y): a dimension's text, else a line's midpoint (upstream #5159), else a
+ *  glyph, else a point, else a curve. Also tells the hovered glyph's label where the pointer is (useAnnotationPointer),
+ *  or that it is off the annotations. */
 export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
-  useAnnotationPointer.setState({ at: a ? { x, y } : null });
+  const text = a !== null && dims.some((d) => d.id === a);
+  const mid = text ? null : lineMidpointAt(sk, projector(sk), x, y);
+  useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
+  if (mid) return { kind: "skmid", id: mid.line };
   if (a) return { kind: "skcons", id: a };
   const hit = pickSketch(sk, projector(sk), x, y);
   if (!hit) return null;
@@ -182,6 +187,15 @@ export function SketchOverlay() {
   const hoverGlyph = glyphs.find((g) => g.id === hoverId);
   const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => selectedCons.has(id)));
   const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
+  // Line midpoints selected (sel_edge) or hovered (hover_profile_edge): a 2 px triangle and "MID" (viewport.rs
+  // midpoint_marker); a selected one drawn once.
+  const midIds = [...new Set([...selection.flatMap((x) => (x.kind === "skmid" ? [x.id] : [])), ...(hover?.kind === "skmid" ? [hover.id] : [])])];
+  const mids = midIds.flatMap((id) => {
+    const at = lineMidpoint(sk, id);
+    const s = at && p(at);
+    const color = selection.some((x) => x.kind === "skmid" && x.id === id) ? FIXED.sel_edge : FIXED.hover_profile_edge;
+    return s ? [{ id, at: s, color }] : [];
+  });
   return (
     <>
       {standalone.length > 0 && others}
@@ -264,6 +278,14 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        {mids.map((m) => (
+          <g key={`mid-${m.id}`} stroke={m.color} fill="none">
+            <polygon points={`${m.at.x},${m.at.y - 6} ${m.at.x + 6},${m.at.y + 5} ${m.at.x - 6},${m.at.y + 5}`} strokeWidth={2} />
+            <text x={m.at.x + 10} y={m.at.y - 8} stroke="none" fill={m.color} className="midtext">
+              MID
+            </text>
+          </g>
+        ))}
       </svg>
       {/* Glyph icons go in HTML: the vendored icon renderer emits markup, not SVG nodes. */}
       {glyphs.map((g, i) =>
