@@ -250,6 +250,8 @@ function pathError(name: string): string | null {
   if (name.includes("\0")) return "contains a NUL character";
   const segments = name.replace(/\/$/, "").split("/");
   if (segments.some((s) => s === ".." || s === "." || s === "")) return "climbs out of the archive or has an empty segment";
+  // Save hands the names to fflate as object keys: "__proto__" would set the object's prototype, not name a file.
+  if (name === "__proto__") return "is named __proto__";
   return null;
 }
 

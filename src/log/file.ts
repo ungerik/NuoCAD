@@ -80,7 +80,8 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     else warnings.push(`dropped the last line (${lines.length + 1}): it ends without a newline and is not a whole record, as a write cut off mid-line leaves it`);
   }
   const refuse = (code: LogCode, what: string, line?: number): LogParse => ({ ok: false, error: { code, what, ...(line ? { line } : {}) } });
-  if (!lines.length) return refuse(LOG_CODES.header, "the file is empty: a log starts with its header line");
+  // A file of one line that does not parse (a text file that is no log) is not empty: its line 1 is no header.
+  if (!lines.length) return warnings.length ? refuse(LOG_CODES.header, "line 1 is not a log header ({\"kind\":\"header\",\"schema\":…})", 1) : refuse(LOG_CODES.header, "the file is empty: a log starts with its header line");
   const first = parseJson(lines[0]!);
   if (!isObject(first) || first["kind"] !== "header") return refuse(LOG_CODES.header, "line 1 is not a log header ({\"kind\":\"header\",\"schema\":…})", 1);
   const schema = first["schema"];

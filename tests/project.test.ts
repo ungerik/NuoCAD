@@ -152,6 +152,8 @@ describe("the log file", () => {
       return p.ok ? null : [p.error.code, p.error.line];
     };
     expect(refusal("")).toEqual([LOG_CODES.header, undefined]);
+    // A one-line text file that is no log (no newline, so it is read as a torn line and dropped) is not called empty.
+    expect(refusal("garbage")).toEqual([LOG_CODES.header, 1]);
     expect(refusal(text(lines.slice(1)))).toEqual([LOG_CODES.header, 1]);
     expect(refusal(text([JSON.stringify({ kind: "header", schema: LOG_SCHEMA + 1 }), ...lines.slice(1)]))).toEqual([LOG_CODES.newer, 1]);
     expect(refusal(text([...lines.slice(0, 2), "not json", ...lines.slice(2)]))).toEqual([LOG_CODES.line, 3]);
@@ -244,6 +246,10 @@ describe("the project file", () => {
     const dup = zipSync({ ...base, "a.txt": enc.encode("1"), "b.txt": enc.encode("2") }, { level: 0 });
     for (let i = 0; i < dup.length - 4; i++) if (dup[i] === 0x62 && dup[i + 1] === 0x2e && dup[i + 2] === 0x74 && dup[i + 3] === 0x78) dup[i] = 0x61;
     expect(code(dup)).toBe(PROJECT_CODES.duplicate);
+    // An entry named __proto__ (renamed in place: fflate cannot write one) would come back from Save under another name.
+    const proto = zipSync({ ...base, "__proto_x": enc.encode("1") }, { level: 0 });
+    for (let i = 0; i < proto.length - 9; i++) if (Buffer.from(proto.subarray(i, i + 9)).toString() === "__proto_x") proto[i + 8] = 0x5f;
+    expect(code(proto)).toBe(PROJECT_CODES.path);
     // A damaged byte in a stored part: its CRC no longer matches.
     const stored = zipSync({ ...base, "notes.txt": enc.encode("hello hello") }, { level: 0 });
     const at = Buffer.from(stored).indexOf("hello hello");
