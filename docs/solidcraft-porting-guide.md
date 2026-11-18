@@ -340,7 +340,7 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 8 dimension kinds, `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 12 dimension kinds (the distances to a circle's edge and the arc length since 2026-11-18), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, patterns, offsets and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; not ported: free-form curves |
@@ -366,13 +366,20 @@ horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincide
 `p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
 `p2p_symmetric_ppp`; symmetry about a line → `p2p_symmetric_ppl`; parallel, perpendicular → `parallel`, `perpendicular_ll`; collinear → two
 `point_on_line_pl`; equal → `equal_length`/`equal_radius_*`; tangent → `angle_via_point` at 0 or π where the
-curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line),
-else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
+curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an arc collapse onto the line) or where a
+line's or arc's end is held on the other curve (endpoint-to-curve tangency: `tangent_lc` there is degenerate with the
+point-on-curve), else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
 `p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
-supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. A driven dimension is left out: planegcs
+supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`; point, line or circle to a circle's edge → `p2cdistance`,
+`c2ldistance`, `c2cdistance` (a cutting line's reach and crossing circles' overlap as the negative gap); arc length →
+`arc_length`. When DogLeg does not converge and nothing conflicts, Levenberg-Marquardt and then BFGS try again, as
+FreeCAD's sketcher does, and their answer stands only when DogLeg started from it converges; a sketch with symmetry
+lines is solved first with the lines' ends held (upstream's mirror-axis weight), never during a drag. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
-point is measured by holding the point and comparing degrees of freedom. A drag (`src/sketch/drag.ts`) passes its
+point is measured by holding the point and comparing degrees of freedom, at the solved pose and again a short step
+along the freedoms (a dimension at a turning point reads as rigid to first order, upstream #17842); `sketch.inspect`
+reports it. A drag (`src/sketch/drag.ts`) passes its
 targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
 under the sketch's constraints, so they add no degree of freedom and never conflict. The wrapper is created per solve and
 destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves in about 0.04 ms.
