@@ -219,8 +219,9 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 /** Records the session as it happens: started once the app has connected, paused while a replay plays (the player moves
  *  the camera then, not the person). */
 
-/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts): they can name other files on this machine. */
-export const FILE_MESSAGE = /^(Open|Save|Watch Recording|Export Video)\b/;
+/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts) and of a replay that would not begin (a watched
+ *  file's refusal quotes its lines): they can name other files on this machine. */
+export const FILE_MESSAGE = /^(Open|Save|Watch Recording|Export Video|Replay)\b/;
 
 export class TrackRecorder {
   private events: TrackEvent[] = [];

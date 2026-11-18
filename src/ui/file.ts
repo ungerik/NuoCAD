@@ -71,6 +71,9 @@ export async function saveDesign(as = false): Promise<boolean> {
     return s.say(`Save: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
   if (!written) return false; // cancelled
+  // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
+  // saved design's name and handle must not be put on it, or the next Save writes it over this file.
+  if (useStore.getState().doc !== doc) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);

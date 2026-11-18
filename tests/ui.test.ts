@@ -4317,6 +4317,7 @@ describe("replay edge cases found in review", () => {
     await plate();
     recorder.start();
     useStore.getState().say("Open other-design.nuocad: E_PROJECT_ZIP: not a zip", true);
+    useStore.getState().say("Replay: E_LOG_LINE: line 3 of other-design.nuocad is not a record", true);
     useStore.getState().say("Measure: pick two entities", true);
     recorder.pressAt(400, 300);
     recorder.releaseAt(400, 300, false);
@@ -4340,6 +4341,30 @@ describe("replay edge cases found in review", () => {
     expect(useStore.getState().doc).toBe(doc);
     expect(useStore.getState().status?.text).toContain("without session tracks");
     recorder.dispose();
+    setFileIO(null);
+  });
+
+  // Value: protects=a Save that returns after Open replaced the design leaves the opened design's file alone;
+  // fails_when=the saved design's name and handle are put on the opened one (its next Save overwrites the other file);
+  // why_new=/ship review (adversarial); seam=saveDesign and openFile with a stand-in FileIO whose save waits;
+  // no_claim=the browser's permission prompt.
+  it("keeps an opened design's file when a Save returns after the Open", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    let disk: Uint8Array | null = null;
+    let release: () => void = () => {};
+    let held = false;
+    setFileIO({ pick: async () => null, save: async (name, bytes) => (held && (await new Promise<void>((r) => (release = r))), (disk = bytes), { name, handle: `h:${name}` }), confirm: () => true });
+    await plate();
+    expect(await saveDesign()).toBe(true); // other.nuocad's bytes, to open below
+    const other = disk!;
+    useStore.setState({ doc: { ...UNTITLED, name: "first" } });
+    held = true;
+    const saving = saveDesign(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await openFile({ name: "other.nuocad", bytes: other, handle: "h:other" })).toBe(true);
+    release();
+    expect(await saving).toBe(true);
+    expect([useStore.getState().doc.name, useStore.getState().doc.handle]).toEqual(["other", "h:other"]);
     setFileIO(null);
   });
 
