@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { addArc, addConstraint, addLineAt, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
+import { placePattern, type SketchPattern } from "../src/sketch/pattern.js";
+import { applyPattern } from "../src/ops/sketchpattern.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -689,5 +692,76 @@ describe("sketch patterns, /ship review fixes", () => {
     const step = fresh.getState().steps.find((s) => s.command === "sketch.pattern.circular")!;
     expect(step.status).toBe("failed");
     expect(String((step as { error?: unknown }).error)).toContain("claims l1");
+  });
+});
+
+describe("sketch patterns, /ship review fixes (pass 2)", () => {
+  // Value: protects=a pattern step that landed at the entity bound replays (undo/redo, reopen): placing its record counts
+  // patterns on their own, as live creation never counted them; fails_when=placePattern adds patterns to the geometry
+  // total again (the step fails on replay and the pattern is lost); why_new=/ship pass 2 (native adversarial,
+  // specialist); seam=none; no_claim=the replay path itself (placePattern is what it calls).
+  it("places a recorded pattern in a sketch at the entity bound", () => {
+    const m = emptySketch();
+    addPoint(m, [1, 1]);
+    applyPattern("sketch.pattern.rectangular", { entities: ["p1"], count: 3, spacing: 5 }, m);
+    while (m.points.length + m.curves.length + m.constraints.length < MAX_ENTITIES) addPoint(m, [0, -1 - m.points.length]);
+    const record = m.patterns![0]!;
+    const replayed = structuredClone(m);
+    delete replayed.patterns;
+    expect(() => placePattern(replayed, record)).not.toThrow();
+    expect(replayed.patterns).toHaveLength(1);
+  });
+
+  // Value: protects=a recorded pattern cannot claim another pattern's seed, steering line or relation, nor be steered by
+  // its own copy, nor name more than the bound in all; fails_when=placePattern checks only copies and per-instance sizes
+  // (a later edit deletes geometry another pattern owns); why_new=/ship pass 2 (outside voice, native adversarial);
+  // seam=none; no_claim=a record a live command could make (those pass).
+  it("refuses recorded patterns that claim what another pattern owns, or name too much", () => {
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });
+    addLineAt(m, { pos: [0, 5] }, { pos: [10, 5] });
+    addLineAt(m, { pos: [0, -20] }, { pos: [10, -20] });
+    applyPattern("sketch.pattern.rectangular", { entities: ["l1"], count: 2, spacing: 20, direction: "l3" }, m);
+    applyPattern("sketch.pattern.rectangular", { entities: ["l2"], count: 2, spacing: 20 }, m);
+    const [first, second] = m.patterns! as [SketchPattern, SketchPattern];
+    const without = () => {
+      const r = structuredClone(m);
+      r.patterns = [first];
+      return r;
+    };
+    const claims = (edit: (p: SketchPattern & { instances: { curves: string[]; constraints: string[] }[] }) => void) => {
+      const p = structuredClone(second) as SketchPattern & { instances: { curves: string[]; constraints: string[] }[] };
+      edit(p);
+      return () => placePattern(without(), p);
+    };
+    expect(() => placePattern(without(), second)).not.toThrow();
+    expect(claims((p) => (p.instances[0]!.curves = ["l1"]))).toThrow(/claims l1/); // another pattern's seed
+    expect(claims((p) => (p.instances[0]!.curves = ["l3"]))).toThrow(/claims l3/); // another pattern's direction
+    expect(claims((p) => (p.instances[0]!.constraints = [...first.instances[0]!.constraints]))).toThrow(/claims k/); // its relations
+    expect(claims((p) => Object.assign(p, { kind: { ...p.kind, direction: p.instances[0]!.curves[0] } }))).toThrow(/steered by one of its own copies/);
+    expect(claims((p) => (p.instances[0]!.constraints = Array.from({ length: MAX_ENTITIES }, () => p.instances[0]!.constraints[0]!)))).toThrow(/more than/);
+  });
+
+  // Value: protects=every copied arc in the solve gets its own end held by angle, also in a chain of arcs drawn out of
+  // order, so a tie to such a copy solves without a false redundancy; fails_when=the relaxed ends are picked greedily in
+  // model order again (the middle arc of the chain gets none); why_new=/ship pass 2 (Red Team, outside voice);
+  // seam=none; no_claim=three arcs on the same two ends (no matching exists; one relation stays redundant).
+  it("holds each copied arc of a chain drawn out of order by one end of its own", () => {
+    for (const circular of [false, true]) {
+      const m = emptySketch();
+      const a = addPoint(m, [10, 0]), b = addPoint(m, [20, 0]), c = addPoint(m, [30, 0]), d = addPoint(m, [40, 0]);
+      addArc(m, { pos: [15, 0] }, { pos: a.pos, ref: a.id }, { pos: b.pos, ref: b.id }, false); // first
+      addArc(m, { pos: [35, 0] }, { pos: c.pos, ref: c.id }, { pos: d.pos, ref: d.id }, false); // last
+      addArc(m, { pos: [25, 0] }, { pos: c.pos, ref: c.id }, { pos: b.pos, ref: b.id }, true); // the middle, drawn last
+      if (circular) applyPattern("sketch.pattern.circular", { entities: ["a1", "a2", "a3"], center: [0, 0], count: 4, angle: 70 }, m);
+      else applyPattern("sketch.pattern.rectangular", { entities: ["a1", "a2", "a3"], count: 2, spacing: 50, dir: [0, 1] }, m);
+      expect(solver.solve(m).status).toBe("ok");
+      const copy = m.patterns![0]!.instances[0]!.curves[2]!;
+      const center = (m.curves.find((x) => x.id === copy) as { center: string }).center;
+      const tail = addLineAt(m, { pos: [100, 100] }, { pos: [110, 110] });
+      addConstraint(m, { kind: "coincident", a: tail.start, b: center });
+      const r = solver.solve(m);
+      expect([r.status, r.redundant, r.conflicting]).toEqual(["ok", [], []]);
+    }
   });
 });

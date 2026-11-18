@@ -331,25 +331,39 @@ export function placePattern(m: SketchModel, p: SketchPattern): void {
   const ok = p !== null && typeof p === "object" && typeof p.id === "string" && /^pat\d+$/.test(p.id) && Array.isArray(p.entities) && p.entities.length > 0 && Array.isArray(p.instances) && p.kind !== null && typeof p.kind === "object";
   if (!ok) throw new RangeError("the recorded sketch pattern is malformed");
   const patterns = patternsOf(m);
-  // A log written by hand is bounded like the sketch it builds: patterns count toward its entities.
-  if (patterns.length + m.points.length + m.curves.length + m.constraints.length >= MAX_ENTITIES) throw new RangeError(`a sketch holds at most ${MAX_ENTITIES} entities`);
+  // A log written by hand is bounded: the sketch's own geometry already was as it was placed (model.ts checkSize), so
+  // the patterns are counted on their own, and one record's lists together stay under the same bound.
+  if (patterns.length >= MAX_ENTITIES) throw new RangeError(`a sketch holds at most ${MAX_ENTITIES} patterns`);
   if (patterns.some((x) => x.id === p.id)) throw new RangeError(`sketch pattern ${p.id} exists`);
   checkPatternKind(p.kind);
   if (p.instances.length !== instanceCount(p.kind) - 1) throw new RangeError("the recorded sketch pattern is incomplete");
+  const lists = (i: PatternInstance) => Array.isArray(i?.curves) && Array.isArray(i.points) && Array.isArray(i.constraints);
+  if (!p.instances.every(lists)) throw new RangeError(`the recorded sketch pattern ${p.id} has an instance that is not there`);
+  const size = p.entities.length + p.instances.reduce((n, i) => n + i.curves.length + i.points.length + i.constraints.length, 0);
+  if (size > MAX_ENTITIES) throw new RangeError(`the recorded sketch pattern ${p.id} names more than ${MAX_ENTITIES} entities`);
   const geometry = new Set([...m.curves.map((c) => c.id), ...m.points.map((q) => q.id)]);
   const relations = new Set(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius" ? [c.id] : [])));
   const has = (id: unknown) => typeof id === "string" && geometry.has(id);
-  if (!(p.entities.length <= MAX_ENTITIES && p.entities.every(has))) throw new RangeError(`the recorded sketch pattern ${p.id} names a seed that is not there`);
-  // Each copy belongs to one instance of one pattern and is no seed: an edit removes an instance's curves.
-  const claimed = new Set<string>([...p.entities, ...patterns.flatMap((x) => x.instances.flatMap((i) => [...i.curves, ...i.points.map(([, q]) => q)]))]);
+  if (!p.entities.every(has)) throw new RangeError(`the recorded sketch pattern ${p.id} names a seed that is not there`);
+  // Each copy and relation belongs to one instance of one pattern, and is nobody's seed, centre or direction: an edit
+  // removes an instance's curves, points and relations.
+  const steering = (x: SketchPattern) => (x.kind.type === "circular" ? [x.kind.center] : [x.kind.direction, x.kind.direction2].filter((d): d is string => d !== null));
+  const claimed = new Set<string>([
+    ...p.entities,
+    ...patterns.flatMap((x) => [...x.entities, ...steering(x), ...x.instances.flatMap((i) => [...i.curves, ...i.points.map(([, q]) => q), ...i.constraints])]),
+  ]);
+  const own = new Set<string>();
   for (const i of p.instances) {
-    if (!(Array.isArray(i.curves) && Array.isArray(i.points) && Array.isArray(i.constraints) && i.curves.length + i.points.length + i.constraints.length <= MAX_ENTITIES && i.curves.every(has) && i.points.every((x: unknown) => Array.isArray(x) && has(x[0]) && has(x[1])) && i.constraints.every((id: unknown) => typeof id === "string" && relations.has(id)))) {
+    if (!(i.curves.every(has) && i.points.every((x: unknown) => Array.isArray(x) && has(x[0]) && has(x[1])) && i.constraints.every((id: unknown) => typeof id === "string" && relations.has(id)))) {
       throw new RangeError(`the recorded sketch pattern ${p.id} has an instance that is not there`);
     }
-    for (const id of [...i.curves, ...i.points.map(([, q]: readonly [string, string]) => q)]) {
-      if (claimed.has(id)) throw new RangeError(`the recorded sketch pattern ${p.id} claims ${id}, a seed or another instance's copy`);
+    for (const id of [...i.curves, ...i.points.map(([, q]: readonly [string, string]) => q), ...i.constraints]) {
+      if (claimed.has(id)) throw new RangeError(`the recorded sketch pattern ${p.id} claims ${id}, a seed, a steering entity or another instance's part`);
       claimed.add(id);
+      own.add(id);
     }
   }
+  // As the command refuses (sketchpattern.ts applyPattern): a copy cannot steer its own pattern.
+  if (steering(p).some((x) => own.has(x))) throw new RangeError(`the recorded sketch pattern ${p.id} is steered by one of its own copies`);
   m.patterns = [...patternsOf(m), structuredClone(p)];
 }

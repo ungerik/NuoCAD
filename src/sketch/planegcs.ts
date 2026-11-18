@@ -38,7 +38,14 @@ export async function initPlanegcsSolver(options?: { locateFile?: (file: string)
 interface System {
   gcs: GcsWrapper;
   system: { dof: () => number };
+  /** Whether the solve holds pattern copies (pattern relations in it), and how many points it has. */
+  patternCopies: boolean;
+  points: number;
 }
+
+/** The most points a solve may have for the Levenberg–Marquardt fallback (planegcs's heap; measured: 300 points is
+ *  slow, 350 runs out of memory on a chain of lines). */
+const LM_FALLBACK_POINTS = 150;
 
 export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
@@ -56,11 +63,19 @@ export class PlanegcsSolver implements SketchSolver {
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
     const s = this.system(model, extra);
     try {
-      // FreeCAD's sketcher tries Levenberg–Marquardt when DogLeg does not converge (status Failed): a pattern's linear
-      // relations reached from afar can stall DogLeg where LM converges. LM succeeds only on a small residual; BFGS, the
-      // next FreeCAD tries, reports success at a least-squares compromise that breaks constraints, so it is not tried.
+      // FreeCAD's sketcher tries Levenberg–Marquardt when DogLeg does not converge (status Failed). Here only for a solve
+      // that holds pattern copies, whose linear relations reached from afar can stall DogLeg, and only for a small
+      // system: LM's dense matrices exhaust planegcs's fixed heap long before DogLeg's, and a sketch that cannot be met
+      // would pay a second, slower failure on every refusal. LM succeeds only on a small residual; BFGS, which FreeCAD
+      // tries next, reports success at a least-squares compromise that breaks constraints, so it is not tried.
       let status = s.gcs.solve();
-      if (status === SolveStatus.Failed) status = s.gcs.solve(Algorithm.LevenbergMarquardt);
+      if (status === SolveStatus.Failed && s.patternCopies && s.points <= LM_FALLBACK_POINTS) {
+        try {
+          status = s.gcs.solve(Algorithm.LevenbergMarquardt);
+        } catch {
+          status = SolveStatus.Failed;
+        }
+      }
       const conflicting = tags(s.gcs.get_gcs_conflicting_constraints());
       const redundant = tags(s.gcs.get_gcs_redundant_constraints());
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
@@ -138,7 +153,7 @@ export class PlanegcsSolver implements SketchSolver {
       gcs.destroy_gcs_module();
       throw e;
     }
-    return { gcs, system };
+    return { gcs, system, patternCopies: model.constraints.some((c) => c.kind.kind === "pattern_point" && !out.has(c.id)), points: prims.filter((x) => x.type === "point").length };
   }
 }
 

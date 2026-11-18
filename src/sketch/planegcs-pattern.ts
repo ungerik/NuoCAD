@@ -81,18 +81,33 @@ export function patternPlan(m: SketchModel, extra: readonly Primitive[]): Patter
   entities.forEach((ids, n) => {
     if (!touched.has(n)) for (const id of ids) out.add(id);
   });
-  const relaxed = new Map<string, { seedCenter: string; copyCenter: string }>();
-  // The end held by its angle alone is one no other constraint names when there is one (a tie pulling on an end held
-  // that loosely converges poorly from afar), else the start.
+  // Each copied arc in the solve holds one end by its angle alone, a different end for every arc: a matching of arcs to
+  // ends (Kuhn's augmenting paths), so arcs chained end to end, in whatever order they were drawn, each get one. Ends no
+  // other constraint names are tried first (a tie pulling on an end held that loosely converges poorly from afar).
   const named = new Set(m.constraints.flatMap((c) => (owner.has(c.id) ? [] : constraintRefs(c.kind).points)));
+  const candidates: { seedCenter: string; copyCenter: string; ends: string[] }[] = [];
   for (const { seed, copy, n } of arcs) {
     if (!touched.has(n)) continue;
     const s = m.curves.find((c) => c.id === seed), c = m.curves.find((x) => x.id === copy);
     if (s?.type !== "arc" || c?.type !== "arc") continue;
-    const ends = [c.start, c.end].filter((q) => !relaxed.has(q));
-    const end = ends.find((q) => !named.has(q)) ?? ends[0];
-    if (end !== undefined) relaxed.set(end, { seedCenter: s.center, copyCenter: c.center });
+    candidates.push({ seedCenter: s.center, copyCenter: c.center, ends: [c.start, c.end].sort((a, b) => Number(named.has(a)) - Number(named.has(b))) });
   }
+  const holder = new Map<string, number>();
+  const augment = (k: number, seen: Set<string>): boolean => {
+    for (const q of candidates[k]!.ends) {
+      if (seen.has(q)) continue;
+      seen.add(q);
+      const other = holder.get(q);
+      if (other === undefined || augment(other, seen)) {
+        holder.set(q, k);
+        return true;
+      }
+    }
+    return false;
+  };
+  candidates.forEach((_, k) => augment(k, new Set()));
+  const relaxed = new Map<string, { seedCenter: string; copyCenter: string }>();
+  for (const [q, k] of holder) relaxed.set(q, { seedCenter: candidates[k]!.seedCenter, copyCenter: candidates[k]!.copyCenter });
   return { out, extra: extra.filter((x) => !(isHold(x) && refs(x).some((id) => out.has(id)))), relaxed };
 }
 
