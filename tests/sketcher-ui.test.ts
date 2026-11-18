@@ -16,7 +16,7 @@ import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
-import { conflictHeld, layoutDimensions } from "../src/ui/sketch/annotate.js";
+import { conflictHeld, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
@@ -666,5 +666,19 @@ describe("starting a drawing tool", () => {
     useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
     await start("sketch.move");
     expect(useStore.getState().selection).toEqual([{ kind: "skcurve", id: "c1" }]);
+  });
+});
+
+describe("constraint glyphs zoomed out", () => {
+  // Value: protects=upstream c0b0369aa (#8980): the glyphs hide when a millimetre of the sketch plane covers less than
+  // 2 px on screen, and show again zoomed in; fails_when=15 px glyphs swamp a zoomed-out sketch, or hide at an ordinary
+  // zoom; why_new=package 7 (sketch-tool UI triage); seam=layoutGlyphs.
+  it("hide below 2 px per mm", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: true } }, "a horizontal line");
+    const sk = activeSketch()!;
+    const scaled = (k: number) => (p: readonly [number, number]) => ({ x: p[0] * k, y: -p[1] * k });
+    expect(layoutGlyphs(sk, scaled(2)).length).toBeGreaterThan(0);
+    expect(layoutGlyphs(sk, scaled(1.9))).toEqual([]);
   });
 });

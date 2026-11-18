@@ -118,7 +118,15 @@ export function glyphEntities(sk: SketchView, g: Glyph): { curves: string[]; poi
 
 /** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
  *  the dimension texts in `avoid`. */
+/** Screen pixels per millimetre of the sketch plane below which the constraint glyphs hide: zoomed out that far, a
+ *  10 mm feature is smaller than a glyph (sketch_tools.rs MIN_GLYPH_PX_PER_MM, upstream #8980; its preference is on by
+ *  default, and NuoCAD has no Preferences window, so it always applies). */
+export const MIN_GLYPH_PX_PER_MM = 2;
+
 export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = []): Glyph[] {
+  // One millimetre along the sketch's X near its origin, on screen.
+  const o = project([0, 0]), x = project([1, 0]);
+  if (o && x && Math.hypot(x.x - o.x, x.y - o.y) < MIN_GLYPH_PX_PER_MM) return [];
   const out: Glyph[] = [];
   const taken: S[] = [];
   const free = (p: S) =>
