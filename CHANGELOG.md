@@ -19,6 +19,12 @@ the pin-move session moves). Each unit below landed in its own commit.
   larger sketch reports `determination: "skipped"`.
 - **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
   and redundant constraints, profile count). Not offered in the UI, as upstream.
+- **A point at the crossing of two curves, `"x:<a>+<b>:x,y"` (upstream #15387, 53941c82e):** every drawing command that
+  takes `"on:<curve>:x,y"` (and `sketch.point`) now also takes the crossing of two lines, circles or arcs nearest x,y. The
+  new point is held on both curves by point-on-curve constraints, so it follows them when they move or are resized.
+  Curves that do not meet, a curve named twice, an unknown curve and a malformed reference are refused (`BadParams`).
+  The step records the point and its two holds, so an amend of an earlier step keeps them. The UI's intersection
+  snap, which sends this reference, belongs to the sketcher UI package.
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 

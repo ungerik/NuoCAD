@@ -5,7 +5,7 @@
 // to the open sketch's model and says how replay must solve it: geometry is kept even when the sketch does not
 // solve (upstream `edit` with strict = false), while a constraint or dimension that over-constrains the sketch is
 // refused (strict). Point arguments take upstream's forms: [x, y], a point id or `<curve>.start|end|center`, and
-// the snapped forms the UI sends, "mid:<line>" and "on:<curve>:x,y". Values are numbers in mm and degrees
+// the snapped forms the UI sends, "mid:<line>", "on:<curve>:x,y" and "x:<a>+<b>:x,y". Values are numbers in mm and degrees
 // (parameter expressions are not ported). What an edit decides from the sketch as it lands (the ids it mints, the
 // ties and constraints it infers by position, a dimension's kind and value) is recorded with it (SketchDecision) and
 // applied as recorded on later replays.
@@ -16,6 +16,7 @@ import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/t
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
+import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import {
   addArc,
   addCircle,
@@ -642,11 +643,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       // A point snapped while drawing (upstream #4691): the snap makes it, held by its constraint, as it does a line's
       // end, and ties it to nothing else. Upstream's snaps to the model (vertex, on_edge) wait for sketch.project.
       const v = p["point"];
-      if (typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:"))) {
+      if (typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:") || v.startsWith("x:"))) {
         pointArg(m, v);
         return { created: created(), strict: false };
       }
-      if (!Array.isArray(v)) throw new RangeError(`point must be [x, y], "mid:<line>" or "on:<curve>:x,y"`);
+      if (!Array.isArray(v)) throw new RangeError(`point must be [x, y], "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y"`);
       addPoint(m, vec2(v, "point"));
       return draw([]);
     }
@@ -1753,7 +1754,12 @@ function heldMidpoint(m: SketchModel, line: string): string | null {
 /** A point argument (upstream parg plus snap_points' string forms). */
 function pointArg(m: SketchModel, v: unknown, what = "point"): PointArg {
   if (Array.isArray(v)) return { pos: vec2(v, what) };
-  if (typeof v !== "string") throw new RangeError(`${what} must be [x, y], a point id like "l1.end", "mid:<line>" or "on:<curve>:x,y"`);
+  if (typeof v !== "string") throw new RangeError(`${what} must be [x, y], a point id like "l1.end", "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y"`);
+  const crossing = parseCrossing(v, what);
+  if (crossing) {
+    const id = placeCrossing(m, crossing, what);
+    return { pos: pointById(m, id).pos, ref: id };
+  }
   if (v.startsWith("mid:")) {
     const l = curveById(m, v.slice(4));
     if (l.type !== "line") throw new RangeError(`${l.id} is not a line`);

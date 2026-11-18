@@ -54,3 +54,4 @@ reads it without replaying.
 | `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
 | `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |
 | `sketch-corners` | calls | fillets and a chamfer of lines that share no end, a fillet of a line and an arc drawn to meet, four fillets that take a rectangle's short sides away, an extrude of the slot |
+| `constraints-wider` | calls | the wider constraint and dimension inputs (package 5): points at curve crossings |

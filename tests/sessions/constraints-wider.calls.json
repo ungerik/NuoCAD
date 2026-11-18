@@ -1,0 +1,15 @@
+{
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
+    { "intent": "circle b, overlapping a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 0], "radius": 10 } } },
+    { "intent": "a line from the circles' upper crossing", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["x:c1+c2:5,8.66", [40, 10]], "infer": false, "connect": false } } },
+    { "intent": "a point at their lower crossing", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": "x:c1+c2:5,-8.66" } } },
+    { "intent": "size circle a: both crossing points follow", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["c1"], "type": "diameter", "value": 24 } } },
+    { "intent": "two parallel lines that never cross", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 30], [10, 30]], "infer": false } } },
+    { "intent": "the second parallel line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 40], [10, 40]], "infer": false } } },
+    { "intent": "a point where they would cross is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": "x:l2+l3:5,35" } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

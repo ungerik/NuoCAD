@@ -112,7 +112,8 @@ export interface SketchView {
 }
 
 /** Params of the sketch editing commands (sketchops.ts has their rules). A point is [x, y], a point id or
- *  `<curve>.start|end|center`, "mid:<line>" or "on:<curve>:x,y". */
+ *  `<curve>.start|end|center`, "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y" (the crossing of two curves nearest x,y,
+ *  held on both). */
 export type PointRef = readonly [number, number] | string;
 /** A point sketch.constraint.horizontal_vertical aligns: a point id, or a line's midpoint (reused when a midpoint
  *  constraint already holds a point there, else placed with one). */
@@ -152,7 +153,7 @@ export interface SketchEditParams {
   /** `start`: the end point of a line or arc; `end`: [x, y] or a point the arc ends on; `curve`: the curve to leave
    *  (default: the drawn line or arc that ends at `start`). */
   "sketch.arc.tangent": { start: string; end: PointRef; curve?: string; construction?: boolean; sketch?: string };
-  /** `point`: [x, y], or a snap that holds the point there: "mid:<line>" or "on:<curve>:x,y". */
+  /** `point`: [x, y], or a snap that holds the point there: "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y". */
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
   "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
@@ -1567,8 +1568,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.arc.tangent": return ref("start") ?? point("end") ?? (p["curve"] !== undefined ? ref("curve") : null) ?? flags("construction");
     case "sketch.point": {
       const v = p["point"];
-      const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:"));
-      return (inRangeVec(v, 2) || snap ? null : badParams(id, "/point", "[x, y] in mm, or a snap: \"mid:<line>\" or \"on:<curve>:x,y\" (snaps to the model are not ported yet)", v)) ?? flags("connect");
+      const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:") || v.startsWith("x:"));
+      return (inRangeVec(v, 2) || snap ? null : badParams(id, "/point", "[x, y] in mm, or a snap: \"mid:<line>\", \"on:<curve>:x,y\" or \"x:<a>+<b>:x,y\" (snaps to the model are not ported yet)", v)) ?? flags("connect");
     }
     case "sketch.constraint.horizontal_vertical":
       if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [a, b] instead", p["line"]);
