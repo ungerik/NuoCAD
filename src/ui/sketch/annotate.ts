@@ -5,7 +5,7 @@
 // the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { arcAngles, radiusOf, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 import { offsetDimensionPoints } from "../../sketch/offset";
 
@@ -349,6 +349,24 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         const end = (t: number, dt: number): [P2, P2] => [[o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)], [o[0] + r * Math.cos(t + dt), o[1] + r * Math.sin(t + dt)]];
         const e0 = end(a0, 0.05 * Math.sign(sweep || 1)), e1 = end(a0 + sweep, -0.05 * Math.sign(sweep || 1));
         arrow(e0[0], e0[1]), arrow(e1[0], e1[1]);
+        break;
+      }
+      case "radius_gap": {
+        // Along a radius, from one circle to the other (a released offset's arc or circle).
+        const ca = sk.curves.find((x) => x.id === k.a), cb = sk.curves.find((x) => x.id === k.b);
+        if (!ca || !cb || ca.type === "line" || cb.type === "line") continue;
+        const ctr = P(ca.center);
+        if (!ctr) continue;
+        const ra = radiusOf(m, ca), rb = radiusOf(m, cb);
+        let t = Math.PI / 4;
+        if (ca.type === "arc") {
+          const [a0, a1] = arcAngles(m, ca);
+          t = (a0 + a1) / 2;
+        }
+        const u: P2 = [Math.cos(t), Math.sin(t)];
+        const a: P2 = [ctr[0] + u[0] * ra, ctr[1] + u[1] * ra], b: P2 = [ctr[0] + u[0] * rb, ctr[1] + u[1] * rb];
+        at ??= [(a[0] + b[0]) / 2 - u[1] * off * 0.5, (a[1] + b[1]) / 2 + u[0] * off * 0.5];
+        seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
       case "offset_distance": {

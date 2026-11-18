@@ -14,7 +14,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, curveById, dist, MODEL_RANGE_MM, pointById, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, curveById, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -839,4 +839,150 @@ export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): 
     if (outputs.some((id) => offsetOf(m, id))) fail("a recorded offset copy belongs to another offset");
     (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed });
   }
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// What other tools do with an offset (upstream release_offsets, release_trim_offsets, release_corner_offsets,
+// refuse_offset_ends, refuse_offset_corner, prune_offsets_for_removed_curves, transform_in_place's fixed points).
+
+const typeOf = (m: SketchModel, id: string) => m.curves.find((c) => c.id === id)?.type;
+const lineOrArc = (m: SketchModel, id: string) => {
+  const t = typeOf(m, id);
+  return t === "line" || t === "arc";
+};
+const family = (m: SketchModel, id: string) => {
+  const t = typeOf(m, id);
+  return t === "line" ? "line" : t === "arc" || t === "circle" ? "round" : null;
+};
+
+/** A copy's own points (a line's ends, an arc's centre and ends; a circle's centre is its source's). */
+function ownPoints(c: SketchCurve | undefined): string[] {
+  return c?.type === "line" ? [c.start, c.end] : c?.type === "arc" ? [c.center, c.start, c.end] : [];
+}
+
+/** Lets go of points the offset held: each copy point no curve outside the released copies uses. */
+function unfixPoints(m: SketchModel, outputs: ReadonlySet<string>): void {
+  const pts = new Set(m.curves.filter((c) => outputs.has(c.id)).flatMap(ownPoints));
+  const elsewhere = new Set(m.curves.filter((c) => !outputs.has(c.id)).flatMap((c) => (c.type === "circle" ? [c.center] : c.type === "line" ? [c.start, c.end] : [c.center, c.start, c.end])));
+  m.points = m.points.map((p) => (pts.has(p.id) && p.id !== "origin" && !elsewhere.has(p.id) && p.fixed ? { ...p, fixed: false } : p));
+}
+
+/**
+ * Releases offsets into ordinary curves that still follow their sources (upstream release_offsets): each line stays
+ * parallel to its source at the offset's distance, as a point-line dimension, and each arc or circle stays concentric
+ * with its source with the gap between their radii dimensioned. The first of these dimensions takes the offset dimension's
+ * id, which goes; without one the stored distance holds. Returns the released copies, sorted.
+ */
+export function releaseOffsets(m: SketchModel, which: readonly OffsetChain[]): string[] {
+  const released: string[] = [];
+  for (const o of which) {
+    m.offsets = (m.offsets ?? []).filter((x) => x !== o);
+    const dims = m.constraints.filter((c) => c.kind.kind === "offset_distance" && o.outputs.includes(c.kind.curve));
+    const dim = dims[0];
+    const value = dim && dim.kind.kind === "offset_distance" ? dim.kind.value : Math.abs(o.distance);
+    m.constraints = m.constraints.filter((c) => !dims.includes(c));
+    unfixPoints(m, new Set(o.outputs));
+    o.sources.forEach((s, i) => {
+      const out = curveById(m, o.outputs[i]!), src = curveById(m, s.curve);
+      let kind: SketchConstraint["kind"];
+      if (out.type === "line") {
+        if (!m.constraints.some((c) => c.kind.kind === "parallel" && ((c.kind.a === s.curve && c.kind.b === out.id) || (c.kind.a === out.id && c.kind.b === s.curve)))) addConstraint(m, { kind: "parallel", a: s.curve, b: out.id });
+        kind = { kind: "point_line_distance", point: out.start, curve: s.curve, value };
+      } else {
+        if (out.type === "arc" && src.type !== "line" && out.center !== src.center) addConstraint(m, { kind: "concentric", a: s.curve, b: out.id });
+        kind = { kind: "radius_gap", a: s.curve, b: out.id, value };
+      }
+      const k = addConstraint(m, kind);
+      if (i === 0 && dim) {
+        const at = m.constraints.indexOf(k);
+        m.constraints[at] = { ...k, id: dim.id, ...(dim.textAt ? { textAt: dim.textAt } : {}) };
+      }
+    });
+    released.push(...o.outputs);
+  }
+  return released.sort();
+}
+
+/**
+ * Before Trim cuts curve `id` (upstream release_trim_offsets): trimming a piece of an offset's copy releases the whole
+ * copy when it is made of lines and arcs, or is one curve; trimming a source releases its offsets when they are all lines
+ * or all round. Then a copy that is still an offset is refused (upstream refuse_offset_ends): its ends follow its source.
+ */
+export function releaseForTrim(m: SketchModel, id: string): string[] {
+  if (!m.offsets?.length || !family(m, id)) return [];
+  const affected = m.offsets.filter((o) => {
+    const first = family(m, o.sources[0]?.curve ?? "");
+    const oneFamily = first !== null && o.sources.every((s, i) => family(m, s.curve) === first && family(m, o.outputs[i]!) === first);
+    const ofSource = o.sources.some((s) => s.curve === id), ofCopy = o.outputs.includes(id);
+    const linesAndArcs = o.outputs.every((x) => lineOrArc(m, x)) && o.sources.every((s) => lineOrArc(m, s.curve));
+    return o.sources.length === o.outputs.length && ((oneFamily && (ofSource || (ofCopy && o.sources.length === 1))) || (ofCopy && linesAndArcs));
+  });
+  const released = releaseOffsets(m, affected);
+  refuseOffsetEnds(m, id, "trim");
+  return released;
+}
+
+/** Extend, Break and an unreleasable Trim refuse a copy (upstream refuse_offset_ends): its ends are rebuilt from its
+ *  source on every solve, so a new end there would be pulled straight back. */
+export function refuseOffsetEnds(m: SketchModel, id: string, what: "trim" | "extend" | "break"): void {
+  if (offsetOf(m, id)) fail(`\`${id}\` is an offset, and its ends follow its source curves: ${what} the source curves instead, or delete the offset and draw the curve again`);
+}
+
+/**
+ * A fillet or chamfer at a corner of an offset's copy releases the offset first (upstream release_corner_offsets, #8903),
+ * when its sources and copies are all lines and arcs; a copy that is still an offset is refused (refuse_offset_corner):
+ * its corners follow its source. `curves` are the curves meeting at the corners.
+ */
+export function releaseCornerOffsets(m: SketchModel, curves: readonly string[]): string[] {
+  if (!m.offsets?.length) return [];
+  const affected = m.offsets.filter((o) => o.sources.length === o.outputs.length && o.outputs.some((x) => curves.includes(x)) && o.outputs.every((x) => lineOrArc(m, x)) && o.sources.every((s) => lineOrArc(m, s.curve)));
+  const released = releaseOffsets(m, affected);
+  const still = curves.find((c) => offsetOf(m, c));
+  if (still) fail(`\`${still}\` is an offset, and its corners follow its source curves: round or cut the source corners before offsetting`);
+  return released;
+}
+
+/**
+ * After a delete (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its surviving copies
+ * becoming ordinary curves with the points it held let go and its dimension removed. An offset whose source is gone
+ * cannot follow it: the delete is refused, naming the copies to delete with it.
+ */
+export function pruneOffsets(m: SketchModel): void {
+  if (!m.offsets?.length) return;
+  const have = new Set(m.curves.map((c) => c.id));
+  const broken = m.offsets.filter((o) => o.outputs.some((id) => !have.has(id)));
+  for (const o of broken) {
+    m.offsets = m.offsets!.filter((x) => x !== o);
+    m.constraints = m.constraints.filter((c) => !(c.kind.kind === "offset_distance" && o.outputs.includes(c.kind.curve)));
+    unfixPoints(m, new Set(o.outputs));
+  }
+  const orphan = m.offsets!.find((o) => o.sources.some((s) => !have.has(s.curve)));
+  if (orphan) fail(`${orphan.outputs.join(", ")} ${orphan.outputs.length === 1 ? "is an offset" : "are an offset"} of the curves deleted: delete ${orphan.outputs.length === 1 ? "it" : "them"} too`);
+  if (!m.offsets!.length) delete m.offsets;
+}
+
+/** Move refuses a copy's points unless all its sources move too (upstream transform_in_place: a fixed point cannot move;
+ *  NuoCAD lets a copy go with its sources, where it would follow them anyway). */
+export function refuseMovingCopies(m: SketchModel, curves: readonly string[], points: readonly string[]): void {
+  if (!m.offsets?.length) return;
+  const moving = new Set(curves);
+  const pts = new Set([...points, ...m.curves.filter((c) => moving.has(c.id)).flatMap(ownPoints)]);
+  for (const o of m.offsets) {
+    if (o.sources.every((s) => moving.has(s.curve))) continue;
+    const id = o.outputs.find((x) => moving.has(x) || ownPoints(m.curves.find((c) => c.id === x)).some((p) => pts.has(p)));
+    if (id) fail(`\`${id}\` is an offset and follows its source curves: move ${o.sources.map((s) => s.curve).join(", ")} instead`);
+  }
+}
+
+/** The curves meeting at fillet or chamfer corners, each a point (the curves on it) or `a` and `b`, as upstream's
+ *  release_corner_offsets reads them; unknown references are left to the corner's own checks. */
+export function cornerCurves(m: SketchModel, corners: readonly { point?: string; a?: string; b?: string }[]): string[] {
+  const out: string[] = [];
+  for (const q of corners) {
+    if (q.point !== undefined) {
+      const p = resolvePoint(m, q.point);
+      if (p) out.push(...m.curves.filter((c) => ownPoints(c).includes(p) || (c.type === "circle" && c.center === p)).map((c) => c.id));
+    } else out.push(...[q.a, q.b].filter((x): x is string => typeof x === "string"));
+  }
+  return out;
 }

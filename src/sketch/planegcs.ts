@@ -360,6 +360,11 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
       return one({ type: "l2l_angle_pppp", l1p1_id: a.start, l1p2_id: a.end, l2p1_id: b.end, l2p2_id: b.start, angle: k.value });
     }
     case "offset_distance": return [];
+    case "radius_gap": {
+      // |r(b) − r(a)|: the sign the radii have now, as distance_x keeps its points' order.
+      const [p, q] = radiusOf(m, curveById(m, k.b)) < radiusOf(m, curveById(m, k.a)) ? [k.b, k.a] : [k.a, k.b];
+      return one({ type: "difference", param1: { o_id: p, prop: "radius" }, param2: { o_id: q, prop: "radius" }, difference: k.value });
+    }
   }
 }
 

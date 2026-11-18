@@ -189,3 +189,298 @@ describe("the Offset dialog's call (sketch_modify_ui.rs Mod::Offset build)", () 
     expect(offsetCall({ ...d, distance: "d1" })).toContain("expressions are not ported");
   });
 });
+
+describe("chains with arcs and outlines the offset cannot take", () => {
+  const radii = (v: SketchView, ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      const c = curveOf(v, id);
+      return c.type === "arc" ? [Math.hypot(at(v, c.start)[0] - at(v, c.center)[0], at(v, c.start)[1] - at(v, c.center)[1])] : [];
+    });
+
+  it("keeps a separately drawn fillet and chamfer one closed chain (offset_of_separately_drawn_fillet_and_chamfer_stays_closed)", () => {
+    const ops = open();
+    for (const pts of [[[0, 0], [20, 0]], [[20, 0], [20, 10]], [[0, 10], [20, 10]], [[0, 0], [0, 10]]] as [number, number][][]) must(ops.sketch.line({ points: pts }, meta(ops, "a side")));
+    must(ops.sketch.fillet({ a: "l1", b: "l2", radius: 2 }, meta(ops, "a round corner")));
+    must(ops.sketch.chamferEqualDistance({ a: "l3", b: "l4", distance: 1 }, meta(ops, "a cut corner")));
+    const sources = view(ops).curves.map((c) => c.id);
+    const r = must(ops.sketch.offset({ curves: sources, distance: 1 }, meta(ops, "1 mm")));
+    expect(sides(r)).toHaveLength(1);
+    expect(r.created!.curves).toHaveLength(6);
+    expectClosedLoop(view(ops), r.created!.curves);
+    const rs = radii(view(ops), r.created!.curves);
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toBeCloseTo(1, 6);
+  });
+
+  it("reads `side` off the whole outline, not a corner arc's circle (offset_side_of_a_chain_starting_with_a_fillet_arc_means_the_outline_not_the_arc_circle, #18606)", () => {
+    const ops = open();
+    const arc = (center: [number, number], start: [number, number], end: [number, number]) => must(ops.sketch.arcCenterPoint({ center, start, end }, meta(ops, "a corner")));
+    const line = (a: [number, number], b: [number, number]) => must(ops.sketch.line({ points: [a, b] }, meta(ops, "a side")));
+    arc([37, 3], [37, 0], [40, 3]), line([40, 3], [40, 27]);
+    arc([37, 27], [40, 27], [37, 30]), line([37, 30], [3, 30]);
+    arc([3, 27], [3, 30], [0, 27]), line([0, 27], [0, 3]);
+    arc([3, 3], [0, 3], [3, 0]), line([3, 0], [37, 0]);
+    const inward = must(ops.sketch.offset({ curves: ["a1"], distance: 2, side: [20, 15] }, meta(ops, "in")));
+    expectBox(view(ops), inward.created!.curves, [2, 2], [38, 28]);
+    const outward = must(ops.sketch.offset({ curves: ["a1"], distance: 2, side: [100, 100] }, meta(ops, "out")));
+    expectBox(view(ops), outward.created!.curves, [-2, -2], [42, 32]);
+  });
+
+  it("reads `side` of an open chain off the piece nearest it (offset_side_of_an_open_chain_is_read_off_the_nearest_piece)", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [5, 5], start: [0, 5], end: [5, 0] }, meta(ops, "a corner")));
+    must(ops.sketch.line({ points: [[0, 20], [0, 5]] }, meta(ops, "up")));
+    must(ops.sketch.line({ points: [[5, 0], [20, 0]] }, meta(ops, "along")));
+    const inward = must(ops.sketch.offset({ curves: ["a1"], distance: 2, side: [11, 11] }, meta(ops, "in")));
+    expectBox(view(ops), inward.created!.curves, [2, 2], [20, 20]);
+    const outward = must(ops.sketch.offset({ curves: ["a1"], distance: 2, side: [-3, -3] }, meta(ops, "out")));
+    expectBox(view(ops), outward.created!.curves, [-2, -2], [20, 20]);
+  });
+
+  it("refuses an outline the offset would loop over, and keeps a crossing outline's crossing offset (offset_refuses_an_outline_that_would_loop_over_itself)", () => {
+    const ops = open();
+    must(ops.sketch.arcThreePoint({ start: [-18.297, -25.082], end: [16.306, -24.151], through: [-1.25, -15.158] }, meta(ops, "a")));
+    must(ops.sketch.arcThreePoint({ start: [16.306, -24.151], end: [12.319, -5.785], through: [21.544, -13.398] }, meta(ops, "b")));
+    must(ops.sketch.line({ points: [[12.319, -5.785], [19.695, 22.256], [-2.01, 25.074], [-12.378, 20.824], [-24.959, -8.303]] }, meta(ops, "c")));
+    must(ops.sketch.arcThreePoint({ start: [-24.959, -8.303], end: [-18.297, -25.082], through: [-19.508, -15.851] }, meta(ops, "d")));
+    const n = view(ops).curves.length;
+    const no = ops.sketch.offset({ curves: ["a1"], distance: 3.71, side: [0, 0] }, meta(ops, "too far"));
+    expect(no.ok).toBe(false);
+    if (!no.ok) expect(no.error.what).toContain("would cross");
+    expect(view(ops).curves).toHaveLength(n);
+    expect(must(ops.sketch.offset({ curves: ["a1"], distance: 1, side: [0, 0] }, meta(ops, "1 in"))).created!.curves).toHaveLength(7);
+    const bow = open();
+    must(bow.sketch.line({ points: [[0, 0], [20, 20], [20, 0], [0, 20]], closed: true }, meta(bow, "a bow tie")));
+    expect(must(bow.sketch.offset({ curves: ["l1"], distance: 1, side: [10, -5] }, meta(bow, "1"))).created!.curves).toHaveLength(4);
+    // A dumbbell whose neck is 2 high: inward by 1 its two sides land on one another; a little less is made.
+    const dumbbell: [number, number][] = [[0, 0], [4, 0], [4, 1], [8, 1], [8, 0], [12, 0], [12, 4], [8, 4], [8, 3], [4, 3], [4, 4], [0, 4]];
+    for (const [d, made] of [[1, false], [0.9, true]] as const) {
+      const db = open();
+      must(db.sketch.line({ points: dumbbell, closed: true }, meta(db, "a dumbbell")));
+      expect(db.sketch.offset({ curves: ["l1"], distance: d, side: [2, 2] }, meta(db, "in")).ok).toBe(made);
+    }
+  });
+
+  it("offsets a trimmed circle and its chord as one chain (offset_of_trimmed_circle_and_fillet_chains_coincident_ends, without the arc-line fillet NuoCAD's sketch fillet does not make yet)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "c")));
+    must(ops.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(ops, "l")));
+    must(ops.sketch.trim({ curve: "c1", at: [0, -10] }, meta(ops, "the lower half")));
+    must(ops.sketch.trim({ curve: "l1", at: [-15, 0] }, meta(ops, "left")));
+    must(ops.sketch.trim({ curve: "l1", at: [15, 0] }, meta(ops, "right")));
+    const r = must(ops.sketch.offset({ curves: ["c1", "l1"], distance: -0.5 }, meta(ops, "out")));
+    expect(sides(r)).toHaveLength(1);
+    expect(r.created!.curves).toHaveLength(2);
+    expectClosedLoop(view(ops), r.created!.curves);
+    expect(radii(view(ops), r.created!.curves).map((x) => Number(x.toFixed(6)))).toEqual([10.5]);
+    expectBox(view(ops), r.created!.curves.filter((id) => curveOf(view(ops), id).type === "line"), [-Math.sqrt(10.5 ** 2 - 0.25), -0.5], [Math.sqrt(10.5 ** 2 - 0.25), -0.5]);
+  });
+});
+
+describe("an offset takes no freedom from its sources", () => {
+  it("leaves its source lines free to turn (an_offset_leaves_its_source_lines_free_to_turn, #4464)", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-2, 38.9], [36.7, 17.1], [-5, 0], [57.7, -17.7], [-7.6, -25.7], [-22, 21.3]], closed: true }, meta(ops, "a hexagon")));
+    let angle = "";
+    for (const pair of [["l6", "l1"], ["l1", "l2"], ["l2", "l3"], ["l4", "l5"]]) angle = must(ops.sketch.dimension({ entities: pair, type: "angle" }, meta(ops, "an angle"))).feature;
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [5, 5] }, meta(ops, "2 mm in")));
+    expect(o.evaluation.sketch?.dof).toBe(8);
+    const outputs = o.created!.curves;
+    const follows = () => {
+      const v = view(ops);
+      ["l1", "l2", "l3", "l4", "l5", "l6"].forEach((source, i) => {
+        const s = curveOf(v, source) as { start: string; end: string }, c = curveOf(v, outputs[i]!) as { start: string; end: string };
+        const a = at(v, s.start), b = at(v, s.end), p = at(v, c.start), q = at(v, c.end);
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        const off = (x: Vec2) => Math.abs(u[0]! * (x[1] - a[1]) - u[1]! * (x[0] - a[0]));
+        expect(off(p)).toBeCloseTo(2, 7);
+        expect(off(q)).toBeCloseTo(2, 7);
+      });
+    };
+    follows();
+    const h = must(ops.sketch.constraintHorizontalVertical({ line: "l4", mode: "horizontal" }, meta(ops, "level")));
+    expect(h.evaluation.sketch?.dof).toBe(7);
+    follows();
+    must(ops.amend(angle, { value: 90 }, meta(ops, "square")));
+    expect(view(ops).report.status).toBe("ok");
+    follows();
+  });
+
+  it("lets an offset slot move with the dimension that places it (an_offset_slot_still_moves_with_the_dimension_that_places_it, #6569)", () => {
+    const build = (offset: boolean) => {
+      const ops = open();
+      must(ops.sketch.line({ points: [[0, 20], [0, 10]], construction: true }, meta(ops, "a stem")));
+      must(ops.sketch.constraintFix({ entity: "l1.start" }, meta(ops, "its top")));
+      must(ops.sketch.constraintHorizontalVertical({ line: "l1", mode: "vertical" }, meta(ops, "upright")));
+      const a = must(ops.sketch.dimension({ entities: ["l1"], value: 10 }, meta(ops, "a = 10"))).feature;
+      const slot = must(ops.sketch.slotCenterToCenter({ p0: [0, 10], p1: [8, 10], width: 3 }, meta(ops, "a slot")));
+      const dof = offset ? must(ops.sketch.offset({ curves: ["l2"], distance: 1, side: [4, 5] }, meta(ops, "1 out"))).evaluation.sketch?.dof : slot.evaluation.sketch?.dof;
+      return { ops, a, dof };
+    };
+    const plain = build(false), off = build(true);
+    expect(off.dof).toBe(plain.dof);
+    for (const x of [plain, off]) must(x.ops.amend(x.a, { value: 8 }, meta(x.ops, "a = 8")));
+    const pv = view(plain.ops), ov = view(off.ops);
+    for (const p of pv.points) expectClose(at(ov, p.id), p.pos, 1e-7);
+    const radius = (v: SketchView, id: string) => {
+      const c = curveOf(v, id) as { center: string; start: string };
+      return [at(v, c.center), Math.hypot(at(v, c.start)[0] - at(v, c.center)[0], at(v, c.start)[1] - at(v, c.center)[1])] as const;
+    };
+    const copies = ov.offsets![0]!;
+    copies.sources.forEach((s, i) => {
+      if (curveOf(ov, s.curve).type !== "arc") return;
+      const [c, r] = radius(ov, s.curve), [oc, or] = radius(ov, copies.outputs[i]!);
+      expectClose(oc, c, 1e-7);
+      expect(or - r).toBeCloseTo(1, 7);
+    });
+  });
+
+  it("holds an offset circle's radius from its source (an_offset_circle_takes_its_radius_from_the_source, #9264)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: "origin", radius: 25 }, meta(ops, "a circle")));
+    const d = must(ops.sketch.dimension({ entities: ["c1"], type: "diameter", value: 50 }, meta(ops, "d = 50")));
+    expect(d.evaluation.sketch?.dof).toBe(0);
+    const o = must(ops.sketch.offset({ curves: ["c1"], distance: 5, side: [40, 0] }, meta(ops, "5 out")));
+    expect(o.evaluation.sketch?.dof).toBe(0);
+    must(ops.amend(d.feature, { value: 60 }, meta(ops, "d = 60")));
+    const c = curveOf(view(ops), o.created!.curves[0]!);
+    expect(c.type === "circle" && c.r).toBeCloseTo(35, 9);
+  });
+});
+
+describe("what other tools do with an offset", () => {
+  /** A 40 × 30 rectangle at the origin and its copy 2 mm outside: l1…l4 and l5…l8. */
+  function framed(dimensioned = false): { ops: PilotCadOps; offset: OpResult } {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    if (dimensioned) {
+      must(ops.sketch.dimension({ entities: ["l1"], type: "length", value: 40 }, meta(ops, "40 wide")));
+      must(ops.sketch.dimension({ entities: ["l2"], type: "length", value: 30 }, meta(ops, "30 high")));
+    }
+    const offset = must(ops.sketch.offset({ curves: ["l1", "l2", "l3", "l4"], distance: 2, side: [-5, -5] }, meta(ops, "2 mm out")));
+    expect(offset.created!.curves).toEqual(["l5", "l6", "l7", "l8"]);
+    return { ops, offset };
+  }
+  const why = (r: { ok: boolean; error?: { what: string } }) => (r.ok ? "" : r.error!.what);
+
+  it("refuses Extend and Break on a copy, changing nothing (extend_and_break_refuse_an_offsets_ends_until_its_association_is_broken)", () => {
+    const { ops } = framed();
+    must(ops.sketch.line({ points: [[20, -10], [20, 10]] }, meta(ops, "a cutter")));
+    const before = JSON.stringify(view(ops));
+    expect(why(ops.sketch.extend({ curve: "l5", at: [42, -2] }, meta(ops, "longer")) as never)).toContain("offset");
+    for (const p of [{ curve: "l5", at: [30, -2] }, { curve: "l5", points: [[20, -2]] }]) expect(why(ops.sketch.break(p as never, meta(ops, "split")) as never)).toContain("offset");
+    expect(JSON.stringify(view(ops))).toBe(before);
+  });
+
+  it("releases an offset at a fillet's corners, keeping its distance driving (fillet_releases_an_offsets_corners_keeping_its_distance, #8903)", () => {
+    const { ops, offset } = framed(true);
+    const f = must(ops.sketch.fillet({ points: ["l5.start", "l5.end", "l6.end", "l7.end"], radius: 2 }, meta(ops, "round the copy")));
+    expect(f.evaluation.sketch?.status).toBe("ok");
+    const v = view(ops);
+    expect(v.offsets ?? []).toHaveLength(0);
+    const arcs = f.created!.curves.filter((id) => curveOf(v, id).type === "arc");
+    expect(arcs).toHaveLength(4);
+    // Each released line stays 2 mm outside its side, held by a point-line dimension where the offset's was.
+    const dim = offset.sides![0]!.dimension!;
+    expect(v.constraints.find((c) => c.id === dim)?.kind.kind).toBe("point_line_distance");
+    const placed = (d: number) => {
+      const w = view(ops);
+      const ends = (id: string) => { const c = curveOf(w, id) as { start: string; end: string }; return [at(w, c.start), at(w, c.end)]; };
+      for (const p of ends("l5")) expect(p[1]).toBeCloseTo(-d, 7);
+      for (const p of ends("l6")) expect(p[0]).toBeCloseTo(40 + d, 7);
+      for (const p of ends("l7")) expect(p[1]).toBeCloseTo(30 + d, 7);
+      for (const p of ends("l8")) expect(p[0]).toBeCloseTo(-d, 7);
+    };
+    placed(2);
+    must(ops.amend(offset.feature, { distance: 3 }, meta(ops, "3 mm out")));
+    expect(view(ops).report.status).toBe("ok");
+    placed(3);
+    // A chamfer releases an offset the same way.
+    const c = framed();
+    const ch = must(c.ops.sketch.chamferEqualDistance({ point: "l6.end", distance: 1 }, meta(c.ops, "cut a copy corner")));
+    expect(ch.evaluation.sketch?.status).toBe("ok");
+    expect(view(c.ops).offsets ?? []).toHaveLength(0);
+  });
+
+  it("still refuses a fillet on a circle's offset (fillet_still_refuses_a_corner_on_a_circle_offset)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+    const out = must(ops.sketch.offset({ curves: ["c1"], distance: 2, side: [20, 0] }, meta(ops, "2 out"))).created!.curves[0]!;
+    const line = must(ops.sketch.line({ points: [[12, 0], [30, 0]] }, meta(ops, "a line"))).created!.curves[0]!;
+    const before = JSON.stringify(view(ops));
+    expect(why(ops.sketch.fillet({ a: line, b: out, radius: 2 }, meta(ops, "no")) as never)).toMatch(/offset|two lines/);
+    expect(JSON.stringify(view(ops))).toBe(before);
+    expect(view(ops).offsets).toHaveLength(1);
+  });
+
+  it("releases a copy before Trim cuts it, and a source's offsets when all lines (trim_cuts_a_piece_of_an_offset_copy_made_from_several_curves, #8074)", () => {
+    const { ops } = framed(true);
+    must(ops.sketch.line({ points: [[20, -10], [20, 10]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trim({ curve: "l5", at: [30, -2] }, meta(ops, "cut the copy")));
+    const v = view(ops);
+    expect(v.offsets ?? []).toHaveLength(0);
+    expect(v.report.status).toBe("ok");
+    const l5 = curveOf(v, "l5") as { start: string; end: string };
+    expectClose([...at(v, l5.start), ...at(v, l5.end)], [-2, -2, 20, -2], 1e-7);
+    // A source trimmed: its all-line offset is released, each copy kept at its distance.
+    const s = framed(true);
+    must(s.ops.sketch.line({ points: [[20, -10], [20, 10]] }, meta(s.ops, "a cutter")));
+    must(s.ops.sketch.trim({ curve: "l1", at: [30, 0] }, meta(s.ops, "cut the source")));
+    expect(view(s.ops).offsets ?? []).toHaveLength(0);
+    expect(view(s.ops).report.status).toBe("ok");
+    expectBox(view(s.ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-7);
+  });
+
+  it("keeps a circle's gap when Trim releases its offset (trim_cuts_a_circle_or_arc_with_an_offset_and_keeps_the_gap_driving)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+    const o = must(ops.sketch.offset({ curves: ["c1"], distance: 3, side: [0, 0] }, meta(ops, "3 in")));
+    must(ops.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trim({ curve: o.created!.curves[0]!, at: [0, -7] }, meta(ops, "the lower half of the copy")));
+    const v = view(ops);
+    expect(v.offsets ?? []).toHaveLength(0);
+    const gap = v.constraints.find((c) => c.kind.kind === "radius_gap")!;
+    expect(gap.id).toBe(o.sides![0]!.dimension);
+    expect((gap.kind as { value: number }).value).toBeCloseTo(3, 9);
+    must(ops.amend(o.feature, { distance: 4 }, meta(ops, "4 in")));
+    const w = view(ops);
+    const arc = w.curves.find((c) => c.type === "arc")! as { center: string; start: string };
+    expect(Math.hypot(...at(w, arc.start))).toBeCloseTo(6, 7);
+  });
+
+  it("releases the survivors when a copy's curve is deleted, and refuses deleting a source (analytic_offset_partial_delete_releases_survivors_preserves_source_and_undo)", () => {
+    const { ops } = framed();
+    must(ops.sketch.delete({ entities: ["l6"] }, meta(ops, "one copy side")));
+    const v = view(ops);
+    expect(v.offsets ?? []).toHaveLength(0);
+    expect(v.constraints.some((c) => c.kind.kind === "offset_distance")).toBe(false);
+    expect(v.points.filter((p) => p.fixed && p.id !== "origin")).toHaveLength(0);
+    must(ops.undo(meta(ops, "back")));
+    expect(view(ops).offsets).toHaveLength(1);
+    expect(why(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "a source")) as never)).toContain("delete them too");
+    must(ops.sketch.delete({ entities: ["l1", "l5", "l6", "l7", "l8"] }, meta(ops, "the side and the copy")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+  });
+
+  it("moves a copy with its sources only, refusing the copy alone (transform_in_place: a fixed point cannot move)", () => {
+    const { ops } = framed();
+    expect(why(ops.sketch.move({ entities: ["l5"], translate: [5, 0] }, meta(ops, "the copy alone")) as never)).toContain("follows its source");
+    must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4"], translate: [5, 0] }, meta(ops, "the rectangle")));
+    expectBox(view(ops), ["l5", "l6", "l7", "l8"], [3, -2], [47, 32], 1e-7);
+    must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"], translate: [-5, 0] }, meta(ops, "both back")));
+    expectBox(view(ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-7);
+  });
+});
+
+describe("dragging an offset", () => {
+  it("carries the copy with a dragged source, and refuses dragging the copy alone", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [-5, -5] }, meta(ops, "2 mm out")));
+    must(ops.sketch.drag({ entity: "l2.end", from: [40, 30], to: [50, 35] }, meta(ops, "a corner out")));
+    expectBox(view(ops), o.created!.curves, [-2, -2], [52, 37], 1e-7);
+    const r = ops.sketch.drag({ entity: "l6", from: [52, 15], to: [60, 15] }, meta(ops, "the copy"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain("follows its source");
+  });
+});

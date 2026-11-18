@@ -1,0 +1,27 @@
+{
+  "description": "What other tools do with an offset (solidcraft 578451de): Extend and Break refuse a copy; a fillet at the copy's corners releases it into lines held parallel at the offset's distance, which an amend of the offset still moves; Trim releases a circle's copy, its gap kept; a copy moved alone or dragged is refused, its source dragged takes it along; deleting a source is refused, a copy's side deleted releases the rest.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "40 wide", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "type": "length", "value": 40 } } },
+    { "intent": "30 high", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.1"], "type": "length", "value": 30 } } },
+    { "intent": "a wall 2 mm outside", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 2, "side": [-5, -5] } } },
+    { "intent": "the copy cannot grow", "call": { "op": "sketch.edit", "command": "sketch.extend", "params": { "curve": "$4.created.curves.0", "at": [42, -2] } }, "refused": "BadParams" },
+    { "intent": "nor split", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "$4.created.curves.0", "at": [30, -2] } }, "refused": "BadParams" },
+    { "intent": "nor move alone", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$4.created.curves.0"], "translate": [5, 0] } }, "refused": "BadParams" },
+    { "intent": "round the wall's corners", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "points": ["l5.start", "l5.end", "l6.end", "l7.end"], "radius": 2 } } },
+    { "intent": "the wall 3 mm thick", "call": { "op": "amend", "stepId": "$4", "params": { "distance": 3 } } },
+    { "intent": "a boss", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 15], "radius": 6 } } },
+    { "intent": "a ring inside it", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$10.created.curves.0"], "distance": 2, "side": [20, 15] } } },
+    { "intent": "a cutter across the boss", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10, 15], [30, 15]] } } },
+    { "intent": "the ring's lower half", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$11.created.curves.0", "at": [20, 11] } } },
+    { "intent": "done with the plate", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a second sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "its sides", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 50], [30, 50], [0, 80]], "closed": true } } },
+    { "intent": "1 mm inside", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$16.created.curves.0"], "distance": 1, "side": [8, 58] } } },
+    { "intent": "the copy cannot be dragged", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$17.created.curves.0", "to": [10, 40] } }, "refused": "BadParams" },
+    { "intent": "a corner dragged: the copy follows", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$16.created.points.1", "to": [36, 50] } } },
+    { "intent": "a source cannot go alone", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$16.created.curves.0"] } }, "refused": "BadParams" },
+    { "intent": "one side of the copy away", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$17.created.curves.1"] } } }
+  ]
+}

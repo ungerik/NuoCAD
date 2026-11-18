@@ -6,6 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
+import { releaseForTrim } from "./offset.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
@@ -330,6 +331,7 @@ export function trimPiece(m: SketchModel, id: string, at: Vec2): Vec2[] {
  * released, tangencies at its ends follow the piece that keeps that end, and the pieces kept stay one curve.
  */
 export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
+  releaseForTrim(m, id); // an offset's copy, or a source, is released first (offset.ts)
   const c = curveById(m, id);
   const sh = shapeOf(m, c);
   const tq = paramOf(sh, at);

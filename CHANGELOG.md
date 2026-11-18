@@ -19,6 +19,13 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   is, so a dimension that moves or resizes the source moves the copy with it.
 - **Change the distance afterwards** by double-clicking the offset's dimension; a symmetric offset's two sides change
   together. Agents amend the step's `distance` or `distance2`.
+- **Other tools and an offset.** Trim on a copy, or on a source whose offset is all lines or all arcs and circles,
+  first releases the offset: the copies become ordinary curves, each line held parallel at the offset's distance by a
+  point-to-line dimension and each arc or circle held concentric by a new radius-gap dimension, the first of them
+  taking over the offset dimension's id, so an amended offset distance still moves them. A fillet or chamfer at a
+  copy's corner releases it the same way; a circle's copy refuses it. Extend and Break refuse a copy. Deleting a curve
+  of a copy releases the rest; deleting a source alone is refused. Move and Drag refuse a copy without its sources, and
+  a source moved or dragged takes its copy along.
 - **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
   nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
   above 1, and free-form curves (they wait for the sketch's splines and ellipses).
