@@ -27,7 +27,8 @@ top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-
 - **A replay plays each note at its step and holds the next step until the note ends,** in every pace, *as fast as
   possible* included. The bar's **Audio** box, on by default when the design has notes, turns them off. In recorded time the wait
   moves the later steps with it, so their gaps keep their length. With only the final path shown, a note recorded during
-  a step the path leaves out plays with the step before it. **Export Video** records the notes as the video's sound; no
+  a step the path leaves out plays with the step before it. Watch Recording plays the watched file's own notes.
+  **Export Video** records the notes as the video's sound; no
   note starts while it records.
 - **The SDK:** `addAudio`, `removeAudio` and `audioOf` in `src/project/audio.ts` add, remove and read notes on a project,
   and `bun scripts/project.ts audio <file.nuocad> <clip> --at <revision> [--duration <seconds>]` adds one to a saved file

@@ -331,8 +331,9 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
   as an unsaved change: New Design and Open end it, add it to the design it was recorded on and ask before dropping
   that design, and leaving the page asks; a note never lands in the design that replaced its own. No note starts while
   Export Video records (it would pause the replay the export is recording).
-- **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. Export Video
-  adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
+- **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. A replay of
+  the open design plays its notes, those recorded this sitting included; Watch Recording plays the watched file's own.
+  Export Video adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
 
 Not built: trimming or moving a note to another step, a waveform in the timeline, captions from speech, notes recorded
 by an agent (text to speech through `addAudio` is the seam).
