@@ -8,6 +8,7 @@ import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { newPatternDialog } from "./dialogs/pattern";
+import { endTool, keepsLineChain, preselectionCall, rejoinLineChain, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
@@ -104,7 +105,9 @@ export async function start(id: string): Promise<void> {
   const sketching = state.activeSketch !== null;
   if (Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) repeatable = id;
   // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
-  if (!Object.hasOwn(TOOLS, id)) resetToolPending();
+  // Undo and Redo keep a Line chain that has drawn a segment: it rejoins what is left once they land (#10016).
+  const chain = (id === "edit.undo" || id === "edit.redo") && keepsLineChain();
+  if (!Object.hasOwn(TOOLS, id) && !chain) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
     if (!sketching) {
       toolAfterSketch = id;
@@ -188,9 +191,11 @@ export async function start(id: string): Promise<void> {
     }
     case "edit.undo":
       await s.mutate({ op: "undo" }, "undo");
+      if (chain) rejoinLineChain();
       return;
     case "edit.redo":
       await s.mutate({ op: "redo" }, "redo");
+      if (chain) rejoinLineChain();
       return;
   }
 }

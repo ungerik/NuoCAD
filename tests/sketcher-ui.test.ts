@@ -607,3 +607,43 @@ describe("conflicting constraints", () => {
     expect(conflictHeld({ ...sk, report: { ...sk.report, status: "ok", conflicting: [] } }).curves.size).toBe(0);
   });
 });
+
+describe("a Line chain and Undo", () => {
+  // Value: protects=upstream 64a55392d (#10016) and 6b1eb5796 (#11181): Undo during a Line chain takes the last segment
+  // away and the chain goes on from the end of the one before; past every segment it goes back to where the chain
+  // began; fails_when=Undo ends the chain (the next click starts an unconnected line) or the chain clicks on from a
+  // point that is gone; why_new=package 7 (sketch-tool UI triage); seam=start("edit.undo") and the Line tool.
+  it("goes back to the end of the segment still there", async () => {
+    await sketchOnXY();
+    startTool("sketch.line");
+    const mods = { ctrl: false, alt: false, shift: false };
+    const click = async (p: P2) => {
+      const s = screenOf(p);
+      toolMove(s.x, s.y, mods);
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    };
+    await click([3, 3]);
+    await click([23, 7]);
+    await click([28, 19]);
+    expect(activeSketch()!.curves).toHaveLength(2);
+    await start("edit.undo");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves).toHaveLength(1);
+    expect(useTool.getState().pts.map((p) => p.ref)).toEqual(["l1.end"]);
+    await click([12, 22]);
+    let sk = activeSketch()!;
+    const l1 = sk.curves.find((c) => c.id === "l1") as { end: string };
+    const next = sk.curves.find((c) => c.id !== "l1") as { start: string };
+    expect(next.start).toBe(l1.end); // joined to the first segment
+    await start("edit.undo");
+    await start("edit.undo");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves).toHaveLength(0);
+    expectClose(useTool.getState().pts[0]!.pos, [3, 3], 1e-9); // where the chain began
+    await click([9, -6]);
+    sk = activeSketch()!;
+    const line = sk.curves[0] as { start: string };
+    expectClose(sk.points.find((p) => p.id === line.start)!.pos, [3, 3], 1e-9);
+  });
+});

@@ -13,6 +13,7 @@ import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../op
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, curveEnds, isAngle, type SketchModel } from "../../sketch/model";
 import { arcAngles, isAngle, type SketchConstraint, type SketchModel } from "../../sketch/model";
+import { arcAngles, isAngle, resolvePoint, type SketchConstraint, type SketchModel } from "../../sketch/model";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -199,9 +200,12 @@ export interface ToolState {
    *  trim_drag_*, TRIM_REMOVED). */
   readonly trimPath: readonly P2[] | null;
   readonly trimRemoved: readonly (readonly P2[])[];
+  /** Where each segment of a Line chain started, oldest first: where the chain goes back to when Undo takes that segment
+   *  away (sketch_line_arc.rs LineChain.back, upstream #10016). */
+  readonly back: readonly Pt[];
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [] };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -298,7 +302,49 @@ export function endTool(): void {
 export function resetToolPending(): void {
   session++;
   dropTrimDryRun();
-  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [] });
+  useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] });
+}
+
+/** Whether Undo or Redo keeps the Line tool's chain (it has drawn a segment): the chain then rejoins what is left. */
+export function keepsLineChain(): boolean {
+  return useStore.getState().tool === "sketch.line" && useTool.getState().back.length > 0;
+}
+
+/** Whether a point argument still names something in the sketch: a point, a curve's end or centre, or a snap onto a
+ *  curve ("mid:<line>", "on:<curve>:x,y") while its curve is there (upstream 6b1eb5796, #11181). */
+function refExists(sk: SketchView, ref: string): boolean {
+  if (ref.startsWith("mid:")) return sk.curves.some((c) => c.id === ref.slice(4));
+  if (ref.startsWith("on:")) return sk.curves.some((c) => c.id === ref.slice(3, ref.indexOf(":", 3)));
+  return resolvePoint(asModel(sk), ref) !== null;
+}
+
+/**
+ * After Undo or Redo, a Line chain whose point went with the segment undone goes back to the end of the last segment
+ * still there, or to where the chain began, and ends when that point has gone too (sketch_line_arc.rs rejoin, upstream
+ * #10016): clicking on from a point that no longer exists would only be refused.
+ */
+export function rejoinLineChain(): void {
+  const sk = activeSketch();
+  const st = useTool.getState();
+  const current = st.pts.at(-1);
+  if (!sk || useStore.getState().tool !== "sketch.line" || !current?.ref || refExists(sk, current.ref)) return;
+  const back = [...st.back];
+  let to: Pt | null = null;
+  while (back.length) {
+    const b = back.pop()!;
+    if (!b.ref) {
+      to = b;
+      break;
+    }
+    if (refExists(sk, b.ref)) {
+      const id = resolvePoint(asModel(sk), b.ref);
+      to = { pos: (id && pointAt(sk, id)) || b.pos, ref: b.ref };
+      break;
+    }
+  }
+  session++;
+  useTool.setState({ pts: to ? [to] : [], back, boxes: [], history: [], stage: -1, focus: null });
+  useTool.setState(sync("sketch.line", useTool.getState()));
 }
 
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
@@ -741,9 +787,9 @@ export async function place(p: Pt): Promise<void> {
     // The end snapped by an inference: its constraint joins the line (inference.rs commit), not with a typed angle.
     if (b.inference && !angled && b.inference.at[0] === b.pos[0] && b.inference.at[1] === b.pos[1]) await addInferred(b.inference, id);
     if (mine !== session) return;
-    // Chain: the next segment starts at this one's end point.
+    // Chain: the next segment starts at this one's end point; Undo can bring it back to this one's start (#10016).
     const end: Pt = { pos: b.pos, ref: `${id}.end` };
-    useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null });
+    useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null, back: [...useTool.getState().back, { pos: a.pos, ...(a.ref ? { ref: a.ref } : {}) }] });
     useTool.setState(sync(cmd, useTool.getState()));
     return;
   }
