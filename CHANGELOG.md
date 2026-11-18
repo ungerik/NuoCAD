@@ -35,6 +35,9 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
   tools take a corner's two curves as well as its point (#1824). `sketch.fillet` and the chamfers keep their ledger rows;
   the new session `tests/sessions/sketch-corners` records them.
+- **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
+  `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
+  untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.

@@ -1,0 +1,103 @@
+// Loose ends of a sketch's profile curves (src/sketch/ends.ts), against upstream's crates/sketch/src/ends_tests.rs at
+// 578451de, sketch for sketch.
+
+import { describe, expect, it } from "vitest";
+import type { Vec2 } from "../src/kernel/types.js";
+import { looseEnds } from "../src/sketch/ends.js";
+import { addCircle, addConstraint, addLine, addLineAt, addPoint, emptySketch, type SketchLine, type SketchModel } from "../src/sketch/model.js";
+import { findProfiles } from "../src/sketch/profiles.js";
+
+const at = (pos: Vec2) => ({ pos });
+const corners: Vec2[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+
+/** A closed polyline whose corners are each one shared point. */
+function sharedSquare(m: SketchModel): SketchLine[] {
+  const pts = corners.map((p) => addPoint(m, p).id);
+  return pts.map((p, i) => addLine(m, p, pts[(i + 1) % 4]!));
+}
+
+/** A square drawn as four separate lines: every corner is two points at one place. */
+function looseSquare(m: SketchModel): SketchLine[] {
+  return corners.map((p, i) => addLineAt(m, at(p), at(corners[(i + 1) % 4]!)));
+}
+
+describe("loose ends", () => {
+  // Value: protects=upstream ends_tests.rs (all eight cases): shared corners and coincident ones are tied; corners
+  // together by position only are untied, each reported once; a gap is two open ends; an end on another curve is untied
+  // until held there; construction lines and circles have none; a lone line has two open ends; three ends meeting by
+  // position are one place, two of them tied to the third; fails_when=an end is misclassified or reported twice;
+  // why_new=TODOS "Upstream changes found at 2741cd9a" (loose-end markers); seam=none; no_claim=free-form curves.
+  it("ties shared corners", () => {
+    const m = emptySketch();
+    sharedSquare(m);
+    expect(looseEnds(m)).toEqual({ open: [], untied: [] });
+  });
+
+  it("reports corners together by position only as untied, each once", () => {
+    const m = emptySketch();
+    looseSquare(m);
+    expect(findProfiles(m).profiles).toHaveLength(1); // the square closes: profiles are read from positions
+    const r = looseEnds(m);
+    expect(r.open).toEqual([]);
+    expect(r.untied).toHaveLength(4);
+    expect(r.untied.every((u) => "point" in u.touches)).toBe(true);
+  });
+
+  it("ties corners held by coincident constraints", () => {
+    const m = emptySketch();
+    const lines = looseSquare(m);
+    for (let i = 0; i < 4; i++) addConstraint(m, { kind: "coincident", a: lines[i]!.end, b: lines[(i + 1) % 4]!.start });
+    expect(looseEnds(m)).toEqual({ open: [], untied: [] });
+  });
+
+  it("reports a gap as two open ends", () => {
+    const m = emptySketch();
+    const a = addPoint(m, [0, 0]).id, b = addPoint(m, [10, 0]).id, c = addPoint(m, [10, 10]).id;
+    addLine(m, a, b);
+    addLine(m, b, c);
+    // The closing line stops 0.01 mm short of the start.
+    const d = addPoint(m, [0, 0.01]).id;
+    addLine(m, c, d);
+    expect(findProfiles(m).profiles).toHaveLength(0);
+    const r = looseEnds(m);
+    expect(r.open.map((e) => e.point)).toEqual([a, d]);
+    expect(r.untied).toEqual([]);
+  });
+
+  it("reports an end on another curve as untied until it is held there", () => {
+    const m = emptySketch();
+    sharedSquare(m);
+    // A divider from the bottom side's middle to the top side's middle, by position only.
+    const l = addLineAt(m, at([5, 0]), at([5, 10]));
+    expect(findProfiles(m).profiles).toHaveLength(2);
+    const r = looseEnds(m);
+    expect(r.untied).toHaveLength(2);
+    expect(r.untied.every((u) => u.curve === l.id && "curve" in u.touches)).toBe(true);
+    for (const u of r.untied) if ("curve" in u.touches) addConstraint(m, { kind: "point_on_curve", point: u.point, curve: u.touches.curve });
+    expect(looseEnds(m)).toEqual({ open: [], untied: [] });
+  });
+
+  it("finds no loose ends on construction lines and circles", () => {
+    const m = emptySketch();
+    addLineAt(m, at([0, 0]), at([10, 0])).construction = true;
+    addCircle(m, at([20, 0]), 3);
+    expect(looseEnds(m)).toEqual({ open: [], untied: [] });
+  });
+
+  it("reports a lone line's two open ends", () => {
+    const m = emptySketch();
+    const l = addLineAt(m, at([0, 0]), at([10, 0]));
+    expect(looseEnds(m).open.map((e) => e.point)).toEqual([l.start, l.end]);
+  });
+
+  it("makes three ends meeting by position one place, two tied to the third", () => {
+    const m = emptySketch();
+    for (const to of [[0, 0], [20, 0], [10, 10]] as Vec2[]) addLineAt(m, at(to), at([10, 0]));
+    const r = looseEnds(m);
+    expect(r.untied).toHaveLength(2);
+    const anchor = (r.untied[0]!.touches as { point: string }).point;
+    expect(r.untied.every((u) => "point" in u.touches && u.touches.point === anchor && u.point !== anchor)).toBe(true);
+    for (const u of r.untied) addConstraint(m, { kind: "coincident", a: u.point, b: anchor });
+    expect(looseEnds(m).untied).toEqual([]);
+  });
+});
