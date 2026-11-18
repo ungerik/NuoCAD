@@ -79,6 +79,18 @@ export type ConstraintKind =
   | { readonly kind: "line_angle"; readonly curve: string; readonly value: number }
   | { readonly kind: "radius"; readonly curve: string; readonly value: number }
   | { readonly kind: "diameter"; readonly curve: string; readonly value: number }
+  /** Upstream LineCircleDistance (#4064): from line `a` to the edge of circle or arc `b` along the line's normal, the gap
+   *  while the line misses it or, `inside`, how far the edge reaches past a line that cuts it. */
+  | { readonly kind: "line_circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly inside?: boolean }
+  /** Upstream PointCircleDistance (#4064): from `point` to the edge of circle or arc `curve` along the radius through it,
+   *  outside or, `inside`, how far within the edge it lies. */
+  | { readonly kind: "point_circle_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly inside?: boolean }
+  /** Upstream CircleCircleDistance (#4064): between the edges of circles or arcs `a` and `b` along their centres' line:
+   *  the gap while they are apart, how far they overlap while `crossing`, the narrowest gap while one is `nested` in the
+   *  other. Arcs are measured to their whole circles. */
+  | { readonly kind: "circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly circles?: "crossing" | "nested" }
+  /** Upstream ArcLength: the length of arc `curve` along it. */
+  | { readonly kind: "arc_length"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
    *  direction (upstream Angle::flip: the supplement of the angle the lines are drawn at). */
   | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean };
@@ -154,6 +166,10 @@ export function constraintName(kind: ConstraintKind): string {
     case "radius": return "Radius";
     case "diameter": return "Diameter";
     case "angle": return "Angle";
+    case "line_circle_distance":
+    case "point_circle_distance":
+    case "circle_distance": return "Distance";
+    case "arc_length": return "Arc Length";
   }
 }
 
@@ -292,7 +308,8 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "length":
     case "line_angle":
     case "radius":
-    case "diameter": return { ...kind, curve: curve(kind.curve) };
+    case "diameter":
+    case "arc_length": return { ...kind, curve: curve(kind.curve) };
     case "horizontal_points":
     case "vertical_points":
     case "coincident":
@@ -301,14 +318,17 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "distance_y": return { ...kind, a: point(kind.a), b: point(kind.b) };
     case "point_on_curve":
     case "midpoint":
-    case "point_line_distance": return { ...kind, point: point(kind.point), curve: curve(kind.curve) };
+    case "point_line_distance":
+    case "point_circle_distance": return { ...kind, point: point(kind.point), curve: curve(kind.curve) };
     case "parallel":
     case "perpendicular":
     case "collinear":
     case "tangent":
     case "equal":
     case "concentric":
-    case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
+    case "angle":
+    case "line_circle_distance":
+    case "circle_distance": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
     default:
@@ -351,7 +371,11 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "angle": line(k.a, "a"); line(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct lines"); break;
     case "concentric": round(k.a, "a"); round(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "radius":
-    case "diameter": round(k.curve, "curve"); break;
+    case "diameter":
+    case "point_circle_distance": round(k.curve, "curve"); break;
+    case "line_circle_distance": line(k.a, "a"); round(k.b, "b"); break;
+    case "circle_distance": round(k.a, "a"); round(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
+    case "arc_length": if (type(k.curve) !== "arc") throw new RangeError(`curve ${k.curve} must be an arc`); break;
     case "equal": if ((type(k.a) === "line") !== (type(k.b) === "line")) throw new RangeError("equal needs two lines or two circles/arcs"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "tangent": if (type(k.a) === "line" && type(k.b) === "line") throw new RangeError("tangent needs a circle or an arc"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "coincident":
@@ -655,6 +679,25 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
       const da = dir(k.a), d = dir(k.b), db: Vec2 = k.flip ? [-d[0], -d[1]] : d;
       const t = Math.atan2(da[0] * db[1] - da[1] * db[0], da[0] * db[0] + da[1] * db[1]);
       return t < 0 ? t + 2 * Math.PI : t;
+    }
+    case "line_circle_distance": {
+      const [a, b] = lineEnds(m, curveById(m, k.a)), c = curveById(m, k.b), q = centerOf(m, c);
+      const off = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b), r = radiusOf(m, c);
+      return k.inside ? r - off : off - r;
+    }
+    case "point_circle_distance": {
+      const c = curveById(m, k.curve), d = dist(at(k.point), centerOf(m, c)), r = radiusOf(m, c);
+      return k.inside ? r - d : d - r;
+    }
+    case "circle_distance": {
+      const a = curveById(m, k.a), b = curveById(m, k.b), l = dist(centerOf(m, a), centerOf(m, b)), ra = radiusOf(m, a), rb = radiusOf(m, b);
+      return k.circles === "crossing" ? ra + rb - l : k.circles === "nested" ? Math.abs(ra - rb) - l : l - ra - rb;
+    }
+    case "arc_length": {
+      const c = curveById(m, k.curve);
+      if (c.type !== "arc") throw new RangeError(`${k.curve} is not an arc`);
+      const [a0, a1] = arcAngles(m, c);
+      return radiusOf(m, c) * (a1 - a0);
     }
   }
 }

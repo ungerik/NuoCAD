@@ -18,6 +18,7 @@ import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCor
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
+import { edgeDimension } from "../sketch/edgeDimension.js";
 import {
   addArc,
   addCircle,
@@ -1635,7 +1636,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
   const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
-  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
   const textAt = p["text_at"] === undefined ? undefined : vec2(p["text_at"], "text_at");
   const ent = (v: unknown, i: number): Ent => {
     const r = str(v, `entities[${i}]`);
@@ -1655,7 +1656,11 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   let alt: DimensionKind | null = null; // the other reading of an angle between two lines
   const reading = p["reading"];
   if (reading !== undefined && reading !== "direct" && reading !== "supplement") throw new RangeError("reading must be direct or supplement");
-  if (!e1 && "curve" in e0) {
+  // To a circle's edge, or an arc's length (upstream #4064, #1803, #754).
+  const edge = edgeDimension(m, e0, e1, ty);
+  if (edge) k = edge;
+  else if (ty === "arc_length") throw new RangeError("arc_length needs an arc, alone or with one of its end points");
+  else if (!e1 && "curve" in e0) {
     const c = curveById(m, e0.curve);
     if (c.type === "line" && ty === "angle") {
       const [a, b] = lineEnds(m, c);

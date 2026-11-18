@@ -238,6 +238,13 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
     }
     case "radius": return one(type(k.curve) === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
     case "diameter": return one(type(k.curve) === "circle" ? { type: "circle_diameter", c_id: k.curve, diameter: k.value } : { type: "arc_diameter", a_id: k.curve, diameter: k.value });
+    // The distances to a circle's edge (upstream #4064). planegcs reads p2cdistance as |d − r| and c2ldistance as
+    // |d| − r, so a point inside or a line cutting the circle keeps its side by continuity, and the cut's reach is the
+    // negative gap; c2cdistance reads crossing circles as apart, so an overlap is the negative gap too.
+    case "point_circle_distance": return one({ type: "p2cdistance", p_id: k.point, c_id: k.curve, distance: k.value });
+    case "line_circle_distance": return one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
+    case "circle_distance": return one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
+    case "arc_length": return one({ type: "arc_length", a_id: k.curve, dist: k.value });
     case "angle": {
       if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });
       const a = curveById(m, k.a), b = curveById(m, k.b);

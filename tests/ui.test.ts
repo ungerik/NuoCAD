@@ -1341,8 +1341,8 @@ describe("app state and sketch tools", () => {
     toolEscape();
     // A circle and a line's midpoint in either order, as upstream's
     // midpoint_selection_keeps_line_circle_gap_dimensions_in_both_orders: the line, not its midpoint, goes with the
-    // circle, so the refusal is the line-to-circle gap NuoCAD has not ported, not a point's distance to a circle; after
-    // the circle no midpoint is offered.
+    // circle, so the dimension is the line-to-circle gap (#1803), not a point's distance to the circle; after the circle
+    // no midpoint is offered.
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -20], [50, -20]], connect: false } }, "a rail");
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, -10], radius: 3, connect: false } }, "a disc");
     const rim = at([43, -10]), m3 = at([40, -20]);
@@ -1352,13 +1352,13 @@ describe("app state and sketch tools", () => {
     move(m3);
     expect(useTool.getState().hoverMid).toBeNull();
     await toolClick(m3.x, m3.y, false);
-    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
-    useStore.getState().say("");
+    expect(useTool.getState().dim).toMatchObject({ entities: ["c1", "l3"], text: "7" }); // the rail 10 from the centre, radius 3
+    toolEscape();
     move(m3);
     await toolClick(m3.x, m3.y, false);
     expect(useTool.getState()).toMatchObject({ picks: ["l3"], midSnap: "mid:l3" });
     await toolClick(rim.x, rim.y, false);
-    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
+    expect(useTool.getState().dim).toMatchObject({ entities: ["l3", "c1"], text: "7" });
     expect(sk().constraints.filter((c) => c.kind.kind === "midpoint").map((c) => (c.kind as { curve: string }).curve)).toEqual(["l1", "l2"]);
     toolEscape();
     endTool();

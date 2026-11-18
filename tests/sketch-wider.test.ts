@@ -366,3 +366,131 @@ describe("Coincident with a line's middle, {midpoint: line} (#10311)", () => {
     expect(ops.getState().revision).toBe(rev);
   });
 });
+
+describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)", () => {
+  /** A circle of radius `r` at `centre`, its diameter dimensioned, its centre fixed when `fixed`; its id. */
+  const circle = (ops: PilotCadOps, centre: [number, number], r: number, fixed: boolean): string => {
+    const id = must(ops.sketch.circleCenter({ center: centre, radius: r }, meta(ops, "a circle"))).created!.curves[0]!;
+    if (fixed) must(ops.sketch.constraintFix({ entity: `${id}.center` }, meta(ops, "hold its centre")));
+    must(ops.sketch.dimension({ entities: [id], type: "diameter", value: 2 * r }, meta(ops, "size it")));
+    return id;
+  };
+  const circleAndPoint = (at: [number, number]) => {
+    const ops = open();
+    circle(ops, [20, 15], 5, true);
+    const pt = must(ops.sketch.point({ point: at }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintHorizontalVertical({ points: ["c1.center", pt], mode: "horizontal" }, meta(ops, "level with the centre")));
+    return { ops, pt };
+  };
+  const twoCircles = (ra: number, x: number, rb: number) => {
+    const ops = open();
+    circle(ops, [10, 10], ra, true);
+    circle(ops, [10 + x, 10], rb, false);
+    must(ops.sketch.constraintHorizontalVertical({ points: ["c1.center", "c2.center"], mode: "horizontal" }, meta(ops, "level")));
+    return ops;
+  };
+  const value = (r: { created?: { constraints: readonly string[]; dimensions: readonly string[] } }, ops: PilotCadOps) => {
+    const c = view(ops).constraints.find((k) => k.id === (r.created!.dimensions.at(-1) ?? r.created!.constraints.at(-1)))!;
+    return { kind: c.kind.kind, value: (c.kind as { value: number }).value };
+  };
+
+  // Value: protects=a point and a circle measure to its edge and drive that gap, either order; an amend of the value
+  // moves the point; fails_when=the centre distance is measured, or the point lands on the wrong side; why_new=#4064 is
+  // new; seam=edgeDimension and planegcs p2cdistance.
+  it("measures a point to the edge (a_point_and_a_circle_dimension_to_its_edge)", () => {
+    let { ops, pt } = circleAndPoint([32, 15]);
+    const r = must(ops.sketch.dimension({ entities: [pt, "c1"] }, meta(ops, "the gap")));
+    expect(value(r, ops)).toEqual({ kind: "point_circle_distance", value: 7 });
+    must(ops.amend(r.feature, { entities: [pt, "c1"], value: 3 }, meta(ops, "a gap of 3")));
+    expect(near(pos(ops, pt), [28, 15], 1e-7)).toBe(true);
+    ({ ops, pt } = circleAndPoint([32, 15]));
+    must(ops.sketch.dimension({ entities: ["c1", pt], value: 4 }, meta(ops, "a gap of 4")));
+    expect(near(pos(ops, pt), [29, 15], 1e-7)).toBe(true);
+  });
+
+  // Value: protects=a point inside measures how far within the edge it lies and stays inside; fails_when=it jumps
+  // outside; why_new=#4064; seam=the inside flag.
+  it("measures a point inside how far within the edge (a_point_inside_the_circle_dimensions_how_far_within_the_edge_it_lies)", () => {
+    const { ops, pt } = circleAndPoint([22, 15]);
+    const r = must(ops.sketch.dimension({ entities: [pt, "c1"] }, meta(ops, "how far inside")));
+    expect(value(r, ops)).toEqual({ kind: "point_circle_distance", value: 3 });
+    must(ops.amend(r.feature, { entities: [pt, "c1"], value: 1 }, meta(ops, "1 within")));
+    expect(near(pos(ops, pt), [24, 15], 1e-7)).toBe(true);
+  });
+
+  // Value: protects=the circle's own centre is refused with upstream's hint; why_new=#4064; seam=edgeDimension.
+  it("refuses the circle's own centre (the_circles_own_centre_is_refused)", () => {
+    const { ops } = circleAndPoint([32, 15]);
+    for (const entities of [["c1.center", "c1"], ["c1", "c1.center"]]) {
+      expect(refused(ops.sketch.dimension({ entities }, meta(ops, "the centre")), "BadParams").what).toContain("own centre");
+    }
+  });
+
+  // Value: protects=two circles measure the gap between their edges, how far they overlap, the narrowest gap when
+  // nested, each kept through a value change; fails_when=crossing circles jump apart or nested ones escape;
+  // why_new=#4064; seam=the circles field and planegcs c2cdistance's sign.
+  it("measures two circles' gap, overlap and narrowest gap (two_circles_…, crossing_and_nested_circles_…)", () => {
+    let ops = twoCircles(5, 20, 3);
+    let r = must(ops.sketch.dimension({ entities: ["c1", "c2"] }, meta(ops, "the gap")));
+    expect(value(r, ops)).toEqual({ kind: "circle_distance", value: 12 });
+    must(ops.amend(r.feature, { entities: ["c1", "c2"], value: 4 }, meta(ops, "4 apart")));
+    expect(near(pos(ops, "c2.center"), [22, 10], 1e-7)).toBe(true);
+    ops = twoCircles(5, 6, 3);
+    r = must(ops.sketch.dimension({ entities: ["c2", "c1"] }, meta(ops, "the overlap")));
+    expect(value(r, ops)).toEqual({ kind: "circle_distance", value: 2 });
+    must(ops.amend(r.feature, { entities: ["c2", "c1"], value: 1 }, meta(ops, "overlap 1")));
+    expect(near(pos(ops, "c2.center"), [17, 10], 1e-7)).toBe(true);
+    ops = twoCircles(10, 4, 3);
+    r = must(ops.sketch.dimension({ entities: ["c1", "c2"] }, meta(ops, "the narrowest gap")));
+    expect(value(r, ops)).toEqual({ kind: "circle_distance", value: 3 });
+    must(ops.amend(r.feature, { entities: ["c1", "c2"], value: 1 }, meta(ops, "1 at the narrowest")));
+    expect(near(pos(ops, "c2.center"), [16, 10], 1e-7)).toBe(true);
+  });
+
+  // Value: protects=a line and a circle measure from the line to the edge, and a cutting line how far the edge reaches
+  // past it (#1803, refused before); fails_when=the centre distance is measured or the cut flips to a gap; why_new=the
+  // refusal is lifted; seam=planegcs c2ldistance's sign.
+  it("measures a line to the edge, and how far past a cutting line", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(ops, "a rail")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    circle(ops, [0, 10], 5, false);
+    must(ops.sketch.constraintHorizontalVertical({ points: ["origin", "c1.center"], mode: "vertical" }, meta(ops, "above the origin")));
+    const r = must(ops.sketch.dimension({ entities: ["l1", "c1"], value: 3 }, meta(ops, "a gap of 3")));
+    expect(value(r, ops)).toEqual({ kind: "line_circle_distance", value: 3 });
+    expect(near(pos(ops, "c1.center"), [0, 8], 1e-7)).toBe(true);
+    must(ops.amend(r.feature, { entities: ["l1", "c1"], value: 0 }, meta(ops, "tangent")));
+    expect(near(pos(ops, "c1.center"), [0, 5], 1e-7)).toBe(true);
+    const cut = open();
+    must(cut.sketch.line({ points: [[-20, 0], [20, 0]] }, meta(cut, "a rail")));
+    must(cut.sketch.constraintFix({ entity: "l1" }, meta(cut, "hold it")));
+    circle(cut, [0, 2], 5, false);
+    must(cut.sketch.constraintHorizontalVertical({ points: ["origin", "c1.center"], mode: "vertical" }, meta(cut, "above the origin")));
+    const rc = must(cut.sketch.dimension({ entities: ["c1", "l1"], value: 1 }, meta(cut, "reaching 1 past")));
+    expect(view(cut).constraints.find((k) => k.id === (rc.created!.dimensions.at(-1) ?? rc.created!.constraints.at(-1)))!.kind).toMatchObject({ kind: "line_circle_distance", inside: true });
+    expect(near(pos(cut, "c1.center"), [0, 4], 1e-7)).toBe(true);
+  });
+
+  // Value: protects=an arc and one of its end points (or type arc_length on the arc) measure its length, and a value
+  // drives it; fails_when=the end point's distance to the edge (0) is measured instead; why_new=#754 is new;
+  // seam=edgeDimension's arc-end rule and planegcs arc_length.
+  it("measures an arc's length from one of its end points, or with type arc_length", () => {
+    const ops = open();
+    const a = must(ops.sketch.arcCenterPoint({ center: [0, 50], start: [10, 50], end: [0, 60] }, meta(ops, "a quarter arc"))).created!.curves[0]!;
+    const r = must(ops.sketch.dimension({ entities: [a, `${a}.end`] }, meta(ops, "its length")));
+    expect(value(r, ops).kind).toBe("arc_length");
+    expect(value(r, ops).value).toBeCloseTo(5 * Math.PI, 9);
+    must(ops.amend(r.feature, { entities: [a, `${a}.end`], value: 20 }, meta(ops, "20 long")));
+    const c = pos(ops, `${a}.center`), s = pos(ops, `${a}.start`), e = pos(ops, `${a}.end`);
+    const rad = Math.hypot(s[0] - c[0], s[1] - c[1]);
+    let sweep = Math.atan2(e[1] - c[1], e[0] - c[0]) - Math.atan2(s[1] - c[1], s[0] - c[0]);
+    while (sweep <= 0) sweep += 2 * Math.PI;
+    expect(rad * sweep).toBeCloseTo(20, 6);
+    const o = open();
+    const b = must(o.sketch.arcCenterPoint({ center: [0, 0], start: [4, 0], end: [0, 4] }, meta(o, "an arc"))).created!.curves[0]!;
+    const rb = must(o.sketch.dimension({ entities: [b], type: "arc_length" }, meta(o, "its length")));
+    expect(value(rb, o).value).toBeCloseTo(2 * Math.PI, 9);
+    must(o.sketch.line({ points: [[10, 10], [20, 10]] }, meta(o, "a line")));
+    refused(o.sketch.dimension({ entities: ["l1"], type: "arc_length" }, meta(o, "a line's arc length")), "BadParams");
+  });
+});

@@ -41,6 +41,15 @@ the pin-move session moves). Each unit below landed in its own commit.
   constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve
   in one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one
   (upstream sends a selected midpoint; selecting a midpoint without a tool is not ported).
+- **Dimensions to a circle's edge, and an arc's length (upstream #4064, #1803, #754, #7464):** `sketch.dimension` with
+  a point and a circle or arc measures from the point to the edge (or how far inside it lies), a line and a circle
+  from the line to the edge (or how far the edge reaches past a line that cuts it; refused before), two circles the
+  gap between their edges (how far they overlap when they cross, the narrowest gap when one is inside the other; the
+  centre-to-centre length for a slot's two caps), and an arc with one of its own end points, or `type: "arc_length"`
+  on the arc, its length. Each records how the entities lie when it lands, so a value change keeps the point inside
+  or the circles crossing. Four new dimension kinds (`point_circle_distance`, `line_circle_distance`,
+  `circle_distance`, `arc_length`), solved with planegcs's own constraints and drawn in the sketch. The Dimension tool
+  takes these picks as it is.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there

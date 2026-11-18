@@ -1,5 +1,5 @@
 {
-  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point.",
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point; dimensions from a point, a circle and a line to a circle's edge, and an arc's length.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
@@ -21,6 +21,15 @@
     { "intent": "a slanted line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-30, -10], [-10, 0]], "connect": false } } },
     { "intent": "a point below it", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [-18, -20] } } },
     { "intent": "the line's middle onto the point", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": { "midpoint": "$17.created.curves.0" }, "b": "$18.created.points.0" } } },
+    { "intent": "a disc for the edge dimensions", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, -60], "radius": 5 } } },
+    { "intent": "a point beside it", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [12, -60] } } },
+    { "intent": "the point 4 from the disc's edge", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$21.created.points.0", "$20.created.curves.0"], "value": 4 } } },
+    { "intent": "a second disc overlapping the first", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [6, -66], "radius": 3 } } },
+    { "intent": "their overlap: 1", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$20.created.curves.0", "$23.created.curves.0"], "value": 1 } } },
+    { "intent": "a rail under the discs", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-20, -80], [20, -80]], "connect": false } } },
+    { "intent": "the rail 6 below the first disc's edge", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.curves.0", "$20.created.curves.0"], "value": 6 } } },
+    { "intent": "a quarter arc", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [40, -60], "start": [50, -60], "end": [40, -50] } } },
+    { "intent": "its length from its end point", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$27.created.curves.0", "$27.created.points.2"], "value": 20 } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }
