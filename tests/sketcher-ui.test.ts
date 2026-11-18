@@ -14,6 +14,8 @@ import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js
 import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
+import { previewState } from "../src/ui/sketch/ToolOverlay.js";
+import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
@@ -241,5 +243,25 @@ describe("the Dimension tool's live dimension", () => {
     const css = /\.dimeditor \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(DIM_EDITOR);
+  });
+});
+
+describe("the tool preview's lines", () => {
+  // Value: protects=the P3 TODO "The sketch tool preview rebuilds its line material on every pointer move": the preview
+  // reads the pointer and the hovered curve only for Trim and Extend, whose pieces follow them, and its lines share a
+  // material per style instead of one each; fails_when=every tool re-renders the preview on each move, or a line
+  // object owns a fresh material; why_new=package 7 (P3 TODO); seam=the preview's state selector and segmentsWith (the
+  // WebGL frame itself is not in the unit lane).
+  it("subscribes to what it draws and shares materials", async () => {
+    await sketchOnXY();
+    startTool("sketch.constraint.coincident");
+    toolMove(100, 100, { ctrl: false, alt: false, shift: false });
+    const a = previewState("sketch.constraint.coincident")(useTool.getState());
+    expect([a.cursorPx, a.hoverHit]).toEqual([null, null]);
+    expect(previewState("sketch.trim")(useTool.getState()).cursorPx).toEqual({ x: 100, y: 100 });
+    const m = lineMaterial({ color: "#ff0000", width: 2 });
+    const [l1, l2] = [segmentsWith([0, 0, 0, 1, 0, 0], m), segmentsWith([0, 0, 0, 0, 1, 0], m)];
+    expect(l1.material).toBe(m);
+    expect(l2.material).toBe(m);
   });
 });

@@ -11,7 +11,9 @@ import { escapeTwice } from "../actions";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
-import { disposeLine, lineSegments } from "../viewport/lines";
+import { disposeMaterial, lineMaterial, segmentsWith, type LineStyle } from "../viewport/lines";
+import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { useShallow } from "zustand/react/shallow";
 import { toWorld } from "../viewport/scene";
 import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
@@ -25,6 +27,7 @@ import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -85,12 +88,24 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
   }
 }
 
+/** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
+ *  (Trim's piece, Extend's growth), so a move re-renders the preview only when what it draws can change. */
+export function previewState(cmd: string | null) {
+  const curve = cmd === "sketch.trim" || cmd === "sketch.extend";
+  return (s: ToolState) => ({ pts: s.pts, hover: s.hover, history: s.history, boxes: s.boxes, picks: s.picks, trimPath: s.trimPath, trimRemoved: s.trimRemoved, hoverHit: curve ? s.hoverHit : null, cursorPx: curve ? s.cursorPx : null });
+}
+
 export function ToolPreview() {
   const cmd = useStore((s) => s.tool);
   const theme = useStore((s) => s.theme);
   useStore((s) => s.snapshot);
-  const st = useTool();
+  const st = useTool(useShallow(previewState(cmd)));
   const invalidate = useThree((s) => s.invalidate);
+  // One material per line style for the tool's lifetime (P3: a material made and freed on every move freed its GL
+  // program, and the next frame compiled it again); the lines' geometry is per move.
+  const mats = useRef<{ key: string; byStyle: Map<string, LineMaterial> }>({ key: "", byStyle: new Map() });
+  useEffect(() => () => mats.current.byStyle.forEach(disposeMaterial), []);
+  const drawn = useRef(false);
   const sk = activeSketch();
   // Only the tangent arc's preview, Trim's removed piece and Extend's growth read the sketch as a model: built once per
   // sketch, not on every pointer move, and not at all for the other tools.
@@ -98,6 +113,19 @@ export function ToolPreview() {
   const extendCache = useRef<{ model: SketchModel; id: string; atB: boolean | null; piece: Vec2[] | null } | null>(null);
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
+    // Another tool or theme: the materials of the last one go.
+    if (mats.current.key !== `${cmd}|${theme}`) {
+      mats.current.byStyle.forEach(disposeMaterial);
+      mats.current = { key: `${cmd}|${theme}`, byStyle: new Map() };
+    }
+    const byStyle = mats.current.byStyle;
+    const lineSegments = (positions: number[], style: LineStyle) => {
+      const key = `${style.color}|${style.width}|${style.opacity ?? 1}|${style.depthTest ?? true}|${style.dashed ? "dashed" : ""}`;
+      let m = byStyle.get(key);
+      if (!m) byStyle.set(key, (m = lineMaterial(style)));
+      if (style.dashed) [m.dashSize, m.gapSize] = [style.dashed.dash, style.dashed.gap];
+      return segmentsWith(positions, m);
+    };
     const e = shownPoint(cmd, st);
     const out = [];
     const segs = (poly: readonly P2[]) => poly.slice(1).flatMap((p, i) => {
@@ -147,8 +175,10 @@ export function ToolPreview() {
     return out;
   }, [sk, model, cmd, st, theme]);
   useEffect(() => {
-    invalidate();
-    return () => lines.forEach(disposeLine);
+    // Nothing drawn before or now (a tool with no preview): no frame to render.
+    if (lines.length || drawn.current) invalidate();
+    drawn.current = lines.length > 0;
+    return () => lines.forEach((l) => l.geometry.dispose());
   }, [lines, invalidate]);
   return (
     <>

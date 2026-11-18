@@ -374,7 +374,7 @@ function sync(cmd: string, st: ToolState): Partial<ToolState> {
 }
 
 /** The point the preview and the boxes show for the hover. */
-export function shownPoint(cmd: string, st: ToolState): P2 | null {
+export function shownPoint(cmd: string, st: Pick<ToolState, "hover" | "pts" | "history" | "boxes">): P2 | null {
   if (!st.hover) return null;
   const pts = st.pts.map((p) => p.pos);
   const all = [...st.history, ...st.boxes];
