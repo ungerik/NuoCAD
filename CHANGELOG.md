@@ -4,6 +4,13 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: shared packages at their newest releases (2026-11-18)
+
+Not a port iteration. NuoCAD moves to the versions Wingwright Studio shares with it, so the two resolve one OCCT when
+Studio embeds NuoCAD: `replicad` and `replicad-opencascadejs` 1.1.0 → 1.2.1, `three` and `@types/three` 0.186 → 0.187.0,
+`zustand` 5.1.0, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, `vitest` 5.1.1, `@types/node` 26.6.6. The test suite and
+the recorded sessions of #14 pass unchanged; no golden file moved.
+
 ## Unreleased: Trim along a path and Break at a corner, ported from 122f1135 (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `sketch_modify.rs` (`trim_path`,
