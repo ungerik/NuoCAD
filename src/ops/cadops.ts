@@ -144,6 +144,9 @@ export interface SketchEditParams {
   "sketch.spline.fit_point": { points: ([number, number] | string)[]; periodic?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   /** `periodic` is refused as true: only a cubic fit point spline closes smoothly (upstream Periodic<false>). */
   "sketch.spline.control_point": { points: ([number, number] | string)[]; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `minor`: a point the ellipse passes through on the minor side, or `minor_radius`; `axes` (default true) adds its
+   *  axes as construction lines. */
+  "sketch.ellipse": { center: [number, number]; major: [number, number]; minor?: [number, number]; minor_radius?: number; axes?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the centres of the round ends. */
   "sketch.slot.center_to_center": { p0: [number, number]; p1: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the slot's overall ends. */
@@ -246,6 +249,7 @@ export interface CadOps {
     polygonEdge: Edit<"sketch.polygon.edge">;
     splineFitPoint: Edit<"sketch.spline.fit_point">;
     splineControlPoint: Edit<"sketch.spline.control_point">;
+    ellipse: Edit<"sketch.ellipse">;
     slotCenterToCenter: Edit<"sketch.slot.center_to_center">;
     slotOverall: Edit<"sketch.slot.overall">;
     slotCenterPoint: Edit<"sketch.slot.center_point">;
@@ -424,6 +428,7 @@ export class PilotCadOps implements CadOps {
     polygonEdge: this.editOp("sketch.polygon.edge"),
     splineFitPoint: this.editOp("sketch.spline.fit_point"),
     splineControlPoint: this.editOp("sketch.spline.control_point"),
+    ellipse: this.editOp("sketch.ellipse"),
     slotCenterToCenter: this.editOp("sketch.slot.center_to_center"),
     slotOverall: this.editOp("sketch.slot.overall"),
     slotCenterPoint: this.editOp("sketch.slot.center_point"),
@@ -1321,6 +1326,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.polygon.edge":
     case "sketch.spline.fit_point":
     case "sketch.spline.control_point":
+    case "sketch.ellipse":
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall":
     case "sketch.slot.center_point":
@@ -1512,6 +1518,12 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return vec("center") ?? sides() ?? flags("construction", "connect");
     }
     case "sketch.polygon.edge": return vec("p0") ?? vec("p1") ?? sides() ?? flags("construction", "connect");
+    case "sketch.ellipse": {
+      // A number, as upstream takes one; expressions over parameters are not ported (a string is refused).
+      if ((p["minor"] === undefined) === (p["minor_radius"] === undefined)) return badParams(id, "/minor", "a point [x, y] on the minor side, or minor_radius instead (one of them)", p["minor"]);
+      if (p["minor_radius"] !== undefined && !(typeof p["minor_radius"] === "number" && p["minor_radius"] >= MIN_LENGTH_MM && p["minor_radius"] <= MODEL_RANGE_MM)) return badParams(id, "/minor_radius", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["minor_radius"]);
+      return vec("center") ?? vec("major") ?? (p["minor"] !== undefined ? vec("minor") : null) ?? flags("axes", "construction", "connect");
+    }
     case "sketch.spline.fit_point":
     case "sketch.spline.control_point": {
       const pts = p["points"];

@@ -20,7 +20,7 @@ import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
-import { isSplineTool, splinePreview } from "./splineTool";
+import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -62,6 +62,7 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
       return c ? some(slotOutline(c[0], c[1], w)) : [];
     }
     case "sketch.move": return [[a, e]];
+    case "sketch.ellipse": return pts.length === 1 ? [[a, e]] : some(ellipseOutline(pts[0]!, pts[1]!, e));
     case "sketch.line.midpoint": return [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]];
     case "sketch.arc.tangent": return ctx.sketch && ctx.startRef ? some(tangentArcOutline(ctx.sketch, ctx.startRef, e)) : [];
     case "sketch.arc.three_point": {

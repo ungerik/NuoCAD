@@ -8,7 +8,8 @@ import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { ellipseQuarters } from "./ellipse.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -28,12 +29,13 @@ export type Shape =
   | { readonly kind: "free"; readonly fc: FreeCurve };
 
 /** Why Trim, Break and Extend refuse a spline: its pieces would need splitting into splines of their own, not ported. */
-export const SPLINE_UNCUT = "a spline cannot be trimmed, broken or extended yet: delete it, or move its points";
+export const SPLINE_UNCUT = "a spline or an ellipse cannot be trimmed, broken or extended yet: delete it, or move its points";
 
 const norm = (a: number) => ((a % TAU) + TAU) % TAU;
 
 export function shapeOf(m: SketchModel, c: SketchCurve): Shape {
   if (c.type === "spline") return { kind: "free", fc: { pieces: splinePieces(m, c), closed: c.periodic } };
+  if (c.type === "ellipse") return { kind: "free", fc: { ...ellipseQuarters(m, c), closed: true } };
   if (c.type === "line") return { kind: "line", a: pointById(m, c.start).pos, b: pointById(m, c.end).pos };
   const ctr = pointById(m, c.center).pos;
   if (c.type === "circle") return { kind: "round", c: ctr, r: c.r, a0: 0, sweep: TAU };
@@ -192,7 +194,7 @@ export function replaceCurve(m: SketchModel, id: string, next: SketchCurve): voi
  *  (upstream split_at). A circle needs two cuts and becomes arcs. */
 function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: string[]; points: string[] } {
   const c = curveById(m, id);
-  if (c.type === "spline") throw new RangeError(SPLINE_UNCUT);
+  if (c.type === "spline" || c.type === "ellipse") throw new RangeError(SPLINE_UNCUT);
   const sh = shapeOf(m, c);
   const points = ts.map((t) => addPoint(m, pointOf(sh, t)).id);
   const pieces = [id];
@@ -263,7 +265,7 @@ function releaseExtent(m: SketchModel, id: string): void {
 /** Tangencies tied to one of the curve's ends (upstream endpoint_tangencies): constraint id and the end. */
 function endpointTangencies(m: SketchModel, id: string): [string, string][] {
   const c = curveById(m, id);
-  if (c.type === "circle" || c.type === "spline") return [];
+  if (c.type === "circle" || c.type === "spline" || c.type === "ellipse") return [];
   const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
   const out: [string, string][] = [];
   for (const k of m.constraints) {
@@ -492,7 +494,7 @@ function separateEnd(m: SketchModel, id: string, end: string): void {
   const tangents = (groups: ReadonlyMap<string, string>) =>
     new Set(m.constraints.filter((k) => k.kind.kind === "tangent" && (k.kind.a === id || k.kind.b === id) && meetAtEnds(m, groups, k.kind.a, k.kind.b)).map((k) => k.id));
   const atEnds = tangents(coincidentGroups(m));
-  const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" }>;
+  const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" | "ellipse" }>;
   if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) {
     const own = addPoint(m, pointById(m, end).pos).id;
     // A spline names the end in its point list (its first or last; both on a closed one, which has no shared end).
@@ -842,7 +844,7 @@ function growArc(m: SketchModel, id: string, a: ArcAim, solve: Solve | undefined
  */
 export function extendCurve(m: SketchModel, id: string, at: Vec2, solve?: Solve): string {
   const c = curveById(m, id);
-  if (c.type === "spline") throw new RangeError(SPLINE_UNCUT);
+  if (c.type === "spline" || c.type === "ellipse") throw new RangeError(SPLINE_UNCUT);
   requireSolved(m, solve);
   if (c.type === "arc") {
     const aim = arcAim(m, id, at);
@@ -858,7 +860,7 @@ export function extendCurve(m: SketchModel, id: string, at: Vec2, solve?: Solve)
  *  depends on `at` only through this choice, so a hover may keep its preview while the cursor stays nearer that end. */
 export function extendEndAt(m: SketchModel, id: string, at: Vec2): boolean | null {
   const c = m.curves.find((x) => x.id === id);
-  if (!c || c.type === "circle" || c.type === "spline") return null;
+  if (!c || c.type === "circle" || c.type === "spline" || c.type === "ellipse") return null;
   return dist(at, pos(m, c.end)) <= dist(at, pos(m, c.start));
 }
 
@@ -884,7 +886,7 @@ type Support = { readonly kind: "line"; readonly p: Vec2; readonly d: Vec2 } | {
 function supportOf(m: SketchModel, id: string): Support {
   const c = curveById(m, id);
   if (c.type === "circle") throw new RangeError("only lines and arcs can be extended: a circle has no end");
-  if (c.type === "spline") throw new RangeError(SPLINE_UNCUT);
+  if (c.type === "spline" || c.type === "ellipse") throw new RangeError(SPLINE_UNCUT);
   const sh = shapeOf(m, c);
   if (sh.kind === "line") {
     const d = sub(sh.b, sh.a);

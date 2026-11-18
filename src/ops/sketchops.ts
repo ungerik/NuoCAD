@@ -16,7 +16,7 @@ import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/t
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { SPLINE_DEGREE } from "../sketch/spline.js";
 import {
   addArc,
@@ -24,6 +24,7 @@ import {
   addConstraint,
   addLine,
   addLineAt,
+  addEllipse,
   addSpline,
   addPoint,
   centerOf,
@@ -41,6 +42,7 @@ import {
   lineEnds,
   measureDimension,
   mapConstraintRefs,
+  MODEL_RANGE_MM,
   ORIGIN,
   placeConstraint,
   placeCurve,
@@ -122,6 +124,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
   "sketch.spline.fit_point": ["points", "periodic", "construction", "connect", "sketch"],
   "sketch.spline.control_point": ["points", "periodic", "construction", "connect", "sketch"],
+  "sketch.ellipse": ["center", "major", "minor", "minor_radius", "axes", "construction", "connect", "sketch"],
   "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.center_point": ["center", "end", "width", "construction", "connect", "sketch"],
@@ -615,6 +618,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.spline.fit_point": return draw([drawSpline(m, p, false)]);
     case "sketch.spline.control_point": return draw([drawSpline(m, p, true)]);
+    // Construction marks the ellipse (draw marks the curves it is given): its axes are construction lines anyway.
+    case "sketch.ellipse": return draw([drawEllipse(m, p)[0]!]);
     case "sketch.slot.center_to_center":
       return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
     case "sketch.slot.overall": {
@@ -1023,7 +1028,7 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
   const size = (m: SketchModel, id: string): number | null => {
     const c = m.curves.find((x) => x.id === id);
     // A spline has no size of its own to shrink: its points are held as points are.
-    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? c.r : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
@@ -1481,7 +1486,7 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
     else {
       const c = curveById(m, e.curve);
       points.push(...curvePoints(c));
-      if (c.type === "circle") radii.push(c.id);
+      if (c.type === "circle" || c.type === "ellipse") radii.push(c.id);
       if (c.type === "line") lines.push(c.id);
     }
   }
@@ -1567,7 +1572,9 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
         : { kind: "length", curve: c.id, value: dist(a, b) };
     } else {
       if (c.type === "spline") throw new RangeError(`${c.id} is a spline: dimension its points instead`);
-      const r = radiusOf(m, c);
+      // An ellipse's dimension is its minor radius (upstream: a radius on an ellipse holds its minor radius).
+      if (c.type === "ellipse" && ty === "diameter") throw new RangeError(`${c.id} is an ellipse: dimension its minor radius (a radius dimension) instead`);
+      const r = c.type === "ellipse" ? c.r : radiusOf(m, c);
       const diameter = ty === "diameter" || (ty !== "radius" && c.type === "circle");
       k = diameter ? { kind: "diameter", curve: c.id, value: 2 * r } : { kind: "radius", curve: c.id, value: r };
     }
@@ -1768,6 +1775,31 @@ function drawSpline(m: SketchModel, p: Record<string, unknown>, control: boolean
   const first = args[0]!, last = args.at(-1)!;
   if (periodic && args.length > 1 && ((first.ref !== undefined && first.ref === last.ref) || dist(first.pos, last.pos) < CONNECT_TOL)) args.pop();
   return addSpline(m, args, control, SPLINE_DEGREE, periodic).id;
+}
+
+/** Upstream sketch_create.rs ellipse: centre, the end of the major axis, and the minor radius or a point it passes
+ *  through on the minor side; with `axes` (the default) its major and minor axes as construction lines through the
+ *  centre, held by two midpoints, a perpendicular and the minor axis's end on the ellipse, so it keeps its 5 degrees of
+ *  freedom. The ellipse's id comes first. */
+function drawEllipse(m: SketchModel, p: Record<string, unknown>): string[] {
+  const c = vec2(p["center"], "center"), mj = vec2(p["major"], "major");
+  const a = dist(c, mj);
+  if (!(a > 1e-9)) throw new RangeError("the major axis end must differ from the centre");
+  let r: number;
+  if (typeof p["minor_radius"] === "number") r = p["minor_radius"];
+  else if (p["minor"] !== undefined) r = ellipseMinorFromPoint(c, mj, vec2(p["minor"], "minor"));
+  else throw new RangeError("needs `minor` [x,y] or `minor_radius`");
+  if (!(r > 1e-9 && r <= MODEL_RANGE_MM)) throw new RangeError("the minor radius must be positive");
+  const e = addEllipse(m, { pos: c }, { pos: mj }, r);
+  if (p["axes"] === false) return [e.id];
+  const u: Vec2 = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a], n: Vec2 = [-u[1] * r, u[0] * r];
+  const m2 = addPoint(m, [2 * c[0] - mj[0], 2 * c[1] - mj[1]]), n1 = addPoint(m, [c[0] + n[0], c[1] + n[1]]), n2 = addPoint(m, [c[0] - n[0], c[1] - n[1]]);
+  const major = addLine(m, m2.id, e.major, true), minor = addLine(m, n2.id, n1.id, true);
+  addConstraint(m, { kind: "midpoint", point: e.center, curve: major.id });
+  addConstraint(m, { kind: "midpoint", point: e.center, curve: minor.id });
+  addConstraint(m, { kind: "perpendicular", a: minor.id, b: major.id });
+  addConstraint(m, { kind: "point_on_curve", point: n1.id, curve: e.id });
+  return [e.id, major.id, minor.id];
 }
 
 /** A point argument (upstream parg plus snap_points' string forms). */

@@ -27,14 +27,17 @@ const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 const mul = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 const dot = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1];
 const cross = (a: Vec2, b: Vec2): number => a[0] * b[1] - a[1] * b[0];
-const dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** Lengths as `Math.sqrt` rounds them: `Math.hypot` may differ by an ulp between JavaScript engines, and a recorded
+ *  step keeps what these give (an ellipse's minor radius) to the last bit. */
+const hyp = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+const dist = (a: Vec2, b: Vec2): number => hyp(a[0] - b[0], a[1] - b[1]);
 const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t];
 const same = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
 const inRange = (p: Vec2): boolean => p.every((x) => Number.isFinite(x) && Math.abs(x) < RANGE);
 
 /** The unit vector along `v`, or null for a zero or non-finite one. */
 function normalized(v: Vec2): Vec2 | null {
-  const l = Math.hypot(v[0], v[1]);
+  const l = hyp(v[0], v[1]);
   return Number.isFinite(l) && l > 1e-300 ? [v[0] / l, v[1] / l] : null;
 }
 
@@ -340,7 +343,7 @@ export function endCurvature(f: (t: number) => Vec2, atEnd: boolean): Vec2 {
  *  counter-clockwise). */
 export function ellipsePoint(c: Vec2, m: Vec2, r: number, t: number): Vec2 {
   const u = sub(m, c);
-  const a = Math.max(Math.hypot(u[0], u[1]), 1e-12);
+  const a = Math.max(hyp(u[0], u[1]), 1e-12);
   const v = mul([-u[1], u[0]], r / a);
   return add(add(c, mul(u, Math.cos(t))), mul(v, Math.sin(t)));
 }

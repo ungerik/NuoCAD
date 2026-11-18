@@ -5,7 +5,7 @@
 // control polygon).
 
 import type { P2 } from "./geom";
-import { splinePolyline } from "../../sketch/curves";
+import { ellipseMinorFromPoint, ellipsePolyline, splinePolyline } from "../../sketch/curves";
 import { SPLINE_DEGREE } from "../../sketch/spline";
 
 /** The spline tools and whether each is a control point spline. */
@@ -45,4 +45,14 @@ export function splinePreview(cmd: string, pts: readonly P2[], e: P2 | null, clo
  *  passes through it; `periodic` when the tool was closed on its first point. */
 export function splineParams(cmd: string, args: readonly unknown[], periodic: boolean): Record<string, unknown> {
   return { points: [...args], ...(periodic && SPLINE_TOOLS[cmd]?.control === false ? { periodic: true } : {}) };
+}
+
+/** The Ellipse tool's preview with its centre, major end and the cursor on it (tools.rs preview_curve's ellipse): the
+ *  ellipse through the cursor, or null where the command refuses (the cursor outside the major span). */
+export function ellipseOutline(c: P2, major: P2, q: P2): P2[] | null {
+  try {
+    return ellipsePolyline(c, major, ellipseMinorFromPoint(c, major, q));
+  } catch {
+    return null;
+  }
 }

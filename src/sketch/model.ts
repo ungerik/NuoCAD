@@ -7,6 +7,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { checkSpline, nearestOnSpline, splineRefusal } from "./spline.js";
+import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -64,7 +65,18 @@ export interface SketchSpline {
   construction: boolean;
 }
 
-export type SketchCurve = SketchLine | SketchCircle | SketchArc | SketchSpline;
+/** An ellipse (upstream CurveKind::Ellipse): centre `center`, `major` the end of one axis (its major axis as drawn),
+ *  `r` the radius across it (the minor radius; solved like a circle's). A closed curve: no ends. */
+export interface SketchEllipse {
+  readonly id: string;
+  readonly type: "ellipse";
+  readonly center: string;
+  readonly major: string;
+  r: number;
+  construction: boolean;
+}
+
+export type SketchCurve = SketchLine | SketchCircle | SketchArc | SketchSpline | SketchEllipse;
 
 /** Angles are radians in the model; commands take and report degrees. */
 export type ConstraintKind =
@@ -190,12 +202,13 @@ export function curvePoints(c: SketchCurve): string[] {
     case "circle": return [c.center];
     case "arc": return [c.center, c.start, c.end];
     case "spline": return [...new Set(c.points)];
+    case "ellipse": return [c.center, c.major];
   }
 }
 
 /** A curve's two ends (start, end); none for a circle or a closed (periodic) spline. */
 export function curveEnds(c: SketchCurve): [string, string] | null {
-  if (c.type === "circle" || (c.type === "spline" && c.periodic)) return null;
+  if (c.type === "circle" || c.type === "ellipse" || (c.type === "spline" && c.periodic)) return null;
   if (c.type === "spline") return [c.points[0]!, c.points[c.points.length - 1]!];
   return [c.start, c.end];
 }
@@ -304,6 +317,19 @@ export function addSpline(m: SketchModel, points: readonly PointArg[], control: 
   return s;
 }
 
+/** An ellipse about `center` through the end of its major axis `major`, `r` across it (upstream add_curve's checks:
+ *  the ends differ, the radius in range); its own points are `<id>.center` and `<id>.major`. */
+export function addEllipse(m: SketchModel, center: PointArg, major: PointArg, r: number, id?: string): SketchEllipse {
+  checkSize(m);
+  if (!radiusInRange(r) || dist(center.pos, major.pos) < 1e-9) throw new RangeError("degenerate ellipse");
+  const eid = curveId(m, "e", id);
+  const c = center.ref ?? ownPoint(m, eid, "center", center.pos).id;
+  const mj = major.ref !== undefined && major.ref !== c ? major.ref : ownPoint(m, eid, "major", major.pos).id;
+  const e: SketchEllipse = { id: eid, type: "ellipse", center: c, major: mj, r, construction: false };
+  m.curves.push(e);
+  return e;
+}
+
 /** Curve `c` under a new id, its points renamed by `point`. */
 export function renameCurve(c: SketchCurve, id: string, point: (p: string) => string): SketchCurve {
   switch (c.type) {
@@ -311,6 +337,7 @@ export function renameCurve(c: SketchCurve, id: string, point: (p: string) => st
     case "circle": return { ...c, id, center: point(c.center) };
     case "arc": return { ...c, id, center: point(c.center), start: point(c.start), end: point(c.end) };
     case "spline": return { ...c, id, points: c.points.map(point) };
+    case "ellipse": return { ...c, id, center: point(c.center), major: point(c.major) };
   }
 }
 
@@ -319,8 +346,9 @@ export function placeCurve(m: SketchModel, c: SketchCurve): void {
   checkSize(m);
   curveId(m, c.id[0]!, c.id);
   for (const p of curvePoints(c)) pointById(m, p);
-  if (c.type === "circle" && !radiusInRange(c.r)) throw new RangeError(`radius ${c.r} out of range`);
+  if ((c.type === "circle" || c.type === "ellipse") && !radiusInRange(c.r)) throw new RangeError(`radius ${c.r} out of range`);
   if (c.type === "spline") checkSpline(m, c);
+  if (c.type === "ellipse" && dist(pointById(m, c.center).pos, pointById(m, c.major).pos) < 1e-9) throw new RangeError("degenerate ellipse");
   m.curves.push(structuredClone(c));
 }
 
@@ -385,7 +413,7 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
   const round = (id: string, what: string) => {
     if (type(id) === "line" || type(id) === "spline") throw new RangeError(`${what} ${id} must be a circle or an arc`);
   };
-  const refused = splineRefusal(m, k);
+  const refused = splineRefusal(m, k) ?? ellipseRefusal(m, k);
   if (refused) throw new RangeError(refused);
   switch (k.kind) {
     case "horizontal":
@@ -442,6 +470,7 @@ export function resolvePoint(m: SketchModel, ref: string): string | null {
 /** The point curve `c`'s role names (`start`, `end`, `center`; a reversed arc swaps start and end), by the role alone. */
 export function curveRolePoint(c: SketchCurve, role: string): string | undefined {
   if (c.type === "arc" && c.reversed) role = role === "start" ? "end" : role === "end" ? "start" : role;
+  if (c.type === "ellipse") return role === "center" ? c.center : role === "major" ? c.major : undefined;
   if (c.type === "spline") {
     const ends = curveEnds(c);
     return ends && role === "start" ? ends[0] : ends && role === "end" ? ends[1] : undefined;
@@ -465,7 +494,7 @@ export function radiusOf(m: SketchModel, c: SketchCurve): number {
 }
 
 export function centerOf(m: SketchModel, c: SketchCurve): Vec2 {
-  if (c.type === "line" || c.type === "spline") throw new RangeError(`${c.id} is not round`);
+  if (c.type === "line" || c.type === "spline" || c.type === "ellipse") throw new RangeError(`${c.id} is not round`);
   return pointById(m, c.center).pos;
 }
 
@@ -491,6 +520,7 @@ export function arcAnglesAt(c: Vec2, s: Vec2, e: Vec2): [number, number] {
 /** The nearest point of a curve to `q`. */
 export function projectOnCurve(m: SketchModel, c: SketchCurve, q: Vec2): Vec2 {
   if (c.type === "spline") return nearestOnSpline(m, c, q);
+  if (c.type === "ellipse") return nearestOnEllipse(m, c, q);
   if (c.type === "line") {
     const [a, b] = lineEnds(m, c);
     const t = along(a, b, q, 0);
@@ -646,9 +676,9 @@ export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOri
   }
   const out = structuredClone(m);
   for (const p of out.points) if (!p.fixed) p.pos = [about[0] + (p.pos[0] - about[0]) * factor, about[1] + (p.pos[1] - about[1]) * factor];
-  for (const c of out.curves) if (c.type === "circle") c.r *= factor;
+  for (const c of out.curves) if (c.type === "circle" || c.type === "ellipse") c.r *= factor;
   const inRange = out.points.every((p) => p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM));
-  return inRange && out.curves.every((c) => c.type !== "circle" || radiusInRange(c.r)) ? out : null;
+  return inRange && out.curves.every((c) => (c.type !== "circle" && c.type !== "ellipse") || radiusInRange(c.r)) ? out : null;
 }
 
 /** Upstream lone_circle_for (#11438): a radius or diameter as the first dimension of a sketch whose only curve is a circle
@@ -704,7 +734,11 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
       const d = dir(k.curve);
       return Math.atan2(d[1], d[0]);
     }
-    case "radius": return radiusOf(m, curveById(m, k.curve));
+    // On an ellipse, a radius holds its minor radius (upstream).
+    case "radius": {
+      const c = curveById(m, k.curve);
+      return c.type === "ellipse" ? c.r : radiusOf(m, c);
+    }
     case "diameter": return 2 * radiusOf(m, curveById(m, k.curve));
     case "angle": {
       const da = dir(k.a), d = dir(k.b), db: Vec2 = k.flip ? [-d[0], -d[1]] : d;

@@ -1,0 +1,130 @@
+// Ellipses in the sketcher, ported from solidcraft's crates/engine/src/cmd/sketch_create.rs (ellipse) and
+// crates/sketch/src/model.rs (CurveKind::Ellipse, exact_segs), called through PilotCadOps as an agent would. Expected
+// values are analytic (π·a·b, the ellipse's implicit equation, a tangent line's touch) or upstream tests' own:
+// ellipse_splines_conic (sketch_modify_tests.rs), drawing_commands_return_the_ids_they_create (sketch_ids_tests.rs).
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { DocumentLog } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
+import { SPLINE_UNCUT } from "../src/sketch/modify.js";
+import type { SketchEllipse } from "../src/sketch/model.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+function open(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  return ops;
+}
+
+const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+const pos = (ops: PilotCadOps, id: string) => view(ops).points.find((p) => p.id === id)!.pos;
+const ellipse = (ops: PilotCadOps, id = "e1") => view(ops).curves.find((c) => c.id === id) as SketchEllipse;
+const dof = (r: { evaluation: { sketch?: unknown } }) => (r.evaluation.sketch as { dof: number }).dof;
+/** How far `q` is off the ellipse's implicit equation (0 on the curve). */
+function offEllipse(ops: PilotCadOps, q: readonly [number, number], id = "e1"): number {
+  const e = ellipse(ops, id), c = pos(ops, e.center), mj = pos(ops, e.major);
+  const a = Math.hypot(mj[0] - c[0], mj[1] - c[1]), ux = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a] as const;
+  const x = (q[0] - c[0]) * ux[0] + (q[1] - c[1]) * ux[1], y = -(q[0] - c[0]) * ux[1] + (q[1] - c[1]) * ux[0];
+  return (x / a) ** 2 + (y / e.r) ** 2 - 1;
+}
+
+describe("sketch.ellipse", () => {
+  it("upstream ellipse_splines_conic: centre, major end and a minor point; its region is π·a·b exactly", () => {
+    const ops = open();
+    const r = must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor: [0, 4] }, meta(ops, "an ellipse")));
+    expect(r.created!.curves[0]).toBe("e1");
+    expect(ellipse(ops)).toMatchObject({ type: "ellipse", center: "e1.center", major: "e1.major", r: 4 });
+    // Its axes are construction lines through the centre: they bound nothing.
+    expect(view(ops).curves.filter((c) => c.type === "line").every((c) => c.construction)).toBe(true);
+    // Upstream compares its chorded area with 2e-3; the exact quarters give π·10·4.
+    expect(view(ops).profiles).toHaveLength(1);
+    expectClose(view(ops).profiles[0]!.area, Math.PI * 40, 1e-9);
+    // The centre on the origin: the ellipse's 5 degrees of freedom less the centre's two.
+    expect(dof(r)).toBe(3);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 mm")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, Math.PI * 400, 1e-6);
+  });
+
+  it("a point constrained onto it lands on the exact curve (upstream ellipse_splines_conic)", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor: [0, 4] }, meta(ops, "an ellipse")));
+    must(ops.sketch.point({ point: [3, 5] }, meta(ops, "a point")));
+    must(ops.sketch.constraintCoincident({ a: "p4", b: "e1" }, meta(ops, "onto the ellipse")));
+    expect(Math.abs(offEllipse(ops, pos(ops, "p4")))).toBeLessThan(1e-9);
+  });
+
+  it("minor_radius and axes: false draw the ellipse alone, with 5 degrees of freedom", () => {
+    const ops = open();
+    const r = must(ops.sketch.ellipse({ center: [20, 5], major: [30, 15], minor_radius: 3, axes: false }, meta(ops, "a tilted ellipse")));
+    expect(view(ops).curves.map((c) => c.id)).toEqual(["e1"]);
+    expect(dof(r)).toBe(5);
+    expectClose(view(ops).profiles[0]!.area, Math.PI * Math.hypot(10, 10) * 3, 1e-9);
+  });
+
+  it("a radius dimension holds its minor radius; a line is held tangent to it", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.constraintFix({ entities: ["e1.center", "e1.major"] }, meta(ops, "held")));
+    must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 6 }, meta(ops, "6 across")));
+    expectClose(ellipse(ops).r, 6, 1e-9);
+    expect(refused(ops.sketch.dimension({ entities: ["e1"], type: "diameter", value: 12 }, meta(ops, "a diameter")), "BadParams").what).toContain("minor radius");
+    // A horizontal line above it, made tangent: it comes down onto y = 6.
+    must(ops.sketch.line({ points: [[-20, 9], [20, 9]] }, meta(ops, "a line above")));
+    must(ops.sketch.constraintHorizontalVertical({ line: "l1" }, meta(ops, "level")));
+    must(ops.sketch.constraintTangent({ a: "l1", b: "e1" }, meta(ops, "tangent")));
+    expectClose(pos(ops, "l1.start")[1], 6, 1e-6);
+  });
+
+  it("the radius across may be the larger one: the drawn major end is then planegcs's minor vertex", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [4, 0], minor_radius: 10, axes: false }, meta(ops, "taller than wide")));
+    must(ops.sketch.constraintFix({ entities: ["e1.center", "e1.major"] }, meta(ops, "held")));
+    must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 12 }, meta(ops, "12 across")));
+    expectClose(ellipse(ops).r, 12, 1e-6);
+    expectClose(view(ops).profiles[0]!.area, Math.PI * 4 * 12, 1e-6);
+  });
+
+  it("refuses what is not ported, with why: Equal, Concentric, tangency to a circle, Trim, Break, Extend", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4 }, meta(ops, "an ellipse")));
+    must(ops.sketch.circleCenter({ center: [30, 0], radius: 4 }, meta(ops, "a circle")));
+    refused(ops.sketch.constraintEqual({ a: "e1", b: "c1" }, meta(ops, "equal")), "BadParams");
+    refused(ops.sketch.constraintConcentric({ a: "e1", b: "c1" }, meta(ops, "concentric")), "BadParams");
+    expect(refused(ops.sketch.constraintTangent({ a: "e1", b: "c1" }, meta(ops, "tangent")), "BadParams").what).toContain("tangent to a line only");
+    must(ops.sketch.line({ points: [[0, -10], [0, 10]] }, meta(ops, "across it")));
+    expect(refused(ops.sketch.break({ curve: "e1", points: [[10, 0], [0, 4]] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
+    refused(ops.sketch.trim({ curve: "e1", at: [10, 0] }, meta(ops, "trim it")), "BadParams");
+    // A line across it is cut where it crosses: the line's piece inside goes.
+    must(ops.sketch.trim({ curve: "l3", at: [0, 0] }, meta(ops, "the line inside")));
+    const ends = view(ops).curves.filter((c) => c.type === "line" && !c.construction).flatMap((c) => (c.type === "line" ? [pos(ops, c.start), pos(ops, c.end)] : []));
+    expect(ends.some((q) => Math.abs(q[1] - 4) < 1e-9)).toBe(true);
+  });
+
+  it("refuses a minor point outside the major span, a zero axis, both minor forms and an expression", () => {
+    const ops = open();
+    expect(refused(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor: [12, 3] }, meta(ops, "outside")), "BadParams").what).toContain("within the major axis span");
+    refused(ops.sketch.ellipse({ center: [0, 0], major: [0, 0], minor_radius: 3 }, meta(ops, "no axis")), "BadParams");
+    refused(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor: [0, 3], minor_radius: 3 }, meta(ops, "both")), "BadParams");
+    refused(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: "d1 / 2" as never }, meta(ops, "an expression")), "BadParams");
+    expect(view(ops).curves).toHaveLength(0);
+  });
+
+  it("mirror and drag take it whole; it replays after an earlier amend", () => {
+    const ops = open();
+    const first = must(ops.sketch.line({ points: [[-20, -10], [20, -10]] }, meta(ops, "a mirror line")));
+    must(ops.sketch.ellipse({ center: [0, 5], major: [10, 5], minor_radius: 3, axes: false }, meta(ops, "an ellipse")));
+    const m = must(ops.sketch.mirror({ entities: ["e1"], line: "l1" }, meta(ops, "mirrored")));
+    const copy = m.created!.curves[0]!;
+    expect(copy).toBe("e2");
+    expectClose(pos(ops, ellipse(ops, copy).center), [0, -25], 1e-9);
+    must(ops.sketch.drag({ entity: "e1", to: [5, 10] }, meta(ops, "dragged")));
+    expectClose(ellipse(ops).r, 3, 1e-6);
+    must(ops.amend(first.feature!, { points: [[-20, -12], [20, -12]] }, meta(ops, "lower")));
+    const log = new DocumentLog();
+    for (const e of ops.entries()) log.append(e.entry);
+    const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
+    expect(fresh.model.curves).toEqual(view(ops).curves);
+  });
+});

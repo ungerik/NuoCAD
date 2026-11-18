@@ -1173,12 +1173,12 @@
     {
       "id": "sketch.ellipse",
       "kind": "command",
-      "source": "crates/engine/src/cmd/sketch_create.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "source": "crates/engine/src/cmd/sketch_create.rs:117",
+      "target": "src/ops/sketchops.ts#drawEllipse",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ellipse, CurveKind::Ellipse, exact_segs, ellipse_point/ellipse_polyline: center, major, minor (a point on the minor side, within the major span) | minor_radius (a number; expressions refused), axes? (default true: major and minor construction lines held by two midpoints, a perpendicular and a point on the ellipse; 5 degrees of freedom), construction?, connect?. Solved as planegcs's own ellipse (a focus, the minor radius) with the major end held on the curve and on the focal axis, or on the foci's bisector when the radius across is the larger; a point on it, a line tangent to it and a radius dimension (its minor radius, as upstream) are held; Equal, Concentric, a diameter and tangency to anything but a line are refused. Profiles take it as four exact rational quarters (exact area, unlike upstream's chords, #18755); the kernel builds them as one rational B-spline edge. Mirror, move, drag and delete take it; Trim, Break and Extend of it are refused. Not ported: parameter expressions for its points and radius, arcs of an ellipse (the free-form break), the Ellipse dialog's typed values; decision: adapt, ported"
     },
     {
       "id": "sketch.export_dxf",

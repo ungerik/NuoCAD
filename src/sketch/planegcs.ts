@@ -8,6 +8,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import { coincidentGroups, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
+import { ellipsePrims, ellipseRadiusPrims, solvedEllipseRadius } from "./planegcs-ellipse.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -18,9 +19,10 @@ function pinPoint(tag: string, id: string, [x, y]: Vec2, temporary = false): Pri
   return [{ id: `${tag}.x`, type: "coordinate_x", p_id: id, x, ...t }, { id: `${tag}.y`, type: "coordinate_y", p_id: id, y, ...t }];
 }
 
-/** Pins a circle's or arc's radius (`<tag>.r`); none for a line. */
-function pinRadius(tag: string, c: SketchCurve, radius: number, temporary = false): Primitive[] {
-  if (c.type === "line") return [];
+/** Pins a circle's, an arc's or an ellipse's radius (`<tag>.r`); none for a line or a spline. */
+function pinRadius(m: SketchModel, tag: string, c: SketchCurve, radius: number, temporary = false): Primitive[] {
+  if (c.type === "line" || c.type === "spline") return [];
+  if (c.type === "ellipse") return ellipseRadiusPrims(m, c, `${tag}.r`, radius, temporary ? { temporary } : {});
   return [{ id: `${tag}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: c.id, radius, ...(temporary ? { temporary } : {}) }];
 }
 
@@ -46,11 +48,11 @@ export class PlanegcsSolver implements SketchSolver {
     for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
       const c = curveById(model, id);
-      extra.push(...pinRadius(`#hold.${id}`, c, radiusOf(model, c)));
+      extra.push(...pinRadius(model, `#hold.${id}`, c, c.type === "ellipse" ? c.r : radiusOf(model, c)));
     }
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
     for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));
-    for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
+    for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(model, `#drag.${id}`, curveById(model, id), radius, true));
     const s = this.system(model, extra);
     try {
       const status = s.gcs.solve();
@@ -63,6 +65,9 @@ export class PlanegcsSolver implements SketchSolver {
         const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
         const points = new Map(model.points.map((p) => [p.id, p]));
         const curves = new Map(model.curves.map((c) => [c.id, c]));
+        // An ellipse's radius across, read while the model still has the layout its primitives were built from.
+        const byId = new Map(solved.map((x) => [x.id, x]));
+        const radii = model.curves.flatMap((c) => (c.type === "ellipse" ? [[c, solvedEllipseRadius(model, c, byId)] as const] : []));
         for (const x of solved) {
           if (x.type === "point") {
             const p = points.get(x.id);
@@ -72,6 +77,7 @@ export class PlanegcsSolver implements SketchSolver {
             if (c?.type === "circle") c.r = x["radius"] as number;
           }
         }
+        for (const [c, r] of radii) c.r = r;
         refreshDriven(model);
       }
       return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
@@ -105,7 +111,7 @@ export class PlanegcsSolver implements SketchSolver {
     for (const c of model.curves) {
       const own = curvePoints(c);
       if (!own.every((p) => points.has(p))) continue;
-      if (c.type === "circle" && base !== 0 && dofWith(pinRadius("#probe", c, c.r)) !== base) continue;
+      if ((c.type === "circle" || c.type === "ellipse") && base !== 0 && dofWith(pinRadius(model, "#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
     }
     return { points, curves };
@@ -146,6 +152,7 @@ function curvePrims(m: SketchModel, c: SketchCurve): Primitive[] {
     }
     // A spline's curve is not in the solver: its points are (model.ts splineRefusal keeps constraints off the curve).
     case "spline": return [];
+    case "ellipse": return ellipsePrims(m, c);
   }
 }
 
@@ -165,7 +172,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
     case "coincident": return one({ type: "p2p_coincident", p1_id: k.a, p2_id: k.b });
     case "point_on_curve": {
       const t = type(k.curve);
-      return one(t === "line" ? { type: "point_on_line_pl", p_id: k.point, l_id: k.curve } : t === "circle" ? { type: "point_on_circle", p_id: k.point, c_id: k.curve } : { type: "point_on_arc", p_id: k.point, a_id: k.curve });
+      return one(t === "line" ? { type: "point_on_line_pl", p_id: k.point, l_id: k.curve } : t === "circle" ? { type: "point_on_circle", p_id: k.point, c_id: k.curve } : t === "ellipse" ? { type: "point_on_ellipse", p_id: k.point, e_id: k.curve } : { type: "point_on_arc", p_id: k.point, a_id: k.curve });
     }
     case "midpoint": {
       const l = curveById(m, k.curve);
@@ -187,9 +194,10 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       const at = sharedEnd(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];
-      const order = { line: 0, circle: 1, arc: 2, spline: 3 } as const;
+      const order = { line: 0, circle: 1, arc: 2, spline: 3, ellipse: 4 } as const;
       if (order[type(a)] > order[type(b)]) [a, b] = [b, a];
       const ta = type(a), tb = type(b);
+      if (ta === "line" && tb === "ellipse") return one({ type: "tangent_le", l_id: a, e_id: b });
       if (ta === "line" && tb === "circle") return one({ type: "tangent_lc", l_id: a, c_id: b });
       if (ta === "line" && tb === "arc") return one({ type: "tangent_la", l_id: a, a_id: b });
       if (ta === "circle" && tb === "circle") return one({ type: "tangent_cc", c1_id: a, c2_id: b });
@@ -238,7 +246,12 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       if (l.type !== "line") throw new RangeError(`${k.curve} is not a line`);
       return one({ type: "p2p_angle", p1_id: l.start, p2_id: l.end, angle: k.value });
     }
-    case "radius": return one(type(k.curve) === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
+    case "radius": {
+      const e = curveById(m, k.curve);
+      // On an ellipse, its minor radius (upstream).
+      if (e.type === "ellipse") return ellipseRadiusPrims(m, e, c.id, k.value, { driving });
+      return one(e.type === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
+    }
     case "diameter": return one(type(k.curve) === "circle" ? { type: "circle_diameter", c_id: k.curve, diameter: k.value } : { type: "arc_diameter", a_id: k.curve, diameter: k.value });
     case "angle": {
       if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });
@@ -256,7 +269,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
  */
 function sharedEnd(m: SketchModel, aId: string, bId: string): { point: string; angle: number } | null {
   const a = curveById(m, aId), b = curveById(m, bId);
-  if (a.type === "circle" || b.type === "circle" || a.type === "spline" || b.type === "spline") return null;
+  if (a.type === "circle" || b.type === "circle" || a.type === "spline" || b.type === "spline" || a.type === "ellipse" || b.type === "ellipse") return null;
   const groups = coincidentGroups(m);
   const root = (p: string) => groups.get(p) ?? p;
   for (const p of [a.start, a.end]) {
@@ -275,7 +288,7 @@ function tangentAt(m: SketchModel, c: SketchCurve, p: string): [number, number] 
     const [s, e] = lineEnds(m, c);
     return [e[0] - s[0], e[1] - s[1]];
   }
-  if (c.type === "circle" || c.type === "spline") throw new RangeError(`${c.id} has no ends planegcs parametrises`);
+  if (c.type === "circle" || c.type === "spline" || c.type === "ellipse") throw new RangeError(`${c.id} has no ends planegcs parametrises`);
   const ctr = pointById(m, c.center).pos, q = pointById(m, p).pos;
   return [-(q[1] - ctr[1]), q[0] - ctr[0]];
 }

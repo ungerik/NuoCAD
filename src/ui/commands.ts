@@ -33,6 +33,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.polygon.edge",
   "sketch.spline.fit_point",
   "sketch.spline.control_point",
+  "sketch.ellipse",
   "sketch.slot.center_to_center",
   "sketch.slot.overall",
   "sketch.slot.center_point",

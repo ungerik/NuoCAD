@@ -234,7 +234,7 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     return e;
   };
   const e = entity(t.entity);
-  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : e.type === "spline" ? pos(e.points[0]!) : centerOf(m, e)));
+  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : e.type === "spline" ? pos(e.points[0]!) : e.type === "ellipse" ? pos(e.center) : centerOf(m, e)));
   // A selection, a point and a line slide by the cursor's move from where the grab starts.
   const d = sub(t.to, start);
   const follow = (q: string): Grab => ({ kind: "point", point: q, was: pos(q), from: start });
@@ -253,10 +253,11 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : e.type === "spline" ? follow(e.points[0]!) : follow(e.center);
     return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii: [...radii] }, grab, start };
   }
-  if (typeof e === "string" || e.type === "line" || e.type === "spline") {
-    // A spline slides whole, every one of its points by the cursor's move (its curve is not in the solver).
+  if (typeof e === "string" || e.type === "line" || e.type === "spline" || e.type === "ellipse") {
+    // A spline or an ellipse slides whole, every one of its points by the cursor's move (an ellipse keeps its size).
     const pts = typeof e === "string" ? [e] : curvePoints(e);
-    const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : lineGrab(m, e, start);
+    const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : e.type === "ellipse" ? follow(e.center) : lineGrab(m, e, start);
+    if (typeof e !== "string" && e.type === "ellipse") return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [[e.id, e.r]] }, grab, start };
     return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [] }, grab, start };
   }
   // A cursor on the centre leaves the radius as it is.
@@ -316,7 +317,7 @@ function stepCount(m: SketchModel, path: Path, length: number): number {
   for (const c of m.curves) {
     if (!curvePoints(c).some((q) => moved.has(q))) continue;
     // A spline's size is its shortest span between consecutive points.
-    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : radiusOf(m, c);
+    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : c.type === "ellipse" ? Math.min(c.r, dist(pointById(m, c.center).pos, pointById(m, c.major).pos)) : radiusOf(m, c);
     if (s > 1e-9) size = Math.min(size, s);
   }
   if (!Number.isFinite(size)) return 1;

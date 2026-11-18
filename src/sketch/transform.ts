@@ -2,7 +2,7 @@
 // move_copy, transform_in_place, release_origin_holds, the rotation of axis-tied constraints) onto the sketch model.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, addSpline, constraintRefs, curveById, curvePoints, ORIGIN, pointById, reflect, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, constraintRefs, curveById, curvePoints, ORIGIN, pointById, reflect, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on the mirror line, so it is shared rather than copied (upstream TOL * 10). */
 const ON_LINE = 1e-6;
@@ -46,6 +46,7 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
     if (c.type === "line") n = addLine(m, image(c.start), image(c.end));
     else if (c.type === "circle") n = addCircle(m, { pos: f(pointById(m, c.center).pos), ref: image(c.center) }, c.r * k);
     // A spline through (or over) the images of its points: the same curve moved, turned or mirrored.
+    else if (c.type === "ellipse") n = addEllipse(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, image(c.major)).pos, ref: image(c.major) }, c.r * k);
     else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic);
     else {
       const [s, e] = flips ? [image(c.end), image(c.start)] : [image(c.start), image(c.end)];

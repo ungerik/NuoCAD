@@ -15,6 +15,7 @@ import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchMo
 import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSub, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
+import { ellipseQuarters } from "./ellipse.js";
 
 export type { Profile, ProfileLoop, ProfileSegment };
 
@@ -190,6 +191,10 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       const closed = !ends || ends[0] === ends[1];
       const free: FreeCurve = { pieces, closed };
       carriers.push({ id: c.id, free, ends: closed ? null : ends, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+    } else if (c.type === "ellipse") {
+      // Four exact rational quarters (upstream exact_segs), a closed loop as a whole circle is.
+      const free: FreeCurve = { ...ellipseQuarters(m, c), closed: true };
+      carriers.push({ id: c.id, free, ends: null, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else if (c.type === "circle") {
       const ctr = pointById(m, c.center).pos;
       carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [], cutAt: new Set(), pending: 0, sure: false });

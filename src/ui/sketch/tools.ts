@@ -21,6 +21,7 @@ import { onPlane, pixelSize, project } from "../viewport/view";
 import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
+import { ellipseCurve } from "../../sketch/ellipse";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -49,6 +50,7 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   // Fit points until finished (right-click, Esc) or closed on the first (splineTool.ts).
   "sketch.spline.fit_point": { kind: "draw", n: 0 },
   "sketch.spline.control_point": { kind: "draw", n: 0 },
+  "sketch.ellipse": { kind: "draw", n: 3 },
   "sketch.dimension": { kind: "dimension" },
   "sketch.constraint.horizontal_vertical": { kind: "hv" },
   "sketch.constraint.fix": { kind: "pick", n: 1 },
@@ -116,6 +118,7 @@ export function hint(id: string): string {
     case "sketch.point": return "Point: click where it goes";
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
+    case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
@@ -226,6 +229,8 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
     }
     // A spline's points snap as points; its curve takes no point (model.ts splineRefusal), so no "On" snap.
     if (c.type === "spline") return [];
+    // An ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
+    if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
     const center = pointAt(sk, c.center);
     if (!center) return [];
     if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r }];
@@ -740,6 +745,10 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
     case "sketch.rectangle.center":
       params = { center: xy(p[0]!), corner: xy(p[1]!) };
       intent = `a ${formatLength(2 * Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(2 * Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle about its centre`;
+      break;
+    case "sketch.ellipse":
+      params = { center: xy(p[0]!), major: xy(p[1]!), minor: xy(p[2]!) };
+      intent = `an ellipse ${formatLength(2 * d(0, 1))} long`;
       break;
     case "sketch.rectangle.three_point":
       params = { p0: xy(p[0]!), p1: xy(p[1]!), p2: xy(p[2]!) };

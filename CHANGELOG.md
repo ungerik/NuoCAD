@@ -4,10 +4,10 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: fit point and control point splines in the sketcher (2026-11-18)
+## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin is still `122f1135`).
-Ported `sketch.spline.fit_point` and `sketch.spline.control_point` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+Ported `sketch.spline.fit_point`, `sketch.spline.control_point` and `sketch.ellipse` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
 
 - **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
   click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
@@ -23,6 +23,11 @@ Ported `sketch.spline.fit_point` and `sketch.spline.control_point` (step S1 of `
 - **Control point splines** (`sketch.spline.control_point`): SKETCH › CREATE › Control Point Spline draws a clamped cubic
   B-spline over the points clicked, its control polygon shown while drawing; `periodic` is refused, as upstream does.
   It shares everything above.
+- **Ellipses** (`sketch.ellipse`): SKETCH › CREATE › Ellipse, click the centre, the end of the major axis and a point on
+  it; by default its axes come as construction lines (upstream's). A point on it, a line tangent to it and a radius
+  dimension (its minor radius, as upstream) hold; Equal, Concentric, a diameter and tangency to a circle are refused.
+  Its region is exact (four rational quarters, one wall), where upstream's chords are within 2e-3.
+- **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 - **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
