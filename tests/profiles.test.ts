@@ -252,20 +252,54 @@ describe("profiles where curves cross", () => {
     }
   });
 
-  // Value: protects=pieces leaving a vertex along one tangent that points in -x are ordered by their bend too, whichever
-  // way solver noise tilts the line: their angles sit either side of atan2's ±π seam; fails_when=the tie-break compares
-  // raw angles, so a line at -π+ε and a circle's piece at +π sort to opposite ends and regions are lost without an error;
-  // why_new=pre-landing red team (2026-11-17) reproduced 2 profiles for 4 at dy -1e-12; seam=none; no_claim=junctions
-  // whose tangent points in another direction (no seam there).
-  it("keeps every region where a line and a circle touch heading -x, whichever way noise tilts the line", () => {
-    for (const dy of [0, 1e-12, -1e-12, 1e-9, -1e-9, -1e-7]) {
+  // Value: protects=pieces leaving a vertex along one tangent are ordered by their bend in every direction, whichever way
+  // solver noise tilts the line: no fixed angle splits a tie (atan2's ±π seam at -x, or a seam moved just past it);
+  // fails_when=the tie-break compares angles across a fixed cut, so a line and a circle's piece land at opposite ends of
+  // the vertex's order and regions are lost without an error; why_new=pre-landing red team (2026-11-17) reproduced 2
+  // profiles for 4 at dy -1e-12 unrotated, then again with the sketch turned 1e-6 rad after the first fix; seam=none.
+  it("keeps every region where a line and a circle touch, in any direction and with any noise", () => {
+    for (const phi of [0, 1e-6, 0.999999e-6, 1.000001e-6, -1e-6, Math.PI / 2, Math.PI, Math.PI + 1e-6, 1, -2]) {
+      const rot = ([x, y]: Vec2): Vec2 => [x * Math.cos(phi) - y * Math.sin(phi), x * Math.sin(phi) + y * Math.cos(phi)];
+      for (const dy of [0, 1e-12, -1e-12, 1e-9, -1e-9, -1e-7]) {
+        const m = emptySketch();
+        polygon(m, ([[-20, -15], [20, -15], [20, 10], [-20, 10 + dy]] as Vec2[]).map(rot)); // its top edge touches the circle
+        addCircle(m, at([0, 0]), 10);
+        line(m, rot([0, -15]), rot([0, 10])); // up through the circle to the touch point
+        const a = areas(m);
+        expect(a, `phi ${phi} dy ${dy}`).toHaveLength(4);
+        expectClose(a.reduce((s, x) => s + x, 0), 40 * 25 + 20 * dy, 1e-6);
+        // Four pieces along one tangent at the origin: the line both ways, a circle above and one below touching it.
+        const n = emptySketch();
+        polygon(n, ([[-20, -20], [20, -20], [20, 20], [-20, 20]] as Vec2[]).map(rot));
+        line(n, rot([-20, 0]), rot([20, dy]));
+        line(n, rot([0, -20]), rot([0, 20]));
+        addCircle(n, at(rot([0, 10])), 10);
+        addCircle(n, at(rot([0, -5])), 5);
+        const b = areas(n);
+        expect(b, `four tangent pieces, phi ${phi} dy ${dy}`).toHaveLength(8);
+        expectClose(b.reduce((s, x) => s + x, 0), 1600, 1e-6);
+      }
+    }
+  });
+
+  // Value: protects=lines leaving one vertex a hair apart (chained within TANGENT_ANGLE of each other, the ends of the
+  // chain not) keep their geometric order whatever their ids; fails_when=the tolerance comparator is non-transitive, so
+  // curve ids reorder nearly parallel rays and regions merge (Codex review 2026-11-17: 2 profiles for 4 with ids z, a,
+  // m); why_new=the tie-break only had pieces of equal bend in mind; seam=none.
+  it("orders lines leaving a vertex a hair apart by direction, whatever their ids", () => {
+    for (const ids of [["z", "a", "m"], ["a", "m", "z"], ["m", "z", "a"]]) {
       const m = emptySketch();
-      polygon(m, [[-20, -15], [20, -15], [20, 10], [-20, 10 + dy]]); // its top edge touches the circle at (0, 10)
-      addCircle(m, at([0, 0]), 10);
-      line(m, [0, -15], [0, 10]); // up through the circle to the touch point
-      const a = areas(m);
-      expect(a, `dy ${dy}`).toHaveLength(4);
-      expectClose(a.reduce((s, x) => s + x, 0), 40 * 25 + 20 * dy, 1e-6);
+      polygon(m, [[0, -10], [10000, -10], [10000, 10], [0, 10]]);
+      const o = addPoint(m, [0, 0]).id;
+      // Three rays from the left side's midpoint to the right side, 0.75e-6 rad apart (7.5 mm apart there, far beyond the
+      // end tolerance): neighbours tie at the left, the outer two do not.
+      [0, 0.75e-6, 1.5e-6].forEach((a, k) => {
+        const end = addPoint(m, [10000, 10000 * Math.tan(a)]).id;
+        const l = addLine(m, o, end);
+        const curve = m.curves.find((c) => c.id === l.id)!;
+        (curve as { id: string }).id = ids[k]!;
+      });
+      expect(findProfiles(m).profiles, `ids ${ids.join(",")}`).toHaveLength(4);
     }
   });
 
