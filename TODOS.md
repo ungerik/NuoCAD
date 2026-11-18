@@ -51,7 +51,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Offset: what is not ported yet
 
-- **What:** `sketch.offset` (2026-11-18, solidcraft `578451de`) covers lines, arcs and circles. Not yet: offsets of free-form curves (`crates/sketch/src/freeform_offset.rs`, with 37b7b0bd and 3acb8196: the source lines stay free), which wait for the sketch's splines and ellipses; `instances` (offsets stacked one behind another), refused above 1 until the owner decides; `param`/`param2`, with parameters.
+- **What:** `sketch.offset` (2026-11-18, solidcraft `578451de`) covers lines, arcs, circles and rounded convex outlines, and what Trim, Fillet, Chamfer, Extend, Break, Delete, Move and Drag do with a copy. Not yet: offsets of free-form curves (`crates/sketch/src/freeform_offset.rs`, with 37b7b0bd and 3acb8196: the source lines stay free), which wait for the sketch's splines and ellipses; `instances` (offsets stacked one behind another) and `sketch.offset.break` (Break Offset Association, upstream's right-click item on a copy), both waiting for the owner's scope decision; `param`/`param2`, with parameters; the `offset_released` field of the Trim, Fillet and Chamfer replies.
 - **Why:** Upstream offsets every curve kind; the refusals say what is missing.
 - **Context:** `src/sketch/offset.ts` refuses a curve that is not a line, arc or circle with a typed error, so a spline added to the model is refused rather than offset wrongly.
 - **Effort:** human M / CC M for free-form offsets. **Priority:** P2. **Depends on:** `sketch.spline.*` and `sketch.ellipse`.
