@@ -22,20 +22,40 @@ import { cosSin, patternMove, patternsOf } from "./pattern.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
-/** The ids (copy points, copy curves and their relations) a solve leaves out: those of every instance nothing outside it
- *  refers to. `extra` is what the solve adds (holds, drag targets, probes): a copy it names is in the solve. */
-export function patternsLeftOut(m: SketchModel, extra: readonly Primitive[]): ReadonlySet<string> {
+/** How a solve treats the sketch's patterns: the ids it leaves out (copy points, copy curves and their relations of
+ *  every instance nothing outside it refers to), the extra primitives it keeps, and the copy arc points held by their
+ *  angle alone (patternPrims). */
+export interface PatternPlan {
+  readonly out: ReadonlySet<string>;
+  readonly extra: readonly Primitive[];
+  /** A copy point → the seed arc's centre and the copy arc's centre: one end of each copied arc in the solve. planegcs
+   *  keeps an arc's ends at one radius from its centre itself (arc_rules), so a full relation on all three of its points
+   *  would hold it one equation too many: a false redundancy, and a conflict once a turn's rounding makes the extra
+   *  equation disagree. That end is held only by its angle about the centre, which the radius completes. */
+  readonly relaxed: ReadonlyMap<string, { readonly seedCenter: string; readonly copyCenter: string }>;
+}
+
+/** The plan for a solve with `extra` (holds, drag targets, probes): a copy a drag or probe names is in the solve; a hold
+ *  pins nothing a copy needs (its seeds hold it), so a hold on a copy left out is dropped rather than bring its instance
+ *  in (Extend holds every point of the sketch). */
+export function patternPlan(m: SketchModel, extra: readonly Primitive[]): PatternPlan {
   const patterns = patternsOf(m);
-  if (!patterns.length) return new Set();
+  if (!patterns.length) return { out: new Set(), extra, relaxed: new Map() };
   // Each copy point, copy curve and relation → its instance.
   const owner = new Map<string, number>();
   const entities: string[][] = [];
+  const arcs: { seed: string; copy: string; n: number }[] = [];
   for (const p of patterns) {
+    const seedCurves = p.entities.filter((id) => m.curves.some((c) => c.id === id));
     for (const inst of p.instances) {
       const n = entities.length;
       const ids = [...inst.curves, ...inst.points.map(([, q]) => q), ...inst.constraints];
       for (const id of ids) owner.set(id, n);
       entities.push(ids);
+      inst.curves.forEach((copy, i) => {
+        const seed = seedCurves[i];
+        if (seed !== undefined) arcs.push({ seed, copy, n });
+      });
     }
   }
   const touched = new Set<number>();
@@ -53,21 +73,39 @@ export function patternsLeftOut(m: SketchModel, extra: readonly Primitive[]): Re
     const from = owner.get(c.id);
     for (const q of curvePoints(c)) touch(q, from);
   }
-  for (const x of extra) for (const [key, v] of Object.entries(x)) if (key.endsWith("_id") && typeof v === "string") touch(v);
+  const refs = (x: Primitive) => Object.entries(x).flatMap(([key, v]) => (key.endsWith("_id") && typeof v === "string" ? [v] : []));
+  const isHold = (x: Primitive) => x.id.startsWith("#hold.");
+  for (const x of extra) if (!isHold(x)) for (const id of refs(x)) touch(id);
   for (const q of m.points) if (q.fixed) touch(q.id);
   const out = new Set<string>();
   entities.forEach((ids, n) => {
     if (!touched.has(n)) for (const id of ids) out.add(id);
   });
-  return out;
+  const relaxed = new Map<string, { seedCenter: string; copyCenter: string }>();
+  // The end held by its angle alone is one no other constraint names when there is one (a tie pulling on an end held
+  // that loosely converges poorly from afar), else the start.
+  const named = new Set(m.constraints.flatMap((c) => (owner.has(c.id) ? [] : constraintRefs(c.kind).points)));
+  for (const { seed, copy, n } of arcs) {
+    if (!touched.has(n)) continue;
+    const s = m.curves.find((c) => c.id === seed), c = m.curves.find((x) => x.id === copy);
+    if (s?.type !== "arc" || c?.type !== "arc") continue;
+    const ends = [c.start, c.end].filter((q) => !relaxed.has(q));
+    const end = ends.find((q) => !named.has(q)) ?? ends[0];
+    if (end !== undefined) relaxed.set(end, { seedCenter: s.center, copyCenter: c.center });
+  }
+  return { out, extra: extra.filter((x) => !(isHold(x) && refs(x).some((id) => out.has(id)))), relaxed };
 }
 
 /** The planegcs primitives of a pattern relation in the solve. */
-export function patternPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
+export function patternPrims(m: SketchModel, c: SketchConstraint, relaxed: PatternPlan["relaxed"] = new Map()): Primitive[] {
   const k = c.kind;
   const driving = !c.driven;
   if (k.kind === "pattern_radius") return [{ id: c.id, type: "equal_radius_cc", c1_id: k.a, c2_id: k.b, driving }];
   if (k.kind !== "pattern_point") throw new RangeError(`${c.id} is not a pattern relation`);
+  // A copied arc's end: its direction from the copy's centre is the seed end's, turned by the relation's angle (a move
+  // keeps directions); the copy arc's own rules put it at the radius.
+  const arc = relaxed.get(k.q);
+  if (arc) return [{ id: c.id, type: "l2l_angle_pppp", l1p1_id: arc.seedCenter, l1p2_id: k.p, l2p1_id: arc.copyCenter, l2p2_id: k.q, angle: k.angle, driving }];
   const out: Primitive[] = [];
   let n = 0;
   const tag = () => `${c.id}#${++n}`;

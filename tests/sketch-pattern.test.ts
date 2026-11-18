@@ -609,3 +609,85 @@ describe("sketch pattern params", () => {
     expect(view(ops).patterns!.map((p) => p.id)).toEqual([made.pattern]);
   });
 });
+
+describe("sketch patterns, /ship review fixes", () => {
+  // Value: protects=a copied arc in the solve is held exactly once (planegcs's own arc rule plus one angle for its end), so
+  // ties to the ends of copied arcs in several instances solve; fails_when=a copy arc's end gets a full relation again
+  // (false redundancy, then a conflict that refuses an ordinary tie); why_new=only circle and line seeds were tied to;
+  // seam=none; no_claim=ellipses and splines (not in the model).
+  it("lets constraints tie to the ends of copied arcs in several instances, both pattern types", () => {
+    for (const circular of [false, true]) {
+      const ops = open();
+      must(ops.sketch.arcCenterPoint({ center: [30, 0], start: [35, 0], end: [30, 5] }, meta(ops, "a quarter arc")));
+      const out = must(circular
+        ? ops.sketch.patternCircular({ entities: ["a1"], center: "origin", count: 5, angle: 70 }, meta(ops, "arcs around"))
+        : ops.sketch.patternRectangular({ entities: ["a1"], count: 4, spacing: 17.3 }, meta(ops, "arcs in a row")));
+      const copies = out.created!.curves;
+      for (const [i, copy] of copies.slice(0, 3).entries()) {
+        const end = pos(ops, `${copy}.end`);
+        const tail = must(ops.sketch.line({ points: [[end[0] + 3, end[1] + 40 + i], [end[0] + 9, end[1] + 50]] }, meta(ops, `a free line ${i}`))).created!.curves[0]!;
+        must(ops.sketch.constraintCoincident({ a: `${tail}.start`, b: `${copy}.end` }, meta(ops, `tie it to copy ${i}`)));
+      }
+      expect(view(ops).report.redundant).toEqual([]);
+      checkRelations(ops);
+      must(ops.sketch.drag({ entity: "a1.center", from: [30, 0], to: [32, 3] }, meta(ops, "move the seed")));
+      checkRelations(ops);
+    }
+  });
+
+  // Value: protects=a pattern's direction line or centre cannot be one of its own copies; fails_when=the edit is accepted
+  // and the copy is placed from the line it moves (wrong geometry reported ok); why_new=found by the /ship Red Team;
+  // seam=none; no_claim=a copy of another pattern as a direction (that one is a seed-like reference and solves).
+  it("refuses a pattern's own copy as its direction or centre", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a seed")));
+    const rect = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 20, dir: [0, 1] }, meta(ops, "two")));
+    expect(refused(ops.sketch.patternRectangular({ pattern: rect.pattern!, direction: rect.created!.curves[0]! }, meta(ops, "steer by a copy")), "BadParams").what).toContain("own copies");
+    const circ = must(ops.sketch.patternCircular({ entities: ["l1"], center: [30, 30], count: 3 }, meta(ops, "around")));
+    const copyPoint = view(ops).patterns!.find((p) => p.id === circ.pattern)!.instances[0]!.points[0]![1];
+    expect(refused(ops.sketch.patternCircular({ pattern: circ.pattern!, center: copyPoint }, meta(ops, "turn about a copy")), "BadParams").what).toContain("own copies");
+  });
+
+  // Value: protects=Extend in a sketch with a large pattern solves within planegcs's fixed heap (its holds on copies do
+  // not pull every instance into the solve); fails_when=holds count as references again (out of memory, Extend refused);
+  // why_new=found by the /ship Red Team; seam=none; no_claim=other commands that hold every point (none known).
+  it("extends a line in a sketch with a 500-instance pattern", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [2, 1] }, meta(ops, "a vent")));
+    must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 25, spacing: 3, count2: 20, spacing2: 2 }, meta(ops, "a vent grid")));
+    const line = must(ops.sketch.line({ points: [[100, 0], [150, 0]] }, meta(ops, "a line"))).created!.curves[0]!;
+    must(ops.sketch.line({ points: [[200, -10], [200, 10]] }, meta(ops, "a cutter")));
+    must(ops.sketch.extend({ curve: line, at: [149, 0] }, meta(ops, "extend to the cutter")));
+    expect(view(ops).report.status).toBe("ok");
+    expectClose(pos(ops, `${line}.end`), [200, 0]);
+  });
+
+  // Value: protects=the first dimension of a sketch with a pattern sizes its geometry without scaling the drawing (upstream
+  // has_size counts patterns); fails_when=the sketch is scaled and the relations pull the copies back to the old spacing;
+  // why_new=found by the /ship core review; seam=none; no_claim=scaling without patterns (sketch.test.ts).
+  it("does not scale a sketch with a pattern on its first dimension", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a seed")));
+    must(ops.sketch.patternRectangular({ entities: ["l1"], count: 3, spacing: 20 }, meta(ops, "three")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 15 }, meta(ops, "the first dimension")));
+    expect((ops.getState().steps.at(-1) as { sketch?: { scaled?: number } }).sketch?.scaled).toBeUndefined();
+    const [a, b] = [pos(ops, "l1.start"), pos(ops, "l1.end")];
+    expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(15, 6);
+    checkRelations(ops);
+  });
+
+  // Value: protects=a hand-written pattern record cannot claim a seed or another instance's copy as its own copy (an edit
+  // would delete it); fails_when=placePattern stops checking claims; why_new=/ship security specialist; seam=none;
+  // no_claim=the size bound (counted toward MAX_ENTITIES, not exercised at that size).
+  it("refuses a recorded pattern whose instance claims a seed", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 3 }, meta(ops, "three")));
+    const entries = structuredClone(ops.entries().map((r) => r.entry)) as unknown as { command?: string; decided?: { sketch: { patterns: { instances: { curves: string[] }[] }[] } } }[];
+    entries.find((e) => e.command === "sketch.pattern.circular")!.decided!.sketch.patterns[0]!.instances[0]!.curves = ["l1"];
+    const fresh = PilotCadOps.fromEntries(kernel, solver, entries as never);
+    const step = fresh.getState().steps.find((s) => s.command === "sketch.pattern.circular")!;
+    expect(step.status).toBe("failed");
+    expect(String((step as { error?: unknown }).error)).toContain("claims l1");
+  });
+});

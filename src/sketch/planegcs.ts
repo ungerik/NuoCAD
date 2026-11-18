@@ -5,11 +5,11 @@
 // the report names the constraint itself.
 
 import type { Vec2 } from "../kernel/types.js";
-import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
+import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
 import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
-import { patternPrims, patternsLeftOut } from "./planegcs-pattern.js";
+import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -56,7 +56,11 @@ export class PlanegcsSolver implements SketchSolver {
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
     const s = this.system(model, extra);
     try {
-      const status = s.gcs.solve();
+      // FreeCAD's sketcher tries Levenberg–Marquardt when DogLeg does not converge (status Failed): a pattern's linear
+      // relations reached from afar can stall DogLeg where LM converges. LM succeeds only on a small residual; BFGS, the
+      // next FreeCAD tries, reports success at a least-squares compromise that breaks constraints, so it is not tried.
+      let status = s.gcs.solve();
+      if (status === SolveStatus.Failed) status = s.gcs.solve(Algorithm.LevenbergMarquardt);
       const conflicting = tags(s.gcs.get_gcs_conflicting_constraints());
       const redundant = tags(s.gcs.get_gcs_redundant_constraints());
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
@@ -119,11 +123,12 @@ export class PlanegcsSolver implements SketchSolver {
   private system(model: SketchModel, extra: Primitive[]): System {
     const prims: Primitive[] = [];
     // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
-    const out = patternsLeftOut(model, extra);
+    const plan = patternPlan(model, extra);
+    const { out } = plan;
     for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
     for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c));
-    for (const c of model.constraints) if (!out.has(c.id)) prims.push(...constraintPrims(model, c));
-    prims.push(...extra);
+    for (const c of model.constraints) if (!out.has(c.id)) prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : constraintPrims(model, c)));
+    prims.push(...plan.extra);
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
     gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford

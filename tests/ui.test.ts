@@ -4801,6 +4801,9 @@ describe("the sketch pattern dialogs", () => {
     d = useStore.getState().dialog as PatternDialogState;
     expect(d.editing).toBe(sk.patterns![0]!.id);
     expect([d.count, d.centered, d.flip]).toEqual(["4", true, false]);
+    // A click on one of the edited pattern's own copies picks nothing (the preview may draw it elsewhere).
+    patternDialogClick(sk, { kind: "skcurve", id: sk.patterns![0]!.instances[0]!.curves[0]! });
+    expect((useStore.getState().dialog as PatternDialogState).entities).toEqual(d.entities);
     useStore.getState().openDialog(null);
   });
 
@@ -4823,5 +4826,20 @@ describe("the sketch pattern dialogs", () => {
     expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "c1" })).toContain("straight");
     expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "l2" })).toEqual({ direction: null });
     expect(pickIntoPattern({ ...d, input: 0 }, sk, { kind: "skcurve", id: "c1" })).toEqual({ entities: ["l1", "c1"] });
+    // A rectangular pattern of one instance is the original alone (it would leave no glyph to reopen it by).
+    expect(patternCall({ ...d, count: "1", count2: "1" })).toContain("at least 2");
+  });
+
+  // Value: protects=a recorded session track keeps the pattern dialog's events and the replay card names its values;
+  // fails_when=parseTrack drops a sketchPattern dialog (no case) or dialogFields returns nothing for it; why_new=/ship
+  // testing specialist; seam=parseTrack; no_claim=the card's look.
+  it("keeps a pattern dialog in a recorded track", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { ...newPatternDialog("sketch.pattern.circular", ["c1"]), center: "origin" };
+    const event = { rev: 1, t: 0, kind: "dialog", dialog };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [event] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([event]);
+    expect(dialogFields(dialog)).toEqual([["Quantity", "6"], ["Total angle", "360 deg"], ["Entities", "1"]]);
   });
 });

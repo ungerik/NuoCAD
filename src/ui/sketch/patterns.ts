@@ -32,6 +32,9 @@ export function patternDialogClick(sk: SketchView, hit: Sel | null): void {
   const s = useStore.getState();
   const d = s.dialog;
   if (d?.kind !== "sketchPattern" || !hit || (hit.kind !== "skpoint" && hit.kind !== "skcurve")) return;
+  // The edited pattern's own copies are no pick (no seed, direction or centre of their own pattern), and the preview may
+  // draw them elsewhere than the committed sketch this click is tested against.
+  if (d.editing && patternOfEntity(sk, hit.id)?.id === d.editing) return s.say("A pattern's own copies cannot be picked for it", true);
   const r = pickIntoPattern(d, sk, hit);
   if (typeof r === "string") return s.say(r, true);
   s.patchDialog(r as never);

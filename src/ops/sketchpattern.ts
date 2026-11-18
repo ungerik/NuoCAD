@@ -194,6 +194,12 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
     };
   }
   checkPatternKind(kind);
+  if (old) {
+    // A copy cannot steer its own pattern: it would move the line or point it is placed from.
+    const copies = new Set(old.instances.flatMap((i) => [...i.curves, ...i.points.map(([, q]) => q)]));
+    const steers = kind.type === "circular" ? [kind.center] : [kind.direction, kind.direction2];
+    if (steers.some((x) => x !== null && copies.has(x))) throw new RangeError("a pattern's direction or centre cannot be one of its own copies");
+  }
   const id = old ? old.id : freshPatternId(m);
   // Removing old copies can retire a later pattern seeded by one, so the edited pattern's place is looked up again.
   const now = patternsOf(m).filter((x) => x.id !== id);
@@ -217,11 +223,4 @@ function freshPatternId(m: SketchModel): string {
       return `pat${n}`;
     }
   }
-}
-
-/** The copies of the seed curves a pattern made, and its relations, in instance order (upstream PatternResult). */
-export function patternReply(m: SketchModel, id: string): { curves: string[]; constraints: string[] } {
-  const p = patternsOf(m).find((x) => x.id === id);
-  if (!p) return { curves: [], constraints: [] };
-  return { curves: p.instances.flatMap((i) => [...i.curves]), constraints: p.instances.flatMap((i) => [...i.constraints]) };
 }

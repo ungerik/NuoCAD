@@ -7,7 +7,7 @@
 // instance or one of its relations ends the association and leaves the geometry (prunePatterns).
 
 import type { Vec2 } from "../kernel/types.js";
-import { addConstraint, constraintRefs, curveById, curvePoints, lineEnds, MODEL_RANGE_MM, pointById, resolvePoint, type ConstraintKind, type PatternDirection, type SketchModel } from "./model.js";
+import { addConstraint, constraintRefs, curveById, curvePoints, lineEnds, MAX_ENTITIES, MODEL_RANGE_MM, pointById, resolvePoint, type ConstraintKind, type PatternDirection, type SketchModel } from "./model.js";
 import { copyThrough } from "./transform.js";
 
 /** Placement relative to the original along a direction: `right` puts the copies after it, `left` before it, `center`
@@ -73,20 +73,6 @@ export function instanceCount(kind: SketchPatternKind): number {
 
 export function patternsOf(m: SketchModel): SketchPattern[] {
   return m.patterns ?? [];
-}
-
-/** The pattern whose seed, copy, centre or direction line `entity` is (upstream SketchPattern::contains). */
-export function patternContaining(m: SketchModel, entity: string): SketchPattern | undefined {
-  return patternsOf(m).find((p) =>
-    p.entities.includes(entity) ||
-    p.instances.some((i) => i.curves.includes(entity) || i.points.some(([, q]) => q === entity)) ||
-    (p.kind.type === "circular" ? p.kind.center === entity : p.kind.direction === entity || p.kind.direction2 === entity),
-  );
-}
-
-/** The pattern a copy curve or copy point belongs to, with its instance (not its seeds). */
-export function patternOfCopy(m: SketchModel, entity: string): SketchPattern | undefined {
-  return patternsOf(m).find((p) => p.instances.some((i) => i.curves.includes(entity) || i.points.some(([, q]) => q === entity) || i.constraints.includes(entity)));
 }
 
 /** The settings' own limits (upstream update_pattern's checks); a RangeError names the first one broken. */
@@ -344,15 +330,25 @@ export function prunePatterns(m: SketchModel): void {
 export function placePattern(m: SketchModel, p: SketchPattern): void {
   const ok = p !== null && typeof p === "object" && typeof p.id === "string" && /^pat\d+$/.test(p.id) && Array.isArray(p.entities) && p.entities.length > 0 && Array.isArray(p.instances) && p.kind !== null && typeof p.kind === "object";
   if (!ok) throw new RangeError("the recorded sketch pattern is malformed");
-  if (patternsOf(m).some((x) => x.id === p.id)) throw new RangeError(`sketch pattern ${p.id} exists`);
+  const patterns = patternsOf(m);
+  // A log written by hand is bounded like the sketch it builds: patterns count toward its entities.
+  if (patterns.length + m.points.length + m.curves.length + m.constraints.length >= MAX_ENTITIES) throw new RangeError(`a sketch holds at most ${MAX_ENTITIES} entities`);
+  if (patterns.some((x) => x.id === p.id)) throw new RangeError(`sketch pattern ${p.id} exists`);
   checkPatternKind(p.kind);
   if (p.instances.length !== instanceCount(p.kind) - 1) throw new RangeError("the recorded sketch pattern is incomplete");
-  const has = (id: unknown) => typeof id === "string" && (m.curves.some((c) => c.id === id) || m.points.some((q) => q.id === id));
-  const isCons = (id: unknown) => typeof id === "string" && m.constraints.some((c) => c.id === id && (c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius"));
-  if (!p.entities.every(has)) throw new RangeError(`the recorded sketch pattern ${p.id} names a seed that is not there`);
+  const geometry = new Set([...m.curves.map((c) => c.id), ...m.points.map((q) => q.id)]);
+  const relations = new Set(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius" ? [c.id] : [])));
+  const has = (id: unknown) => typeof id === "string" && geometry.has(id);
+  if (!(p.entities.length <= MAX_ENTITIES && p.entities.every(has))) throw new RangeError(`the recorded sketch pattern ${p.id} names a seed that is not there`);
+  // Each copy belongs to one instance of one pattern and is no seed: an edit removes an instance's curves.
+  const claimed = new Set<string>([...p.entities, ...patterns.flatMap((x) => x.instances.flatMap((i) => [...i.curves, ...i.points.map(([, q]) => q)]))]);
   for (const i of p.instances) {
-    if (!(Array.isArray(i.curves) && Array.isArray(i.points) && Array.isArray(i.constraints) && i.curves.every(has) && i.points.every((x: unknown) => Array.isArray(x) && has(x[0]) && has(x[1])) && i.constraints.every(isCons))) {
+    if (!(Array.isArray(i.curves) && Array.isArray(i.points) && Array.isArray(i.constraints) && i.curves.length + i.points.length + i.constraints.length <= MAX_ENTITIES && i.curves.every(has) && i.points.every((x: unknown) => Array.isArray(x) && has(x[0]) && has(x[1])) && i.constraints.every((id: unknown) => typeof id === "string" && relations.has(id)))) {
       throw new RangeError(`the recorded sketch pattern ${p.id} has an instance that is not there`);
+    }
+    for (const id of [...i.curves, ...i.points.map(([, q]: readonly [string, string]) => q)]) {
+      if (claimed.has(id)) throw new RangeError(`the recorded sketch pattern ${p.id} claims ${id}, a seed or another instance's copy`);
+      claimed.add(id);
     }
   }
   m.patterns = [...patternsOf(m), structuredClone(p)];

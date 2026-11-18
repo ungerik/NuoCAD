@@ -13,12 +13,24 @@ import { MAX_PATTERN_INSTANCES } from "../../sketch/pattern";
 
 function Input({ text, active, filled, onActivate, onClear, title }: { text: string; active: boolean; filled: boolean; onActivate: () => void; onClear?: () => void; title: string }) {
   return (
-    <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title} onClick={onActivate}>
+    <div
+      className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={active}
+      title={title}
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (e.key !== " ") return; // Enter applies the dialog (dialogKeyAction); Space makes this the active input
+        e.preventDefault();
+        onActivate();
+      }}
+    >
       <span>↖ {text}</span>
       {filled && onClear && (
-        <span className="x" onClick={(e) => (e.stopPropagation(), onClear())}>
+        <button className="x" aria-label={`clear ${title}`} onClick={(e) => (e.stopPropagation(), onClear())}>
           ×
-        </span>
+        </button>
       )}
     </div>
   );

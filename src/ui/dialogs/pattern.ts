@@ -132,6 +132,8 @@ export function patternCall(d: PatternDialogState): OpCall | string {
   if (n1 > 1 && Math.abs(s1) <= 1e-9) return "Spacing must be a non-zero number";
   if (n2 > 1 && Math.abs(s2) <= 1e-9) return "Spacing 2 must be a non-zero number";
   if (n1 * n2 > MAX_PATTERN_INSTANCES) return `Quantity and Quantity 2 together must make at most ${MAX_PATTERN_INSTANCES} instances`;
+  // One instance is the original alone: a pattern with no copy has no glyph to open it by again.
+  if (n1 * n2 < 2) return "Quantity and Quantity 2 together must make at least 2 instances";
   return {
     op: "sketch.edit",
     command: d.command,

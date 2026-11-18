@@ -585,7 +585,8 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
  *  in_range and radius_in_range, at NuoCAD's bound). */
 export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOrigin: boolean): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
-  const sizes = m.constraints.some((c) => c.kind.kind === "fix" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
+  // A pattern sizes the sketch too (upstream has_size): scaling would move the copies off the spacing it holds.
+  const sizes = (m.patterns?.length ?? 0) > 0 || m.constraints.some((c) => c.kind.kind === "fix" || c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
   const { find, roots } = drawingOf(m);
   if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN) || roots.size > 1) return null;
   const [root] = roots;

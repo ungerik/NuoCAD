@@ -72,6 +72,10 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "sketchPattern":
+      return d.command === "sketch.pattern.circular"
+        ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
+        : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
     default:
       return [];
   }
@@ -193,6 +197,9 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "sketchPattern":
+      return (d["command"] === "sketch.pattern.rectangular" || d["command"] === "sketch.pattern.circular") && list(d["entities"]) && (d["entities"] as unknown[]).every(str)
+        && ["count", "spacing", "count2", "spacing2", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200);
     default:
       return false;
   }
