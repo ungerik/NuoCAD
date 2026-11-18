@@ -1,5 +1,5 @@
 {
-  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines.",
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
@@ -13,6 +13,11 @@
     { "intent": "a rough quadrilateral", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[100, 0], [111, 1], [110, 9], [99, 10]], "closed": true } } },
     { "intent": "make it a regular polygon", "call": { "op": "sketch.edit", "command": "sketch.constraint.polygon", "params": { "lines": ["$9.created.curves.0", "$9.created.curves.1", "$9.created.curves.2", "$9.created.curves.3"] } } },
     { "intent": "two lines are no polygon", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.polygon", "params": { "lines": ["l2", "l3"] } } },
+    { "intent": "a small circle off to the side", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [60, 25], "radius": 3 } } },
+    { "intent": "a point for its centre", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [64, 30] } } },
+    { "intent": "centre the circle on the point (Concentric with a point)", "call": { "op": "sketch.edit", "command": "sketch.constraint.concentric", "params": { "a": "$12.created.curves.0", "b": "$13.created.points.0" } } },
+    { "intent": "a line heading past the small circle", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, 50], [80, 50]] } } },
+    { "intent": "its end onto the circle, tangent there", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "$15.created.points.1", "b": "$12.created.curves.0" } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

@@ -29,6 +29,20 @@ the pin-move session moves). Each unit below landed in its own commit.
   the next, every corner on one new construction circle. In the app: CONSTRAINTS › Polygon, click the lines, then
   right-click (or Esc) to apply; with three or more lines selected first it applies at once. An agent sends
   `{lines: [...]}`, 3 to 200 lines; a non-line, a repeat or an open chain is refused.
+- **Concentric with a circle or arc and a point (upstream #10487):** pick a circle (or arc) and any sketch point, the
+  origin included, in either order; the centre goes to the point (a coincident constraint), the first pick staying. A
+  circle and a selected point apply at once.
+- **Tangent from a line's or arc's end point (upstream #12092, #13356):** pick the end of a line or arc and a curve (or
+  two ends): the end goes onto the other curve and its curve turns tangent there, in one step. A line's end picked
+  with a curve is what moves (the line turns about its far end); at a joint only the tangent is added, and it is
+  reported redundant when it already holds. The Tangent tool now picks end points, and Parallel, Perpendicular, Equal
+  and Collinear pick the curve under a click on an end, as upstream (#12092).
+- **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
+  upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
+  fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
+  (FreeCAD's endpoint-to-curve tangency): `tangent_lc` with the point-on-circle is degenerate at the touch, and
+  planegcs called such a tangent redundant although it removes a degree of freedom. Designs saved before replay as
+  recorded (no recorded session moved).
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 

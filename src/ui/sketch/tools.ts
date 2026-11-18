@@ -328,9 +328,14 @@ function alignArg(pick: string): string | { midpoint: string } {
   return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
 }
 
-/** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
+/** Curve-pair constraints whose commands take no point: a click on a curve's end picks the curve (tools.rs
+ *  curve_operands, #12092). Tangent takes a curve's end point too (that end then lies on the other curve). */
+const CURVES_ONLY: ReadonlySet<string> = new Set(["sketch.constraint.collinear", "sketch.constraint.equal", "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.polygon"]);
+
+/** What the tool picks: the curve-pair constraints and the MODIFY tools take curves, so their hover and their click both
+ *  skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" && cmd !== "sketch.constraint.polygon" && TOOLS[cmd]?.kind !== "at" };
+  return { points: !CURVES_ONLY.has(cmd) && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -799,6 +804,8 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
+    case "sketch.constraint.concentric": return ids.length === 2 && curve(0) !== curve(1) ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
     case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
     // The selected lines of a closed chain (sketch_selection.rs polygon).

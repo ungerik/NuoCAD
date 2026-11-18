@@ -896,11 +896,12 @@ describe("app state and sketch tools", () => {
     expect(dragSnapAt({ entity: "l2.start", from: [30, -5], with: [] }, [20.2, 10.1], px, { ctrl: false, alt: false })).toBeNull();
   });
 
-  // Value: protects=a sketch tool ignores clicks while an edit is in flight, and Tangent's click picks curves as its
-  // hover does (a corner click names a side, not the corner point); fails_when=a click during an edit builds on the
-  // sketch before it, or the click picks the corner point that the hover skipped; why_new=pre-landing review;
-  // seam=an in-process transport; no_claim=the hover drawing.
-  it("ignores clicks while busy and picks Tangent's curves on click as on hover", async () => {
+  // Value: protects=a sketch tool ignores clicks while an edit is in flight, and the curve-pair constraints' click picks
+  // curves as their hover does (a corner click names a side, not the corner point), while Tangent takes the corner
+  // point (upstream tools.rs curve_operands, #12092); fails_when=a click during an edit builds on the sketch before it,
+  // Parallel picks the corner point, or Tangent cannot pick an end; why_new=pre-landing review, the pick rule moved
+  // with upstream #12092; seam=an in-process transport; no_claim=the hover drawing.
+  it("ignores clicks while busy and picks Parallel's curves and Tangent's end points on click as on hover", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
@@ -911,11 +912,11 @@ describe("app state and sketch tools", () => {
     expect(useTool.getState().picks).toEqual([]);
     useStore.setState({ busy: false });
     await toolClick(corner.x, corner.y, false);
-    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the other pick tools
+    expect(useTool.getState().picks).toHaveLength(1); // Parallel takes no point: the side under the corner
+    expect(activeSketch()!.curves.map((c) => c.id)).toContain(useTool.getState().picks[0]);
     startTool("sketch.constraint.tangent");
     await toolClick(corner.x, corner.y, false);
-    expect(useTool.getState().picks).toHaveLength(1);
-    expect(activeSketch()!.curves.map((c) => c.id)).toContain(useTool.getState().picks[0]);
+    expect(useTool.getState().picks).toEqual(["p2"]); // Tangent takes a curve's end point
   });
 
   // Value: protects=undo, redo and other commands drop what the tool has pending, and a chained line whose edit was

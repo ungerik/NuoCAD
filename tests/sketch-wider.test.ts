@@ -188,3 +188,132 @@ describe("sketch.constraint.polygon", () => {
     expect(fresh.sketches().at(-1)!.points).toEqual(view(ops).points);
   });
 });
+
+describe("Concentric with a circle or arc and a point (#10487)", () => {
+  // Value: protects=the centre goes to the point, either pick order, circle or arc, the origin or a fixed point, the
+  // radius kept, one step; fails_when=the point moves instead, the radius changes, or a two-point pair lands;
+  // why_new=the wider input is new; seam=concentricPoint; no_claim=a projected model vertex (package 4).
+  it("centres a circle or arc on a point in either order (concentric_centres_a_circle_or_arc_on_a_point_in_either_order)", () => {
+    for (const arc of [false, true]) {
+      for (const origin of [false, true]) {
+        for (const reverse of [false, true]) {
+          const ops = open();
+          const made = arc
+            ? must(ops.sketch.arcCenterPoint({ center: [20, 10], start: [25, 10], end: [20, 15] }, meta(ops, "an arc")))
+            : must(ops.sketch.circleCenter({ center: [20, 10], radius: 5 }, meta(ops, "a circle")));
+          const curve = made.created!.curves[0]!;
+          let point = "origin", expected: [number, number] = [0, 0];
+          if (!origin) {
+            point = must(ops.sketch.point({ point: [-7, 4] }, meta(ops, "a target"))).created!.points[0]!;
+            must(ops.sketch.constraintFix({ entity: point }, meta(ops, "hold it")));
+            expected = [-7, 4];
+          }
+          const rev = ops.getState().revision;
+          must(ops.sketch.constraintConcentric(reverse ? { a: point, b: curve } : { a: curve, b: point }, meta(ops, "centre it")));
+          expect(ops.getState().revision).toBe(rev + 1);
+          const what = `arc=${arc} origin=${origin} reverse=${reverse}`;
+          expect(near(pos(ops, `${curve}.center`), expected), what).toBe(true);
+          const c = view(ops).curves.find((x) => x.id === curve)!;
+          const r = c.type === "circle" ? c.r : Math.hypot(...([0, 1].map((i) => pos(ops, `${curve}.start`)[i]! - pos(ops, `${curve}.center`)[i]!) as [number, number]));
+          expect(r, what).toBeCloseTo(5, 6);
+          expect(view(ops).constraints.at(-1)!.kind.kind, what).toBe("coincident");
+        }
+      }
+    }
+  });
+
+  // Value: protects=pairs that are not one round curve and one point stay refused and change nothing;
+  // fails_when=one lands; why_new=the widened operand check; seam=concentricPoint and curveRef.
+  it("refuses other pairs without changing the sketch (concentric_rejects_invalid_point_pairs_without_changing_the_sketch)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 10], radius: 5 }, meta(ops, "circle")));
+    must(ops.sketch.line({ points: [[10, 10], [20, 20]], connect: false }, meta(ops, "line")));
+    const rev = ops.getState().revision;
+    for (const [a, b] of [["l1", "origin"], ["origin", "l1"], ["origin", "c1.center"], ["c1", "c1.center"], ["c1", "missing"]] as const) {
+      const r = ops.sketch.constraintConcentric({ a, b }, meta(ops, `${a} ${b}`));
+      expect(r.ok, `${a}, ${b}`).toBe(false);
+    }
+    expect(ops.getState().revision).toBe(rev);
+  });
+});
+
+describe("Tangent from a line's or arc's end point (#12092, #13356)", () => {
+  const lineAndCircle = () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[5, 3], [45, 3]] }, meta(ops, "a line")));
+    must(ops.sketch.circleCenter({ center: [20, 18], radius: 5 }, meta(ops, "a circle")));
+    return ops;
+  };
+  const circleOf = (ops: PilotCadOps) => JSON.stringify([pos(ops, "c1.center"), (view(ops).curves.find((c) => c.id === "c1") as { r: number }).r]);
+
+  // Value: protects=the end goes onto the circle and the line turns tangent there about its far end, in one step, the
+  // circle unmoved, in either pick order; fails_when=the circle moves or resizes, the far end moves, or only one of the
+  // two constraints lands; why_new=the wider input is new; seam=tangentAtEnd's far-end hold; no_claim=arcs as the
+  // round curve (the same branch).
+  it("puts a line's end on the circle and makes it tangent there (tangent_at_a_lines_end_puts_the_end_on_the_circle)", () => {
+    for (const [a, b] of [["c1", "l1.end"], ["l1.end", "c1"]] as const) {
+      const ops = lineAndCircle();
+      const circle = circleOf(ops);
+      const rev = ops.getState().revision;
+      const r = must(ops.sketch.constraintTangent({ a, b }, meta(ops, "tangent at the end")));
+      expect(r.created!.constraints.length, `${a}, ${b}`).toBe(2);
+      expect(ops.getState().revision).toBe(rev + 1);
+      const s = pos(ops, "l1.start"), e = pos(ops, "l1.end"), c = pos(ops, "c1.center");
+      expect(Math.hypot(e[0] - c[0], e[1] - c[1])).toBeCloseTo(5, 6);
+      const line = Math.abs((e[0] - s[0]) * (c[1] - s[1]) - (e[1] - s[1]) * (c[0] - s[0])) / Math.hypot(e[0] - s[0], e[1] - s[1]);
+      expect(line).toBeCloseTo(5, 6);
+      expect(circleOf(ops), `${a}, ${b}: the circle moved`).toBe(circle);
+      expect(near(s, [5, 3], 1e-9), `${a}, ${b}: the far end moved`).toBe(true);
+    }
+    // A point that ends no curve names no curve to be tangent: the refusal says what to pick.
+    const ops = lineAndCircle();
+    expect(refused(ops.sketch.constraintTangent({ a: "l1", b: "c1.center" }, meta(ops, "a centre")), "BadParams").what).toContain("end");
+  });
+
+  // Value: protects=at a joint (the end already tied to the arc's end) only the tangent is added and the joint holds;
+  // with the end and the arc the line stays, with two ends the first pick stays; fails_when=a second coincidence is
+  // added, the joint opens, or the wrong curve moves; why_new=the wider input; seam=alreadyHeld and the joint holds.
+  it("adds only the tangent at a joint (tangent_at_a_joint_adds_only_the_tangent)", () => {
+    for (const [a, b, stays] of [["l1.end", "a1", "l1"], ["a1", "l1.end", "l1"], ["l1.end", "a1.start", "l1"], ["a1.start", "l1.end", "a1"]] as const) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[2, 3], [12, 3]] }, meta(ops, "a line")));
+      must(ops.sketch.arcCenterPoint({ center: [16, 9], start: [12, 3], sweep: 90 }, meta(ops, "an arc from its end, tied there")));
+      const joints = view(ops).constraints.length;
+      const ids = stays === "l1" ? ["l1.start", "l1.end"] : ["a1.center", "a1.start", "a1.end"];
+      const kept = ids.map((id) => pos(ops, id));
+      const r = must(ops.sketch.constraintTangent({ a, b }, meta(ops, "tangent at the joint")));
+      const what = `${a}, ${b}`;
+      expect(ids.every((id, i) => near(pos(ops, id), kept[i]!, 1e-9)), `${what}: ${stays} moved`).toBe(true);
+      expect(r.created!.constraints.length, what).toBe(1);
+      expect(view(ops).constraints.length, what).toBe(joints + 1);
+      const p = pos(ops, "l1.start"), q = pos(ops, "l1.end"), c = pos(ops, "a1.center"), st = pos(ops, "a1.start");
+      expect(near(q, st, 1e-6), `${what}: the joint came apart`).toBe(true);
+      const radius = Math.hypot(st[0] - c[0], st[1] - c[1]);
+      expect(Math.abs((q[0] - p[0]) * (c[1] - p[1]) - (q[1] - p[1]) * (c[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]), what).toBeCloseTo(radius, 6);
+    }
+  });
+
+  // Value: protects=what already holds moves nothing; with both curves fixed the tangent adds no rank and is kept and
+  // reported redundant; fails_when=something moves, or the fixed case is refused; why_new=#13356; seam=replay's
+  // redundancy check on the step's primary constraint; no_claim=if_redundant: "refuse" (not ported for constraints).
+  it("is redundant at an end that already holds (tangent_at_an_end_that_already_holds_is_redundant)", () => {
+    const touching = (fixed: boolean) => {
+      const ops = open();
+      must(ops.sketch.line({ points: [[5, 3], [20, 3]] }, meta(ops, "a line")));
+      must(ops.sketch.circleCenter({ center: [20, 8], radius: 5 }, meta(ops, "a circle touching its end")));
+      if (fixed) must(ops.sketch.constraintFix({ entities: ["l1", "c1"], fixed: true }, meta(ops, "hold both")));
+      return ops;
+    };
+    for (const [a, b] of [["l1.end", "c1"], ["c1", "l1.end"]] as const) {
+      let ops = touching(false);
+      const before = JSON.stringify(view(ops).points);
+      let r = must(ops.sketch.constraintTangent({ a, b }, meta(ops, "tangent")));
+      expect(JSON.stringify(view(ops).points), `${a}, ${b}: something moved`).toBe(before);
+      expect(r.evaluation.sketch!.redundant, `${a}, ${b}: free, so not redundant`).not.toContain(r.created!.constraints.at(-1));
+      ops = touching(true);
+      r = must(ops.sketch.constraintTangent({ a, b }, meta(ops, "tangent")));
+      expect(r.created!.constraints.length).toBe(2);
+      expect(r.evaluation.sketch!.redundant.length, `${a}, ${b}`).toBeGreaterThan(0);
+    }
+  });
+});

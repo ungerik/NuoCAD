@@ -182,7 +182,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       ];
     }
     case "tangent": {
-      const at = sharedEnd(m, k.a, k.b);
+      const at = sharedEnd(m, k.a, k.b) ?? endOnCurve(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];
       const order = { line: 0, circle: 1, arc: 2 } as const;
@@ -265,6 +265,38 @@ function sharedEnd(m: SketchModel, aId: string, bId: string): { point: string; a
     return { point: p, angle: Math.abs(angle) > Math.PI / 2 ? Math.PI : 0 };
   }
   return null;
+}
+
+/**
+ * A line's or an arc's end held on the other curve (a driving point-on-curve, the touch Tangent from an end adds,
+ * upstream #12092): FreeCAD's endpoint-to-curve tangency, the angle between the tangents at that end held at 0 or π.
+ * tangent_lc there is degenerate with the point-on-curve (both read the same distance at the touch), so planegcs would
+ * call the tangent redundant although it removes a degree of freedom.
+ */
+function endOnCurve(m: SketchModel, aId: string, bId: string): { point: string; angle: number } | null {
+  for (const [own, other] of [[aId, bId], [bId, aId]] as const) {
+    const c = curveById(m, own), o = curveById(m, other);
+    if (c.type === "circle") continue;
+    for (const p of [c.start, c.end]) {
+      if (!m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === other)) continue;
+      const ta = tangentAt(m, c, p), tb = tangentOn(m, o, pointById(m, p).pos);
+      // 0 or π: parallel either way, so the order the curves are read in does not matter.
+      const angle = Math.atan2(ta[0] * tb[1] - ta[1] * tb[0], ta[0] * tb[0] + ta[1] * tb[1]);
+      return { point: p, angle: Math.abs(angle) > Math.PI / 2 ? Math.PI : 0 };
+    }
+  }
+  return null;
+}
+
+/** A curve's direction at a point on it, as planegcs parametrises it: a line from start to end, a circle or an arc
+ *  counter-clockwise. */
+function tangentOn(m: SketchModel, c: SketchCurve, q: Vec2): [number, number] {
+  if (c.type === "line") {
+    const [s, e] = lineEnds(m, c);
+    return [e[0] - s[0], e[1] - s[1]];
+  }
+  const ctr = pointById(m, c.center).pos;
+  return [-(q[1] - ctr[1]), q[0] - ctr[0]];
 }
 
 /** A curve's direction at one of its ends, as planegcs parametrises it: a line from start to end, an arc counter-clockwise. */

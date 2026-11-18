@@ -176,7 +176,7 @@ export interface Hold {
  *  mover can turn about its other end (a line tangent to an arc it ends on, whose centre is pinned), (3) as (1) and (4)
  *  with the mover's radii still held but its lines free, as upstream's second push keeps the extended radii. `sized`:
  *  the try keeps some size of the mover (replay runs its plain conflict check only after a try that keeps none). A
- *  mover with no size (a point, an arc) makes each kept-size try the same as the next, so each distinct try is made
+ *  mover with no size (a point) makes each kept-size try the same as the next, so each distinct try is made
  *  once. */
 export function holdTries(h: Hold): { points: readonly string[]; radii: readonly string[]; keep: readonly string[]; sized: boolean }[] {
   const m = h.mover;
@@ -720,6 +720,14 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear": {
       if (command === "sketch.constraint.equal" && p["curves"] !== undefined) return equalCurves(m, p, created);
+      if (command === "sketch.constraint.tangent") {
+        const atEnd = tangentAtEnd(m, p, created);
+        if (atEnd) return atEnd;
+      }
+      if (command === "sketch.constraint.concentric") {
+        const pointed = concentricPoint(m, p, created);
+        if (pointed) return pointed;
+      }
       const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
       const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
@@ -1141,6 +1149,83 @@ function equalCurves(m: SketchModel, p: Record<string, unknown>, created: () => 
   return { created: created(), strict: true, ...(added.length ? { constraint: added[0]! } : {}) };
 }
 
+/** The point a Tangent operand names when it names no curve (upstream tangent_end, #12092). */
+function tangentEnd(m: SketchModel, v: unknown): string | null {
+  if (typeof v !== "string" || m.curves.some((c) => c.id === v)) return null;
+  return resolvePoint(m, v);
+}
+
+/** The one curve (a line or an arc) that ends at point `q`, leaving out `other`; null when none or several do (upstream
+ *  ended_by). */
+function endedBy(m: SketchModel, q: string, other: string | null): string | null {
+  const owners = m.curves.filter((c) => c.id !== other && c.type !== "circle" && (c.start === q || c.end === q));
+  return owners.length === 1 ? owners[0]!.id : null;
+}
+
+/** Whether `k` already holds through the sketch's own driving constraints (upstream already_held): the same coincidence
+ *  either way round, or a point on a curve that is one of the curve's ends or tied to one. */
+function alreadyHeld(m: SketchModel, k: ConstraintKind): boolean {
+  const joined = (p: string, q: string) => p === q || m.constraints.some((c) => !c.driven && c.kind.kind === "coincident" && ((c.kind.a === p && c.kind.b === q) || (c.kind.a === q && c.kind.b === p)));
+  if (k.kind === "coincident") return joined(k.a, k.b);
+  if (k.kind === "point_on_curve") {
+    const c = curveById(m, k.curve);
+    const ends = c.type === "circle" ? [] : [c.start, c.end];
+    return ends.some((e) => joined(k.point, e)) || m.constraints.some((x) => !x.driven && x.kind.kind === "point_on_curve" && x.kind.point === k.point && x.kind.curve === k.curve);
+  }
+  return false;
+}
+
+/**
+ * Tangent with a curve's end point for `a` or `b` (upstream tangent_at_end, #12092, #13356): that end lies on the other
+ * curve (or on the other end point), and the curve it ends is tangent to the other curve there, both in one step. An end
+ * that already lies there adds only the tangency, which is then redundant when it holds already. A line's end picked
+ * with a curve is what moves (the line turns about its far end); at a joint the curve it ends stays and the other moves;
+ * otherwise the first pick stays. Null when both operands are curves.
+ */
+function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
+  const pa = tangentEnd(m, p["a"]), pb = tangentEnd(m, p["b"]);
+  if (pa === null && pb === null) return null;
+  const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line or an arc`);
+  const ca = pa === null ? curveRef(m, p["a"], "a") : null;
+  const cb = pb === null ? curveRef(m, p["b"], "b") : null;
+  const a = ca ?? endedBy(m, pa!, cb);
+  if (!a) throw notAnEnd("a");
+  const b = cb ?? endedBy(m, pb!, a);
+  if (!b) throw notAnEnd("b");
+  if (a === b) throw new RangeError("pick two different curves");
+  const touch: ConstraintKind | null =
+    pa !== null && pb !== null ? (pa !== pb ? { kind: "coincident", a: pa, b: pb } : null)
+    : pa !== null ? { kind: "point_on_curve", point: pa, curve: b }
+    : { kind: "point_on_curve", point: pb!, curve: a };
+  const joint = touch !== null && alreadyHeld(m, touch);
+  if (touch && !joint) addConstraint(m, touch);
+  const tangent = addConstraint(m, { kind: "tangent", a, b });
+  const end = pa !== null && pb === null ? { q: pa, own: a, other: b } : pb !== null && pa === null ? { q: pb, own: b, other: a } : null;
+  const own = end ? curveById(m, end.own) : null;
+  if (end && !joint && own?.type === "line") {
+    const far = own.start === end.q ? own.end : own.start;
+    const first: Ent[] = [{ curve: end.other }, { point: far }], second: Ent = { point: end.q };
+    return { created: created(), strict: true, constraint: tangent.id, holdFirst: holdWhile(m, first, [second]), holdSecond: holdWhile(m, [second], first) };
+  }
+  const [stay, moves] = end && joint ? [end.own, end.other] : [a, b];
+  return { created: created(), strict: true, constraint: tangent.id, holdFirst: holdWhile(m, [{ curve: stay }], [{ curve: moves }]), holdSecond: holdWhile(m, [{ curve: moves }], [{ curve: stay }]) };
+}
+
+/** Concentric with a circle or arc and a sketch point, either way round (upstream #10487, c_concentric): the point and
+ *  the centre coincide, the first pick staying. Null when the operands are not one round curve and one point. */
+function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit | null {
+  const round = (v: unknown) => (typeof v === "string" ? m.curves.find((c) => c.id === v && c.type !== "line") : undefined);
+  const point = (v: unknown) => (typeof v === "string" && !m.curves.some((c) => c.id === v) ? resolvePoint(m, v) : null);
+  const ca = round(p["a"]), cb = round(p["b"]), pa = point(p["a"]), pb = point(p["b"]);
+  const pair = ca && pb ? { c: ca, q: pb, curveFirst: true } : cb && pa ? { c: cb, q: pa, curveFirst: false } : null;
+  if (!pair || pair.c.type === "line") return null;
+  const centre = pair.c.center;
+  if (pair.q === centre) throw new RangeError(`${pair.q} is already the centre of ${pair.c.id}`);
+  const first: Ent = pair.curveFirst ? { curve: pair.c.id } : { point: pair.q };
+  const second: Ent = pair.curveFirst ? { point: pair.q } : { curve: pair.c.id };
+  return constrain(m, created, { kind: "coincident", a: centre, b: pair.q }, [first], second);
+}
+
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
  *  curve, which also holds its radius), never the origin. */
 function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
@@ -1484,7 +1569,9 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
     else {
       const c = curveById(m, e.curve);
       points.push(...curvePoints(c));
-      if (c.type === "circle") radii.push(c.id);
+      // A circle's or an arc's radius (upstream hold_of holds every curve's radius; an arc moved onto a point keeps its
+      // size, #10487).
+      if (c.type !== "line") radii.push(c.id);
       if (c.type === "line") lines.push(c.id);
     }
   }
