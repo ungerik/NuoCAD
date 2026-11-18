@@ -230,6 +230,14 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-11-18, solidcraft `578451de` (following upstream #17968): `sketch.create` refuses a `name` another sketch on the
+  path already has, ASCII case ignored (`PlateSketch` and `platesketch` clash), and so does an `amend` that renames a
+  sketch onto one (`BadParams` at `/name`, nothing lands). Both landed before, and `sketch.edit` by that name was then
+  refused because the name matched more than one sketch. A name is free again once its sketch leaves the path (undo,
+  Cancel Sketch, retract). The check runs when a step lands, never on replay, so a log written earlier with two
+  sketches of one name still replays. A body may share a sketch's name, and `sketch.edit` still finds a sketch by its
+  name with case matched exactly.
+
 - 2026-11-17, solidcraft `122f1135` (following upstream `profiles.rs`): curves that cross, touch or end on each other's
   interior are cut there, and the regions they bound are profiles; such a sketch had none before (`profileError` named
   the crossing curves), so an extrude of it failed where it now builds. A `{curves}` pick matches the curves round a
