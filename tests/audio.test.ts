@@ -4,8 +4,8 @@
 // over an in-process CadRuntime as in tests/ui.test.ts.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAudio, AUDIO_INDEX, audioExt, audioIndexText, audioMimeOf, audioOf, MAX_CLIP_MS, removeAudio, wavDurationMs } from "../src/project/audio.js";
-import { newProject, readProject, writeProject, type Project } from "../src/project/container.js";
+import { addAudio, AUDIO_INDEX, audioExt, audioIndexText, audioMimeOf, audioOf, MAX_CLIP_MS, PROJECT_HEADROOM_BYTES, PROJECT_HEADROOM_ENTRIES, removeAudio, wavDurationMs } from "../src/project/audio.js";
+import { MAX_ENTRIES, MAX_PART_BYTES, newProject, readProject, writeProject, type Project } from "../src/project/container.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { Transport } from "../src/runtime/client.js";
@@ -51,13 +51,18 @@ describe("the voice notes in a project file", () => {
     // The same bytes, one asset; it stays while another clip plays it.
     expect(clips[0]!.asset).toBe(clips[1]!.asset);
     expect(clips[0]!.asset).toMatch(/^assets\/[0-9a-f]{64}\.webm$/);
-    let q = removeAudio(back.project, "v2");
+    const removed = (p: Project, id: string): Project => {
+      const r = removeAudio(p, id);
+      if (!r.ok) throw new Error(r.what);
+      return r.project;
+    };
+    let q = removed(back.project, "v2");
     expect(q.files.has(clips[0]!.asset)).toBe(true);
-    q = removeAudio(q, "v3");
+    q = removed(q, "v3");
     expect([q.files.has(clips[0]!.asset), audioOf(q).clips.map((c) => c.id)]).toEqual([false, ["v1"]]);
-    q = removeAudio(q, "v1");
+    q = removed(q, "v1");
     expect([q.files.has(AUDIO_INDEX), [...q.files.keys()].filter((k) => k.startsWith("assets/"))]).toEqual([false, []]);
-    expect(removeAudio(q, "nope")).toBe(q);
+    expect(removed(q, "nope")).toBe(q);
   });
 
   // Value: protects=addAudio refuses what a replay could not play (not audio, an empty clip, a duration out of range, a
@@ -69,7 +74,9 @@ describe("the voice notes in a project file", () => {
     const what = (r: ReturnType<typeof addAudio>) => (r.ok ? "landed" : r.what);
     expect(what(addAudio(p, bytes, { mime: "video/mp4", rev: 0, durationMs: 100 }))).toMatch(/not an audio type/);
     expect(what(addAudio(p, new Uint8Array(), { mime: "audio/ogg", rev: 0, durationMs: 100 }))).toMatch(/empty/);
-    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 0 }))).toMatch(/more than 0/);
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 0 }))).toMatch(/at least 1 ms/);
+    // A duration that rounds to 0 ms: refused, not written as a note every reader skips.
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 0.4 }))).toMatch(/at least 1 ms/);
     expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: MAX_CLIP_MS + 1 }))).toMatch(/at most 15 minutes/);
     expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: -1, durationMs: 100 }))).toMatch(/not a log revision/);
     expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 100, id: "v1" }))).toMatch(/taken/);
@@ -98,12 +105,68 @@ describe("the voice notes in a project file", () => {
     files.set(AUDIO_INDEX, enc(lines.join("\n")));
     const r = audioOf({ ...p, files }, 5);
     expect(r.clips.map((c) => c.id)).toEqual(["v1"]);
-    expect(r.warnings.map((w) => /line (\d+)/.exec(w)![1])).toEqual(["3", "4", "5", "6", "7", "8", "9"]);
+    expect(r.warnings.slice(0, -1).map((w) => /line (\d+)/.exec(w)![1])).toEqual(["3", "4", "5", "6", "7", "9"]);
+    expect(r.warnings.at(-1)).toMatch(/clip v5 is at revision 9, past the log's 5/);
     files.set(AUDIO_INDEX, enc(`${JSON.stringify({ kind: "audio", schema: 2 })}\n${JSON.stringify(good)}\n`));
     expect(audioOf({ ...p, files })).toMatchObject({ clips: [], warnings: [expect.stringMatching(/newer than this app's 1/)] });
     files.set(AUDIO_INDEX, enc("garbage"));
     expect(audioOf({ ...p, files }).clips).toEqual([]);
     expect(audioIndexText([]).trim()).toBe('{"kind":"audio","schema":1}');
+  });
+
+  // Value: protects=adding or deleting a note never erases notes this app cannot read: an index from a newer app or with
+  // an unknown header is refused (CLI: E_AUDIO), and lines it skips are written back as they were, their ids and assets
+  // kept; fails_when=a rewrite builds the index from the readable clips alone (a newer app's notes vanish on the next
+  // note); why_new=/ship review pass 1 (testing + targeted readers, QA captures 002/003); seam=none; no_claim=what a
+  // newer app does with the lines.
+  it("keeps notes it cannot read when a note is added or deleted", () => {
+    const p = withClips({ rev: 1, ms: 500, byte: 1 });
+    const good = audioOf(p).clips[0]!;
+    const odd = JSON.stringify({ ...good, id: "v7", mime: "audio/x-future" });
+    const files = new Map(p.files);
+    files.set(AUDIO_INDEX, enc(`${JSON.stringify({ kind: "audio", schema: 1 })}\n${JSON.stringify(good)}\n${odd}\n`));
+    const added = addAudio({ ...p, files }, new Uint8Array([9]), { mime: "audio/ogg", rev: 2, durationMs: 100 });
+    if (!added.ok) throw new Error(added.what);
+    expect(added.clip.id).toBe("v8"); // past the unreadable line's v7 too
+    const text = () => new TextDecoder().decode(q.files.get(AUDIO_INDEX)!);
+    let q = added.project;
+    expect(text()).toContain(odd);
+    // Deleting the readable notes keeps the unreadable line, and the asset it names.
+    for (const id of ["v1", "v8"]) {
+      const r = removeAudio(q, id);
+      if (!r.ok) throw new Error(r.what);
+      q = r.project;
+    }
+    expect([text().trim().split("\n").length, q.files.has(good.asset)]).toEqual([2, true]);
+    // An index this app cannot rewrite: nothing is added or deleted.
+    for (const header of [JSON.stringify({ kind: "audio", schema: 2 }), "garbage"]) {
+      files.set(AUDIO_INDEX, enc(`${header}\n${JSON.stringify(good)}\n`));
+      const r = addAudio({ ...p, files }, new Uint8Array([9]), { mime: "audio/ogg", rev: 0, durationMs: 100 });
+      expect(r.ok ? "added" : r.what).toMatch(/its notes would be lost/);
+      const d = removeAudio({ ...p, files }, "v1");
+      expect(d.ok ? "deleted" : d.what).toMatch(/its notes would be lost/);
+    }
+  });
+
+  // Value: protects=a note that would make the design's file larger, or hold more parts, than Open accepts (less the
+  // headroom for the log and session tracks) is refused, so a saved design always opens again; fails_when=addAudio
+  // checks no bound (a 280 MiB project is written and then refused whole by readProject, log included);
+  // why_new=/ship review pass 1 (red team); seam=none; no_claim=the zip's compression (the bound counts parts as they
+  // expand).
+  it("refuses a note that would make the design too large to open", () => {
+    const p = withClips({ rev: 0, ms: 500, byte: 1 });
+    // Stand-ins that only say how large they are: no real 250 MiB buffer in a test.
+    const big = new Map(p.files);
+    big.set("assets/big.bin", { length: MAX_PART_BYTES - PROJECT_HEADROOM_BYTES - 10 } as unknown as Uint8Array);
+    const r = addAudio({ ...p, files: big }, new Uint8Array(64), { mime: "audio/ogg", rev: 0, durationMs: 100 });
+    expect(r.ok ? "added" : r.what).toMatch(/more than the 240 MiB a design may hold and still open/);
+    const many = new Map(p.files);
+    for (let i = many.size + 2; i < MAX_ENTRIES - PROJECT_HEADROOM_ENTRIES; i++) many.set(`other/${i}`, new Uint8Array());
+    const m = addAudio({ ...p, files: many }, new Uint8Array([5]), { mime: "audio/ogg", rev: 0, durationMs: 100 });
+    expect(m.ok ? "added" : m.what).toMatch(/parts, more than the 9900/);
+    // Just under both bounds it lands.
+    many.delete("other/9000");
+    expect(addAudio({ ...p, files: many }, new Uint8Array([5]), { mime: "audio/ogg", rev: 0, durationMs: 100 }).ok).toBe(true);
   });
 
   // Value: protects=the CLI reads a WAV's duration from its header (data length over byte rate) and nothing else as WAV;
@@ -345,6 +408,39 @@ describe("recording voice notes", () => {
     handlers.get("blur")!({});
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800]));
     expect(useVoice.getState().recording).toBeNull();
+    // Value (extension): protects=a held note ends when Cmd goes down (macOS sends no keyup for a key released while Cmd
+    // is held), and a release with a modifier held still ends it; fails_when=the handler drops every event with a
+    // modifier, so the note runs on for up to 15 minutes; why_new=/ship review pass 1 (red team); seam=none;
+    // no_claim=the browser's own key events.
+    key("keydown");
+    await vi.waitFor(() => expect(useStore.getState().status?.text).toMatch(/Recording a voice note/));
+    clock.now += 500;
+    key("keydown", { key: "Meta", code: "MetaLeft", metaKey: true });
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.length).toBe(3));
+    key("keydown");
+    await vi.waitFor(() => expect(useStore.getState().status?.text).toMatch(/Recording a voice note/));
+    clock.now += 600;
+    key("keyup", { ctrlKey: true });
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600]));
+  });
+
+  // Value: protects=a note under way when New Design or Open replaces the design is dropped, never added to the design
+  // that replaced it; fails_when=New or Open leaves the take running and the note lands in the next design at the old
+  // design's revision; why_new=/ship review pass 1 (state-machines reader); seam=none; no_claim=the browser's
+  // MediaRecorder stopping.
+  it("drops a note under way when the design is replaced", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    const { newDesign, setFileIO } = await import("../src/ui/file.js");
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    expect(await startVoice("button", "toggle")).toBe(true);
+    clock.now += 2000;
+    expect(await newDesign()).toBe(true);
+    expect([useVoice.getState().recording, useStore.getState().doc.project, useStore.getState().status?.text]).toEqual([null, null, "Voice note dropped: the design it was recorded on was closed"]);
+    await stopVoice(); // nothing under way: no note lands anywhere
+    expect(useStore.getState().doc.project).toBeNull();
+    setFileIO(null);
   });
 
   // Value: protects=a microphone that cannot be opened (permission denied, no device) or a recorder the browser refuses
@@ -516,7 +612,9 @@ describe("replaying voice notes", () => {
       start: (key, delay) => played.push(`clip ${keyOf.get(key)} at step ${useStore.getState().replay!.at} +${delay}`),
       stopAll: () => void stops++,
       stream: () => null,
+      clear: () => void cleared++,
     };
+    let cleared = 0;
     setAudioBackend(backend);
     const { pause, play, setPace, startReplay, stopReplay, step } = await import("../src/ui/replay.js");
     setPace({ mode: "fast", grow: false, audio: true });
@@ -535,6 +633,13 @@ describe("replaying voice notes", () => {
     await useStore.getState().showReplay(1);
     await step(1);
     expect(played).toEqual(["clip 2 at step 2 +0", "clip 3 at step 2 +100"]);
+    // Value (extension): protects=clips whose decoding was overtaken (a pause, a seek, the end of the replay) never start;
+    // fails_when=speakAt starts clips after its await without asking whether it was stopped; why_new=/ship review pass
+    // 1 (red team); seam=none; no_claim=Web Audio's own scheduling.
+    played.length = 0;
+    const { speakAt } = await import("../src/ui/narration.js");
+    expect(await speakAt(useStore.getState().replay!.histories.everything, 2, () => true)).toBe(0);
+    expect(played).toEqual([]);
     // A pause silences.
     const before = stops;
     pause();
@@ -547,8 +652,9 @@ describe("replaying voice notes", () => {
     await play();
     // gstack-timing-ok: the same three steps without the notes' 400 ms of holds; only a play that still waited for them takes 400 ms.
     expect([played, performance.now() - t0 < 400]).toEqual([[], true]);
+    // Ending the replay frees the decoded clips, not only silences them.
     await stopReplay();
-    expect(useNarration.getState().clips).toEqual([]);
+    expect([useNarration.getState().clips, cleared]).toEqual([[], 1]);
     setPace({ mode: "recorded", grow: true, audio: true });
   });
 

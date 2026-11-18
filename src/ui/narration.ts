@@ -21,6 +21,8 @@ export interface AudioBackend {
   stopAll(): void;
   /** A stream of what plays from now on, or null when the browser has none (Export Video records it). */
   stream(): MediaStream | null;
+  /** Stops every clip and forgets the decoded ones (the replay ended). */
+  clear?(): void;
 }
 
 /** The clips of the replay running, for the replay bar. */
@@ -56,7 +58,8 @@ export function setReplayAudio(project: Project | null, revision?: number): read
 
 /** No replay audio: silence, and the clips dropped. */
 export function clearReplayAudio(): void {
-  silence();
+  if (backend?.clear) backend.clear();
+  else silence();
   files = new Map();
   loads = new Map();
   useNarration.setState({ clips: [] });
@@ -75,12 +78,14 @@ export function clipsAt(clips: readonly AudioClip[], list: readonly { readonly i
 }
 
 /** Plays position `k`'s clips one after the other; answers when the last ends (on performance.now's clock), or 0 when
- *  none plays. A clip that does not decode is passed over. */
-export async function speakAt(list: readonly { readonly index: number }[], k: number): Promise<number> {
+ *  none plays. A clip that does not decode is passed over; nothing starts when `stopped` says the play, step or replay
+ *  that asked was overtaken while the clips decoded. */
+export async function speakAt(list: readonly { readonly index: number }[], k: number, stopped: () => boolean = () => false): Promise<number> {
   const due = clipsAt(useNarration.getState().clips, list, k);
   const b = due.length ? audio() : null;
   if (!b) return 0;
   const durations = await Promise.all(due.map((c) => loads.get(c.asset) ?? Promise.resolve(null)));
+  if (stopped()) return 0;
   let offset = 0;
   due.forEach((c, i) => {
     if (durations[i] == null) return;
@@ -150,6 +155,10 @@ function webAudio(): AudioBackend | null {
       const c = context();
       dest ??= c.createMediaStreamDestination();
       return dest.stream;
+    },
+    clear() {
+      this.stopAll();
+      buffers.clear();
     },
   };
 }

@@ -268,6 +268,25 @@ async function land(t: NonNullable<typeof take>, durationMs: number): Promise<vo
   s.say(`Voice note ${r.clip.id}: ${(durationMs / 1000).toFixed(1)} s at revision ${t.rev} (saved with the design)`);
 }
 
+/** Drops the note under way without adding it anywhere (the design it belonged to is being closed). */
+export function dropVoice(): void {
+  const t = take;
+  stopWanted = false;
+  if (!t && !useVoice.getState().recording) return;
+  take = null;
+  useVoice.setState({ recording: null });
+  if (!t) return; // still opening the microphone: startVoice sees the recording gone and closes it
+  clearTimeout(t.limit);
+  t.rec.onstop = null;
+  try {
+    t.rec.stop();
+  } catch {
+    // already stopped: nothing to drop
+  }
+  releaseLater();
+  useStore.getState().say("Voice note dropped: the design it was recorded on was closed");
+}
+
 /** The open design's notes. */
 export function designNotes(): readonly AudioClip[] {
   return audioOf(useStore.getState().doc.project).clips;
@@ -277,7 +296,9 @@ export function designNotes(): readonly AudioClip[] {
 export function deleteNote(id: string): void {
   const doc = useStore.getState().doc;
   if (!doc.project) return;
-  const project = removeAudio(doc.project, id);
+  const r = removeAudio(doc.project, id);
+  if (!r.ok) return useStore.getState().say(`Delete voice note: ${r.what}`, true);
+  const project = r.project;
   if (project === doc.project) return;
   useStore.getState().setDoc({ ...doc, project, changed: true });
   const rp = useStore.getState().replay;
@@ -301,7 +322,11 @@ export function installVoice(): () => void {
     return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable));
   };
   const key = (down: boolean) => (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || (down && typing(e.target))) return;
+    // A key released while Cmd is down sends no keyup (macOS): a note held by a key ends when Cmd goes down.
+    const r = useVoice.getState().recording;
+    if (down && e.key === "Meta" && r?.by === "key" && r.mode === "hold") return void stopVoice();
+    // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
+    if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;

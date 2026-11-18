@@ -162,12 +162,7 @@ export async function play(): Promise<boolean> {
   let drawnAt = startedAt;
   // The voice notes of the position shown, then of each step as it lands; the next step waits for them to end, and in
   // recorded time every later step moves by the same wait (`shift`), so the gaps after it keep their length.
-  const speak = async (k: number): Promise<number> => {
-    if (!pace.audio) return 0;
-    const end = await speakAt(list, k);
-    if (id !== run) silence();
-    return end;
-  };
+  const speak = async (k: number): Promise<number> => (pace.audio ? speakAt(list, k, () => id !== run) : 0);
   let audioEnd = await speak(from);
   let shift = 0;
   for (let next = from; next < list.length; next++) {
@@ -228,8 +223,8 @@ export async function step(by: number): Promise<void> {
   const rp = useStore.getState().replay;
   if (!rp) return;
   await seek(rp.at + by);
-  const at = useStore.getState().replay?.at;
-  if (by > 0 && at !== undefined && usePace.getState().audio) await speakAt(entries(), at);
+  const id = run, at = useStore.getState().replay?.at;
+  if (by > 0 && at !== undefined && usePace.getState().audio) await speakAt(entries(), at, () => id !== run);
 }
 
 /** Switches between every entry and the path, keeping the place: the same design where both have it. */

@@ -7,6 +7,7 @@
 import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
+import { dropVoice } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 
@@ -134,6 +135,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
   if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
   endTool();
+  dropVoice(); // a note under way belongs to the design that is closing
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
@@ -166,6 +168,7 @@ export async function newDesign(): Promise<boolean> {
   if (useStore.getState().replay) return useStore.getState().say(`New Design: ${REPLAYING}`, true), false;
   if (!(await dropChanges("New Design"))) return false;
   endTool();
+  dropVoice(); // a note under way belongs to the design that is closing
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
