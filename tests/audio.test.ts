@@ -13,7 +13,7 @@ import { UNTITLED, unsaved, useStore } from "../src/ui/store.js";
 import { endTool } from "../src/ui/sketch/tools.js";
 import { holdForAudio } from "../src/ui/pacing.js";
 import { clipsAt, setAudioBackend, useNarration, type AudioBackend } from "../src/ui/narration.js";
-import { DEFAULT_VOICE, installVoice, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
+import { DEFAULT_VOICE, installVoice, MIC_IDLE_MS, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
 import { kernel, solver } from "./support.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -187,10 +187,12 @@ async function plate(): Promise<void> {
 }
 
 /** A microphone that records `bytes`, on a clock the test moves. */
-function fakeMic(clock: { now: number }, bytes = new Uint8Array([7, 7, 7])): MicDeps & { opened: number } {
+function fakeMic(clock: { now: number }, bytes = new Uint8Array([7, 7, 7])): MicDeps & { opened: number; closed: number } {
   const d = {
     opened: 0,
-    open: async () => (d.opened++, { getTracks: () => [{ stop: () => undefined }] } as unknown as MediaStream),
+    /** How many times the microphone's track was stopped (the browser's recording indicator goes off). */
+    closed: 0,
+    open: async () => (d.opened++, { getTracks: () => [{ stop: () => void d.closed++ }] } as unknown as MediaStream),
     makeRecorder: () => {
       const r = {
         mimeType: "audio/webm;codecs=opus",
@@ -252,9 +254,11 @@ describe("recording voice notes", () => {
   });
 
   // Value: protects=during a replay of the open design a note belongs to the revision shown (narrating a finished design)
-  // and the replay plays it at once; a watched recording is another design and takes no note; fails_when=a narration
-  // lands at the design's last revision, or a note is added to the open design while another file is watched;
-  // why_new=voice notes are new; seam=startVoice over src/ui/replay.ts; no_claim=the bar's rendering.
+  // and the replay plays it at once; a watched recording is another design and takes no note, but plays the notes its
+  // own file holds (not the open design's); fails_when=a narration lands at the design's last revision, a note is added
+  // to the open design while another file is watched, or Watch Recording stops handing startReplay the file's project
+  // and a watched tutorial plays silent; why_new=voice notes are new; seam=startVoice and watchRecording over
+  // src/ui/replay.ts; no_claim=the bar's rendering.
   it("narrates a replay of the open design at the step shown, and not a watched one", async () => {
     const clock = { now: 0 };
     setMicDeps(fakeMic(clock));
@@ -270,8 +274,13 @@ describe("recording voice notes", () => {
     expect(useNarration.getState().clips.map((c) => c.rev)).toEqual([1]);
     await stopReplay();
     const { setFileIO, watchRecording } = await import("../src/ui/file.js");
-    setFileIO({ pick: async () => ({ name: "other.nuocad", bytes: writeProject(newProject(`{"kind":"header","schema":1,"saved":"2026-01-01T00:00:00.000Z"}\n`)) }), save: async () => null, confirm: () => true });
+    // The watched file holds one note of its own, at revision 0 (its log is empty).
+    const other = addAudio(newProject(`{"kind":"header","schema":1,"saved":"2026-01-01T00:00:00.000Z"}\n`), new Uint8Array([5, 5]), { mime: "audio/ogg", rev: 0, durationMs: 700 });
+    if (!other.ok) throw new Error(other.what);
+    setFileIO({ pick: async () => ({ name: "other.nuocad", bytes: writeProject(other.project) }), save: async () => null, confirm: () => true });
     expect(await watchRecording()).toBe(true);
+    expect(useNarration.getState().clips.map((c) => [c.rev, c.durationMs, c.mime])).toEqual([[0, 700, "audio/ogg"]]);
+    expect(useStore.getState().status?.text).toMatch(/Replaying other\.nuocad: 0 entries, 1 voice note;/);
     expect(await startVoice()).toBe(false);
     expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/watched recording \(other\.nuocad\) is another design/) });
     await stopReplay();
@@ -336,6 +345,155 @@ describe("recording voice notes", () => {
     handlers.get("blur")!({});
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800]));
     expect(useVoice.getState().recording).toBeNull();
+  });
+
+  // Value: protects=a microphone that cannot be opened (permission denied, no device) or a recorder the browser refuses
+  // ends the note at once with an error that says why, leaves no recording shown, and the next press asks for the
+  // microphone again; a second start while one records is refused; fails_when=a denied permission leaves the mic button
+  // stuck on recording (every later press swallowed), the reason is lost, or a failed open is cached and never retried;
+  // why_new=the existing tests only use a microphone that opens; seam=startVoice over MicDeps; no_claim=the browser's
+  // permission prompt.
+  // Value (extension): protects=a microphone opened for a note whose recorder the browser refuses still closes after
+  // MIC_IDLE_MS; fails_when=the early return skips the idle release (the browser's recording indicator stays on until the
+  // next note); why_new=found by the /ship coverage audit; seam=none; no_claim=the browser's indicator itself.
+  it("says why a note cannot be recorded and lets the next press try again", async () => {
+    const clock = { now: 0 };
+    const mic = fakeMic(clock);
+    const open = mic.open;
+    mic.open = async () => {
+      mic.opened++;
+      throw new Error("Permission denied");
+    };
+    setMicDeps(mic);
+    await plate();
+    expect(await startVoice("key", "hold")).toBe(false);
+    expect(useVoice.getState().recording).toBeNull();
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Voice note: no microphone: Permission denied" });
+    // The recorder refused: the same, with the browser's reason.
+    mic.open = open;
+    const makeRecorder = mic.makeRecorder;
+    mic.makeRecorder = () => {
+      throw new Error("NotSupportedError: no audio encoder");
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect(await startVoice()).toBe(false);
+      expect([useVoice.getState().recording, mic.opened, mic.closed]).toEqual([null, 2, 0]);
+      vi.advanceTimersByTime(MIC_IDLE_MS);
+      expect(mic.closed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Voice note: NotSupportedError: no audio encoder" });
+    // Working again: a note records, and a second start while it does is refused.
+    mic.makeRecorder = makeRecorder;
+    expect(await startVoice()).toBe(true);
+    expect(await startVoice()).toBe(false);
+    clock.now += 1000;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1000]);
+  });
+
+  // Value: protects=a release that comes while the microphone is still opening (the first press waits on the browser's
+  // permission prompt) stops the note as soon as it starts, instead of leaving it running; fails_when=stopVoice before
+  // the recorder exists is ignored and the note records until MAX_CLIP_MS with no key held; why_new=the existing tests
+  // stop only after startVoice resolved; seam=startVoice/stopVoice over a microphone that opens when the test says;
+  // no_claim=whether such a note is worth keeping (it is dropped as a tap).
+  it("stops a note released while the microphone was still opening", async () => {
+    const clock = { now: 0 };
+    const mic = fakeMic(clock);
+    let grant!: () => void;
+    const opening = mic.open;
+    mic.open = () => new Promise<MediaStream>((resolve) => (grant = () => void opening().then(resolve)));
+    setMicDeps(mic);
+    await plate();
+    const started = startVoice("key", "hold");
+    await vi.waitFor(() => expect(grant).toBeTypeOf("function"));
+    expect(useVoice.getState().recording).toMatchObject({ by: "key", mode: "hold" });
+    void stopVoice(); // the key comes up before the browser hands over the microphone
+    grant();
+    expect(await started).toBe(true);
+    expect(useVoice.getState().recording).toBeNull();
+    expect(useStore.getState().status?.text).toMatch(/dropped: shorter/);
+    expect(audioOf(useStore.getState().doc.project).clips).toEqual([]);
+  });
+
+  // Value: protects=deleting a note takes it and its asset out of the open design, counts as a change to save, and a
+  // replay of the open design stops playing it at once; an unknown id or a design without a project changes nothing;
+  // fails_when=a deleted note still plays in the running replay, the deletion is not saved (no unsaved mark), or a stray
+  // delete marks the design changed; why_new=deleteNote had no test; seam=deleteNote over the store; no_claim=the
+  // panel's button (VoicePanel.tsx).
+  it("deletes a note from the open design and from the replay playing it", async () => {
+    setAudioBackend({ load: async () => 100, start: () => undefined, stopAll: () => undefined, stream: () => null });
+    await plate();
+    const { deleteNote, designNotes } = await import("../src/ui/voice.js");
+    const project = withClips({ rev: 0, ms: 500, byte: 1 }, { rev: 2, ms: 500, byte: 2 });
+    const revision = useStore.getState().snapshot!.state.revision;
+    useStore.getState().setDoc({ ...useStore.getState().doc, project, savedRevision: revision });
+    expect(unsaved(useStore.getState())).toBe(false);
+    const { startReplay, stopReplay } = await import("../src/ui/replay.js");
+    expect(await startReplay()).toBe(true);
+    expect(useNarration.getState().clips.map((c) => c.id)).toEqual(["v1", "v2"]);
+    const doc = useStore.getState().doc;
+    deleteNote("nope");
+    expect(useStore.getState().doc).toBe(doc);
+    deleteNote("v1");
+    expect(designNotes().map((c) => c.id)).toEqual(["v2"]);
+    expect(useStore.getState().doc.project!.files.has(audioOf(project).clips[0]!.asset)).toBe(false);
+    expect(useNarration.getState().clips.map((c) => c.id)).toEqual(["v2"]);
+    expect(unsaved(useStore.getState())).toBe(true);
+    await stopReplay();
+    const bare = { ...useStore.getState().doc, project: null, changed: false };
+    useStore.getState().setDoc(bare);
+    deleteNote("v2");
+    expect(useStore.getState().doc).toBe(bare);
+  });
+
+  // Value: protects=a note that lands while Save is writing the file is kept in the open design (with the log just
+  // saved) and still counts as unsaved, so the next Save writes it; fails_when=Save installs the project it wrote over the
+  // newer one and the note vanishes, or marks the design saved while the file lacks the note; why_new=the save-meanwhile
+  // branch in saveDesign had no test; seam=saveDesign over a stand-in FileIO that records a note while it writes;
+  // no_claim=a deletion during Save (the same branch).
+  it("keeps a note recorded while the design was being saved", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    const { saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const disk: Uint8Array[] = [];
+    let during: (() => Promise<void>) | null = async () => {
+      expect(await startVoice()).toBe(true);
+      clock.now += 900;
+      await stopVoice();
+    };
+    setFileIO({
+      pick: async () => null,
+      save: async (name, bytes) => {
+        disk.push(bytes);
+        const d = during;
+        during = null;
+        await d?.();
+        return { name, handle: null };
+      },
+      confirm: () => true,
+    });
+    try {
+      expect(await saveDesign()).toBe(true);
+      const first = readProject(disk[0]!);
+      if (!first.ok) throw new Error(first.error.what);
+      expect(audioOf(first.project).clips).toEqual([]);
+      // The note is kept, with the log the file holds, and the design is still unsaved.
+      expect(audioOf(useStore.getState().doc.project).clips.map((c) => [c.rev, c.durationMs])).toEqual([[3, 900]]);
+      expect(useStore.getState().doc.project!.log).toBe(first.project.log);
+      expect(unsaved(useStore.getState())).toBe(true);
+      // The next Save writes it.
+      expect(await saveDesign()).toBe(true);
+      const second = readProject(disk[1]!);
+      if (!second.ok) throw new Error(second.error.what);
+      expect(audioOf(second.project).clips.map((c) => c.durationMs)).toEqual([900]);
+      expect(unsaved(useStore.getState())).toBe(false);
+    } finally {
+      setFileIO(null);
+    }
   });
 });
 

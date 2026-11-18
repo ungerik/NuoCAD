@@ -167,6 +167,12 @@ function deps(): MicDeps {
   return (mic ??= browserMic());
 }
 
+/** Closes the microphone once it has been idle MIC_IDLE_MS (a note starting meanwhile keeps it). */
+function releaseLater(): void {
+  if (idle) clearTimeout(idle);
+  idle = setTimeout(releaseMic, MIC_IDLE_MS);
+}
+
 function releaseMic(): void {
   if (idle) clearTimeout(idle);
   idle = null;
@@ -198,13 +204,15 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
     useVoice.setState({ recording: null });
     return useStore.getState().say(`Voice note: no microphone: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
-  if (!useVoice.getState().recording) return false; // stopped by a blur meanwhile
+  // Nothing clears the note while the microphone opens today; if something does, the open microphone still closes.
+  if (!useVoice.getState().recording) return releaseLater(), false;
   const mime = VOICE_TYPES.find((t) => d.supported(t)) ?? null;
   let rec: RecorderLike & { readonly mimeType?: string };
   try {
     rec = d.makeRecorder(stream, mime);
   } catch (e) {
     useVoice.setState({ recording: null });
+    releaseLater();
     return useStore.getState().say(`Voice note: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
   const chunks: Blob[] = [];
@@ -241,7 +249,7 @@ export function stopVoice(): Promise<void> {
       done();
     }
   });
-  idle = setTimeout(releaseMic, MIC_IDLE_MS);
+  releaseLater();
   return landing;
 }
 
