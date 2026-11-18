@@ -1,7 +1,7 @@
 # Plan: extensions, mesh bodies and assemblies (NuoCAD as the base of Wingwright Studio)
 
-Written 2026-11-18 from the code at `6af107f` (the head of PR #14, construction replay; this plan
-builds on its project file and log loader) and from Wingwright Studio at `e76948d`. Status:
+Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
+this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned, nothing built. Three of its parts are port units seen in one picture: solids (milestone 2
 of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
 are outside the ledger's scope today. The rest is NuoCAD's own.
@@ -381,11 +381,11 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 
 | Step | What | Waits for | Size |
 |---|---|---|---|
-| **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments | PR #14 | M |
+| **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments | nothing | M |
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
-| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | PR #14 | S |
+| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | nothing | S |
 | **E2** | The step registry; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app | E2 | M |
 | **E4** | The wing: Studio's wing builder as a registered extension, its result checked against Studio's numeric references. Built in Studio's repository (its step W2) | E3, K1, K2 | M |
@@ -394,7 +394,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
 | **E8** | NuoCAD's viewport and tools as components a host places in its own shell (only if "whose app shell" is answered that way) | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
-| **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose | PR #14 | S |
+| **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation` | M1 | S |
@@ -404,7 +404,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **A3** | Linked designs with parameter values | A1, P1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 
-S1, E1 and M1 wait for nothing but PR #14 and touch different files. E2 and E3 can be built before
+S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
 
 ## What Studio waits for
