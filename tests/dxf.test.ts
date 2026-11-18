@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -152,6 +152,48 @@ describe("sketch.export_dxf", () => {
     expect(joined.dxf).toContain("\n$INSUNITS\n 70\n1\n");
     expect(Math.abs(lwArea(entities(joined.dxf)[0]!))).toBeCloseTo(6, 9);
     expect(must(ops.sketch.exportDxf({ units: "design" })).dxf).toContain("\n$INSUNITS\n70\n4\n");
+    // Value: protects=upstream export_dxf's unit table for the other units: centimetres, metres and feet name $INSUNITS
+    // 5, 6 and 2 and scale the 50.8 by 76.2 mm rectangle by 0.1, 0.001 and 1/304.8; fails_when=a unit's code or factor
+    // is swapped or it falls back to millimetres; why_new=only inches were checked; seam=none; no_claim=none beyond protects.
+    for (const [units, code, k] of [["cm", 5, 0.1], ["m", 6, 0.001], ["ft", 2, 1 / 304.8]] as const) {
+      const dxf = must(ops.sketch.exportDxf({ units })).dxf;
+      expect(dxf, units).toContain(`\n$INSUNITS\n70\n${code}\n`);
+      const sides = entities(dxf).map((e) => Math.hypot(all(e, 11)[0]! - all(e, 10)[0]!, all(e, 21)[0]! - all(e, 20)[0]!)).sort((a, b) => a - b);
+      expectClose(sides, [50.8 * k, 50.8 * k, 76.2 * k, 76.2 * k], 1e-8);
+    }
+  });
+
+  // Value: protects=upstream's R12 writer (crates/io write_dxf_entities): an arc is an ARC with its centre, radius and
+  // start and end angles in degrees from atan2, so a half arc from 90° counter-clockwise to 270° writes 90 and -90;
+  // fails_when=the angles are radians, unwrapped (270), or start and end swap (the other half is drawn); why_new=the
+  // default export was checked with lines and a circle only; seam=none; no_claim=a CAD program's reading of the file.
+  it("writes an arc as an R12 ARC with its angles as upstream gives them", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [5, 5], start: [5, 15], end: [5, -5] }, meta(ops, "a half arc, its left side")));
+    const out = must(ops.sketch.exportDxf({}));
+    const [arc] = entities(out.dxf);
+    expect(out.entities).toBe(1);
+    expect(arc?.kind).toBe("ARC");
+    expect([all(arc!, 10)[0], all(arc!, 20)[0], all(arc!, 40)[0], all(arc!, 50)[0], all(arc!, 51)[0]]).toEqual([5, 5, 10, 90, -90]);
+  });
+
+  // Value: protects=upstream loop_lwpolyline_scaled and export_dxf's join: a loop with an arc past a half turn (a 270°
+  // pac-man) is one closed LWPOLYLINE whose area read back is three quarters of the disc, and the curves no profile uses
+  // (a stray line) are written beside it as lines, construction left out; fails_when=the split arc's middle vertex or
+  // bulge is wrong (the area moves) or unused curves are dropped; why_new=the joined tests had arcs of a quarter turn
+  // and no stray curve; seam=none; no_claim=re-import (the group-code reader stands in).
+  it("joins a loop with an arc past a half turn, and keeps the curves no profile uses", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, -10] }, meta(ops, "three quarters of a circle")));
+    must(ops.sketch.line({ points: [[0, -10], [0, 0], [10, 0]] }, meta(ops, "the two radii")));
+    must(ops.sketch.line({ points: [[30, 0], [40, 10]], connect: false, infer: false }, meta(ops, "a stray line")));
+    must(ops.sketch.line({ points: [[30, -10], [40, -20]], connect: false, infer: false, construction: true }, meta(ops, "a construction line")));
+    const out = must(ops.sketch.exportDxf({ join: true }));
+    const es = entities(out.dxf);
+    expect(es.map((e) => e.kind)).toEqual(["LWPOLYLINE", "LINE"]);
+    expect(out.entities).toBe(2);
+    expect(Math.abs(Math.abs(lwArea(es[0]!)) - 0.75 * Math.PI * 100)).toBeLessThan(1e-6);
+    expect([all(es[1]!, 10)[0], all(es[1]!, 20)[0], all(es[1]!, 11)[0], all(es[1]!, 21)[0]]).toEqual([30, 0, 40, 10]);
   });
 
   // Value: protects=a finished sketch exports by its id or name, and nothing open with none named is a typed refusal;

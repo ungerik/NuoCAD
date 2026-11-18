@@ -240,6 +240,32 @@ describe("sketch.fillet of a corner with an arc", () => {
     }
   });
 
+  // Value: protects=round_corner's two-arc case: a sharp notch where two R10 arcs centred at (±6, 0) meet at (0, 8) is
+  // rounded by an R2 arc outside both circles, centred at (0, √108) and touching them at (±1, 5√3), by point and by the
+  // curves; fails_when=a corner of two arcs is refused (only line-and-arc handled) or an inner offset circle is picked
+  // (the round lands inside an arc); why_new=only line-and-arc corners were rounded in tests; seam=solver; no_claim=an
+  // upstream oracle (none at 578451de: the values are the geometry's own).
+  it("rounds where two arcs meet", () => {
+    for (const how of [{ point: "a1.end" }, { a: "a2", b: "a1" }]) {
+      const ops = open();
+      must(ops.sketch.arcCenterPoint({ center: [6, 0], start: [16, 0], end: [0, 8] }, meta(ops, "the right arc, up to the notch")));
+      must(ops.sketch.arcCenterPoint({ center: [-6, 0], start: "a1.end", end: [-16, 0] }, meta(ops, "the left arc, from the notch")));
+      const f = must(ops.sketch.fillet({ ...how, radius: 2 }, meta(ops, "round the notch")));
+      const name = JSON.stringify(how);
+      expect(solvedOk(ops), name).toBe(true);
+      const arc = curve(ops, created(f).find((id) => id.startsWith("a"))!) as Extract<SketchCurve, { type: "arc" }>;
+      expectClose(radiusOf(ops, arc), 2, 1e-7);
+      expect(near(pos(ops, arc.center), 0, Math.sqrt(108)), `${name}: ${pos(ops, arc.center)}`).toBe(true);
+      const ends = [pos(ops, arc.start), pos(ops, arc.end)];
+      for (const x of [-1, 1]) expect(ends.some((e) => near(e, x, 5 * Math.sqrt(3))), `${name}: ${ends}`).toBe(true);
+      for (const [id, c] of [["a1", [6, 0]], ["a2", [-6, 0]]] as const) {
+        const a = curve(ops, id) as Extract<SketchCurve, { type: "arc" }>;
+        expect(near(pos(ops, a.center), c[0], c[1]), `${name}: ${id} keeps its centre`).toBe(true);
+        expect([a.start, a.end].some((q) => near(pos(ops, q), c[0] > 0 ? 1 : -1, 5 * Math.sqrt(3))), `${name}: ${id} is cut back to the round`).toBe(true);
+      }
+    }
+  });
+
   // Value: protects=upstream a_fillet_that_would_use_up_an_arc_is_refused and
   // a_fillet_where_a_line_runs_on_smoothly_from_an_arc_is_refused: a round whose tangent point would be the arc's far end,
   // and a line running on along an arc's tangent (off by 1e-7 rad), are refused and change nothing; fails_when=an arc of

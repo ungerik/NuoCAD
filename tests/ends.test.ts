@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { looseEnds } from "../src/sketch/ends.js";
-import { addCircle, addConstraint, addLine, addLineAt, addPoint, emptySketch, type SketchLine, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addCircle, addConstraint, addLine, addLineAt, addPoint, emptySketch, type SketchLine, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 
 const at = (pos: Vec2) => ({ pos });
@@ -98,6 +98,23 @@ describe("loose ends", () => {
     const anchor = (r.untied[0]!.touches as { point: string }).point;
     expect(r.untied.every((u) => "point" in u.touches && u.touches.point === anchor && u.point !== anchor)).toBe(true);
     for (const u of r.untied) addConstraint(m, { kind: "coincident", a: u.point, b: anchor });
+    expect(looseEnds(m).untied).toEqual([]);
+  });
+
+  // Value: protects=the arc branch of an end's touch (ends.ts curveDistance, after upstream ends.rs): a line ending on a quarter arc's span is
+  // untied (it touches the arc) until held there, while one ending on the arc's circle outside its sweep is open, as are
+  // the arc's own free ends; fails_when=an arc is measured as its whole circle (the outside end reads untied) or its sweep
+  // is taken the wrong way round; why_new=the upstream cases are all lines; seam=none; no_claim=none beyond protects.
+  it("reports an end on an arc's span as untied, and one on its circle past the sweep as open", () => {
+    const m = emptySketch();
+    const arc = addArc(m, at([0, 0]), at([10, 0]), at([0, 10]));
+    const h = 10 * Math.SQRT1_2;
+    const onSpan = addLineAt(m, at([20, 20]), at([h, h]));
+    const pastSweep = addLineAt(m, at([-20, 0]), at([-10, 0]));
+    const r = looseEnds(m);
+    expect(r.untied).toEqual([{ point: onSpan.end, curve: onSpan.id, touches: { curve: arc.id } }]);
+    expect(new Set(r.open.map((e) => e.point))).toEqual(new Set([arc.start, arc.end, onSpan.start, pastSweep.start, pastSweep.end]));
+    addConstraint(m, { kind: "point_on_curve", point: onSpan.end, curve: arc.id });
     expect(looseEnds(m).untied).toEqual([]);
   });
 });
