@@ -263,7 +263,8 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
 - Step 4's follow-ups: an extrude or fillet grows to its size before it lands (the runtime's `replay.grow`, a preview
   at a fraction of its distance or radius over the design before it); with no camera recorded the view turns onto a
   sketch that opens and onto the bodies a step makes or changes; Export Video plays the replay from the start and
-  records the viewport, the pointer and the captions as WebM (`src/ui/video.ts`, MediaRecorder, at most 1920 px wide).
+  records the viewport, the pointer and the captions as WebM, or MP4 where the browser records no WebM (`src/ui/video.ts`,
+  MediaRecorder, at most 1920 px wide and 30 minutes long).
 
 ## What else the recording is good for
 
