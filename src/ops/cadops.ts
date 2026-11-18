@@ -1359,11 +1359,13 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
 /** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
  *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. `snaps`: the params may hold
  *  points, so an "on:" string is a point snapped onto a curve whose coordinates are bounded too (a body name is not). */
-/** What is out of bounds in a loaded entry's params, by the bounds every live mutation's params pass (finite numbers
- *  within the model range, short ids, bounded lists and depth), or null: a log from a file is held to them too, so a
- *  crafted one cannot hand replay what no call could. */
+/** What is wrong with a loaded op's params by the very check its live call runs (paramsError: keys, ranges, list and
+ *  id bounds), or null: a log from a file can hand replay nothing a call could not, and anything a call could, so a saved
+ *  design always opens again. An amend's params are not checked here: its live check reads the step's params as they
+ *  stand on the path, which parsing does not have. */
 export function loadedParamsError(id: string, params: Record<string, unknown>): string | null {
-  return boundedValues(id, params)?.what ?? null;
+  if (!(id in KEYS)) return null;
+  return paramsError(id as KeyedCommand, params)?.what ?? null;
 }
 
 function boundedValues(id: string, params: Record<string, unknown>, snaps = true): ErrorBase | null {

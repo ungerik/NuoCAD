@@ -408,4 +408,19 @@ describe("what a file may hand the app", () => {
     const rt = new CadRuntime(kernel, solver);
     expect(rt.handle({ kind: "open", log: text })).toMatchObject({ kind: "opened", ok: false, error: { context: { code: LOG_CODES.entry } } });
   });
+
+  // Value: protects=a log the app wrote always opens again: params a live call accepted (a sketch and a body named
+  // "on:…", a plane with large axis components) pass the load-time check, which is the same check the live call ran;
+  // fails_when=the load-time bounds are stricter than a command's live check (a saved design would not open);
+  // why_new=/ship review pass 2 (security specialist and Red Team); seam=parseLog with loadedParamsError;
+  // no_claim=amends (their live check needs the path's state and is not repeated on load).
+  it("opens every log a live session can write", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [5e6, 0, 0], y_dir: [0, 5e6, 0] }, name: "on:lid" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 5, name: "on:top" }, meta(ops, "thick")));
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z"), COMMAND_IDS, loadedParamsError);
+    expect(parsed.ok ? parsed.log.entries.length : parsed.error.what).toBe(4);
+  });
 });
