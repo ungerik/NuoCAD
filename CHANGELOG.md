@@ -19,6 +19,12 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   is, so a dimension that moves or resizes the source moves the copy with it.
 - **Change the distance afterwards** by double-clicking the offset's dimension; a symmetric offset's two sides change
   together. Agents amend the step's `distance` or `distance2`.
+- **Rounded outlines offset inward past their corners.** The copy of a convex outline of lines and tangent arcs (a
+  rounded rectangle) drops a corner arc where the offset is deeper than its radius, its lines meeting in a sharp corner,
+  and brings the arc back under the same id when the offset is shallower again. An offset that would leave no region
+  is refused.
+- **An amended distance keeps the copies' ids:** it edits the recorded offset, as upstream's parameter change does, so
+  the steps after it still find the copies.
 - **Other tools and an offset.** Trim on a copy, or on a source whose offset is all lines or all arcs and circles,
   first releases the offset: the copies become ordinary curves, each line held parallel at the offset's distance by a
   point-to-line dimension and each arc or circle held concentric by a new radius-gap dimension, the first of them

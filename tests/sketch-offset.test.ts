@@ -484,3 +484,55 @@ describe("dragging an offset", () => {
     if (!r.ok) expect(r.error.what).toContain("follows its source");
   });
 });
+
+describe("a rounded convex outline's offset (offset_topology.rs)", () => {
+  /** Upstream's rounded(r): a 76 × 66 outline with corners of radius r about (±37, ±32). */
+  function rounded(r: number): { ops: PilotCadOps; rect: OpResult } {
+    const ops = open();
+    const rect = must(ops.sketch.rectangleRounded({ p0: [-37 - r, -32 - r], p1: [37 + r, 32 + r], radius: r }, meta(ops, "a rounded rectangle")));
+    return { ops, rect };
+  }
+  const arcsOf = (v: SketchView, ids: readonly string[]) => ids.filter((id) => curveOf(v, id).type === "arc");
+
+  it("retires corner arcs on a deep offset and brings them back under their ids (convex_extinction_material_ring_and_identity_resurrection)", () => {
+    const { ops, rect } = rounded(1);
+    const before = view(ops).points.filter((p) => rect.created!.points.includes(p.id)).map((p) => p.pos);
+    const outer = must(ops.sketch.offset({ curves: [rect.created!.curves[0]!], distance: 0.2, side: [0, 0] }, meta(ops, "0.2 in")));
+    const inner = must(ops.sketch.offset({ curves: [rect.created!.curves[0]!], distance: 1.4, side: [0, 0] }, meta(ops, "1.4 in")));
+    expect(outer.created!.curves).toHaveLength(8);
+    expect(inner.created!.curves).toHaveLength(4);
+    let v = view(ops);
+    expect(arcsOf(v, inner.created!.curves)).toHaveLength(0);
+    // The sharp inner rectangle: 73.2 × 63.2 (upstream's 4626.24 mm²).
+    expectBox(v, inner.created!.curves, [-36.6, -31.6], [36.6, 31.6], 1e-9);
+    expectBox(v, outer.created!.curves, [-37.8, -32.8], [37.8, 32.8], 1e-9);
+    v.points.filter((p) => rect.created!.points.includes(p.id)).forEach((p, i) => expectClose(p.pos, before[i]!, 1e-12));
+    // The ring between them is one region with a hole, as upstream's material ring.
+    expect(v.report.status).toBe("ok");
+    const reserved = v.offsets![1]!.roles!.map((r) => r.output);
+    expect(reserved).toHaveLength(8);
+    // Shallower again: the arcs come back under the ids they had, radius 0.5.
+    must(ops.amend(inner.feature, { distance: 0.5 }, meta(ops, "0.5 in")));
+    v = view(ops);
+    expect(v.offsets![1]!.outputs).toEqual(reserved);
+    for (const id of arcsOf(v, reserved)) {
+      const c = curveOf(v, id) as { center: string; start: string };
+      expect(Math.hypot(at(v, c.start)[0] - at(v, c.center)[0], at(v, c.start)[1] - at(v, c.center)[1])).toBeCloseTo(0.5, 9);
+    }
+    // And deep again: retired, the same four lines.
+    must(ops.amend(inner.feature, { distance: 1.4 }, meta(ops, "1.4 in again")));
+    expect(view(ops).offsets![1]!.outputs).toEqual(inner.created!.curves);
+    must(ops.undo(meta(ops, "back to 0.5")));
+    expect(view(ops).offsets![1]!.outputs).toEqual(reserved);
+  });
+
+  it("refuses an offset that leaves no region, and releases the copy before a trim (b7368420c, #19109)", () => {
+    const { ops, rect } = rounded(1);
+    expect(ops.sketch.offset({ curves: [rect.created!.curves[0]!], distance: 40, side: [0, 0] }, meta(ops, "too deep")).ok).toBe(false);
+    const inner = must(ops.sketch.offset({ curves: [rect.created!.curves[0]!], distance: 2, side: [0, 0] }, meta(ops, "2 in")));
+    must(ops.sketch.line({ points: [[0, -40], [0, 40]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trim({ curve: inner.created!.curves[0]!, at: [10, -31] }, meta(ops, "cut the copy")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+    expect(view(ops).report.status).toBe("ok");
+  });
+});

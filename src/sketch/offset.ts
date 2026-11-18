@@ -14,7 +14,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, curveById, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -26,10 +26,24 @@ export interface OffsetSource {
 /** One offset association (upstream OffsetChain). `outputs[i]` is the copy of `sources[i]`. */
 export interface OffsetChain {
   readonly sources: readonly OffsetSource[];
-  readonly outputs: readonly string[];
+  /** The copies in the sketch, in chain order (with `roles`, the roles not retired). */
+  outputs: readonly string[];
   /** Signed, in mm: positive to the left of the chain as it is walked (a circle's: toward its centre). */
   distance: number;
   readonly closed: boolean;
+  /** A rounded convex outline's copy (upstream OffsetTopology): one role per source, its corner arcs retired (taken out
+   *  of the sketch, their ids kept) while the offset is deeper than their radius and back when it is not. */
+  readonly roles?: readonly OffsetRole[];
+}
+
+/** One curve of a rounded convex outline's copy (upstream OffsetRole): its id, kind, the points it runs between (a
+ *  retired arc's two points sit together where its neighbouring lines cross) and whether it is retired. */
+export interface OffsetRole {
+  readonly output: string;
+  readonly kind: "line" | "arc";
+  readonly start: string;
+  readonly end: string;
+  retired: boolean;
 }
 
 /** One side of an offset as the command's reply lists it (upstream OffsetSide, without parameters). */
@@ -84,7 +98,10 @@ export function ignoredBySolver(m: SketchModel, c: SketchConstraint): boolean {
   const k = c.kind;
   if (k.kind === "offset_distance") return true;
   if (k.kind !== "parallel" || !m.offsets?.length) return false;
-  return m.offsets.some((o) => o.sources.some((s, i) => (s.curve === k.a && o.outputs[i] === k.b) || (s.curve === k.b && o.outputs[i] === k.a)));
+  return m.offsets.some((o) => {
+    const out = o.roles ? o.roles.map((r) => r.output) : o.outputs;
+    return o.sources.some((s, i) => (s.curve === k.a && out[i] === k.b) || (s.curve === k.b && out[i] === k.a));
+  });
 }
 
 /** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh sets
@@ -257,8 +274,10 @@ export function refreshOffsets(m: SketchModel): boolean {
     distances[i] = k.reverse ? -k.value : k.value;
   }
   const writes: { point: Map<string, Vec2>; radius: Map<string, number> } = { point: new Map(), radius: new Map() };
-  m.offsets.forEach((o, i) => planOffset(m, o, distances[i]!, writes));
-  let moved = false;
+  const topologies: ConvexPlan[] = [];
+  m.offsets.forEach((o, i) => (o.roles ? topologies.push(planConvex(m, o, distances[i]!, writes)) : planOffset(m, o, distances[i]!, writes)));
+  // Retired arcs leave the sketch and come back under their ids before the points move.
+  let moved = topologies.map((t) => commitConvex(m, t)).some(Boolean);
   m.offsets.forEach((o, i) => {
     if (o.distance !== distances[i]) moved = true;
     o.distance = distances[i]!;
@@ -809,7 +828,14 @@ function offsetGroup(m: SketchModel, ids: readonly string[], eligible: readonly 
     d = left ? Math.abs(d) : -Math.abs(d);
   }
   const made: OffsetSide[] = [];
+  // A rounded convex outline's copy keeps its corner arcs' ids while a deep offset retires them.
+  const convex = closed && convexSupported(m, order);
   for (const dd of offsetRuns(d, o.symmetric, o.distance2)) {
+    if (convex) {
+      const { curves, anchor } = offsetConvexSide(m, order, dd);
+      made.push({ distance: dd, curves, dimension: dimension([anchor], dd), instance: 1 });
+      continue;
+    }
     const curves = offsetSide(m, order, closed, dd);
     made.push({ distance: dd, curves, dimension: dimension(curves, dd), instance: 1 });
   }
@@ -832,12 +858,18 @@ export function offsetSides(m: Pick<SketchModel, "offsets" | "constraints">, cur
 export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): void {
   const curve = (id: unknown) => (typeof id === "string" && m.curves.some((c) => c.id === id) ? id : fail(`the recorded offset names no curve ${JSON.stringify(id)}`));
   for (const o of recorded) {
-    const ok = o !== null && typeof o === "object" && Array.isArray(o.sources) && Array.isArray(o.outputs) && o.sources.length === o.outputs.length && o.sources.length > 0 && typeof o.distance === "number" && Number.isFinite(o.distance) && typeof o.closed === "boolean";
+    const roles = (o as { roles?: unknown }).roles;
+    const roleOk = (r: unknown): r is OffsetRole => {
+      const x = r as Partial<OffsetRole> | null;
+      return x !== null && typeof x === "object" && typeof x.output === "string" && (x.kind === "line" || x.kind === "arc") && typeof x.start === "string" && typeof x.end === "string" && typeof x.retired === "boolean" && m.points.some((p) => p.id === x.start) && m.points.some((p) => p.id === x.end);
+    };
+    const ok = o !== null && typeof o === "object" && Array.isArray(o.sources) && Array.isArray(o.outputs) && o.sources.length > 0 && typeof o.distance === "number" && Number.isFinite(o.distance) && typeof o.closed === "boolean"
+      && (roles === undefined ? o.sources.length === o.outputs.length : Array.isArray(roles) && roles.length === o.sources.length && roles.every(roleOk) && o.outputs.length === roles.filter((r) => !(r as OffsetRole).retired).length);
     if (!ok) fail("the recorded offset is not an offset association");
     const sources = o.sources.map((s) => ({ curve: curve(s?.curve), forward: s?.forward === true }));
     const outputs = o.outputs.map(curve);
     if (outputs.some((id) => offsetOf(m, id))) fail("a recorded offset copy belongs to another offset");
-    (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed });
+    (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}) });
   }
 }
 
@@ -882,6 +914,11 @@ export function releaseOffsets(m: SketchModel, which: readonly OffsetChain[]): s
     const value = dim && dim.kind.kind === "offset_distance" ? dim.kind.value : Math.abs(o.distance);
     m.constraints = m.constraints.filter((c) => !dims.includes(c));
     unfixPoints(m, new Set(o.outputs));
+    if (o.roles) {
+      // A rounded outline's copy is set free as it stands (upstream break_offset_topology); its Parallels stay.
+      released.push(...o.outputs);
+      continue;
+    }
     o.sources.forEach((s, i) => {
       const out = curveById(m, o.outputs[i]!), src = curveById(m, s.curve);
       let kind: SketchConstraint["kind"];
@@ -915,6 +952,7 @@ export function releaseForTrim(m: SketchModel, id: string): string[] {
     const oneFamily = first !== null && o.sources.every((s, i) => family(m, s.curve) === first && family(m, o.outputs[i]!) === first);
     const ofSource = o.sources.some((s) => s.curve === id), ofCopy = o.outputs.includes(id);
     const linesAndArcs = o.outputs.every((x) => lineOrArc(m, x)) && o.sources.every((s) => lineOrArc(m, s.curve));
+    if (o.roles) return ofSource || ofCopy; // b7368420c (#19109): a rounded outline's copy is released before a trim too
     return o.sources.length === o.outputs.length && ((oneFamily && (ofSource || (ofCopy && o.sources.length === 1))) || (ofCopy && linesAndArcs));
   });
   const released = releaseOffsets(m, affected);
@@ -935,7 +973,7 @@ export function refuseOffsetEnds(m: SketchModel, id: string, what: "trim" | "ext
  */
 export function releaseCornerOffsets(m: SketchModel, curves: readonly string[]): string[] {
   if (!m.offsets?.length) return [];
-  const affected = m.offsets.filter((o) => o.sources.length === o.outputs.length && o.outputs.some((x) => curves.includes(x)) && o.outputs.every((x) => lineOrArc(m, x)) && o.sources.every((s) => lineOrArc(m, s.curve)));
+  const affected = m.offsets.filter((o) => !o.roles && o.sources.length === o.outputs.length && o.outputs.some((x) => curves.includes(x)) && o.outputs.every((x) => lineOrArc(m, x)) && o.sources.every((s) => lineOrArc(m, s.curve)));
   const released = releaseOffsets(m, affected);
   const still = curves.find((c) => offsetOf(m, c));
   if (still) fail(`\`${still}\` is an offset, and its corners follow its source curves: round or cut the source corners before offsetting`);
@@ -985,4 +1023,288 @@ export function cornerCurves(m: SketchModel, corners: readonly { point?: string;
     } else out.push(...[q.a, q.b].filter((x): x is string => typeof x === "string"));
   }
   return out;
+}
+
+/**
+ * A new `distance` or `distance2` for an offset step, as a value edit of what the step recorded (upstream's parameter
+ * change of the offset's dimension): each recorded side keeps its copies and ids and takes its new distance, the side
+ * it went kept. A side is told by its distance's size: `distance`'s or `distance2`'s. Undefined when the edit is no value
+ * edit (the sign of `distance` changes, `distance2` comes or goes, or the two sizes were equal and now differ): the step
+ * then runs again.
+ */
+export function offsetValueEdit<T extends { readonly constraints: readonly SketchConstraint[]; readonly offsets?: readonly OffsetChain[] }>(d: T, was: Record<string, unknown>, now: Record<string, unknown>): T | undefined {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v !== 0 ? v : undefined);
+  const d0 = num(was["distance"]), d1 = num(now["distance"]);
+  const e0 = was["distance2"] === undefined ? undefined : num(was["distance2"]), e1 = now["distance2"] === undefined ? undefined : num(now["distance2"]);
+  if (d0 === undefined || d1 === undefined || Math.sign(d0) !== Math.sign(d1) || (was["distance2"] === undefined) !== (now["distance2"] === undefined)) return undefined;
+  if (was["distance2"] !== undefined && (e0 === undefined || e1 === undefined || e0 < 0 || e1 < 0)) return undefined;
+  if (!d.offsets?.length || (e0 !== undefined && Math.abs(Math.abs(d0) - e0) < 1e-12 && Math.abs(Math.abs(d1) - e1!) >= 1e-12)) return undefined;
+  const size = (old: number): number | undefined => (Math.abs(Math.abs(old) - Math.abs(d0)) < 1e-9 ? Math.abs(d1) : e0 !== undefined && Math.abs(Math.abs(old) - e0) < 1e-9 ? e1 : undefined);
+  const offsets: OffsetChain[] = [];
+  for (const o of d.offsets) {
+    const v = size(o.distance);
+    if (v === undefined) return undefined;
+    offsets.push({ ...structuredClone(o), distance: Math.sign(o.distance) * v });
+  }
+  const constraints = d.constraints.map((c) => {
+    if (c.kind.kind !== "offset_distance") return c;
+    const k = c.kind;
+    const i = d.offsets!.findIndex((o) => o.outputs.includes(k.curve) || o.roles?.some((r) => r.output === k.curve));
+    return i < 0 ? c : { ...c, kind: { ...k, value: Math.abs(offsets[i]!.distance) } };
+  });
+  return { ...d, constraints, offsets };
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Rounded convex outlines (upstream crates/sketch/src/offset_topology.rs: convex_boundary, Boundary::build, max_dot,
+// arc_projection, arc_against_arc, add_convex_offset, refresh_convex_offset, break_offset_topology).
+
+interface SrcArc {
+  readonly c: Vec2;
+  readonly r: number;
+  readonly start: number;
+  readonly sweep: number;
+}
+/** A source of a convex boundary as walked: its ends, and its arc (a turn the loop's own way). */
+interface Src {
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly arc: SrcArc | null;
+}
+interface Boundary {
+  readonly src: readonly Src[];
+  readonly orientation: number;
+  readonly pad: number;
+}
+/** A piece of the copy: its ends, its arc (the source's angles, its own radius) and whether it is retired. */
+interface Span {
+  a: Vec2;
+  b: Vec2;
+  readonly arc: SrcArc | null;
+  readonly retired: boolean;
+}
+
+const fromAngle = (t: number): Vec2 => [Math.cos(t), Math.sin(t)];
+const angleIn = (t: number, arc: SrcArc) => remTau(t - arc.start) <= arc.sweep + 1e-12;
+function maxDot(v: Vec2, arc: SrcArc): number {
+  let value = Math.max(dot(v, fromAngle(arc.start)), dot(v, fromAngle(arc.start + arc.sweep)));
+  if (angleIn(angle(v), arc)) value = Math.max(value, Math.hypot(...v));
+  return value;
+}
+const arcProjection = (arc: SrcArc, n: Vec2) => dot(arc.c, n) + arc.r * maxDot(n, arc);
+function arcAgainstArc(output: SrcArc, source: SrcArc): number {
+  const delta = sub(output.c, source.c);
+  const candidates = [source.start, source.start + source.sweep];
+  for (const t of [output.start, output.start + output.sweep, angle(delta)]) if (angleIn(t, source)) candidates.push(t);
+  for (const phi of [output.start, output.start + output.sweep]) {
+    const t = angle(add(delta, scale(fromAngle(phi), output.r)));
+    if (angleIn(t, source)) candidates.push(t);
+  }
+  return Math.max(...candidates.map((t) => dot(delta, fromAngle(t)) + output.r * maxDot(fromAngle(t), output)));
+}
+
+/**
+ * A closed chain that is a rounded convex outline (upstream convex_boundary): 3 to 512 lines and arcs, at least three
+ * lines, each arc turning the loop's own way, tangent at every joint, turning once round in all. Null for any other chain.
+ */
+function convexBoundary(m: SketchModel, sources: readonly OffsetSource[]): Boundary | null {
+  if (sources.length < 3 || sources.length > 512) return null;
+  if (new Set(sources.map((s) => s.curve)).size !== sources.length) fail("duplicate convex offset source");
+  const src: Src[] = [];
+  for (const s of sources) {
+    const c = m.curves.find((x) => x.id === s.curve) ?? fail("an offset source vanished or changed shape");
+    const at = (id: string) => pointById(m, id).pos;
+    let piece: Src;
+    if (c.type === "line") {
+      const a = at(c.start), b = at(c.end);
+      piece = s.forward ? { a, b, arc: null } : { a: b, b: a, arc: null };
+    } else if (c.type === "arc") {
+      const ctr = at(c.center), a = at(c.start), b = at(c.end), r = dist(ctr, a), start = angle(sub(a, ctr)), sweep = remTau(angle(sub(b, ctr)) - start);
+      if (!(r > 1e-9) || !(sweep > 1e-9) || Math.abs(dist(ctr, b) - r) > 1e-6) return null;
+      const arc = { c: ctr, r, start, sweep };
+      piece = s.forward ? { a, b, arc } : { a: b, b: a, arc };
+    } else return null;
+    if (![...piece.a, ...piece.b].every(Number.isFinite) || dist(piece.a, piece.b) <= 1e-9) return null;
+    src.push(piece);
+  }
+  const n = src.length, origin = src[0]!.a;
+  const size = Math.max(1, ...src.flatMap((p) => [dist(p.a, origin), dist(p.b, origin)]));
+  const pad = 1e-7 + 256 * Number.EPSILON * size;
+  if (!(pad < 0.002)) fail("convex offset coordinate precision exceeds certificate");
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const p = src[i]!;
+    if (dist(p.b, src[(i + 1) % n]!.a) > pad) return null;
+    const a = sub(p.a, origin), b = sub(p.b, origin);
+    area += 0.5 * cross(a, b);
+    if (p.arc) {
+      const sweep = sources[i]!.forward ? p.arc.sweep : -p.arc.sweep;
+      area += 0.5 * p.arc.r * p.arc.r * (sweep - Math.sin(sweep));
+    }
+  }
+  if (!Number.isFinite(area) || Math.abs(area) <= pad * size) return null;
+  const orientation = Math.sign(area);
+  const tangent = (p: Src, end: boolean): Vec2 | null => (p.arc ? (unit(sub(end ? p.b : p.a, p.arc.c)) ? scale(perp(unit(sub(end ? p.b : p.a, p.arc.c))!), orientation) : null) : unit(sub(p.b, p.a)));
+  let turn = 0, lines = 0;
+  for (let i = 0; i < n; i++) {
+    const p = src[i]!;
+    if (p.arc) {
+      if (orientation > 0 ? !sources[i]!.forward : sources[i]!.forward) return null;
+      turn += p.arc.sweep;
+    } else lines++;
+    const end = tangent(p, true) ?? fail("singular offset tangent"), next = tangent(src[(i + 1) % n]!, false) ?? fail("singular offset tangent");
+    if (dot(end, next) < 1 - 1e-8 || Math.abs(cross(end, next)) > 1e-6) return null;
+  }
+  return lines >= 3 && Math.abs(turn - TAU) <= 1e-6 ? { src, orientation, pad } : null;
+}
+
+/** The copy of a convex boundary at signed distance `d` (upstream Boundary::build): arcs whose radius the offset takes to
+ *  nothing retire, their neighbouring lines meeting where they cross; checked against the whole boundary. */
+function buildConvex(bd: Boundary, d: number): Span[] {
+  if (!Number.isFinite(d) || Math.abs(d) <= 1e-9 || Math.abs(d) >= 1e9) fail("invalid convex offset distance");
+  const inset = d * bd.orientation;
+  const spans: Span[] = bd.src.map((p) => {
+    if (p.arc) {
+      const arc = { ...p.arc, r: p.arc.r - inset };
+      if (arc.r <= 1e-9) return { a: p.a, b: p.b, arc, retired: true };
+      return { a: add(arc.c, scale(unit(sub(p.a, arc.c)) ?? fail("singular offset arc"), arc.r)), b: add(arc.c, scale(unit(sub(p.b, arc.c)) ?? fail("singular offset arc"), arc.r)), arc, retired: false };
+    }
+    const shift = scale(perp(unit(sub(p.b, p.a)) ?? fail("singular offset line")), d);
+    return { a: add(p.a, shift), b: add(p.b, shift), arc: null, retired: false };
+  });
+  const n = spans.length;
+  const active = spans.flatMap((s, i) => (s.retired ? [] : [i]));
+  if (active.length < 3) fail("the offset is larger than the shape allows (the convex offset region disappears)");
+  active.forEach((i, pos) => {
+    const j = active[(pos + 1) % active.length]!, A = spans[i]!, B = spans[j]!, next = (i + 1) % n;
+    let joint: Vec2;
+    if (next === j) {
+      if (dist(A.b, B.a) > bd.pad) fail("offset tangent junction no longer meets");
+      joint = A.b;
+    } else {
+      const R = spans[next]!;
+      if ((next + 1) % n !== j || !R.retired || A.arc || B.arc || !R.arc || R.arc.sweep >= Math.PI - 1e-8) fail("offset arc extinction requires two adjacent straight supports");
+      const u = sub(A.b, A.a), v = sub(B.b, B.a), cr = cross(u, v);
+      if (Math.abs(cr) <= 1e-10 * Math.hypot(...u) * Math.hypot(...v)) fail("ambiguous offset extinction junction");
+      const q = add(A.a, scale(u, cross(sub(B.a, A.a), v) / cr));
+      if (!q.every((x) => Number.isFinite(x) && Math.abs(x) < 1e9)) fail("unbounded offset extinction junction");
+      R.a = q;
+      R.b = q;
+      joint = q;
+    }
+    A.b = joint;
+    B.a = joint;
+  });
+  spans.forEach((span, index) => {
+    if (span.retired) return;
+    if (dist(span.a, span.b) <= bd.pad) fail("the offset is larger than the shape allows (the convex offset region disappears)");
+    const own = bd.src[index]!;
+    if (!span.arc && dot(sub(span.b, span.a), sub(own.b, own.a)) <= bd.pad * dist(own.a, own.b)) fail("the offset is larger than the shape allows (an offset line is overrun by its neighbours)");
+    for (const source of bd.src) {
+      let maximum: number, limit: number;
+      if (source.arc) {
+        maximum = span.arc ? arcAgainstArc(span.arc, source.arc) : Math.max(maxDot(sub(span.a, source.arc.c), source.arc), maxDot(sub(span.b, source.arc.c), source.arc));
+        limit = source.arc.r - inset;
+      } else {
+        const normal = scale(perp(unit(sub(source.b, source.a)) ?? fail("singular source support")), -bd.orientation);
+        maximum = span.arc ? arcProjection({ ...span.arc, c: sub(span.arc.c, source.a) }, normal) : Math.max(dot(sub(span.a, source.a), normal), dot(sub(span.b, source.a), normal));
+        limit = -inset;
+      }
+      if (!Number.isFinite(maximum) || maximum > limit + bd.pad) fail("the offset is larger than the shape allows (the convex offset fails the whole-boundary support check)");
+    }
+  });
+  return spans;
+}
+
+/** Whether a closed chain gets a convex boundary's copy (upstream convex_offset_supported). */
+function convexSupported(m: SketchModel, order: readonly Walk[]): boolean {
+  return convexBoundary(m, order) !== null;
+}
+
+/** One side of a rounded convex outline's offset (upstream add_convex_offset): a fixed point per joint, a curve per role
+ *  not retired (a retired arc's id is minted and kept), Parallels from source lines to their copies. Returns the copies
+ *  and the first line, which carries the offset's dimension (a line never retires). */
+function offsetConvexSide(m: SketchModel, order: readonly Walk[], d: number): { curves: string[]; anchor: string } {
+  const bd = convexBoundary(m, order) ?? fail("offset source is not a closed convex outline tangent at every corner");
+  const spans = buildConvex(bd, d);
+  for (const s of spans) if (![...s.a, ...s.b].every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
+  const nodes = spans.map((s) => fixedPoint(m, s.a));
+  const roles: OffsetRole[] = [];
+  const outputs: string[] = [];
+  spans.forEach((span, i) => {
+    const a = nodes[i]!, b = nodes[(i + 1) % nodes.length]!;
+    const kind = span.arc ? "arc" : "line";
+    const id = fresh(m, kind === "arc" ? "a" : "l");
+    if (!span.retired) {
+      makeRole(m, { output: id, kind, start: a, end: b, retired: false }, order[i]!, span, span.a, span.b);
+      if (kind === "line") addConstraint(m, { kind: "parallel", a: order[i]!.curve, b: id });
+      outputs.push(id);
+    }
+    roles.push({ output: id, kind, start: a, end: b, retired: span.retired });
+  });
+  (m.offsets ??= []).push({ sources: order.map((w) => ({ ...w })), outputs, distance: d, closed: true, roles });
+  return { curves: outputs, anchor: roles.find((r) => r.kind === "line")!.output };
+}
+
+/** A role's curve, made under its id between its points (at `pa`, `pb` where they are going): a line, or an arc about a
+ *  fixed centre of its own on its source's, running the way its source does. */
+function makeRole(m: SketchModel, role: OffsetRole, w: Walk, span: Span, pa: Vec2, pb: Vec2): void {
+  if (role.kind === "line") {
+    addLine(m, role.start, role.end, false, role.output);
+    return;
+  }
+  const c = span.arc!.c;
+  const arc = w.forward ? addArc(m, { pos: c }, { pos: pa, ref: role.start }, { pos: pb, ref: role.end }, false, role.output) : addArc(m, { pos: c }, { pos: pb, ref: role.end }, { pos: pa, ref: role.start }, false, role.output);
+  fixPoint(m, arc.center);
+}
+
+/** What a convex copy's refresh changes (upstream refresh_convex_offset), checked before anything is changed. */
+interface ConvexPlan {
+  readonly o: OffsetChain;
+  readonly spans: Span[];
+  readonly retiring: readonly OffsetRole[];
+  readonly reviving: readonly OffsetRole[];
+}
+
+function planConvex(m: SketchModel, o: OffsetChain, d: number, writes: { point: Map<string, Vec2> }): ConvexPlan {
+  const bd = convexBoundary(m, o.sources) ?? fail("the offset's rounded outline is no longer convex and tangent at every corner");
+  const spans = buildConvex(bd, d);
+  const roles = o.roles!;
+  if (roles.length !== spans.length) fail("damaged convex offset role count");
+  const has = (id: string) => m.curves.some((c) => c.id === id);
+  const retiring = roles.filter((r, i) => spans[i]!.retired && has(r.output));
+  const reviving = roles.filter((r, i) => !spans[i]!.retired && !has(r.output));
+  for (const r of retiring) {
+    if (m.constraints.some((c) => c.kind.kind !== "offset_distance" && constraintRefs(c.kind).curves.includes(r.output))) fail(`the offset's corner arc ${r.output} would vanish, and a constraint holds it`);
+    if (m.offsets!.some((x) => x.sources.some((s) => s.curve === r.output))) fail(`the offset's corner arc ${r.output} would vanish, and another offset follows it`);
+  }
+  for (const r of reviving) if (!r.retired || m.points.some((p) => p.id === r.output) || m.constraints.some((c) => c.id === r.output)) fail(`the offset's corner ${r.output} is missing from the sketch`);
+  roles.forEach((r, i) => {
+    const s = spans[i]!;
+    writes.point.set(r.start, s.a);
+    writes.point.set(r.end, s.b);
+    const c = m.curves.find((x) => x.id === r.output);
+    if (c?.type === "arc" && !s.retired) writes.point.set(c.center, s.arc!.c);
+  });
+  return { o, spans, retiring, reviving };
+}
+
+/** Takes retiring corner arcs out of the sketch (their own centres with them) and brings reviving ones back under their
+ *  ids; the copy's `outputs` become the roles not retired. Returns whether a curve came or went. */
+function commitConvex(m: SketchModel, p: ConvexPlan): boolean {
+  const roles = p.o.roles!;
+  const gone = new Set(p.retiring.map((r) => r.output));
+  if (gone.size) {
+    const centres = new Set(m.curves.flatMap((c) => (gone.has(c.id) && c.type === "arc" ? [c.center] : [])));
+    m.curves = m.curves.filter((c) => !gone.has(c.id));
+    const used = new Set(m.curves.flatMap((c) => (c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end])));
+    m.points = m.points.filter((q) => !centres.has(q.id) || used.has(q.id));
+  }
+  roles.forEach((r, i) => {
+    const s = p.spans[i]!;
+    if (p.reviving.includes(r)) makeRole(m, r, p.o.sources[i]!, s, s.a, s.b);
+    r.retired = s.retired;
+  });
+  p.o.outputs = roles.filter((r) => !r.retired).map((r) => r.output);
+  return gone.size > 0 || p.reviving.length > 0;
 }

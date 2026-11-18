@@ -19,7 +19,7 @@ import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseF
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { MAX_OFFSET_CURVES, offsetSides, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
+import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -963,6 +963,13 @@ export class PilotCadOps implements CadOps {
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
+      }
+      case "sketch.offset": {
+        // A new distance is a value edit, as upstream's parameter change: the copies keep their ids and sides.
+        const d = sketchDecision(step);
+        if (!d || Object.keys(params).some((key) => key !== "distance" && key !== "distance2" && changed(key))) return undefined;
+        const edited = offsetValueEdit(d, step.params, merged);
+        return edited ? { sketch: edited } : undefined;
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.
