@@ -7,6 +7,7 @@ import { useStore } from "../store";
 import { buttonName, buttonPhrase, deleteNote, designNotes, keyName, recordForStep, setVoiceSettings, startVoice, stopVoice, useVoice, VOICE_BUTTONS, type VoiceMode } from "../voice";
 import { clipsAt, useNarration } from "../narration";
 import { hearStep } from "../replay";
+import { useExporting } from "../exporting";
 
 const MODES: readonly { mode: VoiceMode; label: string }[] = [
   { mode: "hold", label: "Hold to speak" },
@@ -59,21 +60,28 @@ export function VoicePanel() {
       removeEventListener("auxclick", nav, true);
     };
   }, [capturing]);
-  useEffect(() => () => playing.current?.pause(), []);
+  useEffect(() => () => hush(), []);
   if (!open) return null;
 
+  // Stops the note being listened to and frees its bytes (ended or not).
+  function hush() {
+    const a = playing.current;
+    if (!a) return;
+    a.pause();
+    URL.revokeObjectURL(a.src);
+    playing.current = null;
+  }
   const listen = (asset: string, mime: string) => {
     const bytes = useStore.getState().doc.project?.files.get(asset);
     if (!bytes) return;
-    playing.current?.pause();
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
-    const a = new Audio(url);
-    a.onended = () => URL.revokeObjectURL(url);
+    hush();
+    const a = new Audio(URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })));
+    a.onended = () => playing.current === a && hush();
     playing.current = a;
-    void a.play();
+    a.play().catch(() => playing.current === a && hush());
   };
   const close = () => {
-    playing.current?.pause();
+    hush();
     setHint(null);
     useVoice.setState({ panel: false, capturing: null });
   };
@@ -131,6 +139,7 @@ export function VoicePanel() {
 export function MicButton() {
   const recording = useVoice((v) => v.recording);
   const settings = useVoice((v) => v.settings);
+  const exporting = useExporting();
   const [, tick] = useState(0);
   useEffect(() => {
     if (!recording) return;
@@ -142,6 +151,7 @@ export function MicButton() {
   return (
     <button
       className={`rbtn mic ${recording ? "on" : ""}`}
+      disabled={exporting && !recording}
       title={recording ? `Recording a voice note at revision ${recording.rev}: click to stop` : `Record a voice note: click${how ? `, or ${how}` : ""} (Voice Notes… in Preferences sets the keys)`}
       onClick={() => void (recording ? stopVoice() : startVoice("button", "toggle"))}
     >

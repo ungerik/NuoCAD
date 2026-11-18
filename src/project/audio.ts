@@ -73,7 +73,7 @@ export function wavDurationMs(bytes: Uint8Array): number | null {
   let byteRate = 0;
   for (let p = 12; p + 8 <= bytes.length; ) {
     const id = tag(p), size = v.getUint32(p + 4, true);
-    if (id === "fmt " && p + 16 <= bytes.length) byteRate = v.getUint32(p + 16, true);
+    if (id === "fmt " && p + 20 <= bytes.length) byteRate = v.getUint32(p + 16, true);
     if (id === "data") return byteRate > 0 ? Math.round((Math.min(size, bytes.length - p - 8) / byteRate) * 1000) : null;
     p += 8 + size + (size & 1);
   }

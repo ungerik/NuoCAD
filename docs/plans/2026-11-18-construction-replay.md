@@ -327,7 +327,10 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
   duration is measured while recording, because a browser's WebM recording often names none. A press shorter than
   0.3 s is dropped; a note stops at 15 minutes; the microphone stays open a minute after a note so the next one keeps
   its first word. Typing into a field and Ctrl/Cmd/Alt chords never record; a bound side button is kept from going back
-  a page. A note under way when New or Open replaces the design is dropped, never added to the next one.
+  a page; the mouse binding reads mouse events, so it works while another button is held. A note being recorded counts
+  as an unsaved change: New Design and Open end it, add it to the design it was recorded on and ask before dropping
+  that design, and leaving the page asks; a note never lands in the design that replaced its own. No note starts while
+  Export Video records (it would pause the replay the export is recording).
 - **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. Export Video
   adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
 

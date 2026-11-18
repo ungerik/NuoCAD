@@ -6,7 +6,7 @@
 
 import { addAfterEffect, invalidate } from "@react-three/fiber";
 import { entryCaption } from "./shell/ReplayBar";
-import { create } from "zustand";
+import { useExporting } from "./exporting";
 import { pause, play, seek, usePace } from "./replay";
 import { narrationStream } from "./narration";
 import { useStore } from "./store";
@@ -23,8 +23,7 @@ export function videoType(supported: (type: string) => boolean, audio = false): 
   return (audio ? VIDEO_AUDIO_TYPES : VIDEO_TYPES).find(supported) ?? null;
 }
 
-/** Whether an export is recording: the replay bar locks its playback and pace controls meanwhile (End Replay cancels). */
-export const useExporting = create<boolean>(() => false);
+export { useExporting };
 
 /** The longest video recorded (ms): a longer replay is saved up to it, and the status line says so. */
 export const MAX_VIDEO_MS = 30 * 60_000;

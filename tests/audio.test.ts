@@ -214,6 +214,10 @@ describe("the voice notes in a project file", () => {
     expect(wavDurationMs(wav(8000, 12000))).toBe(1500);
     expect(wavDurationMs(wav(44100, 441))).toBe(10);
     expect(wavDurationMs(enc("OggS not a wav"))).toBeNull();
+    // Value (extension): protects=a WAV whose fmt chunk is cut short reads as no duration (the CLI then asks for
+    // --duration) instead of throwing; fails_when=the header walk reads the byte rate past the end of the bytes;
+    // why_new=/ship final review (testing specialist, reproduced); seam=none; no_claim=none beyond protects.
+    expect(wavDurationMs(wav(8000, 12000).subarray(0, 28))).toBeNull();
   });
 });
 
@@ -451,6 +455,26 @@ describe("recording voice notes", () => {
     clock.now += 600;
     key("keyup", { ctrlKey: true });
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600]));
+    // Value (extension): protects=the bound mouse button (forward, hold) records from its own press to its own release
+    // with the left button pressed and released in between, the left button reaches the app, and the bound button's
+    // pointer events stay away from the viewport without being cancelled (that would cancel its mouse events);
+    // fails_when=the binding listens to pointerdown/pointerup, which a chord fires only for the first button down and
+    // the last one up, so the note runs on; why_new=/ship final review (red team); seam=none; no_claim=each browser's
+    // side-button navigation.
+    let mStopped = 0, mPrevented = 0;
+    const mouse = (type: string, button: number) =>
+      handlers.get(`${type}:capture`)!({ button, pointerType: "mouse", preventDefault: () => mPrevented++, stopPropagation: () => mStopped++ });
+    mouse("pointerdown", 4);
+    expect([mStopped, mPrevented]).toEqual([1, 0]);
+    mouse("mousedown", 4);
+    await vi.waitFor(() => expect(useVoice.getState().recording).toMatchObject({ by: "mouse", mode: "hold" }));
+    const before = mStopped;
+    mouse("mousedown", 0);
+    clock.now += 700;
+    mouse("mouseup", 4);
+    mouse("mouseup", 0);
+    expect(mStopped).toBe(before + 1); // only the bound button's release is kept from the app
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600, 700]));
   });
 
   // Value: protects=a note added after the design was built: replaying the open design, the slider moved to a step and
@@ -492,20 +516,30 @@ describe("recording voice notes", () => {
     setFileIO(null);
   });
 
-  // Value: protects=a note under way when New Design or Open replaces the design is dropped, never added to the design
-  // that replaced it; fails_when=New or Open leaves the take running and the note lands in the next design at the old
-  // design's revision; why_new=/ship review pass 1 (state-machines reader); seam=none; no_claim=the browser's
-  // MediaRecorder stopping.
-  it("drops a note under way when the design is replaced", async () => {
+  // Value: protects=a note being recorded is an unsaved change: New Design ends it, adds it to the design it was
+  // recorded on, and asks before dropping that design, so declining keeps the note; it never lands in the design that
+  // replaced it; fails_when=New drops a recording note unasked (it was not counted as unsaved), or the take runs on and
+  // lands in the next design; why_new=/ship final review (Codex, the adversarial reader and the red team agreed);
+  // seam=none; no_claim=the browser's MediaRecorder stopping, the beforeunload prompt.
+  it("counts a note under way as unsaved: New Design ends it and asks first", async () => {
     const clock = { now: 0 };
     setMicDeps(fakeMic(clock));
     await plate();
     const { newDesign, setFileIO } = await import("../src/ui/file.js");
-    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    const { voiceBusy } = await import("../src/ui/voice.js");
+    const asked: string[] = [];
+    let agree = false;
+    setFileIO({ pick: async () => null, save: async () => null, confirm: (q) => (asked.push(q), agree) });
+    expect(voiceBusy()).toBe(false);
     expect(await startVoice("button", "toggle")).toBe(true);
+    expect(voiceBusy()).toBe(true);
     clock.now += 2000;
+    expect(await newDesign()).toBe(false);
+    expect([asked.length, voiceBusy(), useVoice.getState().recording]).toEqual([1, false, null]);
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => [c.rev, c.durationMs])).toEqual([[3, 2000]]);
+    agree = true;
     expect(await newDesign()).toBe(true);
-    expect([useVoice.getState().recording, useStore.getState().doc.project, useStore.getState().status?.text]).toEqual([null, null, "Voice note dropped: the design it was recorded on was closed"]);
+    expect(useStore.getState().doc.project).toBeNull();
     await stopVoice(); // nothing under way: no note lands anywhere
     expect(useStore.getState().doc.project).toBeNull();
     // Value (extension): protects=a note stopped just before the design is replaced, still being read when it is, lands
@@ -521,9 +555,10 @@ describe("recording voice notes", () => {
     setFileIO(null);
   });
 
-  // Value: protects=an Open the runtime refuses leaves the design open and its note recording; fails_when=Open drops the
-  // note before it knows the file opens; why_new=/ship adversarial reviews; seam=openFile; no_claim=the file picker.
-  it("keeps a note recording when Open refuses the file", async () => {
+  // Value: protects=an Open the runtime refuses leaves the design open with the note Open ended in it; fails_when=Open
+  // drops the note before it knows the file opens; why_new=/ship adversarial reviews; seam=openFile; no_claim=the file
+  // picker.
+  it("keeps the note it ended when Open refuses the file", async () => {
     const clock = { now: 0 };
     setMicDeps(fakeMic(clock));
     await plate();
@@ -531,12 +566,79 @@ describe("recording voice notes", () => {
     // A stand-in with no `read`: the file is read in-process, not in the browser's worker.
     setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
     expect(await startVoice("button", "toggle")).toBe(true);
-    expect(await openFile({ name: "bad.jsonl", bytes: enc('{"kind":"header","schema":99}\n') })).toBe(false);
-    expect(useVoice.getState().recording).not.toBeNull();
     clock.now += 900;
-    await stopVoice();
+    expect(await openFile({ name: "bad.jsonl", bytes: enc('{"kind":"header","schema":99}\n') })).toBe(false);
+    expect(useVoice.getState().recording).toBeNull();
     expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([900]);
+    // Value (extension): protects=a note that lands while Open reads the file (a held note ended by the picker taking
+    // focus) makes Open ask, and declining keeps it; fails_when=Open rechecks only the log's revision and replaces the
+    // design with the note in it unasked, after its status line said it was saved with the design; why_new=/ship final
+    // review (Codex, the adversarial reader); seam=FileIO.read; no_claim=the browser's worker.
+    const asked: string[] = [];
+    const { readDesignFile } = await import("../src/project/container.js");
+    setFileIO({
+      pick: async () => null,
+      save: async () => null,
+      confirm: (q) => (asked.push(q), false),
+      read: async (bytes) => {
+        await startVoice("key", "hold");
+        clock.now += 700;
+        await stopVoice();
+        return readDesignFile(bytes);
+      },
+    });
+    expect(await openFile({ name: "plate.jsonl", bytes: enc(useStore.getState().doc.project?.log ?? "") })).toBe(false);
+    expect(asked.length).toBe(1);
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([900, 700]);
     setFileIO(null);
+  });
+
+  // Value: protects=no note starts while Export Video records (a note would pause the replay and the export would be
+  // thrown away); a recorder that cannot start leaves nothing recording and the next note works; a microphone kept open
+  // since the last note that has gone dead is opened again; fails_when=the record key cancels an export, a failed
+  // start leaves the app showing a recording for 15 minutes, or every note within a minute of an unplug fails;
+  // why_new=/ship final review (red team, adversarial reader, Codex); seam=MicDeps; no_claim=the browser's MediaRecorder
+  // errors themselves.
+  it("refuses a note during an export, and recovers from a recorder or microphone that fails", async () => {
+    const clock = { now: 0 };
+    const mic = fakeMic(clock);
+    setMicDeps(mic);
+    await plate();
+    const { useExporting } = await import("../src/ui/exporting.js");
+    useExporting.setState(true, true);
+    expect(await startVoice("key", "hold")).toBe(false);
+    expect([useVoice.getState().recording, useStore.getState().status?.text]).toEqual([null, "Voice note: a video is being exported (End Replay cancels it)"]);
+    useExporting.setState(false, true);
+    // The recorder refuses to start.
+    const made = mic.makeRecorder;
+    mic.makeRecorder = (s, m) => Object.assign(made(s, m), { start: () => { throw new Error("NotSupportedError: no live track"); } });
+    expect(await startVoice("button", "toggle")).toBe(false);
+    expect([useVoice.getState().recording, useStore.getState().status?.text]).toEqual([null, "Voice note: NotSupportedError: no live track"]);
+    mic.makeRecorder = made;
+    // A kept microphone that went dead is opened again.
+    const openedBefore = mic.opened;
+    expect(await startVoice("button", "toggle")).toBe(true);
+    clock.now += 1000;
+    await stopVoice();
+    expect(mic.opened).toBe(openedBefore + 1);
+    const open = mic.open;
+    let dead: { active: boolean } | null = null;
+    mic.open = async () => {
+      const st = (await open()) as unknown as { active: boolean };
+      st.active = true;
+      return (dead = st) as unknown as MediaStream;
+    };
+    setMicDeps(mic);
+    expect(await startVoice("button", "toggle")).toBe(true);
+    clock.now += 1000;
+    await stopVoice();
+    const opened = mic.opened;
+    dead!.active = false;
+    expect(await startVoice("button", "toggle")).toBe(true);
+    expect(mic.opened).toBe(opened + 1);
+    clock.now += 1000;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.length).toBe(3);
   });
 
   // Value: protects=a start overtaken while the microphone opens (the design was replaced, and a new note started) gives

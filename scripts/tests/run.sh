@@ -823,6 +823,21 @@ expect "project: audio without --at is usage" 2 "needs --at" -- bun "$S/project.
 expect "project: an mp3 without --duration is usage" 2 "needs --duration" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.mp3" --at 1
 expect "project: audio with an empty --at is usage" 2 "needs --at" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav" --at ""
 expect "project: audio into a bare log is usage" 2 "is a bare log" -- bun "$S/project.ts" audio "$P/good.jsonl" "$P/note.wav" --at 0
+# Value: protects=`check` prints the voice notes' warnings (a clip past the log, an index it cannot read) as it prints
+# the log's; fails_when=check counts the notes it can read and says nothing about the rest; why_new=/ship final review
+# (targeted reader); seam=none; no_claim=the app's own replay warnings.
+cp "$ROOT/tests/sessions/plate.nuocad" "$P/newer-notes.nuocad"
+python3 -I - "$P/newer-notes.nuocad" <<'PY'
+import sys, zipfile
+f = sys.argv[1]
+with zipfile.ZipFile(f) as z:
+    items = [(i, z.read(i.filename)) for i in z.infolist() if i.filename != "audio.jsonl"]
+with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+    for i, b in items:
+        z.writestr(i, b)
+    z.writestr("audio.jsonl", '{"kind":"audio","schema":99}\n')
+PY
+expect "project: check warns about a voice-note index it cannot read" 0 "warning: " -- bun "$S/project.ts" check "$P/newer-notes.nuocad"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

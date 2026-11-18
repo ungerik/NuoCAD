@@ -7,7 +7,7 @@
 import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
-import { dropVoice } from "./voice";
+import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 
@@ -127,13 +127,16 @@ export async function openDesign(): Promise<boolean> {
 export async function openFile(file: PickedFile): Promise<boolean> {
   const s = useStore.getState();
   const revision = s.snapshot?.state.revision;
+  const doc = s.doc;
   const read = await readPicked(file.bytes);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
-  // The page stayed live while the file was read: a replay begun or an edit made meanwhile is not dropped unasked.
-  // An edit still queued when the read answers counts too, so the revision is compared once the queue has drained.
+  // The page stayed live while the file was read: a replay begun, an edit made or a voice note recorded meanwhile is not
+  // dropped unasked. An edit still queued when the read answers counts too, so the revision is compared once the queue
+  // has drained.
   await useStore.getState().settled();
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
-  if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
+  const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+  if (changed && !(await dropChanges("Open"))) return false;
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
@@ -179,9 +182,10 @@ export async function newDesign(): Promise<boolean> {
 }
 
 /** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. Asked once the edits already queued
- *  have landed, so an edit still on its way is counted. */
+ *  have landed and a voice note under way is part of the design, so an edit or a note still on its way is counted. */
 async function dropChanges(what: string): Promise<boolean> {
   await useStore.getState().settled();
+  await settleVoice();
   const s = useStore.getState();
   if (!unsaved(s)) return true;
   return fileIO().confirm(`${what}: the changes to ${s.doc.name} since it was last saved will be lost. Continue?`);

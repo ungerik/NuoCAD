@@ -86,9 +86,10 @@ const kinds = new Map<string, number>();
 for (const r of parsed.log.entries) kinds.set(r.entry.kind, (kinds.get(r.entry.kind) ?? 0) + 1);
 const summary = [...kinds].map(([k, n]) => `${n} ${k}`).join(", ") || "no entries";
 process.stdout.write(`${zip ? "project" : "log"} ${file}: schema ${parsed.log.header.schema}, ${parsed.log.entries.length} entries (${summary})`);
-if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks, ${audioOf(project).clips.length} voice notes`);
+const audio = zip ? audioOf(project, parsed.log.entries.length) : null;
+if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks, ${audio!.clips.length} voice notes`);
 process.stdout.write("\n");
-for (const w of parsed.log.warnings) process.stderr.write(`warning: ${w}\n`);
+for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.stderr.write(`warning: ${w}\n`);
 
 /** `audio`: adds a voice note to a project file, in place. */
 function addAudioCommand(file: string | undefined, args: readonly string[]): never {

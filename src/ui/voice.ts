@@ -13,6 +13,7 @@ import { addAudio, MAX_CLIP_MS, removeAudio, audioOf, type AudioClip } from "../
 import { newProject } from "../project/container";
 import { pause, replayAudio, shownRevision } from "./replay";
 import { useStore } from "./store";
+import { useExporting } from "./exporting";
 
 export type VoiceMode = "hold" | "toggle";
 
@@ -160,6 +161,8 @@ let design = 0;
 let stopWanted = false;
 /** Resolves when the note under way has been added (tests wait on it). */
 let landing: Promise<void> = Promise.resolve();
+/** Notes stopped and not yet added to the design (their bytes are still being read). */
+let pending = 0;
 
 /** Sets the browser's part (tests pass a stand-in; null: the browser's). */
 export function setMicDeps(d: MicDeps | null): void {
@@ -175,6 +178,11 @@ function deps(): MicDeps {
 function releaseLater(): void {
   if (idle) clearTimeout(idle);
   idle = setTimeout(releaseMic, MIC_IDLE_MS);
+}
+
+/** Whether a stream still delivers sound (a stand-in without `active` counts as live). */
+function live(s: MediaStream): boolean {
+  return (s as { active?: boolean }).active !== false;
 }
 
 function releaseMic(): void {
@@ -197,6 +205,8 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   if (useVoice.getState().recording || take) return false;
   const rev = noteRevision();
   if (typeof rev === "string") return useStore.getState().say(`Voice note: ${rev}`, true), false;
+  // An export records the replay playing: a note would pause it, and the export would be lost.
+  if (useExporting.getState()) return useStore.getState().say("Voice note: a video is being exported (End Replay cancels it)", true), false;
   const d = deps();
   const mine = ++attempt;
   stopWanted = false;
@@ -207,6 +217,8 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   idle = null;
   let opened: MediaStream;
   try {
+    // The microphone kept open since the last note may have gone (unplugged, permission revoked): open it again.
+    if (stream && !live(stream)) releaseMic();
     opened = stream ?? (await d.open());
   } catch (e) {
     if (mine === attempt) useVoice.setState({ recording: null });
@@ -232,8 +244,14 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => void (e.data.size && chunks.push(e.data));
   const startedAt = d.now();
+  try {
+    rec.start(1000);
+  } catch (e) {
+    useVoice.setState({ recording: null });
+    releaseMic();
+    return useStore.getState().say(`Voice note: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  }
   take = { rec, startedAt, at: new Date().toISOString(), rev, mime: rec.mimeType || mime || "audio/webm", chunks, limit: setTimeout(() => void stopVoice(), MAX_CLIP_MS), design };
-  rec.start(1000);
   useVoice.setState({ recording: { since: startedAt, rev, by, mode } });
   useStore.getState().say(`Recording a voice note at revision ${rev}…`);
   if (stopWanted) await stopVoice();
@@ -260,7 +278,12 @@ export function stopVoice(): Promise<void> {
   const d = deps();
   const durationMs = d.now() - t.startedAt;
   useVoice.setState({ recording: null });
-  landing = new Promise<void>((done) => {
+  pending++;
+  landing = new Promise<void>((resolve) => {
+    const done = () => {
+      pending--;
+      resolve();
+    };
     t.rec.onstop = () => {
       void land(t, durationMs).finally(done);
     };
@@ -290,6 +313,18 @@ async function land(t: NonNullable<typeof take>, durationMs: number): Promise<vo
   const rp = useStore.getState().replay;
   if (rp && !rp.source) replayAudio(r.project, rp.histories.everything.length);
   s.say(`Voice note ${r.clip.id}: ${(durationMs / 1000).toFixed(1)} s at revision ${t.rev} (saved with the design)`);
+}
+
+/** Whether a note is being recorded, or was stopped and is not yet part of the design: the design has a change its file
+ *  does not hold yet (New Design, Open and leaving the page count it). */
+export function voiceBusy(): boolean {
+  return useVoice.getState().recording !== null || take !== null || pending > 0;
+}
+
+/** Ends the note under way, if any, and waits until it is part of the design (a change Save keeps). */
+export async function settleVoice(): Promise<void> {
+  if (useVoice.getState().recording || take) await stopVoice();
+  await landing;
 }
 
 /** Drops the note under way without adding it anywhere (the design it belonged to is being closed). */
@@ -359,14 +394,21 @@ export function installVoice(): () => void {
     }
     if (voiceInput({ kind: "key", code: e.code, down })) e.preventDefault(), e.stopPropagation();
   };
-  const button = (down: boolean) => (e: PointerEvent) => {
-    if (e.pointerType && e.pointerType !== "mouse") return;
+  const bound = (e: MouseEvent) => useVoice.getState().settings.mouse.button === e.button && !useVoice.getState().capturing;
+  // Mouse events, not pointer events: a pointer's down and up come only for its first button pressed and its last
+  // released, so a button pressed while another is held (the left one, to orbit while speaking) would be missed.
+  const button = (down: boolean) => (e: MouseEvent) => {
     if (voiceInput({ kind: "mouse", button: e.button, down })) e.preventDefault(), e.stopPropagation();
+    else if (bound(e)) e.preventDefault(), e.stopPropagation();
+  };
+  // The bound button's pointer events stay away from the viewport (not prevented: that would cancel its mouse events).
+  const pointer = (e: PointerEvent) => {
+    if ((!e.pointerType || e.pointerType === "mouse") && bound(e)) e.stopPropagation();
   };
   // The side buttons go back and forward in the page's history on their mouseup (Chromium) or auxclick: a bound one is
   // kept from it.
   const nav = (e: MouseEvent) => {
-    if (useVoice.getState().settings.mouse.button === e.button && !useVoice.getState().capturing) e.preventDefault(), e.stopPropagation();
+    if (bound(e)) e.preventDefault(), e.stopPropagation();
   };
   // A window that loses focus gets no release: a held note ends there.
   const blur = () => {
@@ -376,19 +418,19 @@ export function installVoice(): () => void {
   const keyDown = key(true), keyUp = key(false), down = button(true), up = button(false);
   addEventListener("keydown", keyDown, true);
   addEventListener("keyup", keyUp, true);
-  addEventListener("pointerdown", down, true);
-  addEventListener("pointerup", up, true);
-  addEventListener("mousedown", nav, true);
-  addEventListener("mouseup", nav, true);
+  addEventListener("mousedown", down, true);
+  addEventListener("mouseup", up, true);
+  addEventListener("pointerdown", pointer, true);
+  addEventListener("pointerup", pointer, true);
   addEventListener("auxclick", nav, true);
   addEventListener("blur", blur);
   return () => {
     removeEventListener("keydown", keyDown, true);
     removeEventListener("keyup", keyUp, true);
-    removeEventListener("pointerdown", down, true);
-    removeEventListener("pointerup", up, true);
-    removeEventListener("mousedown", nav, true);
-    removeEventListener("mouseup", nav, true);
+    removeEventListener("mousedown", down, true);
+    removeEventListener("mouseup", up, true);
+    removeEventListener("pointerdown", pointer, true);
+    removeEventListener("pointerup", pointer, true);
     removeEventListener("auxclick", nav, true);
     removeEventListener("blur", blur);
     releaseMic();
