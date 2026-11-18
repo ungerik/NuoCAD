@@ -527,13 +527,16 @@ describe("recording voice notes", () => {
     const clock = { now: 0 };
     setMicDeps(fakeMic(clock));
     await plate();
-    const { openFile } = await import("../src/ui/file.js");
+    const { openFile, setFileIO } = await import("../src/ui/file.js");
+    // A stand-in with no `read`: the file is read in-process, not in the browser's worker.
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
     expect(await startVoice("button", "toggle")).toBe(true);
     expect(await openFile({ name: "bad.jsonl", bytes: enc('{"kind":"header","schema":99}\n') })).toBe(false);
     expect(useVoice.getState().recording).not.toBeNull();
     clock.now += 900;
     await stopVoice();
     expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([900]);
+    setFileIO(null);
   });
 
   // Value: protects=a start overtaken while the microphone opens (the design was replaced, and a new note started) gives
@@ -833,7 +836,7 @@ describe("replaying voice notes", () => {
       afterRender: () => () => undefined,
       invalidate: () => undefined,
       download: () => undefined,
-      audio: () => ({ getAudioTracks: () => [{ kind: "audio" }] }) as unknown as MediaStream,
+      audio: () => ({ getAudioTracks: () => [{ kind: "audio", clone: () => ({ kind: "audio" }) }] }) as unknown as MediaStream,
     });
     expect([ok, log]).toEqual([true, ["track audio", "video/webm;codecs=vp8,opus"]]);
     await stopReplay();
