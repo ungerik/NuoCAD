@@ -4,8 +4,11 @@
 // sketch_modify_tests.rs and sketch_corner_tests.rs, called through PilotCadOps as an agent would.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import type { Vec2 } from "../src/kernel/types.js";
+import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import type { SketchCurve, SketchModel } from "../src/sketch/model.js";
+import { findProfiles } from "../src/sketch/profiles.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -41,5 +44,222 @@ describe("sketch.trim at a tangent point", () => {
       }
       expect(view(ops).curves, `${name}: the circle and both lines stay`).toHaveLength(3);
     }
+  });
+});
+
+/** The open sketch's profiles' areas, exactly (profiles.ts), smallest first. */
+function areas(ops: PilotCadOps): number[] {
+  const v = view(ops);
+  const m = { points: v.points.map((p) => ({ ...p, pos: [...p.pos] as Vec2 })), curves: [...v.curves], constraints: [...v.constraints], counters: {} } as unknown as SketchModel;
+  return findProfiles(m).profiles.map((p) => p.area).sort((a, b) => a - b);
+}
+const near = (q: Vec2, x: number, y: number) => Math.hypot(q[0] - x, q[1] - y) < 1e-6;
+const lineEnds = (ops: PilotCadOps, id: string): [Vec2, Vec2] => {
+  const c = curve(ops, id) as { type: string; start: string; end: string };
+  expect(c.type, id).toBe("line");
+  return [pos(ops, c.start), pos(ops, c.end)];
+};
+const arcs = (ops: PilotCadOps) => view(ops).curves.filter((c): c is Extract<SketchCurve, { type: "arc" }> => c.type === "arc");
+const radiusOf = (ops: PilotCadOps, a: Extract<SketchCurve, { type: "arc" }>) => Math.hypot(pos(ops, a.start)[0] - pos(ops, a.center)[0], pos(ops, a.start)[1] - pos(ops, a.center)[1]);
+const created = (r: OpResult) => r.created?.curves ?? [];
+const solvedOk = (ops: PilotCadOps) => view(ops).report.status === "ok";
+
+describe("sketch.fillet and the chamfers of two lines that share no end", () => {
+  // Value: protects=upstream a_fillet_or_chamfer_brings_two_separate_lines_to_where_they_meet: lines stopping short of
+  // each other, or crossing with a short piece past the corner, are brought to where they meet and rounded or cut there,
+  // nothing left past the corner; Undo brings the two lines back; refused for parallel lines, an end held by a third line
+  // and a dimensioned length, changing nothing; fails_when=a corner of two separate lines is refused (NuoCAD before this
+  // port) or the wrong end moves; why_new=TODOS "Continue the UI port" (1); seam=solver; no_claim=expression-placed ends.
+  it("brings two separate lines to where they meet, then rounds or cuts the corner", () => {
+    const lines = (ops: PilotCadOps, a: [Vec2, Vec2], b: [Vec2, Vec2]) => [a, b].map((pts) => created(must(ops.sketch.line({ points: pts, connect: false }, meta(ops, "a line"))))[0]!) as [string, string];
+    for (const [a, b] of [[[[0, 0], [10, 0]], [[20, 5], [20, 20]]], [[[0, 0], [24, 0]], [[20, -4], [20, 20]]]] as [[Vec2, Vec2], [Vec2, Vec2]][]) {
+      const ops = open();
+      const [la, lb] = lines(ops, a, b);
+      const r = must(ops.sketch.fillet({ a: la, b: lb, radius: 3 }, meta(ops, "round where they meet")));
+      expect(solvedOk(ops)).toBe(true);
+      const arc = curve(ops, created(r)[0]!) as Extract<SketchCurve, { type: "arc" }>;
+      expect(near(pos(ops, arc.center), 17, 3), `${pos(ops, arc.center)}`).toBe(true);
+      const [a0, a1] = lineEnds(ops, la), [b0, b1] = lineEnds(ops, lb);
+      expect(near(a0, 0, 0) && near(a1, 17, 0), `${la}: ${a0} ${a1}`).toBe(true);
+      expect(near(b0, 20, 3) && near(b1, 20, 20), `${lb}: ${b0} ${b1}`).toBe(true);
+      expect(view(ops).curves, "the two lines and the arc, nothing left past the corner").toHaveLength(3);
+      expect(view(ops).points.some((q) => near(q.pos, 24, 0) || near(q.pos, 20, -4) || near(q.pos, 20, 0))).toBe(false);
+    }
+    // A chamfer the same way.
+    const ops = open();
+    const [la, lb] = lines(ops, [[0, 0], [10, 0]], [[20, 5], [20, 20]]);
+    must(ops.sketch.chamferEqualDistance({ a: la, b: lb, distance: 4 }, meta(ops, "cut where they meet")));
+    expect(solvedOk(ops)).toBe(true);
+    expect(near(lineEnds(ops, la)[1], 16, 0) && near(lineEnds(ops, lb)[0], 20, 4)).toBe(true);
+    must(ops.undo(meta(ops, "undo")));
+    expect(view(ops).curves, "undo brings back the two separate lines").toHaveLength(2);
+
+    // Refused: parallel lines, an end joined to a third line, a dimensioned length.
+    const s = open();
+    const [pa, pb] = lines(s, [[0, 0], [10, 0]], [[0, 5], [10, 5]]);
+    const [ha, hb] = lines(s, [[0, 20], [10, 20]], [[20, 25], [20, 40]]);
+    must(s.sketch.line({ points: [`${ha}.end`, [10, 30]], connect: false }, meta(s, "a third line from its end")));
+    const [da, db] = lines(s, [[0, 50], [10, 50]], [[20, 55], [20, 70]]);
+    must(s.sketch.dimension({ entities: [da], value: 10 }, meta(s, "its length")));
+    const before = JSON.stringify(view(s));
+    for (const [x, y, why] of [[pa, pb, "parallel"], [ha, hb, "held by other geometry"], [da, db, "length is held"]] as const) {
+      expect(refused(s.sketch.fillet({ a: x, b: y, radius: 2 }, meta(s, "a fillet")), "BadParams").what).toContain(why);
+    }
+    expect(JSON.stringify(view(s)), "refusals change nothing").toBe(before);
+  });
+
+  // Value: protects=upstream fillet_of_lines_that_already_meet_needs_no_end_to_move: two lines drawn to one place without
+  // a shared point are rounded though their meeting ends are fixed or their lengths dimensioned (nothing moves); what held
+  // them stays; fails_when=the held ends refuse the corner, or the merge drops a fix or a length; why_new=the meet_lines
+  // port; seam=solver; no_claim=none.
+  it("rounds two lines that already meet without moving an end, keeping what held them", () => {
+    for (const hold of ["fixed", "length", "both"]) {
+      const ops = open();
+      const a = created(must(ops.sketch.line({ points: [[0, 0], [40, 0]], connect: false, infer: false }, meta(ops, "a"))))[0]!;
+      const b = created(must(ops.sketch.line({ points: [[40, 0], [40, 50]], connect: false, infer: false }, meta(ops, "b"))))[0]!;
+      if (hold !== "length") must(ops.sketch.constraintFix({ entities: [`${a}.end`] }, meta(ops, "fix the corner")));
+      if (hold !== "fixed") {
+        must(ops.sketch.dimension({ entities: [a], type: "length", value: 40 }, meta(ops, "a's length")));
+        must(ops.sketch.dimension({ entities: [b], type: "length", value: 50 }, meta(ops, "b's length")));
+      }
+      must(ops.sketch.fillet({ a, b, radius: 5 }, meta(ops, "round it")));
+      const kinds = view(ops).constraints.map((k) => k.kind.kind);
+      expect(kinds.filter((k) => k === "length" || k === "distance"), hold).toHaveLength(hold === "fixed" ? 0 : 2);
+      expect(kinds.filter((k) => k === "fix"), hold).toHaveLength(hold === "length" ? 0 : 1);
+      const [arc] = arcs(ops);
+      expect(arcs(ops), hold).toHaveLength(1);
+      const ends = [pos(ops, arc!.start), pos(ops, arc!.end)];
+      for (const [x, y] of [[35, 0], [40, 5]]) expect(ends.some((e) => near(e, x!, y!)), `${hold}: ${ends}`).toBe(true);
+    }
+  });
+
+  // Value: protects=upstream fillet_meeting_at_the_origin_keeps_the_origin_shared (#11523): a line brought to meet one
+  // ending at the origin keeps the origin as the corner, so a third line ending there still shares it; fails_when=the
+  // origin is merged away or a second point is left on it; why_new=the meet_lines port; seam=none; no_claim=none.
+  it("keeps the origin as the corner when a line is brought to meet one ending there", () => {
+    const ops = open();
+    const a = created(must(ops.sketch.line({ points: [[20, 0], [5, 0]], connect: false, infer: false }, meta(ops, "a"))))[0]!;
+    const b = created(must(ops.sketch.line({ points: ["origin", [0, 30]], connect: false, infer: false }, meta(ops, "b"))))[0]!;
+    const c = created(must(ops.sketch.line({ points: ["origin", [-20, -20]], connect: false, infer: false }, meta(ops, "c"))))[0]!;
+    must(ops.sketch.fillet({ a, b, radius: 2 }, meta(ops, "round it")));
+    expect((curve(ops, c) as { start: string }).start, "the third line still starts at the origin").toBe("origin");
+    expect(view(ops).points.filter((q) => q.id !== "origin" && Math.hypot(...q.pos) < 1e-9), "no other point sits on the origin").toHaveLength(0);
+  });
+});
+
+describe("sketch.fillet with a radius that uses up a whole line", () => {
+  // Value: protects=upstream fillets_of_half_a_side_meet_and_the_side_goes (#2500): filleting all four corners of a
+  // rectangle with half its short side takes the short sides away, the arcs meeting; a square becomes a disc; in one call
+  // the arcs keep one radius and equal constraints; a radius past the line's length is still refused; fails_when=the second
+  // corner of a side is refused (NuoCAD before this port) or leaves a stub; why_new=TODOS "Continue the UI port" (1);
+  // seam=solver; no_claim=none.
+  it("takes a side away when two fillets use all of it", () => {
+    for (const [w, h, area] of [[20, 10, 100 + Math.PI * 25], [10, 10, Math.PI * 25]] as const) {
+      const ops = open();
+      const l = created(must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [w, h] }, meta(ops, "a rectangle"))));
+      for (let k = 0; k < 4; k++) must(ops.sketch.fillet({ a: l[k]!, b: l[(k + 1) % 4]!, radius: 5 }, meta(ops, `corner ${k}`)));
+      expect(solvedOk(ops), `${w} x ${h}`).toBe(true);
+      const drawn = view(ops).curves.filter((c) => !c.construction);
+      expect([drawn.filter((c) => c.type === "line").length, arcs(ops).length], `${w} x ${h}`).toEqual([w > h ? 2 : 0, 4]);
+      const a = areas(ops);
+      expect(a, `${w} x ${h}`).toHaveLength(1);
+      expectClose(a[0]!, area, 1e-6);
+    }
+    // All four corners in one call.
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "a rectangle")));
+    const f = must(ops.sketch.fillet({ points: ["l1.start", "l1.end", "l2.end", "l3.end"], radius: 5 }, meta(ops, "all four")));
+    expect(created(f).filter((id) => id.startsWith("a"))).toHaveLength(4);
+    expect(solvedOk(ops)).toBe(true);
+    const a = areas(ops);
+    expect(a).toHaveLength(1);
+    expectClose(a[0]!, 100 + Math.PI * 25, 1e-6);
+    expect(view(ops).constraints.filter((k) => k.kind.kind === "equal").length, "the arcs stay equal to the first").toBeGreaterThanOrEqual(3);
+    // A radius past the line's length is still refused.
+    const s = open();
+    const r = created(must(s.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(s, "a rectangle"))));
+    must(s.sketch.fillet({ a: r[0]!, b: r[1]!, radius: 5 }, meta(s, "one corner")));
+    refused(s.sketch.fillet({ a: r[1]!, b: r[2]!, radius: 5.1 }, meta(s, "too large")), "BadParams");
+  });
+});
+
+describe("sketch.fillet of a corner with an arc", () => {
+  // Value: protects=upstream fillet_a_line_and_an_arc: a line into a quarter arc meeting at a sharp corner is rounded by
+  // an arc of the radius tangent to the line and outside the arc's circle; fails_when=a corner with an arc is refused
+  // (NuoCAD before this port) or the round sits on the wrong side; why_new=TODOS "Continue the UI port" (1);
+  // seam=solver; no_claim=none.
+  it("rounds where a line meets an arc", () => {
+    const ops = open();
+    const l = created(must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line"))))[0]!;
+    must(ops.sketch.arcCenterPoint({ center: [30, 0], start: `${l}.end`, end: [30, -10] }, meta(ops, "a quarter arc")));
+    const f = must(ops.sketch.fillet({ point: `${l}.end`, radius: 2 }, meta(ops, "round the corner")));
+    const arc = curve(ops, created(f).find((id) => id.startsWith("a"))!) as Extract<SketchCurve, { type: "arc" }>;
+    expectClose(radiusOf(ops, arc), 2, 1e-7);
+    const c = pos(ops, arc.center);
+    expect(Math.abs(Math.abs(c[1]) - 2), `${c}`).toBeLessThan(1e-6);
+    expect(Math.abs(Math.hypot(c[0] - 30, c[1]) - 12), `${c}`).toBeLessThan(1e-6);
+  });
+
+  // Value: protects=upstream fillet_a_line_and_an_arc_drawn_to_meet_at_a_point (#1208) and
+  // fillet_coincident_line_and_arc_selection_order: a line and an arc whose ends are two points held by a coincident
+  // constraint are rounded by point and by naming the curves either way round, the fillet tangent to the line and outside
+  // the R10 arc, both cut back to it, no coincident pair left at the old corner; with either end fixed the sharp corner
+  // stays a virtual corner where it was, and Undo restores the sketch; fails_when=the corner is not welded first (refused)
+  // or the fixed corner moves; why_new=the round_corner and weld_corner ports; seam=solver; no_claim=none.
+  it("rounds a line and an arc drawn to meet at a point, by point or by the curves in either order", () => {
+    const want: Vec2 = [50 - Math.sqrt(160), 3];
+    for (const how of [{ point: "l1.end" }, { a: "l1", b: "a1" }, { a: "a1", b: "l1" }]) {
+      for (const held of [null, "l1.end", "a1.end"]) {
+        const ops = open();
+        must(ops.sketch.line({ points: [[0, 0], [40, 0]] }, meta(ops, "a line")));
+        must(ops.sketch.arcCenterPoint({ center: [50, 0], start: [60, 0], end: [40, 0] }, meta(ops, "a half arc")));
+        if (held) must(ops.sketch.constraintFix({ entity: held }, meta(ops, "fix the corner")));
+        const before = JSON.stringify(view(ops).curves);
+        const f = must(ops.sketch.fillet({ ...how, radius: 3 }, meta(ops, "round the corner")));
+        const name = `${JSON.stringify(how)} held ${held}`;
+        const arc = curve(ops, created(f).find((id) => id.startsWith("a"))!) as Extract<SketchCurve, { type: "arc" }>;
+        expectClose(radiusOf(ops, arc), 3, 1e-7);
+        expect(near(pos(ops, arc.center), ...want), `${name}: ${pos(ops, arc.center)}`).toBe(true);
+        expect(near(lineEnds(ops, "l1")[1], want[0], 0), name).toBe(true);
+        const onArc: Vec2 = [50 + (want[0] - 50) * (10 / 13), want[1] * (10 / 13)];
+        const a1 = curve(ops, "a1") as Extract<SketchCurve, { type: "arc" }>;
+        expect([a1.start, a1.end].some((q) => near(pos(ops, q), ...onArc)), name).toBe(true);
+        expect(solvedOk(ops), name).toBe(true);
+        if (held) {
+          const fixed = view(ops).constraints.find((k) => k.kind.kind === "fix")!;
+          const p = (fixed.kind as { point: string }).point;
+          expect(near(pos(ops, p), 40, 0), `${name}: the fixed corner stays`).toBe(true);
+          must(ops.undo(meta(ops, "undo")));
+          expect(JSON.stringify(view(ops).curves), name).toBe(before);
+        } else {
+          // No coincident pair is left at the old corner, only the line's start on the origin.
+          const coincident = view(ops).constraints.filter((k) => k.kind.kind === "coincident").map((k) => k.kind as { a: string; b: string });
+          expect(coincident.length === 1 && [coincident[0]!.a, coincident[0]!.b].includes("origin"), `${name}: ${JSON.stringify(coincident)}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  // Value: protects=upstream a_fillet_that_would_use_up_an_arc_is_refused and
+  // a_fillet_where_a_line_runs_on_smoothly_from_an_arc_is_refused: a round whose tangent point would be the arc's far end,
+  // and a line running on along an arc's tangent (off by 1e-7 rad), are refused and change nothing; fails_when=an arc of
+  // no length is left; why_new=the round_corner port; seam=none; no_claim=none.
+  it("refuses a round that would use up an arc or where a line runs on smoothly", () => {
+    const ops = open();
+    const through: Vec2 = [15 - 2.5 * Math.SQRT2, 5 - 2.5 * Math.SQRT2];
+    const a = created(must(ops.sketch.arcThreePoint({ start: [10, 5], end: [15, 0], through }, meta(ops, "an arc"))))[0]!;
+    const l = created(must(ops.sketch.line({ points: [`${a}.end`, [-35, 0]], infer: false }, meta(ops, "a line"))))[0]!;
+    const n = view(ops).curves.length;
+    expect(refused(ops.sketch.fillet({ a, b: l, radius: 5 }, meta(ops, "too large")), "BadParams").what).toContain("does not fit");
+    expect(view(ops).curves).toHaveLength(n);
+
+    const s = open();
+    const h = 0.5 * Math.SQRT2;
+    const b = created(must(s.sketch.arcThreePoint({ start: [1, 0], end: [0, 1], through: [h, h] }, meta(s, "an arc"))))[0]!;
+    const m = created(must(s.sketch.line({ points: [`${b}.end`, [-10, 1.000001]], infer: false }, meta(s, "on along its tangent"))))[0]!;
+    const k = view(s).curves.length;
+    const why = refused(s.sketch.fillet({ a: b, b: m, radius: 5 }, meta(s, "no corner")), "BadParams").what;
+    expect(why.includes("smoothly") || why.includes("does not fit"), why).toBe(true);
+    expect(view(s).curves).toHaveLength(k);
   });
 });

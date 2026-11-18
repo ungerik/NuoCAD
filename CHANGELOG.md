@@ -27,6 +27,14 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   no splines yet).
 - **Trim at a tangent point (#5074) was already right** (Trim counts a touch within 1e-6 mm as a cut); upstream's test
   now pins it (`tests/sketch-corners.test.ts`).
+- **Fillet and Chamfer take the corners they refused** (`src/sketch/corners.ts`, upstream `sketch_modify.rs`): two
+  lines that share no end are first brought to where they meet (the end on the shorter side of the meeting point moves
+  there; refused for parallel lines, an end held by other geometry and a line whose length is held); a line and an arc,
+  or two arcs, are rounded by an arc tangent to both (`round_corner`; refused where they meet smoothly or the radius
+  does not fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that
+  uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
+  tools take a corner's two curves as well as its point (#1824). `sketch.fillet` and the chamfers keep their ledger rows;
+  the new session `tests/sessions/sketch-corners` records them.
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
