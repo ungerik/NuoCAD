@@ -29,7 +29,7 @@ import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { setLineResolution } from "./lines";
-import { NavBar, type StickyMode } from "./NavBar";
+import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { onPlane, syncCamera, view } from "./view";
@@ -184,7 +184,8 @@ interface Drag {
 export function Viewport() {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const [mode, setMode] = useState<StickyMode>(null);
+  const mode = useNavMode((n) => n.mode);
+  const setMode = (m: StickyMode) => useNavMode.setState({ mode: m });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it

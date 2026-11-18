@@ -57,3 +57,20 @@ export function screenOf(p: string | readonly [number, number]): { x: number; y:
   const pos = typeof p === "string" ? sk.points.find((q) => q.id === p)!.pos : p;
   return projector(sk)(pos)!;
 }
+
+/** The keydown listener installKeys adds, driven with stand-in events (no DOM in the unit lane): `key(k, {ctrl, shift})`. */
+export async function standInKeys(): Promise<(k: string, mods?: { ctrl?: boolean; shift?: boolean; timeStamp?: number }) => void> {
+  const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
+  const saved = [g.addEventListener, g.removeEventListener];
+  const handlers = new Map<string, (e: unknown) => void>();
+  g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
+  g.removeEventListener = () => undefined;
+  g.innerWidth ??= 800;
+  g.innerHeight ??= 600;
+  const { installKeys } = await import("../src/ui/keys.js");
+  installKeys();
+  [g.addEventListener, g.removeEventListener] = saved;
+  let clock = 100_000;
+  return (k, m = {}) =>
+    handlers.get("keydown")!({ key: k, repeat: false, ctrlKey: m.ctrl ?? false, metaKey: false, altKey: false, shiftKey: m.shift ?? false, timeStamp: m.timeStamp ?? (clock += 5000), target: { tagName: "DIV" }, preventDefault: () => undefined });
+}

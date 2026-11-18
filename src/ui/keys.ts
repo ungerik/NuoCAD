@@ -3,7 +3,7 @@
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
 // nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
-// Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
+// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
@@ -19,6 +19,8 @@ import { voiceBusy } from "./voice";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
+import { useNavMode } from "./viewport/NavBar";
+import { selectAll } from "./selectAll";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
@@ -96,6 +98,8 @@ export function installKeys(): () => void {
     // A held key repeats: undo, redo, delete and command keys act once per press.
     if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
     if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
+    // Select All (upstream #18329); the browser would select the page's text.
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") return e.preventDefault(), void (e.repeat || selectAll());
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
       if (s.menus > 0) return;
@@ -107,6 +111,8 @@ export function installKeys(): () => void {
     if (mod || e.altKey) return;
     switch (e.key) {
       case "Escape":
+        // A nav-bar Orbit, Pan or Zoom mode ends first; the next Esc reaches the tool or dialog (upstream #4233).
+        if (useNavMode.getState().mode) return useNavMode.setState({ mode: null });
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
         if (s.sbox) return s.openSBox(null);

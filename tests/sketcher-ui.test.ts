@@ -8,7 +8,9 @@ import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch, preselectionCall, startTool, toolClick, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
-import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
+import { selectAllItems } from "../src/ui/selectAll.js";
+import { useNavMode } from "../src/ui/viewport/NavBar.js";
+import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 
 /** The params of a call, or undefined for none. */
 function paramsOf(call: unknown): unknown {
@@ -135,5 +137,37 @@ describe("the Dimension tool on an existing dimension", () => {
     const line = screenOf([6, -10]);
     await toolClick(line.x, line.y, false);
     expect(useTool.getState().picks).toEqual(["l2"]);
+  });
+});
+
+describe("Select All and Esc", () => {
+  // Value: protects=upstream 8a3d02265 (#18329) and c1e9d2f0 (#4233): Ctrl+A in a sketch selects every curve and every
+  // point on no curve (not the origin); outside one, every shown body; Esc ends a nav-bar mode before it clears the
+  // selection; fails_when=curve ends or the origin are selected, hidden bodies are, or Esc clears the selection while a
+  // nav mode is on; why_new=package 7 (small UI ports); seam=the keydown listener with stand-in events.
+  it("selects the sketch's curves and loose points, and Esc ends a nav mode first", async () => {
+    await sketchOnXY();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [30, 30] } }, "a loose point");
+    key("a", { ctrl: true });
+    const sel = useStore.getState().selection;
+    expect(sel.filter((x) => x.kind === "skcurve")).toHaveLength(4);
+    const loose = activeSketch()!.points.find((p) => p.pos[0] === 30 && p.pos[1] === 30)!.id;
+    expect(sel.filter((x) => x.kind === "skpoint")).toEqual([{ kind: "skpoint", id: loose }]);
+    useNavMode.setState({ mode: "pan" });
+    key("Escape");
+    expect(useNavMode.getState().mode).toBeNull();
+    expect(useStore.getState().selection).toHaveLength(5);
+    key("Escape");
+    expect(useStore.getState().selection).toHaveLength(0);
+
+    // Outside the sketch: the shown bodies.
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "a plate");
+    const snap = useStore.getState().snapshot!;
+    const name = snap.bodies[0]!.name;
+    expect(selectAllItems(snap, new Set())).toEqual([{ kind: "body", body: name }]);
+    expect(selectAllItems(snap, new Set([name]))).toEqual([]);
   });
 });
