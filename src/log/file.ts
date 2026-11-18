@@ -10,6 +10,9 @@ import { DocumentLog, type Entry, type LogEntry } from "./document.js";
 /** The schema this code writes and the newest it reads. */
 export const LOG_SCHEMA = 1;
 
+/** The most log entries the loader folds again, in total, to check amends after head moves (a few seconds' work). */
+export const MAX_FOLD_WORK = 20_000_000;
+
 export interface LogHeader {
   readonly kind: "header";
   readonly schema: number;
@@ -67,7 +70,7 @@ export function serializeLog(entries: readonly LogEntry[], saved: string, app = 
  * holds an op's or amend's params to the bounds a live call's pass (cadops.ts loadedParamsError). The records are checked
  * by appending their entries to a fresh DocumentLog and comparing what it computes with what each line recorded.
  */
-export function parseLog(text: string, commands: ReadonlySet<string>, paramsError?: (id: string, params: Record<string, unknown>) => string | null): LogParse {
+export function parseLog(text: string, commands: ReadonlySet<string>, paramsError?: (id: string, params: Record<string, unknown>, sent?: Record<string, unknown>) => string | null): LogParse {
   const lines = text.split("\n");
   const warnings: string[] = [];
   // A file ends with a newline; a last line without one that does not parse is a write torn off mid-line.
@@ -87,6 +90,13 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
 
   const log = new DocumentLog();
   const operations = new Set<string>();
+  // Each step's params as they stand at the head, for checking an amend as its live call is: kept up to date as ops and
+  // amends append, so a history without undo costs one pass; a head move (undo, redo) makes it stale and the next amend
+  // folds the log once. The folding is budgeted: a file that would need more (head moves between thousands of amends of
+  // a long history, which no session makes) is refused rather than checked for minutes.
+  let steps = new Map<string, { command: string; params: Record<string, unknown> }>();
+  let stale = false;
+  let folded = 0;
   for (let i = 1; i < lines.length; i++) {
     const n = i + 1;
     const rec = parseJson(lines[i]!);
@@ -103,13 +113,21 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     }
     // An amend is checked as its live call is: the step's params as they stand on the path where it lands, with the amend
     // applied (a key set to null removed), against the step's command.
+    let amended: { command: string; params: Record<string, unknown> } | null = null;
     if (paramsError && entry.kind === "amend") {
-      const step = log.fold().steps.find((s) => s.stepId === entry.stepId);
+      if (stale) {
+        folded += log.all().length;
+        if (folded > MAX_FOLD_WORK) return refuse(LOG_CODES.entry, `line ${n}: the history moves its head between amends too often to check (more than ${MAX_FOLD_WORK} entries folded)`, n);
+        steps = new Map(log.fold().steps.map((s) => [s.stepId, { command: s.command, params: s.params }]));
+        stale = false;
+      }
+      const step = steps.get(entry.stepId);
       if (step) {
         const merged: Record<string, unknown> = { ...step.params, ...entry.params };
         for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-        const out = paramsError(step.command, merged);
+        const out = paramsError(step.command, merged, entry.params);
         if (out) return refuse(LOG_CODES.entry, `line ${n}: an amend of ${step.command}: ${out}`, n);
+        amended = { command: step.command, params: merged };
       }
     }
     const index = log.all().length;
@@ -117,6 +135,9 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     if (operations.has(entry.operationId)) return refuse(LOG_CODES.operation, `line ${n} repeats operationId ${JSON.stringify(entry.operationId)}: each mutation lands once`, n);
     operations.add(entry.operationId);
     const got = log.append(entry);
+    if (entry.kind === "head") stale = true;
+    else if (entry.kind === "op" && !stale) steps.set(entry.stepId, { command: entry.command, params: entry.params });
+    else if (amended && !stale) steps.set((entry as { stepId: string }).stepId, amended);
     for (const k of ["index", "parent", "revision"] as const) {
       if (rec[k] !== got[k]) return refuse(LOG_CODES.order, `line ${n} records ${k} ${String(rec[k])} where the entries before it give ${got[k]}: a line is missing, repeated or out of order`, n);
     }

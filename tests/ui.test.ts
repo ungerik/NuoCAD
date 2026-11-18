@@ -4420,6 +4420,12 @@ describe("replay hardening, round 3", () => {
     expect(useExporting.getState()).toBe(true);
     expect(await run).toBe(false);
     expect([useStore.getState().status?.text, useExporting.getState(), s1.v]).toEqual(["Export Video: cancelled (the replay was stopped before its end)", false, "inactive"]);
+    // Following the recorded view or not during the hold changes the replay, not what was recorded: still saved.
+    const s3 = { v: "inactive" };
+    let saved = "";
+    const d3 = deps(() => setTimeout(() => useStore.getState().setReplayTrack(null, false), 500), s3);
+    expect(await exportReplayVideo({ ...d3, download: (_b, name) => void (saved = name) })).toBe(true);
+    expect(saved).toBe("Untitled-replay.webm");
     // A failure after recording started: the recorder and the stream are stopped.
     const s2 = { v: "inactive" };
     const d2 = { ...deps(() => undefined, s2), invalidate: () => undefined };

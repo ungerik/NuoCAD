@@ -1359,8 +1359,12 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
 /** What is wrong with a loaded op's params (or an amended step's, merged) by the checks its live call runs that need no
  *  document: paramsError's keys, ranges, list and id bounds, and a fillet's reference count. A log from a file can then
  *  hand replay nothing a call could not, and anything a call could, so a saved design always opens again. */
-export function loadedParamsError(id: string, params: Record<string, unknown>): string | null {
+export function loadedParamsError(id: string, params: Record<string, unknown>, sent?: Record<string, unknown>): string | null {
   if (!(id in KEYS)) return null;
+  // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
+  const allowed: readonly string[] = KEYS[id as KeyedCommand];
+  const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));
+  if (unknown !== undefined) return `amend: ${id} takes ${allowed.join(", ")}, not ${unknown}`;
   const bad = paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;

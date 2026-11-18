@@ -457,3 +457,49 @@ describe("the loader's bounds, round 3", () => {
     expect(big.ok ? null : big.code).toBe(PROJECT_CODES.bounds);
   });
 });
+
+describe("the loader's amend check, round 4", () => {
+  const head = '{"kind":"header","schema":1,"app":"NuoCAD","saved":"2026-11-18T10:00:00.000Z"}';
+  /** A log written by hand: entries in order, index, parent and revision computed as DocumentLog does. */
+  const logOf = (entries: Record<string, unknown>[]) => {
+    const d = new DocumentLog();
+    const lines = entries.map((e, i) => {
+      const r = d.append({ intent: "x", at: "2026-11-18T10:00:00.000Z", operationId: `o${i}`, ...e } as never);
+      return JSON.stringify(r);
+    });
+    return [head, ...lines].join("\n") + "\n";
+  };
+  const extrude = { kind: "op", stepId: "E", command: "solid.extrude", params: { sketch: "S", distance: 5 } };
+  const amend = (params: Record<string, unknown>) => ({ kind: "amend", stepId: "E", params });
+  const parse = (text: string) => {
+    const p = parseLog(text, COMMAND_IDS, loadedParamsError);
+    return p.ok ? "ok" : `${p.error.code}: ${p.error.what}`;
+  };
+
+  // Value: protects=an amend is judged on the branch it lands on (an undone amend's keys do not count) and refused when
+  // its live call would be (a symmetric extent with a direction, an unknown key even set to null); fails_when=the check
+  // merges amends in file order across an undo (refusing a valid log) or drops null keys before checking;
+  // why_new=/ship fix-check (round 4); seam=parseLog with loadedParamsError; no_claim=amends of steps off the path.
+  it("checks an amend on its own branch, keys as sent", () => {
+    expect(parse(logOf([extrude, amend({ extent: "symmetric" }), amend({ direction: "positive" })]))).toMatch(/symmetric extent/);
+    expect(parse(logOf([extrude, amend({ extent: "symmetric" }), { kind: "head", to: 0 }, amend({ direction: "positive" })]))).toBe("ok");
+    expect(parse(logOf([extrude, amend({ color: null })]))).toMatch(/not color/);
+  });
+
+  // Value: protects=checking amends stays linear in a history without head moves, and a history that moves its head
+  // between thousands of amends is refused within the folding budget instead of blocking the worker; fails_when=the
+  // loader folds the log for every amend (20,000 amends took a minute) or folds without a budget;
+  // why_new=/ship fix-check (round 4: quadratic amend check); seam=parseLog; no_claim=the exact budget in seconds.
+  it("checks thousands of amends quickly and refuses a history that would need too much folding", () => {
+    const many = [extrude, ...Array.from({ length: 20_000 }, (_, i) => amend({ distance: 1 + (i % 50) }))];
+    let t0 = performance.now();
+    expect(parse(logOf(many))).toBe("ok");
+    // gstack-timing-ok: the contract is linear work; 20,000 amends folded each time took about a minute.
+    expect(performance.now() - t0).toBeLessThan(3000);
+    const zigzag = [extrude, ...Array.from({ length: 12_000 }, (_, i) => (i % 2 ? { kind: "head", to: 0 } : amend({ distance: 2 })))];
+    t0 = performance.now();
+    expect(parse(logOf(zigzag))).toMatch(new RegExp(`${LOG_CODES.entry}: line \\d+: the history moves its head between amends too often`));
+    // gstack-timing-ok: the budget bounds the work; the refusal must come within seconds, not minutes.
+    expect(performance.now() - t0).toBeLessThan(10_000);
+  });
+});

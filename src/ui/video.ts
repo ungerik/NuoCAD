@@ -125,7 +125,9 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
     // Hold the last frame a moment, so the design is seen built; a seek or the end meanwhile still cancels.
     const held = useStore.getState().replay;
     if (finished) await new Promise((done) => setTimeout(done, 1000));
-    finished = finished && held !== null && useStore.getState().replay === held;
+    // By position: following the recorded view or not (Follow recording, a gesture) changes the replay, not what was shown.
+    const now = useStore.getState().replay;
+    finished = finished && held !== null && now !== null && now.at === held.at && now.history === held.history;
     r.stop();
     await stopped;
     // A pause, a seek, Esc or End Replay during the export: the recording is incomplete and is not saved.
