@@ -2492,6 +2492,56 @@
       "lastReconciled": "122f1135701134e609d6a87ed8f47fd69d85ec53",
       "workflowTag": "unresolved",
       "notes": "analytic values copied as data; lengths and the angle at the origin (text_at sector placement not ported: the value picks the reading); passes to 1e-6; 22aa00d00726: recipe and expected.json unchanged"
+    },
+    {
+      "id": "tests/oracle/26-sketch-belt",
+      "kind": "fixture",
+      "source": "tests/oracle/26-sketch-belt/expected.json",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "tests/oracle/27-sketch-trapezoid",
+      "kind": "fixture",
+      "source": "tests/oracle/27-sketch-trapezoid/expected.json",
+      "target": "tests/oracle.test.ts#27-sketch-trapezoid",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
+      "workflowTag": "unresolved",
+      "notes": "578451de9388: analytic values copied as data with the recipe (tests/oracle/27-sketch-trapezoid); built by the recipe translator (tests/oracle/translate.ts) through ops.execute; midpoint, perpendicular, parallel, symmetric circles, a construction axis and a point-to-line distance; passes to 1e-6, dof 0"
+    },
+    {
+      "id": "tests/oracle/64-sketch-tangent-arc-chain",
+      "kind": "fixture",
+      "source": "tests/oracle/64-sketch-tangent-arc-chain/expected.json",
+      "target": "tests/oracle.test.ts#64-sketch-tangent-arc-chain",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
+      "workflowTag": "unresolved",
+      "notes": "578451de9388: analytic values copied as data with the recipe; built by the recipe translator; three-point arcs held equal and tangent end to end, horizontal point pairs; passes to 1e-6, dof 0"
+    },
+    {
+      "id": "tests/oracle/65-sketch-gear-tooth",
+      "kind": "fixture",
+      "source": "tests/oracle/65-sketch-gear-tooth/expected.json",
+      "target": "tests/oracle.test.ts#65-sketch-gear-tooth",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
+      "workflowTag": "unresolved",
+      "notes": "578451de9388: FreeCAD-computed values (source: freecad 1.1.4) copied as data with the recipe, never run (guide 2.4); built by the recipe translator; arcs centred on the origin, symmetry about a construction line, an angle; passes to 1e-6, dof 0; reference.stl and upstream's surface-distance check not taken"
+    },
+    {
+      "id": "tests/oracle/66-sketch-linkage",
+      "kind": "fixture",
+      "source": "tests/oracle/66-sketch-linkage/expected.json",
+      "target": "tests/oracle.test.ts#66-sketch-linkage",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
+      "workflowTag": "unresolved",
+      "notes": "578451de9388: analytic values copied as data with the recipe; built by the recipe translator; tangent lines between arcs, holes on the arc centres, symmetric circles about a construction line; passes to 1e-6, dof 0"
     }
   ]
 }

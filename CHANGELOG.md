@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, read at the checkout; the ledger pin
+stays `122f1135`). Package 8 of the milestone-1 sketch split: the checks that say "Sketch by hand" is done.
+
+- **The recipe translator** (`tests/oracle/translate.ts`, guide §10): upstream's rules for turning an oracle case's
+  `recipe.json` into commands (`recipe.rs`), run through `ops.execute` as an agent would, and the measured totals
+  compared with `expected.json` as upstream's runner does (`oracle.rs`), to the guide's 1e-6. Where NuoCAD names an
+  input differently, one table (`DIALECT`) rewrites it and names who closes the gap.
+- **The eight sketch-focused cases** (`tests/oracle.test.ts`, data in `tests/oracle/<case>/`): 19, 20, 25, 27, 64,
+  65 and 66 pass, each sketch fully constrained. `26-sketch-belt` waits for the profile finder to join tangent lines
+  held on a circle by point-on-curve constraints (upstream #14256): the solve leaves each line's end 3.4e-5 mm along the
+  circle from the touching point, and the discs are lost.
+- **`bun scripts/ledger.ts add`** makes the `not_started` row of a new fixture or skill for `port` to fill.
+
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on
