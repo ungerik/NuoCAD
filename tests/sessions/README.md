@@ -1,0 +1,53 @@
+# Recorded sessions
+
+Each `<name>.nuocad` here is a design's whole log, recorded by hand in the app or from a calls file, with
+`<name>.golden.json` beside it: what the design was after every entry. `tests/sessions.test.ts` runs on every change
+(`scripts/test.sh`, CI) and gives every recording the same checks: each entry builds what it recorded, the file reads
+back unchanged, stepping back and a cold replay agree, the final path alone builds the same design, undoing everything
+and redoing it comes back, the app's Open shows it, and a scripted session records the same log again. A coverage gate
+fails when a command the core implements is in no recording.
+
+## When to add or change one
+
+- **A new command, or a command that gains a parameter or a behaviour:** add a session that uses it, or add calls to
+  an existing calls file. The coverage gate names commands no recording uses; `UNCOVERED` in `tests/sessions.test.ts`
+  lists the gaps that exist today and may only shrink.
+- **A bug that a sequence of steps shows:** record that sequence; it stays as a regression test.
+- **A golden file that fails:** read the first entry it names. If the change was not meant to move that design, fix
+  the code. If it was (a contract break, a kernel upgrade with a known effect), write the golden again and say why in
+  the commit; the golden diff is one line per entry, so review shows which entries moved.
+
+## How
+
+**From a script** (an agent's usual way). Write `<name>.calls.json`: a `description` and a list of calls, each the
+`OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. A string `$<n>` stands for the step id call `n`
+made, `$<n>.<path>` for a value of its result (`$1.created.points.0`). A call with `"refused": "<ErrorCode>"` must be
+refused with that code. Then:
+
+```sh
+bun scripts/project.ts record tests/sessions/<name>.calls.json   # writes <name>.nuocad and <name>.golden.json
+```
+
+Recording runs on a fixed clock, so the same calls give the same file; the test records every calls file again and
+fails when the log differs, which catches a change in what a step decides when it lands (a snap, an id, a region).
+
+**By hand in the app.** `bun run dev`, build the design, File › Save into `tests/sessions/<name>.nuocad`, then
+
+```sh
+bun scripts/project.ts golden tests/sessions/<name>.nuocad
+```
+
+A hand recording keeps how a person worked: tool clicks, snaps, undo and redo. Its calls are not kept, so it has no
+re-record check.
+
+`bun scripts/project.ts replay <file>` checks one recording against its golden outside vitest, and `check <file>`
+reads it without replaying.
+
+## The corpus
+
+| Session | Made | Covers |
+|---|---|---|
+| `plate` | by hand in the app, 2026-11-18 | rectangle, four sketch fillets, finish, extrude, undo, redo |
+| `sketch-draw` | calls | every drawing tool, an extrude of every region, Edit Sketch |
+| `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
+| `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |

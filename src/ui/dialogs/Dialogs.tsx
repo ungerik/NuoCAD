@@ -282,6 +282,7 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
 export function SketchPalette() {
   const snap = useStore((s) => s.snapshot);
   const snapOn = useStore((s) => s.snap);
+  const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
@@ -307,7 +308,7 @@ export function SketchPalette() {
         {status.text}
       </div>
       <div className="foot">
-        <button className="btn ok" onClick={() => void finishSketch()}>
+        <button className="btn ok" disabled={replaying} title={replaying ? "a replay is running" : undefined} onClick={() => void finishSketch()}>
           Finish Sketch
         </button>
       </div>

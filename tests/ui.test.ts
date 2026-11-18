@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { cancelSketch, createSketchOn, defaultProfileSketch, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
@@ -3644,5 +3644,131 @@ describe("the Extrude dialog on regions that share their curves", () => {
     await editFeature(miss.feature);
     expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).profiles).toEqual([{ point: [0, 20] }]);
     useStore.getState().openDialog(null);
+  });
+});
+
+describe("construction replay in the app", () => {
+  // Value: protects=the three paces (docs/plans/2026-11-18-construction-replay.md "Pacing"): recorded time against the
+  // recording's own clock with idle gaps capped and a clock set back counted as no gap, so a slow rebuild delays one step
+  // and is not added to the next; even spacing from the last drawing; fast with no wait; fails_when=recorded time measures
+  // from the last step (delays add up), a long pause plays in full, or even spacing counts from the start;
+  // why_new=the player is new; seam=src/ui/pacing.ts; no_claim=frame timing in a browser.
+  it("paces steps in recorded time, evenly or as fast as possible", async () => {
+    const { recordedClock, waitBefore, DEFAULT_PACE } = await import("../src/ui/pacing.js");
+    const ats = ["2026-11-18T10:00:00.000Z", "2026-11-18T10:00:00.500Z", "2026-11-18T10:05:00.000Z", "2026-11-18T10:04:59.000Z", "bad", "2026-11-18T10:05:01.000Z"];
+    const clock = recordedClock(ats, 2000);
+    expect(clock).toEqual([0, 500, 2500, 2500, 2500, 2500]);
+    const rec = { ...DEFAULT_PACE, mode: "recorded" as const, speed: 2 };
+    // Started at t=1000 from entry 0: entry 1 is due at 1250, entry 2 at 2250, whenever the one before was drawn.
+    expect(waitBefore(rec, clock, 1, 0, 1000, 1000, 1000)).toBe(250);
+    expect(waitBefore(rec, clock, 2, 0, 1000, 1900, 1900)).toBe(350);
+    expect(waitBefore(rec, clock, 2, 0, 1000, 2600, 2600)).toBe(0); // a slow step: late, not later still
+    expect(waitBefore(rec, clock, 2, 1, 1000, 1000, 1000)).toBe(1000); // started from entry 1
+    const even = { ...DEFAULT_PACE, mode: "even" as const, intervalMs: 500 };
+    expect(waitBefore(even, clock, 3, 0, 0, 2000, 2100)).toBe(400);
+    expect(waitBefore({ ...DEFAULT_PACE, mode: "fast" }, clock, 3, 0, 0, 0, 0)).toBe(0);
+  });
+
+  // Value: protects=a replay is view-only (decision 3): every way the UI changes the construction is refused (mutate,
+  // preview, dry run, every command but Measure, an edit dialog, Open, New), while selection, the camera and Measure on
+  // the prefix shown work; the worker refuses a mutation too; stepping there and back gives the same snapshot; the
+  // histories switch keeping the place; play reaches the end; Esc ends the replay and the design is as it was;
+  // fails_when=any entry point reaches the runtime during a replay, Measure reads the open design, or ending loses the
+  // design; why_new=the player is new; seam=the store, src/ui/replay.ts and the key listener over an in-process runtime;
+  // no_claim=the bar's rendering and the browser's frames.
+  it("locks the design while it replays, and steps, plays and ends", async () => {
+    const rt = await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
+    await mutated({ op: "solid.fillet", params: { edges: { all: useStore.getState().snapshot!.steps.at(-1)!.stepId }, radius: 1 } }, "round it");
+    await mutated({ op: "undo" }, "no, not rounded");
+    const before = useStore.getState().snapshot!;
+    const { play, seek, setHistory, setPace, step, startReplay } = await import("../src/ui/replay.js");
+    expect(await startReplay()).toBe(true);
+    let s = useStore.getState();
+    expect([s.replay!.at, s.replay!.histories.everything.length, s.replay!.histories.path.length, s.snapshot!.state.steps.length]).toEqual([0, 6, 4, 0]);
+    // Locked: the store, the commands, the dialogs, the worker.
+    const r = await s.mutate({ op: "undo" }, "undo");
+    expect(r.ok ? null : r.error.code).toBe("Disabled");
+    expect(await s.dryRun({ op: "undo" })).toBeNull();
+    for (const id of ["sketch.create", "solid.extrude", "edit.undo", "edit.redo", "sketch.line"]) expect(disabledReason(id)).toMatch(/a replay is running/);
+    s.openDialog({ kind: "fillet", edges: [], radius: "1 mm" });
+    expect(useStore.getState().dialog).toBeNull();
+    expect(rt.handle({ kind: "mutate", mutation: { call: { op: "undo" }, intent: "x", expectedRevision: 6 } })).toMatchObject({ kind: "mutated", ok: false, error: { code: "Disabled" } });
+    const { newDesign, openDesign } = await import("../src/ui/file.js");
+    expect([await newDesign(), await openDesign()]).toEqual([false, false]);
+    // Stepping: the body arrives with the extrude, and stepping back and forth shows the same design.
+    await step(4);
+    await seek(4);
+    s = useStore.getState();
+    expect([s.replay!.at, s.snapshot!.bodies.map((b) => b.name)]).toEqual([4, ["Body1"]]);
+    const at4 = s.snapshot!.state;
+    await seek(5);
+    expect(useStore.getState().snapshot!.state.bodies[0]!.measures.edges).toBeGreaterThan(at4.bodies[0]!.measures.edges); // the fillet
+    await step(-1);
+    expect(useStore.getState().snapshot!.state).toEqual(at4);
+    // Free: selection and Measure, on the prefix shown.
+    useStore.getState().select({ kind: "body", body: "Body1" });
+    expect(disabledReason("inspect.measure")).toBeNull();
+    await start("inspect.measure");
+    expect(useStore.getState().dialog?.kind).toBe("measure");
+    expect(rt.handle({ kind: "measure" })).toMatchObject({ kind: "measured", ok: true, bodies: [{ name: "Body1", measures: { volume_mm3: 40 * 30 * 5 } }] });
+    useStore.getState().openDialog(null);
+    // The path: the undone fillet and its undo are not in it; the place is kept.
+    await setHistory("path");
+    expect([useStore.getState().replay!.history, useStore.getState().replay!.at]).toEqual(["path", 4]);
+    await setHistory("everything");
+    expect(useStore.getState().replay!.at).toBe(4);
+    // Play to the end as fast as possible: the design as recorded.
+    setPace({ mode: "fast" });
+    await play();
+    s = useStore.getState();
+    expect([s.replay!.at, s.replay!.playing, s.snapshot!.state.steps.map((x) => x.status)]).toEqual([6, false, before.state.steps.map((x) => x.status)]);
+    // Esc ends it: the open design is back and can change again.
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
+    const saved = [g.addEventListener, g.removeEventListener];
+    const handlers = new Map<string, (e: unknown) => void>();
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
+    g.removeEventListener = () => undefined;
+    g.innerWidth ??= 800;
+    g.innerHeight ??= 600;
+    (await import("../src/ui/keys.js")).installKeys();
+    [g.addEventListener, g.removeEventListener] = saved;
+    handlers.get("keydown")!({ key: "Escape", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 1, target: { tagName: "DIV" }, preventDefault: () => undefined });
+    await new Promise((r) => setTimeout(r, 20));
+    await useStore.getState().settled();
+    s = useStore.getState();
+    expect([s.replay, s.snapshot!.state.revision, s.snapshot!.bodies.length]).toEqual([null, before.state.revision, before.bodies.length]);
+    await mutated({ op: "redo" }, "the fillet after all");
+    expect(useStore.getState().snapshot!.state.steps.at(-1)!.command).toBe("solid.fillet");
+  });
+
+  // Value: protects=Watch Recording replays a file without replacing the open design, and a recording that is refused
+  // leaves no replay; fails_when=watching opens the file as the design, or a refused file locks the design;
+  // why_new=the player is new; seam=src/ui/file.ts watchRecording with a stand-in FileIO; no_claim=the browser's picker.
+  it("watches a recording without replacing the open design", async () => {
+    const { saveDesign, setFileIO, watchRecording } = await import("../src/ui/file.js");
+    const { stopReplay } = await import("../src/ui/replay.js");
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => disk && { name: "plate.nuocad", bytes: disk }, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    expect(await saveDesign()).toBe(true);
+    await connected(); // another design open
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
+    expect(await watchRecording()).toBe(true);
+    expect([useStore.getState().replay!.source, useStore.getState().replay!.histories.everything.map((e) => e.intent)]).toEqual(["plate.nuocad", ["a sketch", "the plate"]]);
+    await stopReplay();
+    expect([useStore.getState().replay, useStore.getState().snapshot!.state.revision]).toEqual([null, 1]);
+    disk = new TextEncoder().encode('{"kind":"header","schema":99}\n');
+    expect(await watchRecording()).toBe(false);
+    expect(useStore.getState().replay).toBeNull();
+    setFileIO(null);
   });
 });

@@ -1,0 +1,31 @@
+{
+  "description": "Every drawing tool once on one XY sketch, each shape apart from the others so each makes its own profile; then one extrude of every closed region, and Edit Sketch with a shape added.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "centre rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.center", "params": { "center": [0, 0], "corner": [10, 6] } } },
+    { "intent": "3-point rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.three_point", "params": { "p0": [30, 0], "p1": [50, 0], "p2": [50, 10] } } },
+    { "intent": "rounded rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": { "p0": [60, 0], "p1": [90, 20], "radius": 3 } } },
+    { "intent": "centre circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 40], "radius": 6 } } },
+    { "intent": "2-point circle", "call": { "op": "sketch.edit", "command": "sketch.circle.two_point", "params": { "p0": [20, 40], "p1": [30, 40] } } },
+    { "intent": "3-point circle", "call": { "op": "sketch.edit", "command": "sketch.circle.three_point", "params": { "p0": [40, 40], "p1": [50, 40], "p2": [45, 45] } } },
+    { "intent": "inscribed hexagon", "call": { "op": "sketch.edit", "command": "sketch.polygon.inscribed", "params": { "center": [70, 40], "radius": 6 } } },
+    { "intent": "circumscribed pentagon", "call": { "op": "sketch.edit", "command": "sketch.polygon.circumscribed", "params": { "center": [90, 40], "radius": 5, "sides": 5 } } },
+    { "intent": "polygon on an edge", "call": { "op": "sketch.edit", "command": "sketch.polygon.edge", "params": { "p0": [105, 35], "p1": [113, 35], "sides": 4 } } },
+    { "intent": "slot centre to centre", "call": { "op": "sketch.edit", "command": "sketch.slot.center_to_center", "params": { "p0": [0, 70], "p1": [15, 70], "width": 6 } } },
+    { "intent": "slot overall", "call": { "op": "sketch.edit", "command": "sketch.slot.overall", "params": { "p0": [30, 70], "p1": [50, 70], "width": 6 } } },
+    { "intent": "slot from its centre", "call": { "op": "sketch.edit", "command": "sketch.slot.center_point", "params": { "center": [70, 70], "end": [78, 70], "width": 6 } } },
+    { "intent": "a closed triangle of lines", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 100], [20, 100], [10, 115]], "closed": true } } },
+    { "intent": "a line from its middle", "call": { "op": "sketch.edit", "command": "sketch.line.midpoint", "params": { "mid": [40, 100], "end": [48, 100] } } },
+    { "intent": "an arc through three points", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [60, 100], "end": [70, 100], "through": [65, 104] } } },
+    { "intent": "an arc about a centre", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [90, 100], "start": [96, 100], "sweep": 120 } } },
+    { "intent": "a line, then an arc leaving it tangent", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 130], [10, 130]] } } },
+    { "intent": "the tangent arc", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$17.created.points.1", "end": [15, 135] } } },
+    { "intent": "a lone point", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [40, 130] } } },
+    { "intent": "a rectangle drawn with its sizes", "call": { "op": "sketch.edit", "command": "sketch.draw.dimensioned", "params": { "command": "sketch.rectangle.two_point", "params": { "p0": [60, 125], "p1": [70, 130] }, "dimensions": { "width": 12, "height": 6 } } } },
+    { "intent": "done drawing", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "every region 3 mm", "call": { "op": "solid.extrude", "params": { "distance": 3 } } },
+    { "intent": "open the sketch again", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "$0" } } },
+    { "intent": "a 2-point rectangle added later", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [110, 0], "p1": [120, 10] } } },
+    { "intent": "done again", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

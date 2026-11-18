@@ -6,7 +6,8 @@
 
 import { isZip, newProject, PROJECT_EXTENSION, readProject, writeProject, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
-import { UNTITLED, unsaved, useStore } from "./store";
+import { startReplay } from "./replay";
+import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -63,6 +64,7 @@ export async function saveDesign(as = false): Promise<boolean> {
 
 /** Open…: asks for a file, then opens it. */
 export async function openDesign(): Promise<boolean> {
+  if (useStore.getState().replay) return useStore.getState().say(`Open: ${REPLAYING}`, true), false;
   if (!dropChanges("Open")) return false;
   let picked: PickedFile | null;
   try {
@@ -104,8 +106,23 @@ export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project;
   return { ok: true, project: newProject(text), zip: false };
 }
 
+/** Watch Recording…: asks for a project or log file and replays it without replacing the open design. */
+export async function watchRecording(): Promise<boolean> {
+  let picked: PickedFile | null;
+  try {
+    picked = await fileIO().pick();
+  } catch (e) {
+    return useStore.getState().say(`Watch Recording: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  }
+  if (!picked) return false;
+  const read = readDesignFile(picked.bytes);
+  if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.what}`, true), false;
+  return startReplay({ text: read.project.log, source: picked.name });
+}
+
 /** New Design: an empty design in place of this one. */
 export async function newDesign(): Promise<boolean> {
+  if (useStore.getState().replay) return useStore.getState().say(`New Design: ${REPLAYING}`, true), false;
   if (!dropChanges("New Design")) return false;
   endTool();
   const s = useStore.getState();

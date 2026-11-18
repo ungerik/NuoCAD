@@ -34,3 +34,4 @@ Key routing rules:
 - Lanes: `bun run check` (tsc), `bun run test` (vitest, `tests/**/*.test.ts`), `scripts/test.sh --docs`, `scripts/test.sh --fixtures`.
 - Conventions: vitest `describe`/`it`, assertions against upstream oracle values with explicit tolerances, ops called through `PilotCadOps` as an agent would; negative script fixtures in `scripts/tests/run.sh` assert an exit code and a stderr substring.
 - A port unit lands with its test (porting guide §10); never commit a failing test.
+- Recorded sessions (`tests/sessions/`, its README says how): a new or changed command lands with a session that uses it, and a bug shown by a sequence of steps with a session that replays it. A failing golden file names the first entry whose design moved: fix the code, or record again when the move is meant and say why in the commit.

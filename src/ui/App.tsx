@@ -7,12 +7,15 @@ import { AppBar } from "./shell/AppBar";
 import { Browser } from "./shell/Browser";
 import { CommandLine } from "./shell/CommandLine";
 import { SBox } from "./shell/SBox";
+import { ReplayBar } from "./shell/ReplayBar";
 import { Timeline } from "./shell/Timeline";
+import { useStore } from "./store";
 import { Toolbar } from "./shell/Toolbar";
 import { Viewport } from "./viewport/Viewport";
 
 export function App() {
   useEffect(() => installKeys(), []);
+  const replaying = useStore((s) => s.replay !== null);
   return (
     <div className="app">
       <AppBar />
@@ -22,7 +25,7 @@ export function App() {
         <Viewport />
       </div>
       <CommandLine />
-      <Timeline />
+      {replaying ? <ReplayBar /> : <Timeline />}
       <SBox />
     </div>
   );

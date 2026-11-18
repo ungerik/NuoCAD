@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: construction replay, and recorded sessions as tests for every change (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 and 3 of
+`docs/plans/2026-11-18-construction-replay.md`:
+
+- **File › Replay Construction plays back how the design was built,** step by step as its author took them, in a bar
+  that takes the timeline's place: to the start, back, play or pause, forward, to the end, a scrubber, the intent of
+  the step shown. Three paces: as fast as possible, recorded time (with a speed factor; pauses longer than 2 s play as
+  2 s) and evenly spaced. Two histories: every entry (an undo shows as an undo) or only the path the final design is
+  built from. **Watch Recording…** plays a saved file without closing the open design.
+- **A replay is view-only.** Orbit, selection and Measure work, Measure on the design shown; every command that would
+  change the design, its dialogs, Open and New say a replay is running, and the worker refuses a mutation too. Esc or
+  End Replay ends it.
+- **Recorded sessions are a test lane** (`tests/sessions/`, run by `scripts/test.sh` and CI). Each recording is replayed
+  entry by entry against its golden file, and every recording also gets the same generic checks: the file reads back
+  unchanged, stepping back and a cold replay agree, the final path alone builds the same design, undo of everything and
+  redo of it comes back, the app's Open shows it, and a session written from calls records the same log again. Four
+  sessions to start: a plate made by hand in the app, and three from calls files covering every drawing tool, every
+  constraint and the modify and solid commands. A coverage gate fails when a command is in no recording.
+- **`bun scripts/project.ts`** gains `golden`, `replay` and `record <name>.calls.json` (a session from a script, on a
+  fixed clock). AGENTS.md asks for a recorded session with every new or changed command.
+- The Browser's root row shows the design's file name.
+
 ## Unreleased: save and open a design, the log out and in (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; the `file.save` and `file.new` ledger rows).

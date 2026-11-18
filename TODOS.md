@@ -75,14 +75,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`src/ops/sketchops.ts` around line 535). Break now names a freed end by role (`curveRolePoint`).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — Construction replay: play a design's recorded steps back
+## P2 — Construction replay, step 4: the session track
 
-- **What:** Play back how a design was built, as the logical steps its author took, in three paces: as fast as possible (a test that a recorded session still builds the same result), in recorded time, or evenly spaced (a demo). Planned in `docs/plans/2026-11-18-construction-replay.md`, four steps: the log out and in with the project file (the next item), a headless replayer with golden fingerprints as a test lane, the player in the app, the session track (camera, selection, tools) with its presentation.
-- **Why:** The log already records every step with its intent and time, but nothing reads it out, loads it or plays it. Every hand session becomes a regression test for the next port iteration.
-- **Pros:** No recorder to build; the replayer exists; stepping through a log is cheap while the memo is warm.
-- **Cons:** A contract break changes how an old recording builds, so each one needs a migration or new recordings.
-- **Context:** Owner request and decisions, 2026-11-18: a zip as the file, the session track as a sidecar in it, replay that appends the recorded entries as they are first (re-deciding each step from a fresh call later), and a replay that is view-only (camera, selection and Measure work; the construction is locked). The plan lists what is still open: the fingerprint, which histories to offer, where the controls go.
-- **Effort:** human XL / CC L. **Priority:** P2. **Depends on:** "A log loader that checks what it loads".
+- **What:** Steps 1 to 3 of `docs/plans/2026-11-18-construction-replay.md` landed 2026-11-18 (save and open, the headless replayer with golden files as a test lane, the player in the app). Open: step 4, the session track: a recorder of camera, selection, tool, dialog values and pointer picks in the UI, written as `sessions/<id>.jsonl` in the project file; the player following the recorded camera (a gesture detaches it, "follow recording" attaches it again), recorded dialogs and tools shown, a drawn pointer moving to each pick; then, each on its own, a growing extrude through the preview path, a camera turning to each new feature, video export. Also open from the corpus: a recording with a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`).
+- **Why:** A replay shows the construction; the track shows how the person worked, for a demo and for a bug report.
+- **Pros:** The container already keeps `sessions/*.jsonl` (`sessionsOf`); the player has a step hook.
+- **Cons:** A recording then holds every hesitation: say so where a file is shared.
+- **Context:** Owner request and decisions, 2026-11-18 (the track is a sidecar, not log entries).
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
 
 ## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
 

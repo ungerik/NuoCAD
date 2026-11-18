@@ -1,0 +1,33 @@
+{
+  "description": "The sketch MODIFY tools (chamfers, fillet, trim, break, extend, mirror, move) on a plate outline split by a line, an extrude of one region picked by a point, a solid fillet of all its edges, an amend, undo and redo, a retract, and a second sketch cancelled.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "chamfer one corner 3 mm", "call": { "op": "sketch.edit", "command": "sketch.chamfer.equal_distance", "params": { "point": "$1.created.points.1", "distance": 3 } } },
+    { "intent": "chamfer another 3 by 5", "call": { "op": "sketch.edit", "command": "sketch.chamfer.two_distance", "params": { "point": "$1.created.points.2", "distance": 3, "distance2": 5 } } },
+    { "intent": "chamfer a third 3 mm at 30 degrees", "call": { "op": "sketch.edit", "command": "sketch.chamfer.distance_angle", "params": { "point": "$1.created.points.3", "distance": 3, "angle": 30 } } },
+    { "intent": "round the last corner", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "points": ["$1.created.points.0"], "radius": 2 } } },
+    { "intent": "a divider across the plate", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[20, -10], [20, 40]] } } },
+    { "intent": "trim the divider below the plate", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$6.created.curves.0", "at": [20, -5] } } },
+    { "intent": "a bar to break", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, 40], [70, 40]] } } },
+    { "intent": "break it in the middle", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "$8.created.curves.0", "points": [[60, 40]] } } },
+    { "intent": "a short line to extend", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, 10], [55, 10]] } } },
+    { "intent": "extend it into empty space", "call": { "op": "sketch.edit", "command": "sketch.extend", "params": { "curve": "$10.created.curves.0", "at": [55, 10] } } },
+    { "intent": "a hole to mirror", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [60, 20], "radius": 3 } } },
+    { "intent": "mirror it below the extended line", "call": { "op": "sketch.edit", "command": "sketch.mirror", "params": { "entities": ["$12.created.curves.0"], "line": "$10.created.curves.0" } } },
+    { "intent": "a moved copy of the hole", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$12.created.curves.0"], "translate": [10, 0], "copy": true } } },
+    { "intent": "done with the outline", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the left half 8 mm", "call": { "op": "solid.extrude", "params": { "distance": 8, "profiles": [{ "point": [10, 10] }] } } },
+    { "intent": "round every edge", "call": { "op": "solid.fillet", "params": { "edges": { "all": "$16" }, "radius": 0.5 } } },
+    { "intent": "thicker after all", "call": { "op": "amend", "stepId": "$16", "params": { "distance": 12 } } },
+    { "intent": "undo the thickness", "call": { "op": "undo" } },
+    { "intent": "undo the rounding", "call": { "op": "undo" } },
+    { "intent": "redo the rounding", "call": { "op": "redo" } },
+    { "intent": "no rounding", "call": { "op": "retract", "stepId": "$17" } },
+    { "intent": "redo is gone after an edit", "refused": "Disabled", "call": { "op": "redo" } },
+    { "intent": "a sketch on YZ", "call": { "op": "sketch.create", "params": { "plane": "YZ" } } },
+    { "intent": "something in it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [5, 5], "radius": 2 } } },
+    { "intent": "cancel that sketch", "call": { "op": "sketch.cancel", "params": {} } },
+    { "intent": "a symmetric extrude of the right half", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 6, "extent": "symmetric", "profiles": [{ "point": [30, 10] }], "name": "Right" } } }
+  ]
+}

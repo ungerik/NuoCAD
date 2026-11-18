@@ -1,0 +1,159 @@
+// Construction replay without a UI (docs/plans/2026-11-18-construction-replay.md step 2): the design as it stood after
+// any prefix of a recorded log, and a fingerprint of it to compare against a golden one. Replay appends the recorded
+// entries as they are (decision 2): each keeps what its step decided when it landed, so a replay tests the kernel, the
+// solver and the replayer, not snapping or id assignment. One Replayer serves every prefix, so its memo makes a step
+// forwards or backwards cost one step's work, not the whole path's (the walk itself is still the prefix's length).
+
+import type { GeometryKernel } from "../kernel/types.js";
+import type { Entry, LogEntry } from "../log/document.js";
+import type { SketchSolver } from "../sketch/solver.js";
+import { PilotCadOps } from "./cadops.js";
+import { Replayer } from "./replay.js";
+
+/** Which entries a replay walks: every entry in the order it was appended (an undo is seen as an undo), or only the
+ *  entries the final design is built from, in order. */
+export type History = "everything" | "path";
+
+/** The entries a history walks. `path` keeps the final head's ancestors without the head moves (an undone dead end and
+ *  the undo that left it are gone). */
+export function historyOf(entries: readonly LogEntry[], history: History): Entry[] {
+  if (history === "everything") return entries.map((r) => r.entry);
+  const onPath = new Set<number>();
+  // The head after the last entry, walked back through parents, as DocumentLog.path() does.
+  let head = -1;
+  for (const r of entries) head = r.entry.kind === "head" ? r.entry.to : r.index;
+  for (let i = head; i >= 0; i = entries[i]!.parent) if (entries[i]!.entry.kind !== "head") onPath.add(i);
+  return entries.filter((r) => onPath.has(r.index)).map((r) => r.entry);
+}
+
+/** Replays prefixes of one log on a shared replayer. */
+export class LogPlayer {
+  private readonly replayer: Replayer;
+
+  constructor(
+    private readonly kernel: GeometryKernel,
+    private readonly solver: SketchSolver,
+  ) {
+    this.replayer = new Replayer(kernel, solver);
+  }
+
+  /** The design after the first `upTo` entries, as a document of its own (the open document is never touched). */
+  at(entries: readonly Entry[], upTo: number): PilotCadOps {
+    return PilotCadOps.fromEntries(this.kernel, this.solver, entries.slice(0, Math.max(0, Math.min(upTo, entries.length))), { replayer: this.replayer });
+  }
+}
+
+/** The design after the first `upTo` entries, on a replayer of its own. */
+export function replayLog(kernel: GeometryKernel, solver: SketchSolver, entries: readonly Entry[], upTo = entries.length): PilotCadOps {
+  return new LogPlayer(kernel, solver).at(entries, upTo);
+}
+
+/** What a design builds, as a golden file records it after each entry. */
+export interface Fingerprint {
+  readonly revision: number;
+  readonly head: number;
+  readonly steps: readonly { readonly step: string; readonly command: string; readonly status: string }[];
+  readonly bodies: readonly {
+    readonly name: string;
+    readonly step: string;
+    readonly volume: number;
+    readonly area: number;
+    /** min x, y, z, max x, y, z in mm. */
+    readonly bbox: readonly number[];
+    readonly faces: number;
+    readonly edges: number;
+  }[];
+  readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number }[];
+  readonly conflicts: readonly string[];
+}
+
+export function fingerprint(ops: PilotCadOps): Fingerprint {
+  const s = ops.getState();
+  return {
+    revision: s.revision,
+    head: s.head,
+    steps: s.steps.map((x) => ({ step: x.stepId, command: x.command, status: x.status })),
+    bodies: s.bodies.map((b) => ({
+      name: b.name,
+      step: b.step,
+      volume: b.measures.volume_mm3,
+      area: b.measures.area_mm2,
+      bbox: [...b.measures.bbox.min, ...b.measures.bbox.max],
+      faces: b.measures.faces,
+      edges: b.measures.edges,
+    })),
+    sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof })),
+    conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
+  };
+}
+
+/** How far a measure may move before a replay counts as building something else: volume and area relative to their
+ *  size, a bounding box coordinate in mm. Counts, ids and statuses compare exactly. */
+export interface Tolerances {
+  readonly relative: number;
+  readonly mm: number;
+}
+export const TOLERANCES: Tolerances = { relative: 1e-6, mm: 1e-4 };
+
+/** What differs between a recorded fingerprint and a replayed one, one line each; empty when they agree. */
+export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: Tolerances = TOLERANCES): string[] {
+  const out: string[] = [];
+  const exact = (what: string, a: unknown, b: unknown) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`${what}: recorded ${JSON.stringify(a)}, replayed ${JSON.stringify(b)}`);
+  };
+  exact("revision", want.revision, got.revision);
+  exact("head", want.head, got.head);
+  exact("steps", want.steps, got.steps);
+  exact("conflicts", want.conflicts, got.conflicts);
+  exact("bodies", want.bodies.map((b) => [b.name, b.step]), got.bodies.map((b) => [b.name, b.step]));
+  for (const w of want.bodies) {
+    const g = got.bodies.find((b) => b.name === w.name);
+    if (!g) continue;
+    const rel = (what: string, a: number, b: number) => {
+      if (Math.abs(a - b) > tol.relative * Math.max(1, Math.abs(a))) out.push(`body ${w.name} ${what}: recorded ${a}, replayed ${b}`);
+    };
+    rel("volume", w.volume, g.volume);
+    rel("area", w.area, g.area);
+    w.bbox.forEach((a, i) => {
+      if (Math.abs(a - g.bbox[i]!) > tol.mm) out.push(`body ${w.name} bounding box ${["min x", "min y", "min z", "max x", "max y", "max z"][i]}: recorded ${a}, replayed ${g.bbox[i]}`);
+    });
+    exact(`body ${w.name} faces`, w.faces, g.faces);
+    exact(`body ${w.name} edges`, w.edges, g.edges);
+  }
+  exact("sketches", want.sketches, got.sketches);
+  return out;
+}
+
+/** A recorded session's golden file: the fingerprint after each entry. */
+export interface Golden {
+  readonly format: "nuocad-golden/1";
+  readonly tolerances: Tolerances;
+  readonly entries: readonly { readonly index: number; readonly kind: Entry["kind"]; readonly intent: string; readonly fingerprint: Fingerprint }[];
+}
+
+/** Replays `entries` entry by entry and records each fingerprint. */
+export function goldenOf(player: LogPlayer, entries: readonly Entry[], tolerances: Tolerances = TOLERANCES): Golden {
+  return {
+    format: "nuocad-golden/1",
+    tolerances,
+    entries: entries.map((e, i) => ({ index: i, kind: e.kind, intent: e.intent, fingerprint: fingerprint(player.at(entries, i + 1)) })),
+  };
+}
+
+/** Replays `entries` entry by entry against a golden file: null when every entry builds what it recorded, else the
+ *  first entry that does not, with its intent and what moved. */
+export function checkGolden(player: LogPlayer, entries: readonly Entry[], golden: Golden): string | null {
+  if (golden.entries.length !== entries.length) return `the golden file records ${golden.entries.length} entries, the log has ${entries.length}: write the golden again (scripts/project.ts golden)`;
+  for (let i = 0; i < entries.length; i++) {
+    const g = golden.entries[i]!;
+    const diff = compareFingerprints(g.fingerprint, fingerprint(player.at(entries, i + 1)), golden.tolerances);
+    if (diff.length) return `entry ${i} (${entries[i]!.kind}, "${entries[i]!.intent}") builds something else:\n  ${diff.join("\n  ")}`;
+  }
+  return null;
+}
+
+/** A golden file's text: its header, then one entry per line, so a diff shows which entries moved. */
+export function goldenText(golden: Golden): string {
+  const lines = golden.entries.map((e) => `  ${JSON.stringify(e)}`);
+  return `{"format": ${JSON.stringify(golden.format)}, "tolerances": ${JSON.stringify(golden.tolerances)}, "entries": [\n${lines.join(",\n")}\n]}\n`;
+}

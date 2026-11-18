@@ -104,6 +104,7 @@ export function Browser() {
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
   const showOrigin = useStore((s) => s.showOrigin);
+  const docName = useStore((s) => s.doc.name);
   const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true });
   const fold = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const s = useStore.getState();
@@ -111,7 +112,7 @@ export function Browser() {
   const click = (x: Sel) => (e: React.MouseEvent) => s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace");
 
   const rows: ReactNode[] = [];
-  rows.push(<Row key="root" depth={0} icon="component" label="Untitled" radio open={open["root"]} onFold={() => fold("root")} onClick={() => s.select(null)} />);
+  rows.push(<Row key="root" depth={0} icon="component" label={docName} radio open={open["root"]} onFold={() => fold("root")} onClick={() => s.select(null)} />);
   if (open["root"]) {
     rows.push(<Row key="settings" depth={1} icon="settings" label="Document Settings" open={open["settings"]} onFold={() => fold("settings")} />);
     if (open["settings"]) rows.push(<Row key="units" depth={2} icon="settings" label="Units: mm" title="Units other than mm are not ported to NuoCAD yet" />);

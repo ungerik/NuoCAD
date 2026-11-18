@@ -1,0 +1,85 @@
+// The replay bar (docs/plans/2026-11-18-construction-replay.md step 3), 40 px in place of the timeline while a replay
+// runs: to the start, a step back, play or pause, a step forward, to the end; a scrubber over the entries; the pace
+// (as fast as possible, recorded time with a speed factor, or evenly spaced) and the history (every entry, or only the
+// path the final design is built from); the entry shown with its intent; and End (Esc). The timeline's own four buttons
+// stay with the history marker (timeline.roll_to), which a replay never moves.
+
+import { useStore } from "../store";
+import { pause, play, seek, setHistory, setPace, step, stopReplay, usePace } from "../replay";
+import type { PaceMode } from "../pacing";
+
+const MODES: readonly { mode: PaceMode; label: string }[] = [
+  { mode: "fast", label: "As fast as possible" },
+  { mode: "recorded", label: "Recorded time" },
+  { mode: "even", label: "Evenly spaced" },
+];
+const SPEEDS = [0.5, 1, 2, 4, 8, 16];
+const INTERVALS = [250, 500, 1000, 2000];
+
+function Glyph({ d, bar }: { d: string; bar?: "left" | "right" }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
+      {bar === "left" && <rect x="6" y="6" width="1.6" height="10" />}
+      <path d={d} />
+      {bar === "right" && <rect x="14.4" y="6" width="1.6" height="10" />}
+    </svg>
+  );
+}
+
+/** What an entry did, for the bar's caption: its command or kind, and its intent. */
+export function entryCaption(e: { kind: string; intent: string; command?: string }): string {
+  const what = e.command ?? (e.kind === "head" ? "undo/redo" : e.kind);
+  return `${what}: ${e.intent}`;
+}
+
+export function ReplayBar() {
+  const rp = useStore((s) => s.replay);
+  const pace = usePace();
+  if (!rp) return null;
+  const list = rp.histories[rp.history];
+  const shown = rp.at > 0 ? list[rp.at - 1] : null;
+  return (
+    <div className="timeline replaybar">
+      <button className="play" title="To the start (the empty design)" disabled={rp.at === 0} onClick={() => void seek(0)}>
+        <Glyph d="M14.5 6 L8.5 11 L14.5 16 Z" bar="left" />
+      </button>
+      <button className="play" title="One step back" disabled={rp.at === 0} onClick={() => void step(-1)}>
+        <Glyph d="M14 6 L8 11 L14 16 Z" />
+      </button>
+      <button className="play" title={rp.playing ? "Pause" : "Play"} disabled={!list.length} onClick={() => (rp.playing ? pause() : void play())}>
+        {rp.playing ? <Glyph d="M7 6 H10 V16 H7 Z M12 6 H15 V16 H12 Z" /> : <Glyph d="M8 6 L15 11 L8 16 Z" />}
+      </button>
+      <button className="play" title="One step forward" disabled={rp.at >= list.length} onClick={() => void step(1)}>
+        <Glyph d="M8 6 L14 11 L8 16 Z" />
+      </button>
+      <button className="play" title="To the end (the design as recorded)" disabled={rp.at >= list.length} onClick={() => void seek(list.length)}>
+        <Glyph d="M7.5 6 L13.5 11 L7.5 16 Z" bar="right" />
+      </button>
+      <input className="scrub" type="range" min={0} max={list.length} value={rp.at} aria-label="Replay position" onChange={(e) => void seek(Number(e.target.value))} />
+      <span className="count">{rp.at} / {list.length}</span>
+      <span className="caption" title={shown ? `${entryCaption(shown)}\n${shown.at}` : "the empty design"}>
+        {shown ? entryCaption(shown) : "Start: the empty design"}
+      </span>
+      <select aria-label="Pace" value={pace.mode} onChange={(e) => setPace({ mode: e.target.value as PaceMode })}>
+        {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+      </select>
+      {pace.mode === "recorded" && (
+        <select aria-label="Speed" title="How many times faster than it was recorded (pauses longer than 2 s play as 2 s)" value={pace.speed} onChange={(e) => setPace({ speed: Number(e.target.value) })}>
+          {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
+        </select>
+      )}
+      {pace.mode === "even" && (
+        <select aria-label="Interval" title="The pause after each step is drawn" value={pace.intervalMs} onChange={(e) => setPace({ intervalMs: Number(e.target.value) })}>
+          {INTERVALS.map((v) => <option key={v} value={v}>{v / 1000} s</option>)}
+        </select>
+      )}
+      <select aria-label="History" title="Every entry in the order it was made (undo shows as undo), or only the steps the final design is built from" value={rp.history} onChange={(e) => void setHistory(e.target.value as "everything" | "path")}>
+        <option value="everything">Every entry</option>
+        <option value="path">The final path</option>
+      </select>
+      <button className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
+        End Replay
+      </button>
+    </div>
+  );
+}

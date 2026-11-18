@@ -40,6 +40,8 @@ E_AUTH|3|e_auth|authentication failed (request-id %s)
 E_MODEL|2|e_model|model not found: %s (request-id %s)
 E_RATE_LIMIT|3|e_rate_limit|rate limited after retries (request-id %s)
 E_NETWORK|3|e_network|network error: %s
+E_RECORD_CALL|1|e_record_call|%s: call %s did not do what the calls file says
+E_REPLAY_DIFFERS|1|e_replay_differs|%s: entry %s builds something else
 '
 
 # error_lookup CODE FIELD  → prints the field (exit|anchor|template), fails when unknown.

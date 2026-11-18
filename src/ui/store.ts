@@ -10,7 +10,8 @@ import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase } from "../ops/errors";
 import { RuntimeClient, type Transport } from "../runtime/client";
-import type { OpCall, PreviewSnapshot, Response, Snapshot } from "../runtime/protocol";
+import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
+import type { History } from "../ops/player";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
@@ -96,6 +97,21 @@ export function unsaved(s: Pick<AppState, "snapshot" | "doc">): boolean {
   return (s.snapshot?.state.revision ?? 0) !== s.doc.savedRevision;
 }
 
+/** A replay running (docs/plans/2026-11-18-construction-replay.md step 3): what it plays, which history, how many of its
+ *  entries are shown, and whether it plays. The design shown is the prefix; the document is locked until it ends. */
+export interface Replay {
+  /** The open design's own log, or a recording watched without replacing it (its file name). */
+  readonly source: string | null;
+  readonly histories: Readonly<Record<History, readonly ReplayEntry[]>>;
+  readonly history: History;
+  /** Entries of the history shown (0: the empty design). */
+  readonly at: number;
+  readonly playing: boolean;
+}
+
+/** Why a change to the construction is refused while a replay runs. */
+export const REPLAYING = "a replay is running (Esc or End Replay ends it)";
+
 export interface AppState {
   readonly ready: boolean;
   readonly startError: string | null;
@@ -131,6 +147,7 @@ export interface AppState {
   readonly lookAtSketch: number;
   readonly fitRequest: number;
   readonly doc: DocFile;
+  readonly replay: Replay | null;
 
   connect(transport: Transport): Promise<void>;
   mutate(call: OpCall, intent: string): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }>;
@@ -162,6 +179,14 @@ export interface AppState {
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
   fetchLog(): Promise<{ ok: true; log: string; revision: number } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
+  /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
+  beginReplay(log?: { text: string; source: string }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** Shows the first `upTo` entries of `history` (default: the one shown). Answers whether it was shown; a request
+   *  overtaken by a later one is not adopted. */
+  showReplay(upTo: number, history?: History): Promise<boolean>;
+  setReplayPlaying(playing: boolean): void;
+  /** Ends the replay and shows the open design again. */
+  endReplay(): Promise<void>;
 }
 
 let client: RuntimeClient | null = null;
@@ -172,6 +197,8 @@ let queued = 0;
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
 let previewGen = 0;
+/** Bumped by each replay show and the end: an answer to an older show is dropped. */
+let replayGen = 0;
 
 function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
@@ -286,6 +313,7 @@ export const useStore = create<AppState>()((set, get) => {
     lookAtSketch: 0,
     fitRequest: 0,
     doc: UNTITLED,
+    replay: null,
 
     async connect(transport) {
       client = new RuntimeClient(transport);
@@ -303,6 +331,10 @@ export const useStore = create<AppState>()((set, get) => {
     mutate(call, intent) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false, error: internalError("the CAD runtime is not connected") });
+      if (get().replay) {
+        get().say(REPLAYING, true);
+        return Promise.resolve({ ok: false, error: { code: "Disabled", what: `the design cannot change: ${REPLAYING}`, recovery: "end the replay, then retry", sideEffects: "none", context: {} } });
+      }
       const id = call.op === "execute" ? call.id : call.op === "sketch.edit" ? (call.command === "sketch.draw.dimensioned" ? call.params.command : call.command) : call.op === "undo" ? "edit.undo" : call.op === "redo" ? "edit.redo" : call.op;
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
@@ -335,11 +367,12 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     async dryRun(call) {
-      if (!client) return null;
+      if (!client || get().replay) return null;
       return client.request({ kind: "preview", call });
     },
 
     requestPreview(call) {
+      if (call && get().replay) return;
       if (previewInFlight) previewPending = call;
       else runPreview(call);
     },
@@ -370,6 +403,8 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     openDialog(d) {
+      // A replay is view-only: Measure opens, a dialog that would change the design does not.
+      if (d && d.kind !== "measure" && get().replay) return get().say(REPLAYING, true);
       previewPending = undefined;
       runPreview(null);
       set({ dialog: d, dialogGen: get().dialogGen + 1, dialogError: null, tool: d ? null : get().tool, hover: null });
@@ -465,6 +500,60 @@ export const useStore = create<AppState>()((set, get) => {
 
     setDoc(doc) {
       set({ doc });
+    },
+
+    beginReplay(log) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request(log ? { kind: "replay.begin", log: log.text } : { kind: "replay.begin" });
+        if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+        get().openDialog(null);
+        set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false }, selection: [], hover: null, tool: null });
+        const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });
+        if (shown.kind === "replay.shown" && shown.ok) adopt(shown.snapshot);
+        return { ok: true as const, warnings: r.warnings };
+      });
+    },
+
+    showReplay(upTo, history) {
+      const c = client;
+      const rp = get().replay;
+      if (!c || !rp) return Promise.resolve(false);
+      const h = history ?? rp.history;
+      const gen = ++replayGen;
+      return enqueue(async () => {
+        const r = await c.request({ kind: "replay.show", history: h, upTo });
+        // A later show, or the end, overtook this one: its answer is not what the bar asks for any more.
+        if (gen !== replayGen || !get().replay) return false;
+        if (r.kind !== "replay.shown" || !r.ok) {
+          get().say(`Replay: ${r.kind === "replay.shown" && !r.ok ? r.error.what : r.kind === "failed" ? r.error.what : r.kind}`, true);
+          return false;
+        }
+        adopt(r.snapshot);
+        set((s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo } }));
+        return true;
+      });
+    },
+
+    setReplayPlaying(playing) {
+      set((s) => ({ replay: s.replay && { ...s.replay, playing } }));
+    },
+
+    endReplay() {
+      const c = client;
+      if (!c || !get().replay) return Promise.resolve();
+      replayGen++;
+      set((s) => ({ replay: s.replay && { ...s.replay, playing: false } }));
+      return enqueue(async () => {
+        const r = await c.request({ kind: "replay.end" });
+        set({ replay: null, selection: [], hover: null, meshes: new Map() });
+        if (r.kind === "snapshot") adopt(r.snapshot);
+        else {
+          const fresh = await c.request({ kind: "snapshot" });
+          if (fresh.kind === "snapshot") adopt(fresh.snapshot);
+        }
+      });
     },
   };
 });

@@ -779,5 +779,18 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
 PY
 expect "project: more than 10,000 entries → E_PROJECT_BOUNDS" 1 "E_PROJECT_BOUNDS" -- bun "$S/project.ts" check "$P/many.nuocad"
 
+# Value: protects=a calls file whose call does not do what it says is refused (it would record a session that tests
+# nothing), and a recording whose golden no longer matches names its first entry; fails_when=record writes a log past a
+# refused call or an unmet `refused`, or replay passes a moved golden; why_new=the session corpus is new; seam=scripts/
+# project.ts record and replay; no_claim=the invariant checks (tests/sessions.test.ts).
+printf '{"description":"x","calls":[{"intent":"finish nothing","call":{"op":"sketch.finish","params":{}}}]}\n' > "$P/bad.calls.json"
+expect "project: a refused call in a calls file → E_RECORD_CALL" 1 "E_RECORD_CALL" -- bun "$S/project.ts" record "$P/bad.calls.json"
+printf '{"description":"x","calls":[{"intent":"a sketch","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/unmet.calls.json"
+expect "project: a call that lands where the file says refused → E_RECORD_CALL" 1 "landed; the file says it is refused" -- bun "$S/project.ts" record "$P/unmet.calls.json"
+cp "$ROOT/tests/sessions/plate.nuocad" "$P/plate.nuocad"
+sed 's/"volume":19585\.[0-9]*/"volume":19000/' "$ROOT/tests/sessions/plate.golden.json" > "$P/plate.golden.json"
+expect "project: a moved golden → E_REPLAY_DIFFERS naming the entry" 1 'entry 7 (op, "extrude 10 mm")' -- bun "$S/project.ts" replay "$P/plate.nuocad"
+expect "project: the corpus's plate replays" 0 "all 10 entries build what they recorded" -- bun "$S/project.ts" replay "$ROOT/tests/sessions/plate.nuocad"
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

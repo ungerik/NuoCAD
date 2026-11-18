@@ -4,7 +4,8 @@
 import { useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
-import { newDesign, openDesign, saveDesign } from "../file";
+import { newDesign, openDesign, saveDesign, watchRecording } from "../file";
+import { startReplay } from "../replay";
 import { unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
 import { Menu, type MenuItem } from "./Menu";
@@ -38,6 +39,9 @@ export function AppBar() {
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
     "sep",
+    { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
+    { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
+    "sep",
     { label: "Export STEP…", disabled: NOT_YET },
     { label: "Save as mesh…", disabled: NOT_YET },
     "sep",
@@ -70,7 +74,7 @@ export function AppBar() {
       <button className="iconbtn" style={{ left: 172 }} title="Undo (Ctrl+Z)" disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
         <Icon id="undo" size={16} dark />
       </button>
-      <button className="iconbtn" style={{ left: 202 }} title="Redo (Ctrl+Y)" disabled={revision === 0} onClick={() => void start("edit.redo")}>
+      <button className="iconbtn" style={{ left: 202 }} title="Redo (Ctrl+Y)" disabled={Boolean(disabledReason("edit.redo")) || revision === 0} onClick={() => void start("edit.redo")}>
         <Icon id="redo" size={16} dark />
       </button>
       <div className="tabs" style={{ left: 240 }}>

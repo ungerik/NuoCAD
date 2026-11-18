@@ -1,7 +1,7 @@
 # Plan: construction replay (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
-`122f11357011` (the pin). Status: proposed, not started. It is NuoCAD's own feature, not a port
+`122f11357011` (the pin). Status: steps 1 to 3 built 2026-11-18 (see "Built" at the end); step 4 open. It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
@@ -232,6 +232,26 @@ No single feature; four pieces, each a part of this:
 
 Upstream's undo is whole-document snapshots, so its document cannot replay a session. NuoCAD's can, because
 its document is the log.
+
+## Built (2026-11-18)
+
+The open questions above were settled on their recommendations: the header is line 1 of `log.jsonl`
+(`src/log/file.ts`, schema 1); `fflate` 0.8.2 inflates and writes the zip; the extension is `.nuocad` (one
+constant, `PROJECT_EXTENSION`); the fingerprint is the recommended one (`src/ops/player.ts`, tolerances 1e-6
+relative for volume and area, 1e-4 mm for a bounding box); the player offers both histories; the controls are a
+replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
+
+- Step 1: `src/log/file.ts`, `src/project/container.ts`, `src/ui/file.ts`, the runtime's `log`, `open` and `new`
+  requests, redo from the log, `OpsOptions` (clock, randomness, a shared replayer).
+- Step 2: `src/ops/player.ts` (`LogPlayer`, `historyOf`, `fingerprint`, golden files), `scripts/project.ts`
+  (`check`, `golden`, `replay`, `record`), the corpus under `tests/sessions/` with `tests/sessions.test.ts`.
+  Beyond the plan, at the owner's request (generic tests for every change): every recording also gets file,
+  backwards, cold, path, undo/redo, runtime and re-record checks; scripted sessions are written from calls files
+  (`src/runtime/record.ts`); a coverage gate fails when an implemented command is in no recording; AGENTS.md asks
+  for a session with every new or changed command.
+- Step 3: the runtime's `replay.begin`, `replay.show`, `replay.end`; `src/ui/pacing.ts` (the three modes),
+  `src/ui/replay.ts`, the replay bar, File › Replay Construction and Watch Recording…, the lock in the store and in
+  the worker, Measure on the prefix shown, Esc ends.
 
 ## What else the recording is good for
 
