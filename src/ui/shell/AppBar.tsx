@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
-import { newDesign, openDesign, saveDesign, watchRecording } from "../file";
+import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
@@ -39,6 +39,7 @@ export function AppBar() {
     { label: "Open…", key: "Ctrl+O", run: () => void openDesign() },
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
+    { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },

@@ -218,6 +218,10 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 
 /** Records the session as it happens: started once the app has connected, paused while a replay plays (the player moves
  *  the camera then, not the person). */
+
+/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts): they can name other files on this machine. */
+export const FILE_MESSAGE = /^(Open|Save|Watch Recording|Export Video)\b/;
+
 export class TrackRecorder {
   private events: TrackEvent[] = [];
   private header: Omit<TrackHeader, "log"> & { from: number } = { kind: "track", schema: TRACK_SCHEMA, id: "", started: "", from: 0 };
@@ -252,7 +256,9 @@ export class TrackRecorder {
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
       if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap) this.push({ kind: "display", hidden: [...n.hiddenBodies], origin: n.showOrigin, theme: n.theme, snap: n.snap });
-      if (n.status !== p.status && n.status?.error) this.push({ kind: "refused", text: n.status.text });
+      // A file command's message names files (another design that would not open): it stays out of a track that is
+      // saved into this design's file and shared with it.
+      if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
     });
     // Where a camera move stopped: the view after a quarter of a second without change.
     const offCamera = camera.subscribe(() => {

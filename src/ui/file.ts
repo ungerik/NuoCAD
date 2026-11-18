@@ -72,7 +72,28 @@ export async function saveDesign(as = false): Promise<boolean> {
   }
   if (!written) return false; // cancelled
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
-  s.say(`Saved ${written.name}`);
+  // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
+  s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
+  return true;
+}
+
+/** Save a Copy Without Sessions…: the design as a new file without any session track, for sharing. The open design
+ *  keeps its own file, tracks included; the copy is not the file it is saved to. */
+export async function saveCopyWithoutSessions(): Promise<boolean> {
+  const s = useStore.getState();
+  const r = await s.fetchLog();
+  if (!r.ok) return s.say(`Save a Copy: ${r.error.what}`, true), false;
+  const doc = useStore.getState().doc;
+  const files = new Map([...(doc.project?.files ?? [])].filter(([name]) => !name.startsWith("sessions/")));
+  const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  let written: { name: string; handle: unknown } | null;
+  try {
+    written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, writeProject(project), null);
+  } catch (e) {
+    return s.say(`Save a Copy: ${e instanceof Error ? e.message : String(e)}`, true), false;
+  }
+  if (!written) return false; // cancelled
+  s.say(`Saved a copy as ${written.name}, without session tracks`);
   return true;
 }
 

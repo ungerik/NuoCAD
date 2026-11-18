@@ -4302,6 +4302,47 @@ describe("replay edge cases found in review", () => {
     setFileIO(null);
   });
 
+  // Value: protects=Save says when the file carries this sitting's session, a file command's message (which can name
+  // another file) stays out of the track, and Save a Copy Without Sessions writes the same log with no track while the
+  // open design keeps its file; fails_when=Save hides the track, an Open refusal naming other-design.nuocad lands in the
+  // shared file, or the copy keeps a track, takes over the design's file or loses its log; why_new=/ship review (Red
+  // Team: the track is a recording that leaves with the file); seam=saveDesign, saveCopyWithoutSessions and the recorder
+  // with a stand-in FileIO; no_claim=the browser's save picker.
+  it("says when Save adds the session, keeps file names out of it, and saves a copy without sessions", async () => {
+    const { recorder } = await import("../src/ui/track.js");
+    const { saveCopyWithoutSessions, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { readProject } = await import("../src/project/container.js");
+    const saved: { name: string; bytes: Uint8Array; handle: unknown }[] = [];
+    setFileIO({ pick: async () => null, save: async (name, bytes, handle) => (saved.push({ name, bytes, handle }), { name, handle: `h:${name}` }), confirm: () => true });
+    await plate();
+    recorder.start();
+    useStore.getState().say("Open other-design.nuocad: E_PROJECT_ZIP: not a zip", true);
+    useStore.getState().say("Measure: pick two entities", true);
+    recorder.pressAt(400, 300);
+    recorder.releaseAt(400, 300, false);
+    expect(await saveDesign()).toBe(true);
+    expect(useStore.getState().status?.text).toContain("with this sitting's session");
+    const read = (b: Uint8Array) => {
+      const r = readProject(b);
+      if (!r.ok) throw new Error(r.error.what);
+      return { log: r.project.log, tracks: [...r.project.files].filter(([n]) => n.startsWith("sessions/")).map(([, v]) => new TextDecoder().decode(v)) };
+    };
+    const first = read(saved[0]!.bytes);
+    expect(first.tracks).toHaveLength(1);
+    expect(first.tracks[0]).toContain("Measure: pick two entities");
+    expect(first.tracks[0]).not.toContain("other-design");
+    const doc = useStore.getState().doc;
+    expect(await saveCopyWithoutSessions()).toBe(true);
+    const copy = read(saved[1]!.bytes);
+    // The same log (its header names when it was saved, so it is left out).
+    const entries = (log: string) => log.split("\n").slice(1).join("\n");
+    expect([saved[1]!.name, saved[1]!.handle, copy.tracks, entries(copy.log)]).toEqual([`${doc.name} (without sessions).nuocad`, null, [], entries(first.log)]);
+    expect(useStore.getState().doc).toBe(doc);
+    expect(useStore.getState().status?.text).toContain("without session tracks");
+    recorder.dispose();
+    setFileIO(null);
+  });
+
   // Value: protects=New Design asks about unsaved work once the edits already queued have landed; fails_when=it reads
   // the design before a queued edit lands (the edit is then replaced without a question); why_new=/ship review (Red
   // Team); seam=newDesign with a stand-in FileIO; no_claim=the browser's confirm.
