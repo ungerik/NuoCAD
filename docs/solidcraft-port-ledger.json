@@ -1294,11 +1294,11 @@
       "id": "sketch.offset",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:80",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/offset.ts#applyOffset",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: lines, arcs and circles: chain (default on), side by sign or side point, flip, symmetric, distance2, sides reply, corners trimmed or extended, refusals; copies held in the solve and rebuilt from their sources after it; the offset_distance dimension, edited by amending distance/distance2; the Offset dialog. Not ported: free-form offsets, instances above 1, param/param2, the convex topology of rounded outlines, what Trim/Fillet/Chamfer/Extend/Break/Delete do with a copy"
     },
     {
       "id": "sketch.pattern.circular",

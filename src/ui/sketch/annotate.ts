@@ -7,6 +7,7 @@
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
+import { offsetDimensionPoints } from "../../sketch/offset";
 
 type S = { x: number; y: number };
 
@@ -348,6 +349,16 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         const end = (t: number, dt: number): [P2, P2] => [[o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)], [o[0] + r * Math.cos(t + dt), o[1] + r * Math.sin(t + dt)]];
         const e0 = end(a0, 0.05 * Math.sign(sweep || 1)), e1 = end(a0 + sweep, -0.05 * Math.sign(sweep || 1));
         arrow(e0[0], e0[1]), arrow(e1[0], e1[1]);
+        break;
+      }
+      case "offset_distance": {
+        // From the middle of the offset's first source, square to it, to its copy (upstream offset_dimension_points).
+        const ends = offsetDimensionPoints(m, k.curve);
+        if (!ends) continue;
+        const [a, b] = ends;
+        const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
+        at ??= [(a[0] + b[0]) / 2 - (d[1] / l) * off * 0.5, (a[1] + b[1]) / 2 + (d[0] / l) * off * 0.5];
+        seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
     }

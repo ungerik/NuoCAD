@@ -8,6 +8,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
+import type { OffsetChain } from "./offset.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -110,7 +111,10 @@ export type ConstraintKind =
   | { readonly kind: "diameter"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
    *  direction (upstream Angle::flip: the supplement of the angle the lines are drawn at). */
-  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean };
+  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean }
+  /** The distance an offset's copy stands from its source (upstream OffsetDistance): `curve` is the copy's first curve,
+   *  `reverse` the side against the chain's left (offset.ts). It drives the offset, never the solver. */
+  | { readonly kind: "offset_distance"; readonly curve: string; readonly value: number; readonly reverse: boolean };
 
 export type DimensionKind = Extract<ConstraintKind, { readonly value: number }>;
 
@@ -128,6 +132,8 @@ export interface SketchModel {
   curves: SketchCurve[];
   constraints: SketchConstraint[];
   counters: Record<string, number>;
+  /** The offsets whose copies follow their source curves (offset.ts); absent when the sketch has none. */
+  offsets?: OffsetChain[];
 }
 
 export interface Created {
@@ -184,6 +190,7 @@ export function constraintName(kind: ConstraintKind): string {
     case "radius": return "Radius";
     case "diameter": return "Diameter";
     case "angle": return "Angle";
+    case "offset_distance": return "Offset";
   }
 }
 
@@ -372,7 +379,8 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "length":
     case "line_angle":
     case "radius":
-    case "diameter": return { ...kind, curve: curve(kind.curve) };
+    case "diameter":
+    case "offset_distance": return { ...kind, curve: curve(kind.curve) };
     case "horizontal_points":
     case "vertical_points":
     case "coincident":
@@ -747,6 +755,7 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
     // On an ellipse, a radius holds its minor radius (upstream).
     case "radius": return radiusOf(m, curveById(m, k.curve));
     case "diameter": return 2 * radiusOf(m, curveById(m, k.curve));
+    case "offset_distance": return Math.abs(m.offsets?.find((o) => o.outputs.includes(k.curve))?.distance ?? k.value);
     case "angle": {
       const da = dir(k.a), d = dir(k.b), db: Vec2 = k.flip ? [-d[0], -d[1]] : d;
       const t = Math.atan2(da[0] * db[1] - da[1] * db[0], da[0] * db[0] + da[1] * db[1]);

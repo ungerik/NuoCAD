@@ -12,7 +12,9 @@ export type Projector = (p: P2) => { x: number; y: number } | null;
 
 /** A sketch view read as a model: the core's measuring helpers only read it. */
 export function asModel(sk: SketchView): SketchModel {
-  return { points: sk.points as SketchModel["points"], curves: sk.curves as SketchCurve[], constraints: [...sk.constraints], counters: {} };
+  const m: SketchModel = { points: sk.points as SketchModel["points"], curves: sk.curves as SketchCurve[], constraints: [...sk.constraints], counters: {} };
+  if (sk.offsets) m.offsets = structuredClone(sk.offsets) as NonNullable<SketchModel["offsets"]>;
+  return m;
 }
 
 /** A finished sketch's standalone points (viewport.rs standalone_points, upstream #3267): placed with Point, not a

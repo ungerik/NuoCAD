@@ -1,0 +1,842 @@
+// Offsets of sketch curves that follow their sources, ported from solidcraft's crates/sketch/src/offset.rs (OffsetChain,
+// owns_output, offset_distance, follows_its_source, refresh_offsets, refresh_analytic_offsets, cut_to_joints,
+// crosses_itself, offset_dimension_points) and the offset command of crates/engine/src/cmd/sketch_modify.rs (chain,
+// offset_piece, Walked, chain_side, offset_runs, offset_side, offset_group, offset). Lines, arcs and circles; free-form
+// curves (freeform_offset.rs) wait for the sketch's splines and ellipses.
+//
+// An offset is an association: the source curves in the order its chain walks them, the copies made from them, and the
+// signed distance (positive: to the left of the walk; a circle's, toward its centre). The copies' points are fixed while
+// the sketch solves, so nothing pulls the sources toward where the copies stood, and after every solve the copies are
+// rebuilt from where the sources are (refreshOffsets): a source that moves takes its copy with it. The distance is the
+// value of the offset's dimension (an `offset_distance` constraint on the copy's first curve), which drives the offset and
+// never the solver. NuoCAD deviation: an offset arc has its own centre point, fixed and kept on its source's centre by the
+// refresh, where upstream shares the source's centre and leaves the arc's own condition out of the solve (#6569).
+
+import type { Vec2 } from "../kernel/types.js";
+import type { SolveOptions, SolveReport } from "./solver.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, curveById, dist, MODEL_RANGE_MM, pointById, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+
+/** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
+ *  where it begins counter-clockwise). */
+export interface OffsetSource {
+  readonly curve: string;
+  readonly forward: boolean;
+}
+
+/** One offset association (upstream OffsetChain). `outputs[i]` is the copy of `sources[i]`. */
+export interface OffsetChain {
+  readonly sources: readonly OffsetSource[];
+  readonly outputs: readonly string[];
+  /** Signed, in mm: positive to the left of the chain as it is walked (a circle's: toward its centre). */
+  distance: number;
+  readonly closed: boolean;
+}
+
+/** One side of an offset as the command's reply lists it (upstream OffsetSide, without parameters). */
+export interface OffsetSide {
+  readonly distance: number;
+  readonly curves: readonly string[];
+  /** The offset dimension that drives this side's distance. */
+  readonly dimension?: string;
+  readonly instance: number;
+}
+
+/** Ends this close are one corner (upstream ENDPOINT_JOIN: profile finding joins ends at the same distance). */
+const ENDPOINT_JOIN = 1e-4;
+/** Upstream TOL * 10 of the offset command: piece ends this close meet without a crossing. */
+const JOINT_TOL = 1e-6;
+/** The most curves one offset takes (upstream). */
+export const MAX_OFFSET_CURVES = 500;
+const TAU = 2 * Math.PI;
+
+const add = (a: Vec2, b: Vec2): Vec2 => [a[0] + b[0], a[1] + b[1]];
+const scale = (a: Vec2, k: number): Vec2 => [a[0] * k, a[1] * k];
+const dot = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Vec2, b: Vec2): number => a[0] * b[1] - a[1] * b[0];
+/** A quarter turn to the left. */
+const perp = (a: Vec2): Vec2 => [-a[1], a[0]];
+const angle = (a: Vec2): number => Math.atan2(a[1], a[0]);
+const remTau = (a: number): number => ((a % TAU) + TAU) % TAU;
+function unit(a: Vec2): Vec2 | null {
+  const l = Math.hypot(a[0], a[1]);
+  return l > 0 && Number.isFinite(l) ? [a[0] / l, a[1] / l] : null;
+}
+
+/** The association a curve is a copy in, if any (upstream owns_output). */
+export function offsetOf(m: Pick<SketchModel, "offsets">, output: string): OffsetChain | undefined {
+  return m.offsets?.find((o) => o.outputs.includes(output));
+}
+
+/** The signed distance of the offset a copy belongs to (upstream offset_distance). */
+export function offsetDistance(m: Pick<SketchModel, "offsets">, output: string): number | undefined {
+  return offsetOf(m, output)?.distance;
+}
+
+/** Whether `curve` is a source of some offset. */
+export function isOffsetSource(m: Pick<SketchModel, "offsets">, curve: string): boolean {
+  return m.offsets?.some((o) => o.sources.some((s) => s.curve === curve)) ?? false;
+}
+
+/** A constraint the solver leaves out while its offset holds (upstream follows_its_source, #4464): the offset's dimension
+ *  drives the offset itself, and the Parallel between a source line and its copy would only pin the source to the copy's
+ *  direction while the copy's points are held. It drives again once the association is released. */
+export function ignoredBySolver(m: SketchModel, c: SketchConstraint): boolean {
+  const k = c.kind;
+  if (k.kind === "offset_distance") return true;
+  if (k.kind !== "parallel" || !m.offsets?.length) return false;
+  return m.offsets.some((o) => o.sources.some((s, i) => (s.curve === k.a && o.outputs[i] === k.b) || (s.curve === k.b && o.outputs[i] === k.a)));
+}
+
+/** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh sets
+ *  it from the source after the solve. */
+export function offsetHeldRadii(m: SketchModel): string[] {
+  if (!m.offsets?.length) return [];
+  return m.offsets.flatMap((o) => o.outputs).filter((id) => m.curves.find((c) => c.id === id)?.type === "circle");
+}
+
+/** The points and curves of the copies (an offset arc's own centre included). */
+function outputPoints(m: SketchModel): Set<string> {
+  const out = new Set<string>();
+  for (const o of m.offsets ?? []) {
+    for (const id of o.outputs) {
+      const c = m.curves.find((x) => x.id === id);
+      if (c?.type === "line") out.add(c.start).add(c.end);
+      else if (c?.type === "arc") out.add(c.center).add(c.start).add(c.end);
+    }
+  }
+  return out;
+}
+
+/**
+ * A solve of a sketch with offsets: the copies stay where they are while the sketch solves, then follow their sources
+ * (refreshOffsets). Geometry attached to a copy (a constraint on its points or curves) is solved again with the copies
+ * where they now are, a few rounds, until the copies stop moving. An offset its sources no longer allow (an arc offset
+ * to nothing, copies that would cross) fails the solve, naming the offset's dimension, with the positions as they were.
+ */
+export function solveFollowingSources(m: SketchModel, options: SolveOptions, once: (m: SketchModel, options: SolveOptions) => SolveReport): SolveReport {
+  const saved = savePositions(m);
+  const outputs = new Set(m.offsets!.flatMap((o) => o.outputs));
+  const pts = outputPoints(m);
+  const attached = m.constraints.some((c) => {
+    if (ignoredBySolver(m, c)) return false;
+    const k = c.kind as unknown as Record<string, unknown>;
+    return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
+  });
+  let report = once(m, options);
+  for (let round = 0; round < 4 && report.status === "ok"; round++) {
+    let moved: boolean;
+    try {
+      moved = refreshOffsets(m);
+    } catch (e) {
+      restorePositions(m, saved);
+      const dims = m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id);
+      void e;
+      return { status: "failed", dof: -1, redundant: [], conflicting: dims, solver: report.solver };
+    }
+    if (!moved || !attached) break;
+    report = once(m, options);
+  }
+  return report;
+}
+
+function savePositions(m: SketchModel): { points: Map<string, Vec2>; radii: Map<string, number>; offsets: number[] } {
+  return {
+    points: new Map(m.points.map((p) => [p.id, p.pos])),
+    radii: new Map(m.curves.flatMap((c) => (c.type === "circle" ? [[c.id, c.r] as const] : []))),
+    offsets: (m.offsets ?? []).map((o) => o.distance),
+  };
+}
+
+function restorePositions(m: SketchModel, s: ReturnType<typeof savePositions>): void {
+  for (const p of m.points) p.pos = s.points.get(p.id) ?? p.pos;
+  for (const c of m.curves) if (c.type === "circle") c.r = s.radii.get(c.id) ?? c.r;
+  m.offsets?.forEach((o, i) => (o.distance = s.offsets[i] ?? o.distance));
+}
+
+/** Where the determination of a sketch with offsets puts the copies: a copy is determined when all its sources are (its
+ *  points are held in the solve, which would show every copy determined). */
+export function offsetDetermination(m: SketchModel, d: { points: Set<string>; curves: Set<string> }): { points: Set<string>; curves: Set<string> } {
+  if (!m.offsets?.length) return d;
+  for (const o of m.offsets) {
+    const known = o.sources.every((s) => d.curves.has(s.curve));
+    for (const id of o.outputs) {
+      const c = m.curves.find((x) => x.id === id);
+      if (!c) continue;
+      const own = c.type === "line" ? [c.start, c.end] : c.type === "arc" ? [c.center, c.start, c.end] : [];
+      if (known) {
+        d.curves.add(id);
+        for (const p of own) d.points.add(p);
+      } else {
+        d.curves.delete(id);
+        for (const p of own) d.points.delete(p);
+      }
+    }
+  }
+  return d;
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Refresh: the copies rebuilt from their sources (upstream refresh_offsets, refresh_analytic_offsets).
+
+/** A carrier and its bounded part as upstream's Shape: a segment, or a circle from `start` counter-clockwise by `sweep`. */
+type Shape = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 } | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly start: number; readonly sweep: number };
+
+/** Where two carriers meet (upstream intersections: whole lines and circles; callers pick by range). */
+function intersections(x: Shape, y: Shape): Vec2[] {
+  if (x.kind === "line" && y.kind === "line") {
+    const r = sub(x.b, x.a), s = sub(y.b, y.a), den = cross(r, s);
+    if (Math.abs(den) < 1e-12 * Math.hypot(...r) * Math.hypot(...s)) return [];
+    return [add(x.a, scale(r, cross(sub(y.a, x.a), s) / den))];
+  }
+  if (x.kind === "round" && y.kind === "round") {
+    const dv = sub(y.c, x.c), d = Math.hypot(...dv);
+    if (d < 1e-12 || d > x.r + y.r || d < Math.abs(x.r - y.r)) return [];
+    const a = (x.r * x.r - y.r * y.r + d * d) / (2 * d), h = Math.sqrt(Math.max(0, x.r * x.r - a * a));
+    const mid = add(x.c, scale(dv, a / d)), n = scale(perp(dv), 1 / d);
+    return [add(mid, scale(n, h)), sub(mid, scale(n, h))];
+  }
+  const [l, c] = x.kind === "line" ? [x, y as Extract<Shape, { kind: "round" }>] : [y as Extract<Shape, { kind: "line" }>, x];
+  const d = sub(l.b, l.a), f = sub(l.a, c.c);
+  const qa = dot(d, d), qb = 2 * dot(f, d), qc = dot(f, f) - c.r * c.r, disc = qb * qb - 4 * qa * qc;
+  if (qa < 1e-24 || disc < 0) return [];
+  const sq = Math.sqrt(disc);
+  return [add(l.a, scale(d, (-qb - sq) / (2 * qa))), add(l.a, scale(d, (-qb + sq) / (2 * qa)))];
+}
+
+/** The parameter of `p` strictly inside a shape, `tol` from its ends (upstream Shape::param_on); null off it. */
+function paramOn(sh: Shape, p: Vec2, tol: number): number | null {
+  if (sh.kind === "line") {
+    const d = sub(sh.b, sh.a), l2 = dot(d, d);
+    if (l2 < 1e-24) return null;
+    const t = dot(sub(p, sh.a), d) / l2, q = add(sh.a, scale(d, t)), l = Math.sqrt(l2);
+    return dist(q, p) <= tol && t * l > tol && (1 - t) * l > tol ? t : null;
+  }
+  if (Math.abs(dist(p, sh.c) - sh.r) > tol) return null;
+  const off = remTau(angle(sub(p, sh.c)) - sh.start), angTol = tol / Math.max(sh.r, 1e-12);
+  if (sh.sweep >= TAU - 1e-12) return off;
+  return off > angTol && off < sh.sweep - angTol ? off : null;
+}
+
+/** An offset piece: its whole carrier, and its ends in walk order. */
+interface Piece {
+  readonly shape: Shape;
+  readonly a: Vec2;
+  readonly b: Vec2;
+}
+
+/** A piece of a closed outline: its shape, its two ends, and for an arc whether the chain follows it forward. */
+interface Outline {
+  readonly shape: Shape;
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly ccw: boolean | null;
+}
+
+const fail = (why: string): never => {
+  throw new RangeError(why);
+};
+
+/**
+ * Rebuilds every offset's copies from their sources as the sketch now stands (upstream refresh_offsets): each offset's
+ * distance is first taken from its dimension, then each copy is placed at that distance from its source, its corners
+ * where neighbouring copies meet. Returns whether a copy moved. Throws RangeError, changing nothing, when a source is gone
+ * or changed kind, an arc or circle would be offset to nothing, the copies no longer meet, or a closed outline's copies
+ * would cross where the outline does not.
+ */
+export function refreshOffsets(m: SketchModel): boolean {
+  if (!m.offsets?.length) return false;
+  const distances = m.offsets.map((o) => o.distance);
+  const driven = new Set<number>();
+  for (const c of m.constraints) {
+    if (c.kind.kind !== "offset_distance") continue;
+    const k = c.kind;
+    const i = m.offsets.findIndex((o) => o.outputs.includes(k.curve));
+    if (i < 0) fail("missing offset dimension association");
+    if (c.driven || driven.has(i)) fail("an offset must have exactly one driving distance");
+    driven.add(i);
+    distances[i] = k.reverse ? -k.value : k.value;
+  }
+  const writes: { point: Map<string, Vec2>; radius: Map<string, number> } = { point: new Map(), radius: new Map() };
+  m.offsets.forEach((o, i) => planOffset(m, o, distances[i]!, writes));
+  let moved = false;
+  m.offsets.forEach((o, i) => {
+    if (o.distance !== distances[i]) moved = true;
+    o.distance = distances[i]!;
+  });
+  for (const p of m.points) {
+    const to = writes.point.get(p.id);
+    if (!to) continue;
+    if (dist(p.pos, to) > 1e-12 * Math.max(1, Math.abs(to[0]), Math.abs(to[1]))) moved = true;
+    p.pos = to;
+  }
+  for (const c of m.curves) {
+    const r = c.type === "circle" ? writes.radius.get(c.id) : undefined;
+    if (c.type !== "circle" || r === undefined) continue;
+    if (Math.abs(c.r - r) > 1e-12 * Math.max(1, r)) moved = true;
+    c.r = r;
+  }
+  return moved;
+}
+
+/** Where one offset's copies go (upstream refresh_analytic_offsets for one chain), written into `writes`. */
+function planOffset(m: SketchModel, o: OffsetChain, d: number, writes: { point: Map<string, Vec2>; radius: Map<string, number> }): void {
+  if (o.sources.length !== o.outputs.length || o.sources.length > 10_000 || !Number.isFinite(d)) fail("damaged offset chain");
+  const bad = () => fail("an offset source vanished or changed shape");
+  const curve = (id: string): SketchCurve => m.curves.find((c) => c.id === id) ?? bad();
+  const at = (id: string): Vec2 => m.points.find((p) => p.id === id)?.pos ?? bad();
+  const pieces: Piece[] = [], outline: Outline[] = [];
+  for (const [k, s] of o.sources.entries()) {
+    const c = curve(s.curve);
+    if (c.type === "line") {
+      const [a, b] = s.forward ? [at(c.start), at(c.end)] : [at(c.end), at(c.start)];
+      outline.push({ shape: { kind: "line", a, b }, a, b, ccw: null });
+      const n = scale(perp(unit(sub(b, a)) ?? bad()), d);
+      pieces.push({ shape: { kind: "line", a: add(a, n), b: add(b, n) }, a: add(a, n), b: add(b, n) });
+    } else if (c.type === "arc") {
+      const ctr = at(c.center), a = at(c.start), b = at(c.end), r = dist(ctr, a);
+      const start = angle(sub(a, ctr));
+      outline.push({ shape: { kind: "round", c: ctr, r, start, sweep: remTau(angle(sub(b, ctr)) - start) }, a, b, ccw: s.forward });
+      const nr = r - (s.forward ? d : -d);
+      if (!(nr > 1e-9)) fail("the offset collapses an arc");
+      const pa = add(ctr, scale(unit(sub(a, ctr)) ?? bad(), nr)), pb = add(ctr, scale(unit(sub(b, ctr)) ?? bad(), nr));
+      const [x, y] = s.forward ? [pa, pb] : [pb, pa];
+      pieces.push({ shape: { kind: "round", c: ctr, r: nr, start: 0, sweep: TAU }, a: x, b: y });
+      // The copy's own centre stays on its source's.
+      const out = curve(o.outputs[k]!);
+      if (out.type !== "arc") bad();
+      writes.point.set((out as Extract<SketchCurve, { type: "arc" }>).center, ctr);
+    } else {
+      const nr = c.r - d;
+      if (!(nr > 1e-9)) fail("the offset collapses a circle");
+      const out = curve(o.outputs[k]!);
+      if (out.type !== "circle") bad();
+      writes.radius.set(out.id, nr);
+    }
+  }
+  if (!pieces.length) return;
+  // Which way a piece runs at `p`: a line along itself, an arc anticlockwise round its centre when followed forward.
+  const along = (i: number, p: Vec2): Vec2 => {
+    const pc = pieces[i]!.shape, ccw = outline[i]!.ccw;
+    if (pc.kind === "line") return sub(pc.b, pc.a);
+    return ccw ? perp(sub(p, pc.c)) : perp(sub(pc.c, p));
+  };
+  const joint = (i: number, j: number): Vec2 => {
+    const x = pieces[i]!, y = pieces[j]!;
+    if (dist(x.b, y.a) < 1e-6) return x.b;
+    const guess = scale(add(x.b, y.a), 0.5);
+    const found = intersections(x.shape, y.shape).sort((p, q) => dist(p, guess) - dist(q, guess));
+    // Where the sources touch (two tangent arcs at a dog bone's notch, #10984) both crossings are as far from the corner:
+    // the pieces meet where both are cut short, not where both run on and cross into a loop.
+    const cutShort = (p: Vec2) => dot(sub(p, x.b), along(i, x.b)) < 0 && dot(sub(p, y.a), along(j, y.a)) > 0;
+    const [p, q] = found;
+    if (p && q && Math.abs(dist(q, guess) - dist(p, guess)) <= 1e-9 * (1 + dist(p, q)) && !cutShort(p) && cutShort(q)) return q;
+    return p ?? fail("the offset curves no longer meet");
+  };
+  const n = pieces.length;
+  const joints: Vec2[] = [o.closed ? joint(n - 1, 0) : pieces[0]!.a];
+  for (let i = 0; i + 1 < n; i++) joints.push(joint(i, i + 1));
+  if (!o.closed) joints.push(pieces[n - 1]!.b);
+  if (o.closed && !crossesItself(outline, true) && crossesItself(cutToJoints(pieces, outline, joints), false)) fail("the offset curves would cross");
+  o.outputs.forEach((id, i) => {
+    const a = joints[i]!, b = joints[o.closed ? (i + 1) % n : i + 1]!;
+    const sh = pieces[i]!.shape;
+    if (sh.kind === "line" && dot(sub(b, a), sub(sh.b, sh.a)) <= 1e-9) fail("the offset curves would cross");
+    const c = curve(id);
+    if (c.type === "line") {
+      writes.point.set(c.start, a);
+      writes.point.set(c.end, b);
+    } else if (c.type === "arc") {
+      const [pa, pb] = o.sources[i]!.forward ? [c.start, c.end] : [c.end, c.start];
+      writes.point.set(pa, a);
+      writes.point.set(pb, b);
+    } else bad();
+  });
+}
+
+/** The closed offset outline's pieces, each cut to its joints (upstream cut_to_joints). */
+function cutToJoints(pieces: readonly Piece[], outline: readonly Outline[], joints: readonly Vec2[]): Outline[] {
+  const n = pieces.length;
+  return pieces.map((pc, i) => {
+    const a = joints[i]!, b = joints[(i + 1) % n]!, ccw = outline[i]!.ccw;
+    if (pc.shape.kind === "round" && ccw !== null) {
+      const [from, to] = ccw ? [a, b] : [b, a];
+      const start = angle(sub(from, pc.shape.c));
+      return { shape: { kind: "round", c: pc.shape.c, r: pc.shape.r, start, sweep: remTau(angle(sub(to, pc.shape.c)) - start) }, a, b, ccw };
+    }
+    return { shape: { kind: "line", a, b }, a, b, ccw: null };
+  });
+}
+
+/**
+ * Whether a closed outline of lines and arcs crosses itself away from the ends its pieces share (upstream crosses_itself):
+ * two pieces cross, or two lines lie along each other. With `touching`, pieces that are not neighbours meeting at all count
+ * too. A simple outline whose offset crosses itself is refused, not drawn as a loop; an outline that already crosses or
+ * touches itself keeps its crossing offset. Outlines of more than 1000 pieces are not checked.
+ */
+function crossesItself(outline: readonly Outline[], touching: boolean): boolean {
+  const n = outline.length;
+  if (n < 2 || n > 1000) return false;
+  const ends = outline.flatMap((x) => [x.a, x.b]);
+  const lo: Vec2 = [Math.min(...ends.map((p) => p[0])), Math.min(...ends.map((p) => p[1]))];
+  const hi: Vec2 = [Math.max(...ends.map((p) => p[0])), Math.max(...ends.map((p) => p[1]))];
+  const reach = ends.reduce((r, p) => Math.max(r, Math.abs(p[0]), Math.abs(p[1])), 0);
+  const extent = Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-9);
+  const tol = 1e-9 * extent + 1e-12 * reach, near = 1e-6 * extent + 1e-12 * reach;
+  const bounds = (s: Shape): [number, number, number, number] =>
+    s.kind === "line" ? [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.max(s.a[0], s.b[0]), Math.max(s.a[1], s.b[1])] : [s.c[0] - s.r, s.c[1] - s.r, s.c[0] + s.r, s.c[1] + s.r];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const x = outline[i]!, y = outline[j]!;
+      const bx = bounds(x.shape), by = bounds(y.shape);
+      if (bx[2] < by[0] - tol || by[2] < bx[0] - tol || bx[3] < by[1] - tol || by[3] < bx[1] - tol) continue;
+      const neighbours = j === i + 1 || (i === 0 && j === n - 1);
+      const shared = [x.a, x.b].filter((p) => Math.min(dist(p, y.a), dist(p, y.b)) <= tol);
+      const withEnds = touching && !neighbours;
+      const on = (piece: Outline, p: Vec2) => paramOn(piece.shape, p, tol) !== null || (withEnds && (dist(piece.a, p) <= tol || dist(piece.b, p) <= tol));
+      if (withEnds && shared.length) return true;
+      if (intersections(x.shape, y.shape).some((p) => on(x, p) && on(y, p) && (withEnds || shared.every((s) => dist(s, p) > near)))) return true;
+      // Two lines along one another: no crossing point, but they overlap.
+      if (x.shape.kind === "line" && y.shape.kind === "line") {
+        const { a, b } = x.shape, u = unit(sub(b, a));
+        if (!u) continue;
+        const off = (p: Vec2) => Math.abs(cross(sub(p, a), u)), alongU = (p: Vec2) => dot(sub(p, a), u);
+        const s0 = Math.min(alongU(y.shape.a), alongU(y.shape.b)), s1 = Math.max(alongU(y.shape.a), alongU(y.shape.b));
+        if (off(y.shape.a) <= tol && off(y.shape.b) <= tol && Math.min(s1, dist(a, b)) - Math.max(s0, 0) > near) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** The ends of an offset's dimension: the middle of its first source and the point one signed distance off it, square to
+ *  the source there (upstream offset_dimension_points). */
+export function offsetDimensionPoints(m: Pick<SketchModel, "offsets" | "points" | "curves">, output: string): [Vec2, Vec2] | null {
+  const o = offsetOf(m, output);
+  const s = o?.sources[0];
+  if (!o || !s) return null;
+  const c = m.curves.find((x) => x.id === s.curve);
+  const at = (id: string) => m.points.find((p) => p.id === id)?.pos;
+  if (!c) return null;
+  if (c.type === "line") {
+    const a = at(c.start), b = at(c.end);
+    const u = a && b ? unit(sub(b, a)) : null;
+    if (!a || !b || !u) return null;
+    const mid = scale(add(a, b), 0.5);
+    return [mid, add(mid, scale(perp(u), s.forward ? o.distance : -o.distance))];
+  }
+  const ctr = at(c.center);
+  if (!ctr) return null;
+  let t = Math.PI / 2, r: number;
+  if (c.type === "arc") {
+    const a = at(c.start), b = at(c.end);
+    if (!a || !b) return null;
+    const a0 = angle(sub(a, ctr));
+    t = a0 + remTau(angle(sub(b, ctr)) - a0) / 2;
+    r = dist(ctr, a);
+  } else r = c.r;
+  const p: Vec2 = [ctr[0] + r * Math.cos(t), ctr[1] + r * Math.sin(t)];
+  // Walked anticlockwise (an arc forward, a circle always) the left is toward the centre.
+  const inward = c.type === "arc" && !s.forward ? -o.distance : o.distance;
+  return [p, [ctr[0] + (r - inward) * Math.cos(t), ctr[1] + (r - inward) * Math.sin(t)]];
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// The command (upstream offset, offset_group, offset_side).
+
+/** A curve of a chain and the way the chain walks it. */
+interface Walk {
+  readonly curve: string;
+  readonly forward: boolean;
+}
+
+function endsOf(c: SketchCurve): [string, string] | null {
+  return c.type === "circle" ? null : [c.start, c.end];
+}
+
+/**
+ * The connected chain through `start` among `pool` (upstream chain): curves joined where exactly two meet, in order, each
+ * with the way it is walked. Ends count as one corner when they are one point, a coincident constraint joins them, or they
+ * lie within ENDPOINT_JOIN of each other. Closed when the walk comes back to where it began.
+ */
+export function chainOf(m: SketchModel, start: string, pool: readonly string[]): { order: Walk[]; closed: boolean } {
+  const groups = coincidentGroups(m);
+  const root = (p: string) => groups.get(p) ?? p;
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const ends = (id: string) => {
+    const c = byId.get(id);
+    return c ? endsOf(c) : null;
+  };
+  const first = ends(start);
+  if (!first) return { order: [{ curve: start, forward: true }], closed: true };
+  const same = (a: string, b: string) => a === b || root(a) === root(b) || dist(pointById(m, a).pos, pointById(m, b).pos) <= ENDPOINT_JOIN;
+  const next = (from: string, at: string, used: ReadonlySet<string>): string | undefined => {
+    const users = pool.filter((c) => {
+      const e = ends(c);
+      return e !== null && (same(e[0], at) || same(e[1], at));
+    });
+    if (users.length !== 2) return undefined;
+    return users.find((c) => c !== from && !used.has(c));
+  };
+  let order: Walk[] = [{ curve: start, forward: true }];
+  const used = new Set([start]);
+  let cur = start, at = first[1];
+  for (let n = next(cur, at, used); n !== undefined && used.size <= 10_000; n = next(cur, at, used)) {
+    const [a, b] = ends(n)!;
+    const forward = same(a, at);
+    order.push({ curve: n, forward });
+    used.add(n);
+    cur = n;
+    at = forward ? b : a;
+  }
+  if (order.length > 1 && same(at, first[0])) return { order, closed: true };
+  const back: Walk[] = [];
+  cur = start;
+  at = first[0];
+  for (let n = next(cur, at, used); n !== undefined && used.size <= 10_000; n = next(cur, at, used)) {
+    const [a, b] = ends(n)!;
+    const forward = same(b, at);
+    back.push({ curve: n, forward });
+    used.add(n);
+    cur = n;
+    at = forward ? a : b;
+  }
+  order = [...back.reverse(), ...order];
+  return { order, closed: false };
+}
+
+/** A line or an arc as the chain walks it (upstream Walked): an arc turns about `c` anticlockwise when `ccw`. */
+type Walked = { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2 } | { readonly kind: "arc"; readonly c: Vec2; readonly from: Vec2; readonly to: Vec2; readonly ccw: boolean };
+
+function walked(m: SketchModel, w: Walk): Walked | null {
+  const c = m.curves.find((x) => x.id === w.curve);
+  const at = (id: string) => pointById(m, id).pos;
+  if (c?.type === "line") return w.forward ? { kind: "line", from: at(c.start), to: at(c.end) } : { kind: "line", from: at(c.end), to: at(c.start) };
+  if (c?.type === "arc") return w.forward ? { kind: "arc", c: at(c.center), from: at(c.start), to: at(c.end), ccw: true } : { kind: "arc", c: at(c.center), from: at(c.end), to: at(c.start), ccw: false };
+  return null;
+}
+
+/** An arc's centre, radius, and its anticlockwise start point and sweep. */
+function circleOf(w: Extract<Walked, { kind: "arc" }>): [Vec2, number, Vec2, number] {
+  const [a, b] = w.ccw ? [w.from, w.to] : [w.to, w.from];
+  return [w.c, dist(a, w.c), a, remTau(angle(sub(b, w.c)) - angle(sub(a, w.c)))];
+}
+
+/** The point of a walked piece nearest `q`, and the way the chain runs there. */
+function nearest(w: Walked, q: Vec2): [Vec2, Vec2] {
+  if (w.kind === "line") {
+    const d = sub(w.to, w.from), l2 = dot(d, d);
+    const t = l2 > 0 ? Math.max(0, Math.min(1, dot(sub(q, w.from), d) / l2)) : 0;
+    return [add(w.from, scale(d, t)), d];
+  }
+  const [c, r, a, sweep] = circleOf(w);
+  const v = sub(q, c), l2 = dot(v, v);
+  const onSpan = l2 > 0 && remTau(angle(v) - angle(sub(a, c))) <= sweep;
+  const p = onSpan ? add(c, scale(v, r / Math.sqrt(l2))) : dist(q, w.from) <= dist(q, w.to) ? w.from : w.to;
+  const tangent = perp(sub(p, c));
+  return [p, w.ccw ? tangent : scale(tangent, -1)];
+}
+
+/**
+ * Whether `q` is left of a chain of lines and arcs as it is walked (upstream chain_side), or null when the chain has
+ * another kind of curve. A closed chain's side is inside or outside it: its winding number round `q` is positive inside an
+ * anticlockwise loop and negative inside a clockwise one; outside, the loop's signed area tells its way round. An open
+ * chain has no inside: `q` is on the side of the piece nearest it, read off the way the chain runs there.
+ */
+export function chainSide(m: SketchModel, order: readonly Walk[], closed: boolean, q: Vec2): boolean | null {
+  const pieces: Walked[] = [];
+  for (const w of order) {
+    const p = walked(m, w);
+    if (!p) return null;
+    pieces.push(p);
+  }
+  if (!closed) {
+    let best = Infinity, left: boolean | null = null;
+    for (const piece of pieces) {
+      const [p, way] = nearest(piece, q), d = dist(q, p);
+      if (d < best) [best, left] = [d, cross(way, sub(q, p)) >= 0];
+    }
+    return left;
+  }
+  let winding = 0, area2 = 0;
+  const crossLine = (p0: Vec2, p1: Vec2): number => {
+    const turn = cross(sub(p1, p0), sub(q, p0));
+    if (p0[1] <= q[1] && q[1] < p1[1] && turn > 0) return 1;
+    if (p1[1] <= q[1] && q[1] < p0[1] && turn < 0) return -1;
+    return 0;
+  };
+  pieces.forEach((piece, k) => {
+    const { from, to } = piece, next = pieces[(k + 1) % pieces.length]!.from;
+    area2 += cross(from, to) + cross(to, next);
+    winding += crossLine(to, next);
+    if (piece.kind === "line") {
+      winding += crossLine(from, to);
+      return;
+    }
+    const [c, r, a, sweep] = circleOf(piece), way = piece.ccw ? 1 : -1;
+    area2 += way * r * r * (sweep - Math.sin(sweep));
+    // Split at the top and bottom of the circle, where it stops rising or falling.
+    const start = angle(sub(a, c));
+    const cuts: [number, Vec2][] = [[start, a]];
+    for (let turn = Math.floor((start - Math.PI / 2) / Math.PI) + 1; Math.PI / 2 + turn * Math.PI < start + sweep; turn++) {
+      const t = Math.PI / 2 + turn * Math.PI;
+      cuts.push([t, [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]]);
+    }
+    cuts.push([start + sweep, piece.ccw ? to : from]);
+    for (let w = 0; w + 1 < cuts.length; w++) {
+      const [t0, p0] = cuts[w]!, [t1, p1] = cuts[w + 1]!;
+      const lo = Math.min(p0[1], p1[1]), hi = Math.max(p0[1], p1[1]);
+      if (lo > q[1] || q[1] >= hi) continue;
+      const half = Math.cos((t0 + t1) / 2) >= 0 ? 1 : -1;
+      const x = c[0] + half * Math.sqrt(Math.max(0, r * r - (q[1] - c[1]) ** 2));
+      if (x > q[0]) winding += (p1[1] > p0[1]) === piece.ccw ? 1 : -1;
+    }
+  });
+  return winding !== 0 ? winding > 0 : area2 < 0;
+}
+
+/** A piece of one side's copy as the chain walks it, offset `d` to the left (upstream offset_piece); null for an arc the
+ *  distance would shrink to nothing. */
+type NewPiece = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 } | { readonly kind: "arc"; readonly c: Vec2; readonly r: number; readonly a: Vec2; readonly b: Vec2; readonly ccw: boolean };
+
+function newPiece(m: SketchModel, w: Walk, d: number): NewPiece | null {
+  const c = curveById(m, w.curve);
+  const at = (id: string) => pointById(m, id).pos;
+  if (c.type === "line") {
+    let p = at(c.start), q = at(c.end);
+    if (!w.forward) [p, q] = [q, p];
+    const u = unit(sub(q, p));
+    if (!u) return null;
+    const n = scale(perp(u), d);
+    return { kind: "line", a: add(p, n), b: add(q, n) };
+  }
+  if (c.type === "arc") {
+    const cc = at(c.center), pa = at(c.start), pb = at(c.end), r = dist(cc, pa);
+    // Walking anticlockwise, left is toward the centre.
+    const nr = w.forward ? r - d : r + d;
+    if (!(nr > 1e-9)) return null;
+    const on = (q: Vec2) => add(cc, scale(unit(sub(q, cc)) ?? [1, 0], nr));
+    const [s, e] = w.forward ? [on(pa), on(pb)] : [on(pb), on(pa)];
+    return { kind: "arc", c: cc, r: nr, a: s, b: e, ccw: w.forward };
+  }
+  return null;
+}
+
+const pieceShape = (p: NewPiece): Shape => (p.kind === "line" ? { kind: "line", a: p.a, b: p.b } : { kind: "round", c: p.c, r: p.r, start: 0, sweep: TAU });
+
+/** The distance from `q` to a piece's carrier. */
+function pieceDist(p: NewPiece, q: Vec2): number {
+  if (p.kind === "arc") return Math.abs(dist(q, p.c) - p.r);
+  const u = unit(sub(p.b, p.a));
+  return u ? Math.abs(cross(sub(q, p.a), u)) : dist(q, p.a);
+}
+
+/** The signed distances an offset runs at (upstream offset_runs): the distance as given, the same each way when
+ *  symmetric, or an independent distance the other way; the primary side first. */
+export function offsetRuns(d: number, symmetric: boolean, distance2: number | null): number[] {
+  if (symmetric) return [Math.abs(d), -Math.abs(d)];
+  if (distance2 !== null) return [d, -distance2 * Math.sign(d)];
+  return [d];
+}
+
+/** A point made fixed: the copies' points are held while the sketch solves and moved by the refresh. */
+function fixedPoint(m: SketchModel, q: Vec2): string {
+  return addPoint(m, q, undefined, true).id;
+}
+
+function fixPoint(m: SketchModel, id: string): void {
+  const i = m.points.findIndex((p) => p.id === id);
+  if (i >= 0) m.points[i] = { ...m.points[i]!, fixed: true };
+}
+
+/** Builds one side of a chain offset at the signed distance `d` (upstream offset_side): its copies, Parallel constraints
+ *  from source lines to their copies, and the association. Returns the copies. */
+function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: number): string[] {
+  const pieces = order.map((w) => newPiece(m, w, d) ?? fail("the offset collapses an arc"));
+  const n = pieces.length;
+  const joint = (x: NewPiece, y: NewPiece): Vec2 => {
+    if (dist(x.b, y.a) < JOINT_TOL) return x.b;
+    const guess = scale(add(x.b, y.a), 0.5);
+    const found = intersections(pieceShape(x), pieceShape(y)).sort((p, q) => dist(p, guess) - dist(q, guess));
+    return found[0] ?? guess;
+  };
+  const joints: Vec2[] = [closed ? joint(pieces[n - 1]!, pieces[0]!) : pieces[0]!.a];
+  for (let k = 0; k + 1 < n; k++) joints.push(joint(pieces[k]!, pieces[k + 1]!));
+  if (!closed) joints.push(pieces[n - 1]!.b);
+  // A straight piece whose joints come out reversed (or meet) was overrun by its neighbours.
+  pieces.forEach((pc, k) => {
+    if (pc.kind !== "line") return;
+    const ja = joints[k]!, jb = joints[closed ? (k + 1) % n : k + 1]!;
+    if (dot(sub(jb, ja), sub(pc.b, pc.a)) <= 1e-7 * dist(pc.a, pc.b)) fail("the offset is larger than the shape allows (the offset curves would cross)");
+  });
+  for (const q of joints) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
+  const pts = joints.map((q) => fixedPoint(m, q));
+  const made: string[] = [];
+  pieces.forEach((pc, k) => {
+    const pa = pts[k]!, pb = pts[closed ? (k + 1) % n : k + 1]!;
+    const source = order[k]!.curve;
+    if (pc.kind === "line") {
+      const l = addLine(m, pa, pb);
+      addConstraint(m, { kind: "parallel", a: source, b: l.id });
+      made.push(l.id);
+    } else {
+      const qa = pointById(m, pa).pos, qb = pointById(m, pb).pos;
+      const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: qa, ref: pa }, { pos: qb, ref: pb }) : addArc(m, { pos: pc.c }, { pos: qb, ref: pb }, { pos: qa, ref: pa });
+      fixPoint(m, a.center);
+      made.push(a.id);
+    }
+  });
+  (m.offsets ??= []).push({ sources: order.map((w) => ({ ...w })), outputs: made, distance: d, closed });
+  refreshOffsets(m);
+  return made;
+}
+
+/** The validated params of sketch.offset. */
+interface OffsetParams {
+  readonly curves: readonly string[];
+  /** Signed, flip applied. */
+  readonly distance: number;
+  readonly side: Vec2 | null;
+  readonly chain: boolean;
+  readonly symmetric: boolean;
+  readonly distance2: number | null;
+}
+
+const NOT_PORTED = "(expressions and parameters are not ported yet: give a number in mm)";
+
+function lengthArg(p: Record<string, unknown>, key: string, positive: boolean): number {
+  const v = p[key];
+  if (typeof v === "string") fail(`\`${key}\` must be a number in mm ${NOT_PORTED}`);
+  if (typeof v !== "number" || !Number.isFinite(v) || Math.abs(v) <= 1e-9 || Math.abs(v) > MODEL_RANGE_MM || (positive && v < 0)) fail(`\`${key}\` must be a ${positive ? "positive " : "finite nonzero "}length within the sketch bounds`);
+  return v as number;
+}
+
+/** sketch.offset's params, checked as upstream's offset does before it changes anything. */
+export function offsetParams(p: Record<string, unknown>): OffsetParams {
+  const ids = p["curves"];
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_OFFSET_CURVES || !ids.every((x) => typeof x === "string")) fail(`\`curves\` must list 1…${MAX_OFFSET_CURVES} curves`);
+  const value = lengthArg(p, "distance", false);
+  const distance = p["flip"] === true ? -value : value;
+  const sideV = p["side"];
+  const side = sideV === undefined || sideV === null ? null : Array.isArray(sideV) && sideV.length === 2 && sideV.every((x) => typeof x === "number" && Number.isFinite(x)) ? ([sideV[0], sideV[1]] as Vec2) : fail("`side` must be [x, y] in mm");
+  const dir = typeof p["direction"] === "string" ? p["direction"].toLowerCase() : undefined;
+  let symmetric: boolean;
+  if (dir === undefined || dir === "positive" || dir === "one_side") symmetric = p["symmetric"] === true;
+  else if (dir === "symmetric") symmetric = true;
+  else if (dir === "negative" || dir === "reverse" || dir === "flip") return fail("an offset has no negative direction: give a negative `distance`, or a `side` to offset toward");
+  else return fail(`unknown direction \`${dir}\` (one_side, symmetric)`);
+  const distance2 = p["distance2"] !== undefined && p["distance2"] !== null ? lengthArg(p, "distance2", true) : null;
+  if (symmetric && distance2 !== null) fail("give `distance2` or `symmetric`, not both");
+  if (symmetric && side) fail("`symmetric` offsets both sides, so `side` has no side left to pick: drop one of them");
+  const instances = p["instances"];
+  if (instances !== undefined && instances !== null && instances !== 1) fail("`instances` above 1 (offsets stacked one behind another) is not ported yet");
+  for (const key of ["param", "param2"]) if (p[key] !== undefined && p[key] !== null) fail(`\`${key}\` names a parameter ${NOT_PORTED}`);
+  return { curves: ids as string[], distance, side, chain: p["chain"] !== false, symmetric, distance2 };
+}
+
+/**
+ * sketch.offset (upstream offset): every connected group of the picked curves offset as one chain (with `chain`, the
+ * whole chain each picked curve is in), on one side by the distance's sign or toward `side`, or on both sides
+ * (`symmetric`, `distance2`). A circle is offset concentrically. Each side is an association with its own offset dimension.
+ * Throws RangeError, changing nothing the caller keeps, when the shape cannot take the offset. Returns the sides.
+ */
+export function applyOffset(m: SketchModel, p: Record<string, unknown>): OffsetSide[] {
+  const o = offsetParams(p);
+  for (const id of o.curves) {
+    const c = m.curves.find((x) => x.id === id) ?? fail(`unknown curve \`${id}\``);
+    if (c.type !== "line" && c.type !== "arc" && c.type !== "circle") fail(`\`${id}\` is a free-form curve: offsets of free-form curves are not ported yet`);
+  }
+  // The pool is frozen before any copy is made, so a later group cannot walk an earlier group's copies.
+  const eligible = m.curves.map((c) => c.id);
+  let pending = [...o.curves];
+  const sides: OffsetSide[] = [];
+  while (pending.length) {
+    const { made, sources } = offsetGroup(m, pending, eligible, o);
+    const before = pending.length;
+    pending = pending.filter((id) => !sources.includes(id));
+    if (pending.length === before) fail("offset did not consume its source selection");
+    sides.push(...made);
+  }
+  return sides;
+}
+
+/** Every side of one connected source group (upstream offset_group and offset_rung), with the sources it consumed. */
+function offsetGroup(m: SketchModel, ids: readonly string[], eligible: readonly string[], o: OffsetParams): { made: OffsetSide[]; sources: string[] } {
+  const first = curveById(m, ids[0]!);
+  const dimension = (curves: readonly string[], d: number): string => addConstraint(m, { kind: "offset_distance", curve: curves[0]!, value: Math.abs(d), reverse: d < 0 }).id;
+  if (first.type === "circle") {
+    // Concentric: both sides are a smaller circle and a larger one; the one toward the centre still has to have a size.
+    const c = pointById(m, first.center).pos, r = first.r, d0 = o.distance;
+    const grow = o.side ? dist(o.side, c) > r : d0 < 0;
+    const radii = o.symmetric ? [r - Math.abs(d0), r + Math.abs(d0)] : o.distance2 !== null ? (grow ? [r + Math.abs(d0), r - o.distance2] : [r - Math.abs(d0), r + o.distance2]) : [grow ? r + Math.abs(d0) : r - Math.abs(d0)];
+    const made: OffsetSide[] = [];
+    for (const nr of radii) {
+      if (!(nr > 1e-9) || nr > MODEL_RANGE_MM) fail("the offset circle would have no size");
+      const out = addCircle(m, { pos: c, ref: first.center }, nr);
+      (m.offsets ??= []).push({ sources: [{ curve: first.id, forward: true }], outputs: [out.id], distance: r - nr, closed: true });
+      made.push({ distance: r - nr, curves: [out.id], dimension: dimension([out.id], r - nr), instance: 1 });
+    }
+    return { made, sources: [first.id] };
+  }
+  const pool = o.chain ? eligible.filter((id) => curveById(m, id).construction === first.construction) : [...ids];
+  const { order, closed } = chainOf(m, first.id, pool);
+  for (const w of order) {
+    const t = curveById(m, w.curve).type;
+    if (t !== "line" && t !== "arc") fail(`\`${w.curve}\` is a free-form curve: offsets of free-form curves are not ported yet`);
+  }
+  // Side: toward `side`, else the sign. A chain of lines and arcs answers for itself; one curve says directly which side
+  // `side` is on (the half-plane of a line; inside or outside an arc's circle).
+  let d = o.distance;
+  if (o.side) {
+    const q = o.side;
+    const chained = order.length > 1 ? chainSide(m, order, closed, q) : null;
+    const forward = order.find((w) => w.curve === first.id)?.forward ?? true;
+    let left = chained;
+    if (left === null && first.type === "line") {
+      const a = pointById(m, first.start).pos, b = pointById(m, first.end).pos;
+      const [from, way] = forward ? [a, sub(b, a)] : [b, sub(a, b)];
+      left = cross(way, sub(q, from)) >= 0;
+    } else if (left === null && first.type === "arc") {
+      const cc = pointById(m, first.center).pos, a = pointById(m, first.start).pos;
+      left = (dist(q, cc) <= dist(cc, a)) === forward;
+    }
+    if (left === null) {
+      const at = (dd: number) => {
+        const pc = newPiece(m, { curve: first.id, forward }, dd);
+        return pc ? pieceDist(pc, q) : Infinity;
+      };
+      left = at(Math.abs(d)) <= at(-Math.abs(d));
+    }
+    d = left ? Math.abs(d) : -Math.abs(d);
+  }
+  const made: OffsetSide[] = [];
+  for (const dd of offsetRuns(d, o.symmetric, o.distance2)) {
+    const curves = offsetSide(m, order, closed, dd);
+    made.push({ distance: dd, curves, dimension: dimension(curves, dd), instance: 1 });
+  }
+  return { made, sources: order.map((w) => w.curve) };
+}
+
+/** The sides of the offsets whose copies are among `curves` (an offset step's reply), from the sketch as it stands. */
+export function offsetSides(m: Pick<SketchModel, "offsets" | "constraints">, curves: readonly string[]): OffsetSide[] {
+  const made = new Set(curves);
+  return (m.offsets ?? [])
+    .filter((o) => o.outputs.some((id) => made.has(id)))
+    .map((o) => {
+      const dim = m.constraints.find((c) => c.kind.kind === "offset_distance" && o.outputs.includes(c.kind.curve));
+      return { distance: o.distance, curves: [...o.outputs], ...(dim ? { dimension: dim.id } : {}), instance: 1 };
+    });
+}
+
+/** Offset associations as a step recorded them (sketchops.ts SketchDecision), checked as a log written by hand may carry
+ *  anything: each names curves the sketch has, copies no other offset owns, and a finite distance. Throws RangeError. */
+export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): void {
+  const curve = (id: unknown) => (typeof id === "string" && m.curves.some((c) => c.id === id) ? id : fail(`the recorded offset names no curve ${JSON.stringify(id)}`));
+  for (const o of recorded) {
+    const ok = o !== null && typeof o === "object" && Array.isArray(o.sources) && Array.isArray(o.outputs) && o.sources.length === o.outputs.length && o.sources.length > 0 && typeof o.distance === "number" && Number.isFinite(o.distance) && typeof o.closed === "boolean";
+    if (!ok) fail("the recorded offset is not an offset association");
+    const sources = o.sources.map((s) => ({ curve: curve(s?.curve), forward: s?.forward === true }));
+    const outputs = o.outputs.map(curve);
+    if (outputs.some((id) => offsetOf(m, id))) fail("a recorded offset copy belongs to another offset");
+    (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed });
+  }
+}

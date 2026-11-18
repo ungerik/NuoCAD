@@ -19,6 +19,7 @@ import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseF
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { MAX_OFFSET_CURVES, offsetSides, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -49,6 +50,8 @@ export interface OpResult {
   readonly trimmed?: TrimmedPath["trimmed"];
   readonly removed?: TrimmedPath["removed"];
   readonly skipped?: TrimmedPath["skipped"];
+  /** sketch.offset (upstream OffsetResult.sides): each side's signed distance, its copies and the dimension driving it. */
+  readonly sides?: readonly OffsetSide[];
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -107,6 +110,8 @@ export interface SketchView {
   /** For the sketch being edited: the points and curves the constraints determine (drawn in the fixed colour). */
   readonly determined?: { readonly points: readonly string[]; readonly curves: readonly string[] };
   readonly profiles: readonly ProfileView[];
+  /** The offsets whose copies follow their sources (offset.ts), when the sketch has any. */
+  readonly offsets?: readonly OffsetChain[];
   /** Why the sketch has no profiles although it has curves (too large to trace). */
   readonly profileError?: string;
 }
@@ -211,6 +216,10 @@ export interface SketchEditParams {
   "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** Copies of `curves` at `distance` mm (positive: left of the chain, or toward `side`), the connected chain each is in
+   *  unless `chain: false`; `symmetric` or `distance2` add the other side; `flip` reverses the primary side. Each side is
+   *  driven by an offset dimension, listed in the reply's `sides`. */
+  "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -286,6 +295,7 @@ export interface CadOps {
     rectangleRounded: Edit<"sketch.rectangle.rounded">;
     mirror: Edit<"sketch.mirror">;
     move: Edit<"sketch.move">;
+    offset: Edit<"sketch.offset">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
@@ -466,6 +476,7 @@ export class PilotCadOps implements CadOps {
     rectangleRounded: this.editOp("sketch.rectangle.rounded"),
     mirror: this.editOp("sketch.mirror"),
     move: this.editOp("sketch.move"),
+    offset: this.editOp("sketch.offset"),
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
       const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
       if (!opts.ok) return opts;
@@ -1244,6 +1255,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
+      ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(state.sketches.get(String(op.params["sketch"]))?.model ?? { constraints: [] }, created.curves) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1365,6 +1377,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.rectangle.rounded":
     case "sketch.mirror":
     case "sketch.move":
+    case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1619,6 +1632,14 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (p["center"] !== undefined && !(inRangeVec(p["center"], 2) || typeof p["center"] === "string")) return badParams(id, "/center", "[x, y] in mm or a point id", p["center"]);
       return ids("entities") ?? flags("copy", "rotate_constraints");
     case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
+    case "sketch.offset": {
+      const cs = p["curves"];
+      if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));
+      const signed = (k: string, positive: boolean) => (typeof p[k] === "number" && (positive ? p[k] > 0 : p[k] !== 0) ? null : badParams(id, `/${k}`, `a ${positive ? "positive" : "nonzero"} length in mm (expressions are not ported yet)`, p[k]));
+      for (const k of ["param", "param2"]) if (p[k] !== undefined) return badParams(id, `/${k}`, "absent: parameters are not ported yet (the offset's dimension drives its distance)", p[k]);
+      if (p["instances"] !== undefined && p["instances"] !== 1) return badParams(id, "/instances", "1: offsets stacked one behind another are not ported yet", p["instances"]);
+      return signed("distance", false) ?? (p["distance2"] !== undefined ? signed("distance2", true) : null) ?? (p["side"] !== undefined ? vec("side") : null) ?? oneOf(id, p, "direction", ["one_side", "symmetric"]) ?? flags("chain", "symmetric", "flip");
+    }
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
       if (p["points"] !== undefined) {
@@ -1813,6 +1834,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
       points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),
+      ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
       closed: s.closed,
       finished: s.finished,
       report: structuredClone(s.report),

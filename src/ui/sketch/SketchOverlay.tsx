@@ -64,6 +64,14 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   if (!step || !params) return null;
   // The amend changes the value only: the core keeps the dimension the step placed (its recorded decision).
   if (step.command === "sketch.dimension") return params["driven"] === true ? null : { stepId: step.stepId, params: { value } };
+  if (step.command === "sketch.offset") {
+    // The first side's dimension is `distance` (its sign kept: the side it went), the second side's is `distance2`; a
+    // symmetric offset's two sides share `distance` (upstream: one parameter drives both).
+    const side = step.sketch!.created!.dimensions.indexOf(id);
+    const d = Number(params["distance"]);
+    if (side === 0 || (side === 1 && params["distance2"] === undefined)) return { stepId: step.stepId, params: { distance: d < 0 ? -value : value } };
+    return side === 1 ? { stepId: step.stepId, params: { distance2: value } } : null;
+  }
   if (step.command === "sketch.draw.dimensioned") {
     // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
     const dims = params["dimensions"] as Record<string, number>;

@@ -11,6 +11,7 @@ import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./s
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
+import { ignoredBySolver, offsetDetermination, offsetHeldRadii, solveFollowingSources } from "./offset.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -53,7 +54,13 @@ const MAX_BLIND_LAYOUT_RETRIES = 2;
 export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
 
+  /** A sketch with offsets solves with their copies held, then the copies follow their sources (offset.ts). */
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    return model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.solveOnce(m, o)) : this.solveOnce(model, options);
+  }
+
+  /** One solve, an ellipse's axes tried the other way round where the first layout fails. */
+  private solveOnce(model: SketchModel, options: SolveOptions = {}): SolveReport {
     const aims = aimsOf(model, options);
     const layouts = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const raw: string[] = [];
@@ -150,7 +157,7 @@ export class PlanegcsSolver implements SketchSolver {
       if ((c.type === "circle" || c.type === "ellipse") && base !== 0 && dofWith(pinRadius(model, L, "#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
     }
-    return { points, curves };
+    return offsetDetermination(model, { points, curves });
   }
 
   /** The planegcs system of the model and `extra`, each ellipse in its layout and seeded at its aim. */
@@ -160,6 +167,7 @@ export class PlanegcsSolver implements SketchSolver {
     for (const c of model.curves) prims.push(...curvePrims(model, c, L, aims));
     for (const c of model.constraints) prims.push(...constraintPrims(model, c, L));
     prims.push(...extra);
+    for (const id of offsetHeldRadii(model)) prims.push(...pinRadius(`#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
     gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford
@@ -247,6 +255,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
   // A driven (reference) dimension measures and constrains nothing: planegcs would count its value as one more
   // free parameter, so it stays out of the system and refreshDriven sets its value after the solve.
   if (c.driven && isDimension(k)) return [];
+  if (ignoredBySolver(m, c)) return [];
   const driving = !c.driven;
   const one = (p: Record<string, unknown> & { type: string }): Primitive[] => [{ ...p, id: c.id, driving }];
   const type = (id: string) => curveById(m, id).type;
@@ -350,6 +359,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
       if (a.type !== "line" || b.type !== "line") throw new RangeError("an angle needs two lines");
       return one({ type: "l2l_angle_pppp", l1p1_id: a.start, l1p2_id: a.end, l2p1_id: b.end, l2p2_id: b.start, angle: k.value });
     }
+    case "offset_distance": return [];
   }
 }
 

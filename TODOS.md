@@ -49,6 +49,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The sync at the next pin lists what moved since `2741cd9a`; upstream changes to `not_started` units are read when those units are ported, so they are not listed here.
 - **Effort:** human M / CC S for the small UI ports; the rest rides on the units named. **Priority:** P2. **Depends on:** nothing for the small UI ports.
 
+## P2 — Offset: what is not ported yet
+
+- **What:** `sketch.offset` (2026-11-18, solidcraft `578451de`) covers lines, arcs and circles. Not yet: offsets of free-form curves (`crates/sketch/src/freeform_offset.rs`, with 37b7b0bd and 3acb8196: the source lines stay free), which wait for the sketch's splines and ellipses; `instances` (offsets stacked one behind another), refused above 1 until the owner decides; `param`/`param2`, with parameters.
+- **Why:** Upstream offsets every curve kind; the refusals say what is missing.
+- **Context:** `src/sketch/offset.ts` refuses a curve that is not a line, arc or circle with a typed error, so a spline added to the model is refused rather than offset wrongly.
+- **Effort:** human M / CC M for free-form offsets. **Priority:** P2. **Depends on:** `sketch.spline.*` and `sketch.ellipse`.
+
 ## P2 — Upstream changes found at 22aa00d0, not ported yet
 
 - **What:** The `22aa00d0` triage (CHANGELOG "pin moved to 22aa00d0") ported the first-dimension pivot (#11043, #11438) and the line's connect-distance refusal (#11595), and recorded a decision for every other change to a ported unit in its ledger row. These remain:

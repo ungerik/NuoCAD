@@ -14,6 +14,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
+import { applyOffset, placeOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -161,6 +162,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -239,6 +241,8 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
+  readonly offsets?: readonly OffsetChain[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -274,6 +278,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
   return {
     points: made(after.points),
     curves: made(after.curves),
@@ -286,6 +291,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
+    ...(offsets.length ? { offsets } : {}),
   };
 }
 
@@ -327,6 +333,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
+  if (d.offsets?.length) placeOffsets(m, d.offsets);
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
@@ -449,6 +456,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
+  if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id) }));
   recount([...made].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
@@ -956,6 +964,10 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
       return applyDrag(p, m, solve);
+    }
+    case "sketch.offset": {
+      applyOffset(m, p);
+      return { created: created(), strict: true };
     }
   }
 }

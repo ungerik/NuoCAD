@@ -41,3 +41,23 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
   if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, radius } };
   return { op: "solid.fillet", params: { edges, radius } };
 }
+
+/** The Offset dialog's call (sketch_modify_ui.rs Mod::Offset build): the curves, the distance as typed (Flip reverses its
+ *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. */
+export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | string {
+  if (!d.curves.length) return "Select the curves to offset first";
+  const distance = parseLength(d.distance);
+  if (distance === null) return "Distance must be a length such as 2 or 2 mm (expressions are not ported to NuoCAD yet)";
+  if (distance === 0) return "Distance must not be zero";
+  const params: Extract<OpCall, { op: "sketch.edit"; command: "sketch.offset" }>["params"] = { curves: [...d.curves], distance };
+  if (d.flip && d.mode !== "symmetric") params.flip = true;
+  if (!d.chain) params.chain = false;
+  if (d.mode === "symmetric") params.symmetric = true;
+  if (d.mode === "two") {
+    const d2 = parseLength(d.distance2);
+    if (d2 === null || d2 === 0) return "Distance 2 must be a length such as 2 or 2 mm";
+    // The other way is the value's size: a negative entry means the same distance.
+    params.distance2 = Math.abs(d2);
+  }
+  return { op: "sketch.edit", command: "sketch.offset", params };
+}

@@ -4,6 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Offset in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135` until
+the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
+
+- **Offset sketch curves** (SKETCH › MODIFY › Offset, or O): select curves, or click them while the dialog is open. The
+  connected chain each picked curve is in is offset as one (Chain off: the picked curves only). A corner is trimmed
+  back to where the copies cross, or extended until they meet. A circle gets a concentric circle.
+- **Which side:** the distance's sign (positive: left of the chain), toward a `side` point, or reversed with Flip.
+  Direction **Two Sides** adds an independent second distance the other way; **Symmetric** puts the same distance on
+  both. The reply lists each side (`sides`: its signed distance, copies and dimension).
+- **The copy follows its source.** Its points are held while the sketch solves and then rebuilt from where the source
+  is, so a dimension that moves or resizes the source moves the copy with it.
+- **Change the distance afterwards** by double-clicking the offset's dimension; a symmetric offset's two sides change
+  together. Agents amend the step's `distance` or `distance2`.
+- **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
+  nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
+  above 1, and free-form curves (they wait for the sketch's splines and ellipses).
+
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
