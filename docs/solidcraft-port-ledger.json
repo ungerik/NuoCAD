@@ -1084,11 +1084,11 @@
       "id": "sketch.constraint.polygon",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:41",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#sketch.constraint.polygon",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: lines: 3 to 200 line ids of a closed chain: each side equal to the next, every corner on one new construction circle about the corners' centroid (mean radius); refused for a non-line, a repeat, or lines that do not close one chain (corner count != line count). NuoCAD ties ends with coincident constraints where upstream shares a point, so a corner is a tie group and one point of it goes on the circle. Tool: click lines, right-click or Esc applies (sketch_tools.rs Mode::Entities(0)); a selection of 3+ lines applies at once. Not ported: if_redundant (upstream's PolygonResult has no redundancy part either)"
     },
     {
       "id": "sketch.constraint.symmetry",

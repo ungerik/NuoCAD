@@ -1,13 +1,13 @@
-// The Sketch Report window (ui-egui sketch_report.rs): Inspect on the SKETCH tab opens sketch.inspect of the open sketch
-// in a window that follows edits; closing it changes nothing. Drives the store through an in-process CadRuntime, as
-// tests/ui.test.ts does.
+// The UI of package 5's constraint commands: the Sketch Report window (ui-egui sketch_report.rs), which opens
+// sketch.inspect of the open sketch in a window that follows edits, and the Polygon tool (sketch_tools.rs). Drives the
+// store through an in-process CadRuntime, as tests/ui.test.ts does.
 
 import { describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { endTool } from "../src/ui/sketch/tools.js";
+import { endTool, preselectionCall, startTool, toolEscape, useTool } from "../src/ui/sketch/tools.js";
 import { useStore } from "../src/ui/store.js";
 import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
@@ -77,5 +77,32 @@ describe("the Sketch Report window", () => {
   it("keeps Solve Sketch for agents", () => {
     expect(AGENT_ONLY.has("sketch.solve")).toBe(true);
     expect(searchCommands("solve", () => true, []).map((c) => c.id)).not.toContain("sketch.solve");
+  });
+});
+
+describe("the Polygon tool", () => {
+  // Value: protects=a person makes a polygon regular by clicking its lines and right-clicking, or with the lines
+  // selected first; fails_when=the tool applies after two picks, right-click drops the picks, or a selection of points
+  // is taken; why_new=sketch.constraint.polygon is new; seam=TOOLS kind pick n 0, toolEscape, preselectionCall;
+  // no_claim=hit-testing (geom.ts pickSketch, shared with every pick tool).
+  it("applies the picked lines on right-click, and a selection of three or more lines at once", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [11, 1], [10, 9], [-1, 10]], closed: true } }, "a rough quadrilateral");
+    expect(IMPLEMENTED.has("sketch.constraint.polygon")).toBe(true);
+    const sel = ["l1", "l2", "l3", "l4"].map((id) => ({ kind: "skcurve", id }));
+    expect(preselectionCall("sketch.constraint.polygon", sel)).toEqual({ op: "sketch.edit", command: "sketch.constraint.polygon", params: { lines: ["l1", "l2", "l3", "l4"] } });
+    expect(preselectionCall("sketch.constraint.polygon", sel.slice(0, 2))).toBeNull();
+    expect(preselectionCall("sketch.constraint.polygon", [...sel.slice(0, 3), { kind: "skpoint", id: "p1" }])).toBeNull();
+    startTool("sketch.constraint.polygon");
+    useTool.setState({ picks: ["l1", "l2", "l3", "l4"] });
+    const before = rt.ops.getState().revision;
+    toolEscape(); // right-click
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    expect(useStore.getState().tool).toBe("sketch.constraint.polygon"); // the tool stays for the next polygon
+    expect(rt.ops.sketches().at(-1)!.curves.some((c) => c.type === "circle" && c.construction)).toBe(true);
+    toolEscape(); // nothing picked: the tool ends
+    expect(useStore.getState().tool).toBeNull();
   });
 });

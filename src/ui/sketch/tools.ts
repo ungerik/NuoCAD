@@ -57,6 +57,8 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
   "sketch.constraint.symmetry": { kind: "pick", n: 3 },
+  // Lines until right-click or Esc applies them (sketch_tools.rs Mode::Entities(0) and finish).
+  "sketch.constraint.polygon": { kind: "pick", n: 0 },
   // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
   "sketch.trim": { kind: "at" },
   "sketch.extend": { kind: "at" },
@@ -124,6 +126,7 @@ export function hint(id: string): string {
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
+    case "sketch.constraint.polygon": return "Polygon: click the lines of a closed chain; right-click to apply";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -327,7 +330,7 @@ function alignArg(pick: string): string | { midpoint: string } {
 
 /** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" && TOOLS[cmd]?.kind !== "at" };
+  return { points: cmd !== "sketch.constraint.tangent" && cmd !== "sketch.constraint.polygon" && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -574,7 +577,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   if (kind.kind === "pick") {
     if (!hit || st.picks.includes(hit.id)) return;
     const picks = [...st.picks, hit.id];
-    if (picks.length < kind.n) return void useTool.setState({ picks });
+    if (kind.n === 0 || picks.length < kind.n) return void useTool.setState({ picks });
     useTool.setState({ picks: [] });
     await runPick(cmd, picks);
     return;
@@ -779,7 +782,7 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
 }
 
@@ -798,6 +801,8 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
     case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
+    // The selected lines of a closed chain (sketch_selection.rs polygon).
+    case "sketch.constraint.polygon": return ids.length >= 3 && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { lines: ids as string[] } } : null;
     // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.
     case "sketch.constraint.equal": return ids.length >= 3 && ids.length <= MAX_EQUAL_CURVES && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { curves: ids as string[] } } : null;
     case "sketch.constraint.midpoint":
@@ -908,6 +913,13 @@ export async function commitDimension(): Promise<void> {
  *  nothing pending, the tool ends. */
 export function toolEscape(): void {
   const st = useTool.getState();
+  // A tool that picks until finished applies its picks (sketch_tools.rs finish, Mode::Entities(0)).
+  const cmd = useStore.getState().tool;
+  if (cmd && st.picks.length && TOOLS[cmd]?.kind === "pick" && (TOOLS[cmd] as { n: number }).n === 0) {
+    const picks = st.picks;
+    useTool.setState({ picks: [] });
+    return void runPick(cmd, picks);
+  }
   if (st.dim || st.pts.length || st.picks.length || st.trimPath) return resetToolPending();
   endTool();
 }

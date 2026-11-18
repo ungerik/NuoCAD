@@ -107,3 +107,84 @@ describe("a point at the crossing of two curves, \"x:<a>+<b>:x,y\" (#15387)", ()
     expect(near(again, st, 1e-6)).toBe(true);
   });
 });
+
+describe("sketch.constraint.polygon", () => {
+  const lengths = (ops: PilotCadOps, ids: readonly string[]) =>
+    ids.map((id) => {
+      const l = view(ops).curves.find((c) => c.id === id) as { start: string; end: string };
+      const a = pos(ops, l.start), b = pos(ops, l.end);
+      return Math.hypot(b[0] - a[0], b[1] - a[1]);
+    });
+
+  // Value: protects=a rough quadrilateral becomes regular: equal sides, every corner on one construction circle;
+  // fails_when=a side differs, a corner is off the circle, or the circle is not construction; why_new=the command is
+  // new; seam=constrainPolygon; no_claim=which way the solve turns the square (upstream does not pin it either).
+  it("makes a rough quadrilateral regular (curvature_polygon_arc_length_linear_diameter, the polygon part)", () => {
+    const ops = open();
+    const q = must(ops.sketch.line({ points: [[100, 0], [111, 1], [110, 9], [99, 10]], closed: true }, meta(ops, "a rough quadrilateral")));
+    const lines = q.created!.curves;
+    const r = must(ops.sketch.constraintPolygon({ lines: [...lines] }, meta(ops, "make it regular")));
+    const ls = lengths(ops, lines);
+    for (const x of ls) expect(x).toBeCloseTo(ls[0]!, 6);
+    const circle = view(ops).curves.find((c) => c.type === "circle")! as { id: string; center: string; r: number; construction: boolean };
+    expect(circle.construction).toBe(true);
+    expect(r.created!.curves).toEqual([circle.id]);
+    const c = pos(ops, circle.center);
+    for (const id of lines) {
+      const l = view(ops).curves.find((x) => x.id === id) as { start: string };
+      const p = pos(ops, l.start);
+      expect(Math.hypot(p[0] - c[0], p[1] - c[1])).toBeCloseTo(circle.r, 6);
+    }
+    // A square: the diagonal is side × √2.
+    expect(2 * circle.r).toBeCloseTo(ls[0]! * Math.SQRT2, 6);
+  });
+
+  // Value: protects=lines tied by coincident constraints (NuoCAD's connect) count one corner per tie, and a triangle
+  // of separately drawn lines becomes equilateral; fails_when=tied ends count twice (refused as open) or every tied
+  // end goes on the circle (redundant); why_new=NuoCAD ties ends where upstream shares a point; seam=coincidentGroups.
+  it("takes lines joined by ties, one hold per corner", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], infer: false, connect: false }, meta(ops, "side 1")));
+    must(ops.sketch.line({ points: ["l1.end", [6, 9]], infer: false }, meta(ops, "side 2")));
+    must(ops.sketch.line({ points: ["l2.end", "l1.start"], infer: false }, meta(ops, "side 3")));
+    const before = view(ops).constraints.length;
+    must(ops.sketch.constraintPolygon({ lines: ["l1", "l2", "l3"] }, meta(ops, "equilateral")));
+    expect(view(ops).constraints.length - before).toBe(2 + 3);
+    const ls = lengths(ops, ["l1", "l2", "l3"]);
+    for (const x of ls) expect(x).toBeCloseTo(ls[0]!, 6);
+    expect(must(ops.sketch.inspect({})).redundant).toEqual([]);
+  });
+
+  // Value: protects=upstream's refusals (too few or many lines, a non-line, an open chain, a repeat) as typed errors
+  // that change nothing; fails_when=one lands; why_new=the command is new; seam=paramsError and constrainPolygon.
+  it("refuses what is not a closed chain of lines", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, 10], [0, 10]], infer: false }, meta(ops, "an open chain")));
+    must(ops.sketch.arcThreePoint({ start: [20, 0], end: [30, 0], through: [25, 4] }, meta(ops, "an arc")));
+    const rev = ops.getState().revision;
+    refused(ops.sketch.constraintPolygon({ lines: ["l1", "l2"] }, meta(ops, "two lines")), "BadParams");
+    refused(ops.sketch.constraintPolygon({ lines: ["l1", "l2", "l3"] }, meta(ops, "open")), "BadParams");
+    refused(ops.sketch.constraintPolygon({ lines: ["l1", "l2", "a1"] }, meta(ops, "an arc")), "BadParams");
+    refused(ops.sketch.constraintPolygon({ lines: ["l1", "l1", "l2"] }, meta(ops, "a repeat")), "BadParams");
+    refused(ops.sketch.constraintPolygon({ lines: Array.from({ length: 201 }, () => "l1") }, meta(ops, "too many")), "BadParams");
+    refused(ops.sketch.constraintPolygon({ lines: "l1" as unknown as string[] }, meta(ops, "not a list")), "BadParams");
+    expect(ops.getState().revision).toBe(rev);
+  });
+
+  // Value: protects=the step records its circle and constraints, so an amend of the drawing keeps their ids and the
+  // polygon stays regular, and a fresh replay agrees; fails_when=the amend renumbers the circle or drops the holds;
+  // why_new=a new step kind (§10 amend and replay); seam=SketchDecision; no_claim=an amend that removes a side.
+  it("stays regular when the drawing is amended, and replays fresh", () => {
+    const ops = open();
+    const q = must(ops.sketch.line({ points: [[0, 0], [12, 1], [11, 9], [-1, 10]], closed: true }, meta(ops, "a rough quadrilateral")));
+    must(ops.sketch.constraintPolygon({ lines: [...q.created!.curves] }, meta(ops, "regular")));
+    const ids = view(ops).constraints.map((c) => c.id);
+    must(ops.amend(q.feature, { points: [[0, 0], [20, 2], [19, 18], [-2, 19]], closed: true }, meta(ops, "a larger outline")));
+    expect(view(ops).constraints.map((c) => c.id)).toEqual(ids);
+    const ls = lengths(ops, q.created!.curves);
+    for (const x of ls) expect(x).toBeCloseTo(ls[0]!, 6);
+    expect(ls[0]!).toBeGreaterThan(15);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.sketches().at(-1)!.points).toEqual(view(ops).points);
+  });
+});

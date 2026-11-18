@@ -16,6 +16,7 @@ import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected, type SketchSolved } from "../sketch/inspect.js";
+import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
@@ -159,6 +160,8 @@ export interface SketchEditParams {
   "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
   "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
   "sketch.constraint.equal": { a: string; b: string; sketch?: string } | { curves: string[]; sketch?: string };
+  /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
+  "sketch.constraint.polygon": { lines: string[]; sketch?: string };
   "sketch.constraint.parallel": { a: string; b: string; sketch?: string };
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
@@ -252,6 +255,7 @@ export interface CadOps {
     constraintCoincident: Edit<"sketch.constraint.coincident">;
     constraintTangent: Edit<"sketch.constraint.tangent">;
     constraintEqual: Edit<"sketch.constraint.equal">;
+    constraintPolygon: Edit<"sketch.constraint.polygon">;
     constraintParallel: Edit<"sketch.constraint.parallel">;
     constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
     constraintConcentric: Edit<"sketch.constraint.concentric">;
@@ -438,6 +442,7 @@ export class PilotCadOps implements CadOps {
     constraintCoincident: this.editOp("sketch.constraint.coincident"),
     constraintTangent: this.editOp("sketch.constraint.tangent"),
     constraintEqual: this.editOp("sketch.constraint.equal"),
+    constraintPolygon: this.editOp("sketch.constraint.polygon"),
     constraintParallel: this.editOp("sketch.constraint.parallel"),
     constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
     constraintConcentric: this.editOp("sketch.constraint.concentric"),
@@ -1384,6 +1389,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.midpoint":
     case "sketch.constraint.fix":
     case "sketch.constraint.symmetry":
+    case "sketch.constraint.polygon":
     case "sketch.dimension":
     case "sketch.draw.dimensioned":
     case "sketch.construction":
@@ -1587,6 +1593,10 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear": return ref("a") ?? ref("b");
+    case "sketch.constraint.polygon":
+      return Array.isArray(p["lines"]) && p["lines"].length >= MIN_POLYGON_LINES && p["lines"].length <= MAX_POLYGON_LINES && p["lines"].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS)
+        ? null
+        : badParams(id, "/lines", `${MIN_POLYGON_LINES} to ${MAX_POLYGON_LINES} line ids of a closed chain`, p["lines"]);
     case "sketch.constraint.midpoint":
       if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);

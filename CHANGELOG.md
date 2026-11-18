@@ -25,6 +25,10 @@ the pin-move session moves). Each unit below landed in its own commit.
   Curves that do not meet, a curve named twice, an unknown curve and a malformed reference are refused (`BadParams`).
   The step records the point and its two holds, so an amend of an earlier step keeps them. The UI's intersection
   snap, which sends this reference, belongs to the sketcher UI package.
+- **Polygon (`sketch.constraint.polygon`):** the lines of a closed chain become a regular polygon: each side equal to
+  the next, every corner on one new construction circle. In the app: CONSTRAINTS › Polygon, click the lines, then
+  right-click (or Esc) to apply; with three or more lines selected first it applies at once. An agent sends
+  `{lines: [...]}`, 3 to 200 lines; a non-line, a repeat or an open chain is refused.
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 

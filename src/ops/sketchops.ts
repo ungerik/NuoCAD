@@ -17,6 +17,7 @@ import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
+import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import {
   addArc,
   addCircle,
@@ -134,6 +135,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
+  "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
@@ -721,6 +723,12 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
       const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
+    }
+    case "sketch.constraint.polygon": {
+      const list = p["lines"];
+      if (!Array.isArray(list)) throw new RangeError("lines must list the lines of a closed chain");
+      const { constraints } = constrainPolygon(m, list.map((v, i) => curveRef(m, v, `lines[${i}]`)));
+      return { created: created(), strict: true, constraint: constraints[0]! };
     }
     case "sketch.constraint.midpoint": {
       if (p["a"] === undefined && p["b"] === undefined) {
