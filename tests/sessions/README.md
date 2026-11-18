@@ -51,3 +51,4 @@ reads it without replaying.
 | `sketch-draw` | calls | every drawing tool, an extrude of every region, Edit Sketch |
 | `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
+| `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
