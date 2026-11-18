@@ -1009,7 +1009,9 @@ export class PilotCadOps implements CadOps {
     if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
-    const clash = command === "sketch.create" && typeof params["name"] === "string" ? this.sketchNamedLike(params["name"], stepId) : null;
+    // Only a new name is checked: a sketch from a log saved before the check may share its name with another and keep it.
+    const renamed = command === "sketch.create" && typeof params["name"] === "string" && params["name"] !== current["name"];
+    const clash = renamed ? this.sketchNamedLike(params["name"] as string, stepId) : null;
     if (clash) return badParams("amend", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params["name"]);
     if (command === "solid.extrude") {
       if ("sketch" in params) {

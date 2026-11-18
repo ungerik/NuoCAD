@@ -230,5 +230,7 @@ describe("sketch names", () => {
     expect(sketches.map((s) => s.status)).toEqual(["ok", "ok"]);
     expect(loaded.sketches()).toHaveLength(2);
     refused(loaded.sketch.create({ plane: "YZ", name: "TWIN" }, meta(loaded, "a third twin")), "BadParams");
+    // A twin keeps its own name through an amend that sends it back unchanged (as an edit dialog sends every param).
+    must(loaded.amend(sketches[1]!.stepId, { plane: "XZ", name: "twin" }, meta(loaded, "move the second twin, same name")));
   });
 });
