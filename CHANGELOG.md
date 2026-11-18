@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the plan for extensions, mesh bodies and assemblies (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). A plan, no code:
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
+
+- **NuoCAD is planned as the base of Wingwright Studio.** Studio embeds NuoCAD as a library and its aviation tools
+  become NuoCAD extensions, the wing builder first. The same extension, as a signed zip, loads into standalone NuoCAD.
+- **An extension step owns ordinary steps in the log.** The wing is one step holding the wing's values; the sketches and
+  lofts its code generates are log entries marked as its own. Without the extension NuoCAD shows them locked, and a
+  user may release them for good.
+- **Planned with it:** `MeshBody` and `MeshSurface` as primitives, mesh import that takes the file's unit and the
+  welding gap as inputs, `BodyMesh` renamed `Tessellation`, assemblies after upstream's components and occurrences, and
+  user scripts as extensions.
+- **The port's order stands.** Spline curves are the sketcher's next unit (`TODOS.md`); the wing waits for loft and
+  mirror in milestone 2.
+- **Notes in `docs/design.md`** at phase 3, "Log schema versioning" and open question 2, and under the roadmap of
+  `docs/solidcraft-porting-guide.md` §16, point at the plan.
+
 ## Unreleased: construction replay, and recorded sessions as tests for every change (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 to 4 of
