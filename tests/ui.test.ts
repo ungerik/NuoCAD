@@ -3794,8 +3794,7 @@ describe("construction replay in the app", () => {
     (await import("../src/ui/keys.js")).installKeys();
     [g.addEventListener, g.removeEventListener] = saved;
     handlers.get("keydown")!({ key: "Escape", repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, timeStamp: 1, target: { tagName: "DIV" }, preventDefault: () => undefined });
-    await new Promise((r) => setTimeout(r, 20));
-    await useStore.getState().settled();
+    await useStore.getState().settled(); // Esc queues the replay's end at once
     s = useStore.getState();
     expect([s.replay, s.snapshot!.state.revision, s.snapshot!.bodies.length]).toEqual([null, before.state.revision, before.bodies.length]);
     await mutated({ op: "redo" }, "the fillet after all");
