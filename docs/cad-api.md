@@ -36,7 +36,8 @@ The overlay also records, per command, `effects` (`read-only | mutating | file-i
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
 `view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
-`file.insert_step` without FCStd or 3dm, `solid.fillet` without point picks), `dependencies`, and
+`file.insert_step` without FCStd or 3dm, `solid.fillet` without point picks, `sketch.trim.path` without
+`dry_run`), `dependencies`, and
 the schemas.
 
 ## 2. Every mutation: `intent`, `expected_revision`, `operationId`
@@ -106,6 +107,8 @@ earlier amend or retract applies the record instead of deciding again, so later 
 named. Trim, Break, Extend, the sketch fillet and chamfers and the rounded rectangle are the exception
 (2026-11-16): they change and remove what is there, so they record no decision and cut again on every
 replay from the sketch as it then stands, minting their ids past every id the steps before them recorded.
+A trim along a path (`sketch.trim.path`, 2026-11-18) also records the drawn curves it trimmed, and fails on a
+replay that would trim others.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -215,7 +218,7 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
 2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
-point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
