@@ -117,4 +117,22 @@ describe("loose ends", () => {
     addConstraint(m, { kind: "point_on_curve", point: onSpan.end, curve: arc.id });
     expect(looseEnds(m).untied).toEqual([]);
   });
+
+  // Value: protects=loose ends agree with profile finding, which joins ends up to 1e-4 mm apart: a square whose last
+  // end stops 5e-5 mm short of its first corner closes, so that end is untied (a diamond), not open (a ring telling the
+  // person no profile runs through it); fails_when=end-to-end touches go back to the 1e-5 mm span tolerance;
+  // why_new=/ship review pass 1 (Red Team); seam=none; no_claim=the 1e-3 mm tangent joins (marked open still).
+  it("marks an end that profile finding joins as untied, not open", () => {
+    const m = emptySketch();
+    const a = addPoint(m, [0, 0]).id, b = addPoint(m, [10, 0]).id, c = addPoint(m, [10, 10]).id, d = addPoint(m, [0, 10]).id;
+    addLine(m, a, b);
+    addLine(m, b, c);
+    addLine(m, c, d);
+    const last = addLineAt(m, at([0, 10]), at([0, 5e-5]));
+    addConstraint(m, { kind: "coincident", a: d, b: last.start });
+    expect(findProfiles(m).profiles).toHaveLength(1);
+    const r = looseEnds(m);
+    expect(r.open).toEqual([]);
+    expect(r.untied.map((u) => u.point)).toContain(last.end);
+  });
 });

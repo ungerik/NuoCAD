@@ -6,6 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { exportDxf } from "../src/ops/dxfops.js";
+import { addLineAt, emptySketch } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -207,5 +209,39 @@ describe("sketch.export_dxf", () => {
     refused(ops.sketch.exportDxf({}), "BadParams");
     expect(must(ops.sketch.exportDxf({ sketch: "Plate" })).entities).toBe(4);
     expect(must(ops.sketch.exportDxf({ sketch: s.feature })).entities).toBe(4);
+  });
+
+  // Value: protects=the review's three DXF fixes: a layer name with a line break is refused (it wrote records of its own:
+  // QA capture 002 had 5 EOF markers), joined loops keep a disc inside a ring inside a ring, and roles or joined loops on
+  // a sketch too large to trace are refused instead of silently dropped; fails_when=the control-character check, the
+  // nested-hole pass or the profile-error check goes; why_new=/ship review pass 1 (security specialist, testing
+  // specialist, Red Team); seam=none; no_claim=other DXF readers' handling of unusual but legal layer names.
+  it("refuses a layer name that breaks the file, keeps nested loops, and refuses roles it cannot find", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    for (const layer of ["CUT\n0\nEOF", "A\r\nB", "TAB\tHERE"]) refused(ops.sketch.exportDxf({ layer }), "BadParams");
+    expect(must(ops.sketch.exportDxf({ layer: "Ü-Kontur 2" })).dxf).toContain("\n8\nÜ-Kontur 2\n");
+
+    const rings = open();
+    for (const radius of [30, 20, 10]) must(rings.sketch.circleCenter({ center: [0, 0], radius }, meta(rings, `a circle of ${radius}`)));
+    for (const p of [{ join: true }, { join: true, layers: "roles" }]) {
+      const es = entities(must(rings.sketch.exportDxf(p)).dxf);
+      expect(es, JSON.stringify(p)).toHaveLength(3);
+      const areas = es.map(lwArea).map(Math.abs).sort((a, b) => a - b);
+      for (const [a, r] of [[areas[0]!, 10], [areas[1]!, 20], [areas[2]!, 30]] as const) expect(a).toBeCloseTo(Math.PI * r * r, 6);
+    }
+
+    // A grid of crossing lines past the profile finder's piece cap: no profiles, so no roles and no joined loops.
+    const m = emptySketch();
+    for (let i = 0; i < 160; i++) {
+      addLineAt(m, { pos: [-1, i + 0.5] }, { pos: [161, i + 0.5] });
+      addLineAt(m, { pos: [i + 0.5, -1] }, { pos: [i + 0.5, 161] });
+    }
+    for (const opts of [{ join: true }, { layers: "roles" as const }]) {
+      const r = exportDxf(m, opts);
+      expect(r.ok, JSON.stringify(opts)).toBe(false);
+      if (!r.ok) expect(r.error.what).toContain("too large");
+    }
+    expect(exportDxf(m, {}).ok).toBe(true); // every curve as itself needs no profiles
   });
 });

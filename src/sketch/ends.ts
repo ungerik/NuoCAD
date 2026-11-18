@@ -9,9 +9,15 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { arcAngles, coincidentGroups, dist, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { JOIN_TOL } from "./profile-joins.js";
 
-/** How close (mm) an end has to be to another curve to touch it: the distance at which profile finding cuts curves. */
+/** How close (mm) an end has to be to another curve's span to touch it: the distance at which profile finding cuts
+ *  curves. */
 export const END_TOL = 1e-5;
+/** How close (mm) an end has to be to another curve's end to touch it: the distance at which profile finding joins
+ *  ends into one corner (profile-joins.ts), so an end the profile runs through is never marked open. Upstream's
+ *  ends.rs uses END_TOL for both. */
+const END_JOIN_TOL = JOIN_TOL;
 
 /** Ends looked at, at most: a larger sketch reports nothing rather than taking long. */
 export const MAX_ENDS = 100_000;
@@ -83,12 +89,12 @@ export function looseEnds(m: SketchModel): EndReport {
   for (const c of profile) {
     const ce = endsOf(c);
     const box = curveBox(m, c);
-    let k = lowerBound(free, box[0] - END_TOL);
-    for (; k < free.length && free[k]!.at[0] <= box[2] + END_TOL; k++) {
+    let k = lowerBound(free, box[0] - END_JOIN_TOL);
+    for (; k < free.length && free[k]!.at[0] <= box[2] + END_JOIN_TOL; k++) {
       const f = free[k]!;
-      if (f.at[1] < box[1] - END_TOL || f.at[1] > box[3] + END_TOL || (touch[k] && "point" in touch[k]!)) continue;
+      if (f.at[1] < box[1] - END_JOIN_TOL || f.at[1] > box[3] + END_JOIN_TOL || (touch[k] && "point" in touch[k]!)) continue;
       // Another end of a curve (its own other end too: a loop drawn as one curve).
-      const atEnd = ce.find((q) => q !== f.point && dist(pointById(m, q).pos, f.at) <= END_TOL);
+      const atEnd = ce.find((q) => q !== f.point && dist(pointById(m, q).pos, f.at) <= END_JOIN_TOL);
       const found: EndTouch | null = atEnd !== undefined ? { point: atEnd } : c.id !== f.curve && curveDistance(m, c, f.at) <= END_TOL ? { curve: c.id } : null;
       if (found && (!touch[k] || "point" in found)) touch[k] = found;
     }

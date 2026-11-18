@@ -21,6 +21,9 @@ export interface DxfOptions {
   readonly join?: boolean;
 }
 
+/** Layer roles or joined loops asked of a sketch whose profiles cannot be found (findProfiles' error). */
+export class DxfProfileError extends Error {}
+
 export interface DxfExport {
   readonly dxf: string;
   /** How many entities the file holds. */
@@ -101,7 +104,10 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   const [insunits, k] = unitsOf(opts.units);
   const base = opts.layer?.trim() || "0";
   const roles = opts.layers === "roles";
-  const profiles = roles || opts.join ? findProfiles(m).profiles : [];
+  const found = roles || opts.join ? findProfiles(m) : { profiles: [] };
+  // Roles and joined loops come from the profiles: without them the file would quietly drop what was asked for.
+  if (found.error) throw new DxfProfileError(found.error);
+  const profiles = found.profiles;
   const ids = (l: ProfileLoop) => l.segments.map((s) => s.curveId);
   // A profile whose outline is another's hole is that hole's fill (a disc inside a ring): not an outline of the part.
   const holeKeys = new Set(profiles.flatMap((p) => p.holes.map((h) => sortedKey(ids(h)))));
@@ -122,11 +128,21 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
     for (const h of p.holes) for (const id of ids(h)) cutIds.add(id);
   }
   const entities: Entity[] = [];
+  // Each loop once: the outlines of the part and their holes, then the holes of a hole's fill (a disc inside a ring
+  // inside a ring), which no outline names.
+  const written = new Set<string>();
+  const loop = (l: ProfileLoop, layer: string) => {
+    const key = sortedKey(ids(l));
+    if (written.has(key)) return;
+    written.add(key);
+    entities.push({ layer, shape: loopPolyline(l, k) });
+  };
   for (const p of profiles) {
     if (holeKeys.has(sortedKey(ids(p.outer)))) continue;
-    entities.push({ layer: roles ? "OUTLINE" : base, shape: loopPolyline(p.outer, k) });
-    for (const h of p.holes) entities.push({ layer: roles ? "CUT" : base, shape: loopPolyline(h, k) });
+    loop(p.outer, roles ? "OUTLINE" : base);
+    for (const h of p.holes) loop(h, roles ? "CUT" : base);
   }
+  for (const p of profiles) for (const h of p.holes) loop(h, roles ? "CUT" : base);
   // The curves no profile uses, so nothing drawn is lost.
   entities.push(...curveEntities(m, k, (id) => (outlineIds.has(id) || cutIds.has(id) ? null : base)));
   const names = new Set<string>(roles ? ["OUTLINE", "CUT"] : []);
