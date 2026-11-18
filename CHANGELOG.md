@@ -29,7 +29,20 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the selection, the tool, the dialog and the display settings, and Save puts them in the project file beside the log
   (`sessions/<id>.jsonl`, one per sitting). A replay follows the recorded view and selection and names the tool or
   dialog that came next; moving the view yourself lets go, **Follow recording** takes it again.
-- A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
+- **The replay shows how each step was made.** A pointer glides to each recorded click and traces each drag before the
+  step they made, and a card names the dialog the step was made with and its values (Extrude: Distance 15 mm, …). An
+  extrude or fillet grows to its size before it lands (Grow, on unless the pace is as fast as possible). When no camera
+  was recorded, the view turns onto each new sketch and each new or changed body.
+- **Export Video** in the replay bar plays the replay from the start and saves it as a WebM: the viewport, the pointer,
+  the dialog card and the step caption, at most 1920 px wide.
+- **A design file can only hand the app what a live session could.** Open, Watch Recording and `scripts/project.ts`
+  check every loaded step with its command's own live parameter check (an amend against its step as it stands on its
+  branch), bound entry texts, fillet references and a bare log's size, refuse a zip entry that inflates past its size
+  after one 4 KiB step, and skip session-track events of a shape the player cannot draw. Owner decision: a port that
+  tightens a parameter check ships a log migration, so saved designs open again (porting guide §10).
+- Leaving the page during a replay still asks while the open design is unsaved; New Design and Open ask once edits
+  still on their way have landed. Ending a replay clears its growth preview and closes a dialog opened on it.
+- - A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
   view away).
 - The Browser's root row shows the design's file name.
 

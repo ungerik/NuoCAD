@@ -9,7 +9,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; open: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256) and loose-end warnings), the construction drawing mode and line types, sketch axes as constraint targets, and authoring the overlay's `paramsSchema` for the sketch vocabulary; (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user cannot sketch by hand until (1) lands.
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
@@ -75,14 +75,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`src/ops/sketchops.ts` around line 535). Break now names a freed end by role (`curveRolePoint`).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
-## P3 — Construction replay: the drawn pointer and the polish items
+## P3 — The log loader's folding budget, by bytes
 
-- **What:** Steps 1 to 4 of `docs/plans/2026-11-18-construction-replay.md` landed 2026-11-18, step 4 without these: record the pointer at each click in model coordinates and a drag's path, and draw a pointer that moves to each pick during a replay; show a recorded dialog with its field values (the track keeps the dialog state, the bar names it only); then, each on its own, an extrude or fillet that grows through the preview path, a camera that turns to each new feature when no camera was recorded, export as a video. Also open from the corpus: a recording with a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`).
-- **Why:** A replay for a demo or a bug report shows where the person clicked.
-- **Pros:** The track format takes new event kinds without a schema change (a reader skips what it does not draw).
-- **Cons:** Pointer events make tracks much larger; record them per click, not per move.
-- **Context:** Owner request and decisions, 2026-11-18.
-- **Effort:** human M / CC S. **Priority:** P3. **Depends on:** nothing.
+- **What:** `parseLog` (`src/log/file.ts`) folds the log again after a head move before checking the next amend, within `MAX_FOLD_WORK` entries in all. Count the bytes folded instead (a fold JSON-copies every op's params on the path: a crafted 246 MB log of large extrudes and 4,400 undo/amend pairs passes the entry budget and takes about 280 s), and count the path, not every entry (undone branches are not folded). Also: an unknown amend key in a refusal is not shortened as the live `brief()` does.
+- **Why:** The budget should bound time; today it bounds entries, and it can refuse a long real history with about a thousand undo-then-amend moves.
+- **Pros:** A local change in one function; the round-4 tests in `tests/project.test.ts` cover the behaviour around it.
+- **Cons:** Byte counting adds a size walk per fold, or an estimate.
+- **Context:** /ship scoped fix-check notes, 2026-11-18 (construction replay branch).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## P3 — A recording with a conflict resolution
+
+- **What:** No recording under `tests/sessions/` contains a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`). Record one: a fillet that names an edge by role, an amend of its extrude that removes that edge, and `resolve` rebinding or retracting it.
+- **Why:** The coverage gate lists it as the one entry kind no recording replays, so the golden and invariant checks do not guard resolutions.
+- **Pros:** A calls file and `bun scripts/project.ts record` are enough.
+- **Cons:** Building the conflict needs a sketch whose edges change role under an amend; finding one takes some trying.
+- **Context:** Left from the construction replay work, 2026-11-18 (the plan's steps 1 to 4 are built).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
 
