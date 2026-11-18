@@ -103,6 +103,9 @@ assemblies, and parameters.
     assumes every Wingwright extension. NuoCAD recognises such a file by its zip structure and
     loads what the installed extensions allow. Studio has saved nothing yet, so no older format is
     read.
+21. **Extensions may attach results to a design:** data that builds nothing, shown as overlays
+    NuoCAD draws from data, also when the extension is missing. A result belongs to the extension
+    that made it. An extension still never touches NuoCAD's scene.
 
 ## Open, with a recommendation each
 
@@ -295,6 +298,34 @@ exported as a zip is an ordinary extension.
 - **For the editing of decision 15:** one step per gesture, recording the vertices moved and by
   how much, as an asset when large. The stored form above is chosen so that this stays possible.
 
+### Results and overlays
+
+An analysis an extension runs (an aerodynamic one, in a process of its own) gives results that
+build nothing: pressure over a wing, vortex and wake lines, a lift distribution, force arrows. They
+are shown as overlays in the viewport only (decision 21).
+
+- **A result is not a step.** It is stored in the project zip outside the log, under
+  `results/<id>/…`, its large arrays as assets in the stored form M2 chooses. A small index entry
+  describes it: its id, the extension that made it and that extension's version, a label, when it
+  was made, and the hash of the inputs it was computed from (the values of the steps it read and
+  the log revision). No step reads a result, so a result never changes what a design builds. A
+  NuoCAD without V1 keeps `results/` as files it does not know and writes them back.
+- **Stale, not deleted.** When the hash no longer matches the design, NuoCAD marks the result stale
+  and still shows it on request. NuoCAD never recomputes a result; recomputing is the extension's
+  job.
+- **Three overlay kinds, drawn by NuoCAD:** a value over a mesh (a scalar per vertex or per
+  triangle with its unit, a colour map and a range, with a legend); polylines (vortex lines,
+  streamlines, a wake); arrows (forces, velocities). Each is placed in the frame of a step, or of
+  an occurrence once A1 exists, so it moves with the part. The mesh is the result's own (a
+  solver's panel mesh), not NuoCAD's faces, so no mapping from result to geometry is needed.
+  Later, not planned here: animation along polylines, slices, volumes.
+- **The UI** lists the results of a design, each with its visibility, its opacity, the range of its
+  colour map and the stale mark. Selecting a value shows it with its unit.
+- **Without the extension** results and overlays show as they do with it. Only recomputing needs
+  the extension.
+- **The SDK** writes a result as data in one call, with the index entry and the arrays. An
+  extension draws nothing itself, as with widgets.
+
 ### Assemblies
 
 - **A component is a scope inside one design:** every entry belongs to a component, and a
@@ -349,6 +380,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation` | M1 | S |
+| **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Components and occurrences: the ledger's scope widened, entries scoped to a component, rigid placement, the browser tree | K3 | L |
 | **A2** | References across components, with their conflicts | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
@@ -372,6 +404,7 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 | E5, E6 | W7: the Wingwright extensions as signed zips |
 | M2, M3, milestone 4 (STEP) | W8: imported parts |
 | P1, A3, K3 | W9: parts with parameters, the landing gear first |
+| V1 | W10: analysis results as overlays |
 
 ## Done when
 
@@ -387,6 +420,8 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 - An aircraft is an assembly of components, each placed in its parent, and a part attached to a
   face of another component follows it.
 - A script of a few lines makes a row of holes and is one step.
+- An extension writes a pressure result over a wing. The file reopens in standalone NuoCAD without
+  the extension and shows the overlay with its legend; changing the wing marks the result stale.
 - `scripts/test.sh` replays a recorded session for each of the above.
 
 ## Risks
@@ -411,6 +446,9 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 - **Two sources of truth for an extension step.** Its values and its generated steps can disagree
   after a file is edited by other software. The hash in `decided` finds it; the extension then
   offers to regenerate or to `release`.
+- **Result size.** A dense pressure field for each analysis case, kept for several cases, can
+  outweigh the design by far. Results are assets that compress in the zip, and the results list
+  lets a user delete them.
 
 ## Not in this plan
 
@@ -419,5 +457,6 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 - **Joints, motion and an assembly solver** (`joint.*`, `assembly.constraint.*`).
 - **`mesh.convert`,** a closed mesh rebuilt as a solid.
 - **Finer face names for lofts,** beyond `start`, `end` and `skin`.
+- **Animated overlays, slices and volumes** of results, beyond the three overlay kinds of V1.
 - **Incremental replay** and the kernel supervisor, which are their own `TODOS.md` items and
   become more pressing here.
