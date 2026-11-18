@@ -38,6 +38,12 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
 - **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
   `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
   untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).
+- **`sketch.export_dxf`, a read:** `ops.sketch.exportDxf({sketch?, units?, layer?, layers?, join?})` answers the sketch
+  as DXF text and the entity count, with no log entry. By default every drawn curve is an R12 LINE, ARC or CIRCLE on
+  layer 0 in millimetres; `units` scales and names the unit; `layers: "roles"` puts outer outlines on OUTLINE and holes
+  on CUT; `join: true` writes each profile's loops as closed LWPOLYLINEs with arc bulges in an AutoCAD 2000 file.
+  Deviations: `path` is refused (NuoCAD's core writes no files; the app saves the text), and `units: "design"` is
+  millimetres (NuoCAD has no document units yet). In the app: right-click a sketch in the timeline › Export DXF….
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.

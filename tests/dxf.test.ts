@@ -1,0 +1,169 @@
+// sketch.export_dxf (src/sketch/dxf.ts, src/ops/dxfops.ts), against upstream's crates/engine/src/cmd/sketch_import.rs
+// tests at 578451de (export_dxf_default_is_byte_identical_to_before, export_dxf_layers_present,
+// export_dxf_join_does_not_duplicate_holes, export_dxf_join_closed_lwpolyline_with_bulge, export_dxf_inch_design_round_trip),
+// called through PilotCadOps as an agent would. NuoCAD has no DXF import yet, so the round trips read the text back with
+// the small group-code reader below.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { kernel, meta, must, refused, solver } from "./support.js";
+
+function open(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  return ops;
+}
+
+/** The ENTITIES section's records: each entity's kind and its group codes in order. */
+function entities(dxf: string): { kind: string; groups: [number, string][] }[] {
+  const lines = dxf.split("\n");
+  const pairs: [number, string][] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([Number(lines[i]!.trim()), lines[i + 1]!]);
+  const from = pairs.findIndex(([c, v], i) => c === 2 && v === "ENTITIES" && pairs[i - 1]?.[1] === "SECTION");
+  const out: { kind: string; groups: [number, string][] }[] = [];
+  for (let i = from + 1; i < pairs.length && pairs[i]![1] !== "ENDSEC"; i++) {
+    if (pairs[i]![0] === 0) out.push({ kind: pairs[i]![1], groups: [] });
+    else out.at(-1)!.groups.push(pairs[i]!);
+  }
+  return out;
+}
+const all = (e: { groups: [number, string][] }, code: number) => e.groups.filter(([c]) => c === code).map(([, v]) => Number(v));
+
+/** The area of a closed LWPOLYLINE: the shoelace of its vertices plus each bulged side's circular segment. */
+function lwArea(e: { groups: [number, string][] }): number {
+  const verts: { p: [number, number]; b: number }[] = [];
+  for (const [c, v] of e.groups) {
+    if (c === 10) verts.push({ p: [Number(v), 0], b: 0 });
+    else if (c === 20) verts.at(-1)!.p[1] = Number(v);
+    else if (c === 42) verts.at(-1)!.b = Number(v);
+  }
+  let a = 0;
+  verts.forEach(({ p, b }, i) => {
+    const q = verts[(i + 1) % verts.length]!.p;
+    a += (p[0] * q[1] - q[0] * p[1]) / 2;
+    if (b) {
+      const sweep = 4 * Math.atan(b), chord = Math.hypot(q[0] - p[0], q[1] - p[1]), r = chord / (2 * Math.sin(Math.abs(sweep) / 2));
+      a += Math.sign(sweep) * ((r * r) / 2) * (Math.abs(sweep) - Math.sin(Math.abs(sweep)));
+    }
+  });
+  return a;
+}
+
+describe("sketch.export_dxf", () => {
+  // Value: protects=upstream export_dxf_default_is_byte_identical_to_before: by default every drawn curve is an R12
+  // LINE, ARC or CIRCLE on layer 0 in millimetres, null options are the default, and hostile options are typed
+  // refusals; fails_when=the default output changes, a null is read as a value, or a bad option throws; why_new=the
+  // sketch.export_dxf port; seam=none; no_claim=NuoCAD's writer bytes against upstream's (checked by hand, not here).
+  it("writes every drawn curve as R12 by default, and refuses hostile options", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    must(ops.sketch.circleCenter({ center: [15, 15], radius: 5 }, meta(ops, "a hole")));
+    const out = must(ops.sketch.exportDxf({}));
+    expect(out.dxf.startsWith("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n")).toBe(true);
+    expect(out.dxf.endsWith("0\nENDSEC\n0\nEOF\n")).toBe(true);
+    const es = entities(out.dxf);
+    expect(es.map((e) => e.kind)).toEqual(["LINE", "LINE", "LINE", "LINE", "CIRCLE"]);
+    expect(out.entities).toBe(5);
+    expect(out.dxf).toContain("\n40\n5.000000000\n");
+    expect(es.every((e) => e.groups.find(([c]) => c === 8)?.[1] === "0")).toBe(true);
+    for (const p of [{ units: null }, { layer: null }, { layers: null }, { join: null }, { path: null }, { units: null, layer: null, layers: null, join: null, path: null }]) {
+      expect(must(ops.sketch.exportDxf(p as never)), JSON.stringify(p)).toEqual(out);
+    }
+    for (const p of [{ units: 123 }, { units: "unknown_unit" }, { layer: 456 }, { layers: 123 }, { layers: "all" }, { join: "true" }, { path: 123 }, { path: "/tmp/a.dxf" }, { sketch: "nope" }, { colour: "red" }]) {
+      refused(ops.sketch.exportDxf(p as never), "BadParams");
+    }
+    // It is a read: nothing is logged, and execute refuses it.
+    const revision = ops.getState().revision;
+    must(ops.sketch.exportDxf({}));
+    expect(ops.getState().revision).toBe(revision);
+    refused(ops.execute("sketch.export_dxf", {}, meta(ops, "export")), "BadParams");
+  });
+
+  // Value: protects=upstream export_dxf_layers_present: one named layer holds everything; "roles" puts the outer outline
+  // on OUTLINE and the hole on CUT, joined too; fails_when=a hole's circle lands on OUTLINE (its disc is also a profile)
+  // or layer 0 keeps entities; why_new=the port; seam=profiles; no_claim=none.
+  it("puts the profile on one named layer, or outer outlines on OUTLINE and holes on CUT", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [50, 50] }, meta(ops, "a square")));
+    must(ops.sketch.circleCenter({ center: [25, 25], radius: 10 }, meta(ops, "a hole")));
+    const cut = must(ops.sketch.exportDxf({ layer: "CUT" })).dxf;
+    expect(cut).toContain("\n8\nCUT\n");
+    expect(cut).not.toContain("\n8\n0\n");
+    const roles = must(ops.sketch.exportDxf({ layers: "roles" }));
+    const layerOf = entities(roles.dxf).map((e) => [e.kind, e.groups.find(([c]) => c === 8)?.[1]]);
+    expect(layerOf).toEqual([["LINE", "OUTLINE"], ["LINE", "OUTLINE"], ["LINE", "OUTLINE"], ["LINE", "OUTLINE"], ["CIRCLE", "CUT"]]);
+    const joined = must(ops.sketch.exportDxf({ join: true, layers: "roles" }));
+    expect(joined.entities).toBe(2);
+    expect(joined.dxf).toContain("AcDbPolyline");
+    expect(joined.dxf).toContain("\n  8\nOUTLINE\n");
+    expect(joined.dxf).toContain("\n  8\nCUT\n");
+  });
+
+  // Value: protects=upstream export_dxf_join_does_not_duplicate_holes: a plate with two holes joined is one outline and
+  // two cuts, three LWPOLYLINEs, with or without roles; fails_when=each hole's disc is written as an outline too;
+  // why_new=the port; seam=profiles; no_claim=none.
+  it("joins a plate with two holes into one outline and two cuts", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [100, 80] }, meta(ops, "a plate")));
+    must(ops.sketch.circleCenter({ center: [30, 40], radius: 5 }, meta(ops, "a hole")));
+    must(ops.sketch.circleCenter({ center: [70, 40], radius: 8 }, meta(ops, "another")));
+    for (const p of [{ join: true, layers: "roles" }, { join: true }]) {
+      const out = must(ops.sketch.exportDxf(p));
+      expect(out.entities, JSON.stringify(p)).toBe(3);
+      const es = entities(out.dxf);
+      expect(es.filter((e) => e.kind === "LWPOLYLINE"), JSON.stringify(p)).toHaveLength(3);
+      // The outline's area and the holes', read back from the bulges.
+      const areas = es.map(lwArea).map(Math.abs).sort((a, b) => a - b);
+      expect(areas[0]).toBeCloseTo(Math.PI * 25, 6);
+      expect(areas[1]).toBeCloseTo(Math.PI * 64, 6);
+      expect(areas[2]).toBeCloseTo(8000, 6);
+    }
+  });
+
+  // Value: protects=upstream export_dxf_join_closed_lwpolyline_with_bulge: a quarter pie joined is one closed
+  // LWPOLYLINE (flags 129) whose arc side carries the bulge tan(π/8), and its area read back is the quarter disc;
+  // fails_when=the bulge's sign or size is wrong (the area moves) or the loop is left open; why_new=the port; seam=none;
+  // no_claim=re-import (NuoCAD has no sketch.insert_dxf; the group-code reader stands in).
+  it("joins a quarter pie into one closed LWPOLYLINE with the arc's bulge", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(ops, "a quarter arc")));
+    must(ops.sketch.line({ points: [[0, 10], [0, 0]] }, meta(ops, "back")));
+    const out = must(ops.sketch.exportDxf({ join: true }));
+    const [poly] = entities(out.dxf);
+    expect(poly?.kind).toBe("LWPOLYLINE");
+    expect(all(poly!, 70)).toEqual([129]);
+    expect(all(poly!, 42).some((b) => Math.abs(Math.abs(b) - Math.tan(Math.PI / 8)) < 1e-6)).toBe(true);
+    expect(Math.abs(lwArea(poly!) - (Math.PI * 100) / 4)).toBeLessThan(1e-4);
+    expect(out.dxf.startsWith("  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1015\n")).toBe(true);
+  });
+
+  // Value: protects=upstream export_dxf_inch_design_round_trip, in inches (NuoCAD has no document units, so "design" is
+  // millimetres): a 2 in by 3 in rectangle exports as 2 and 3 with $INSUNITS 1, joined too; fails_when=the geometry is
+  // not scaled or the header names millimetres; why_new=the port; seam=none; no_claim=design units (not ported).
+  it("scales to inches and names the unit", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [50.8, 76.2] }, meta(ops, "2 in by 3 in")));
+    const out = must(ops.sketch.exportDxf({ units: "in" }));
+    expect(out.dxf).toContain("\n$INSUNITS\n70\n1\n");
+    const lengths = entities(out.dxf).map((e) => Math.hypot(all(e, 11)[0]! - all(e, 10)[0]!, all(e, 21)[0]! - all(e, 20)[0]!)).sort((a, b) => a - b);
+    expect(lengths).toEqual([2, 2, 3, 3]);
+    const joined = must(ops.sketch.exportDxf({ join: true, units: "IN" }));
+    expect(joined.dxf).toContain("\n$INSUNITS\n 70\n1\n");
+    expect(Math.abs(lwArea(entities(joined.dxf)[0]!))).toBeCloseTo(6, 9);
+    expect(must(ops.sketch.exportDxf({ units: "design" })).dxf).toContain("\n$INSUNITS\n70\n4\n");
+  });
+
+  // Value: protects=a finished sketch exports by its id or name, and nothing open with none named is a typed refusal;
+  // fails_when=export only works on the open sketch (the app's Export reads finished sketches); why_new=NuoCAD's read
+  // takes `sketch` as sketch.edit does; seam=none; no_claim=none.
+  it("exports a finished sketch by its id or name", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const s = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    refused(ops.sketch.exportDxf({}), "BadParams");
+    expect(must(ops.sketch.exportDxf({ sketch: "Plate" })).entities).toBe(4);
+    expect(must(ops.sketch.exportDxf({ sketch: s.feature })).entities).toBe(4);
+  });
+});

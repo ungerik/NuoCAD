@@ -7,6 +7,8 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
+import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, type ExportDxfParams } from "./dxfops.js";
+import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
@@ -273,6 +275,8 @@ export interface CadOps {
     mirror: Edit<"sketch.mirror">;
     move: Edit<"sketch.move">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
+    /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
+    exportDxf(params: ExportDxfParams): Result<DxfExport>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
   };
@@ -305,6 +309,7 @@ const KEYS = {
   "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
   "solid.fillet": ["edges", "radius"],
   "inspect.measure": ["body"],
+  "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
   "edit.redo": [],
 } as const;
@@ -443,6 +448,14 @@ export class PilotCadOps implements CadOps {
     rectangleRounded: this.editOp("sketch.rectangle.rounded"),
     mirror: this.editOp("sketch.mirror"),
     move: this.editOp("sketch.move"),
+    exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
+      const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
+      if (!opts.ok) return opts;
+      const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
+      const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
+      if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
+      return exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
+    },
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -560,6 +573,7 @@ export class PilotCadOps implements CadOps {
         return id === "edit.undo" ? this.undo(meta) : this.redo(meta);
       }
       case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
+      case "sketch.export_dxf": return fail(badParams("sketch.export_dxf", "/", "a read: call ops.sketch.exportDxf, it takes no meta", undefined));
       default: {
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
@@ -1331,6 +1345,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "inspect.measure":
       return optionalString(id, p, "body");
+    case "sketch.export_dxf":
+      return null; // dxfops.ts checks its params
     case "edit.undo":
     case "edit.redo":
       return null;

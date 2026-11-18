@@ -7,6 +7,7 @@ import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { editFeature } from "./Browser";
 import { featureList, type FeatureItem } from "./features";
+import { exportSketchDxf } from "../dxfExport";
 import { Menu, type MenuItem } from "./Menu";
 import { resetToolPending } from "../sketch/tools";
 import { scrollSideways } from "./scroll";
@@ -45,6 +46,7 @@ export function Timeline() {
 
   const menuItems = (f: FeatureItem): MenuItem[] => [
     { label: f.command === "sketch.create" ? "Edit Sketch" : "Edit Feature", run: () => void editFeature(f.step) },
+    ...(f.command === "sketch.create" ? [{ label: "Export DXF…", run: () => void exportSketchDxf(f.step, f.name) } as MenuItem] : []),
     { label: "Rename", disabled: "renaming a feature is not ported to NuoCAD yet (timeline.rename)" },
     { label: "Suppress Features", disabled: "suppressing is not ported to NuoCAD yet (timeline.suppress)" },
     { label: "Roll History Marker Here", disabled: ROLL },
