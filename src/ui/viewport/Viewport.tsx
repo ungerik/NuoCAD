@@ -443,7 +443,9 @@ export function Viewport() {
       items = [
         ...(ids.length
           ? ([
-              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }, { label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
+              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
+              // An offset's distance always drives its copies: it has no driven form to toggle to.
+              ...(dim && sk?.constraints.find((c) => c.id === dim)?.kind.kind !== "offset_distance" ? [{ label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
               { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
               "sep",

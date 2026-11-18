@@ -6,6 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
+import { pruneOffsets, releaseForTrim } from "./offset.js";
 import { releaseForTrim } from "./offset.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
@@ -340,6 +341,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const b = around(cuts, full, tq);
   if (!b.length) {
     removeCurve(m, id);
+    pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
     return { deleted: id, removed: removedPiece };
   }
   releaseExtent(m, id);
@@ -459,7 +461,7 @@ export function trimAlong(m: SketchModel, path: readonly Vec2[], run: TrimPathRu
     }
     run.crossings++;
     run.after = [x.si, x.t];
-    const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters } };
+    const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters }, offsets: m.offsets };
     try {
       run.trimmed.push(trimCurve(m, x.id, x.q));
     } catch (e) {

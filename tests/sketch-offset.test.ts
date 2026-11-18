@@ -898,3 +898,39 @@ describe("pre-landing review fixes", () => {
     expect(inner.created!.curves).toContain(copyArc);
   });
 });
+
+describe("pre-landing review fixes, pass 2", () => {
+  // Value: protects=corner arcs revived by an amend that runs the offset again keep their own centre ids; fails_when=a
+  // revived arc takes its role id but a fresh centre id another arc's centre id later collides with; why_new=pass-2
+  // specialist probe; seam=none; no_claim=none beyond protects
+  it("brings retired corner arcs back with their own centre ids when an amend runs the offset again", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-38, -33], p1: [38, 33], radius: 1 }, meta(ops, "rounded")));
+    const inner = must(ops.sketch.offset({ curves: ["l1"], distance: 1.4, side: [0, 0] }, meta(ops, "1.4 in")));
+    must(ops.sketch.arcCenterPoint({ center: [100, 0], start: [105, 0], end: [100, 5] }, meta(ops, "an arc of mine")));
+    must(ops.amend(inner.feature, { side: [1, 1], distance: 0.5 }, meta(ops, "another side point, 0.5 in: runs again")));
+    const v = view(ops);
+    for (const c of v.curves) if (c.type === "arc") expect(c.center).toBe(`${c.id}.center`);
+  });
+
+  // Value: protects=a Trim drag skips a crossing that would take an offset source away whole, trimming the rest;
+  // fails_when=the orphan check refuses the whole path, or lets the crossing through; why_new=pass-2 red team;
+  // seam=none; no_claim=the UI preview (it runs the same trimAlong)
+  it("skips a path crossing that would take a whole offset source away, trimming the others", () => {
+    const ops = open();
+    must(ops.sketch.slotCenterToCenter({ p0: [0, 0], p1: [20, 0], width: 6 }, meta(ops, "a slot")));
+    const v0 = view(ops);
+    const line = v0.curves.find((c) => c.type === "line" && !c.construction)!.id;
+    must(ops.sketch.offset({ curves: [line], distance: 1, side: [10, 20] }, meta(ops, "1 out")));
+    const ends = curveOf(view(ops), line) as { start: string; end: string };
+    const y = at(view(ops), ends.start)[1];
+    // A free line inside the slot between the side and its construction centre line, and a path from just outside the
+    // side across it to that line (stopping short of the centre line).
+    const free = must(ops.sketch.line({ points: [[5, y / 2], [15, y / 2]] }, meta(ops, "a free line inside"))).created!.curves[0]!;
+    const r = must(ops.sketch.trimPath({ points: [[10, y * 7 / 6], [10, y / 3]] }, meta(ops, "across both")));
+    expect(r.trimmed).toEqual([{ deleted: free }]);
+    expect(r.skipped!.some((w) => w.includes("would remove"))).toBe(true);
+    expect(view(ops).curves.some((c) => c.id === line)).toBe(true);
+    expect(view(ops).report.status).toBe("ok");
+  });
+});

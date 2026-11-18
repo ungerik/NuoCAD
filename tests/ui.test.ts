@@ -1025,6 +1025,12 @@ describe("app state and sketch tools", () => {
     expectClose(box(o.sides![1]!.curves), [3, 3, 37, 27], 1e-7);
     const both = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 1, symmetric: true } }, "1 each way");
     for (const k of both.created!.dimensions) expect(dimensionAmend(k, 1.5)).toEqual({ stepId: both.feature, params: { distance: 1.5 } });
+    // Several groups in one step: each group places its first side's dimension, then its second's.
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [100, 0], radius: 10 } }, "a circle apart");
+    const two = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "c1"], distance: 1, distance2: 2 } }, "two groups, two sides");
+    expect(two.created!.dimensions).toHaveLength(4);
+    expect(dimensionAmend(two.created!.dimensions[2]!, 3)).toEqual({ stepId: two.feature, params: { distance: 3 } });
+    expect(dimensionAmend(two.created!.dimensions[3]!, 4)).toEqual({ stepId: two.feature, params: { distance2: 4 } });
   });
 
   // Value: protects=the inline dimension editor's Enter: changed text amends and closes the editor; unreadable or

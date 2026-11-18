@@ -416,6 +416,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     if (was && was.kind === r.kind) adopt(r.output, was.output);
   }));
   const reserved = roleSets.flat().map((r) => r.output);
+  const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
   edit.created.curves.forEach((id, i) => {
     const was = prior.curves[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
@@ -431,8 +432,9 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
       const curve = map.get(o[1]!);
       const to = curve ? `${curve}.${o[2]}` : undefined;
       // A spline's and an ellipse's own points follow its id even where the earlier run had none by that name (an
-      // amend that gave a spline more points), so `s1.p3` never names a point of another spline.
-      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!))) adopt(id, to);
+      // amend that gave a spline more points), so `s1.p3` never names a point of another spline. A corner arc the prior
+      // decision had retired comes back under its role id, its own points under that id too.
+      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!) || priorReserved.has(curve!))) adopt(id, to);
     } else adopt(id, plain[next++]);
   }
   const holds = (kind: SketchConstraint["kind"]) => {
@@ -844,14 +846,12 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.trim": {
       trimCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
-      pruneOffsets(m); // a source Trim took away whole is refused, as a delete of it is
       return { created: created(), strict: false };
     }
     case "sketch.trim.path": {
       const pts = p["points"];
       if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_PATH_POINTS) throw new RangeError(`points must list 2 to ${MAX_PATH_POINTS} [x, y]`);
       const out = trimPath(m, pts.map((q, i) => vec2(q, `points[${i}]`)));
-      pruneOffsets(m);
       const named = (t: TrimOutcome) => ("trimmed" in t ? { trimmed: t.trimmed } : { deleted: t.deleted });
       return { created: created(), strict: false, trimmedPath: { trimmed: out.trimmed.map(named), removed: out.trimmed.map((t) => t.removed), skipped: out.skipped } };
     }
