@@ -4,6 +4,20 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: resolved transforms and mirrored placements in the extensions plan (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Plan text only, brought
+back in line with `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
+
+- **Each occurrence's resolved transform is in the log (step A2).** A reader without OCCT, such as Studio's analysis
+  export, sees where every component is. A change that moves an occurrence writes its new transform in the same unit;
+  replay raises a conflict when the stored transform disagrees with the one it resolves.
+- **An occurrence may be placed mirrored (step A1, decision 23)** across a principal plane of its root, after its
+  placement. The wing builder generates one half; the other half is a mirrored placement. `solid.mirror` stays for a
+  body inside one component.
+- **What Studio waits for:** W2 (the wing) no longer waits for `solid.mirror` (K2), W4 (the aircraft as an assembly)
+  carries mirrored placements, and W8 (imported parts) also waits for mesh export (M4).
+
 ## Unreleased: the plan for extensions, mesh bodies and assemblies (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). A plan, no code:
