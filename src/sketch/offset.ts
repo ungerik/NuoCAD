@@ -81,16 +81,6 @@ export function offsetOf(m: Pick<SketchModel, "offsets">, output: string): Offse
   return m.offsets?.find((o) => o.outputs.includes(output));
 }
 
-/** The signed distance of the offset a copy belongs to (upstream offset_distance). */
-export function offsetDistance(m: Pick<SketchModel, "offsets">, output: string): number | undefined {
-  return offsetOf(m, output)?.distance;
-}
-
-/** Whether `curve` is a source of some offset. */
-export function isOffsetSource(m: Pick<SketchModel, "offsets">, curve: string): boolean {
-  return m.offsets?.some((o) => o.sources.some((s) => s.curve === curve)) ?? false;
-}
-
 /** A constraint the solver leaves out while its offset holds (upstream follows_its_source, #4464): the offset's dimension
  *  drives the offset itself, and the Parallel between a source line and its copy would only pin the source to the copy's
  *  direction while the copy's points are held. It drives again once the association is released. */
@@ -144,6 +134,8 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
     let moved: boolean;
     try {
       moved = refreshOffsets(m);
+      // An offset of another offset's copy follows that copy only once the copy has moved: refresh until nothing moves.
+      for (let k = 0; moved && k < m.offsets!.length && refreshOffsets(m); k++);
     } catch (e) {
       restorePositions(m, saved);
       const dims = m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id);
@@ -996,7 +988,7 @@ export function pruneOffsets(m: SketchModel): void {
     unfixPoints(m, new Set(o.outputs));
   }
   const orphan = m.offsets!.find((o) => o.sources.some((s) => !have.has(s.curve)));
-  if (orphan) fail(`${orphan.outputs.join(", ")} ${orphan.outputs.length === 1 ? "is an offset" : "are an offset"} of the curves deleted: delete ${orphan.outputs.length === 1 ? "it" : "them"} too`);
+  if (orphan) fail(`${orphan.outputs.join(", ")} ${orphan.outputs.length === 1 ? "is an offset" : "are an offset"} of curves this would remove: delete ${orphan.outputs.length === 1 ? "it" : "them"} too`);
   if (!m.offsets!.length) delete m.offsets;
 }
 
@@ -1276,7 +1268,12 @@ function planConvex(m: SketchModel, o: OffsetChain, d: number, writes: { point: 
   const retiring = roles.filter((r, i) => spans[i]!.retired && has(r.output));
   const reviving = roles.filter((r, i) => !spans[i]!.retired && !has(r.output));
   for (const r of retiring) {
-    if (m.constraints.some((c) => c.kind.kind !== "offset_distance" && constraintRefs(c.kind).curves.includes(r.output))) fail(`the offset's corner arc ${r.output} would vanish, and a constraint holds it`);
+    const centre = m.curves.find((c) => c.id === r.output && c.type === "arc") as Extract<SketchCurve, { type: "arc" }> | undefined;
+    const holds = (c: SketchConstraint) => {
+      const refs = constraintRefs(c.kind);
+      return refs.curves.includes(r.output) || (centre !== undefined && refs.points.includes(centre.center));
+    };
+    if (m.constraints.some((c) => c.kind.kind !== "offset_distance" && holds(c))) fail(`the offset's corner arc ${r.output} would vanish, and a constraint holds it or its centre`);
     if (m.offsets!.some((x) => x.sources.some((s) => s.curve === r.output))) fail(`the offset's corner arc ${r.output} would vanish, and another offset follows it`);
   }
   for (const r of reviving) if (!r.retired || m.points.some((p) => p.id === r.output) || m.constraints.some((c) => c.id === r.output)) fail(`the offset's corner ${r.output} is missing from the sketch`);

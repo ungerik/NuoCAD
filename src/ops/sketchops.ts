@@ -408,6 +408,14 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     map.set(from, to);
     given.add(to);
   };
+  // A rounded outline's offset keeps each role's id, a retired corner arc's too: its id is minted but never in the sketch.
+  const roleSets = (m.offsets ?? []).filter((o) => o.roles && o.outputs.some((x) => made.has(x))).map((o) => o.roles!);
+  const priorRoles = (prior.offsets ?? []).filter((o) => o.roles).map((o) => o.roles!);
+  roleSets.forEach((roles, k) => roles.forEach((r, j) => {
+    const was = priorRoles[k]?.[j];
+    if (was && was.kind === r.kind) adopt(r.output, was.output);
+  }));
+  const reserved = roleSets.flat().map((r) => r.output);
   edit.created.curves.forEach((id, i) => {
     const was = prior.curves[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
@@ -447,7 +455,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     }
   };
   if (!map.size) {
-    recount([...made]);
+    recount([...made, ...reserved]);
     return edit;
   }
   const id = renamed;
@@ -457,7 +465,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
-  recount([...made].map(id));
+  recount([...made, ...reserved].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
@@ -819,6 +827,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (i < 0) throw new RangeError(`no constraint ${id}`);
       const c = m.constraints[i]!;
       if (!isDimension(c.kind)) throw new RangeError(`${id} is not a dimension`);
+      // An offset's distance always drives its copies (upstream refresh_offsets: exactly one driving distance).
+      if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the copies where they are`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
       if (want === c.driven) return { created: created(), strict: false };
       const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
@@ -834,12 +844,14 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.trim": {
       trimCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"));
+      pruneOffsets(m); // a source Trim took away whole is refused, as a delete of it is
       return { created: created(), strict: false };
     }
     case "sketch.trim.path": {
       const pts = p["points"];
       if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_PATH_POINTS) throw new RangeError(`points must list 2 to ${MAX_PATH_POINTS} [x, y]`);
       const out = trimPath(m, pts.map((q, i) => vec2(q, `points[${i}]`)));
+      pruneOffsets(m);
       const named = (t: TrimOutcome) => ("trimmed" in t ? { trimmed: t.trimmed } : { deleted: t.deleted });
       return { created: created(), strict: false, trimmedPath: { trimmed: out.trimmed.map(named), removed: out.trimmed.map((t) => t.removed), skipped: out.skipped } };
     }

@@ -67,10 +67,12 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   if (step.command === "sketch.offset") {
     // The first side's dimension is `distance` (its sign kept: the side it went), the second side's is `distance2`; a
     // symmetric offset's two sides share `distance` (upstream: one parameter drives both).
+    // Every group of curves the step offset places its sides' dimensions in this order, one or two per group.
     const side = step.sketch!.created!.dimensions.indexOf(id);
     const d = Number(params["distance"]);
-    if (side === 0 || (side === 1 && params["distance2"] === undefined)) return { stepId: step.stepId, params: { distance: d < 0 ? -value : value } };
-    return side === 1 ? { stepId: step.stepId, params: { distance2: value } } : null;
+    if (side < 0) return null;
+    if (side % 2 === 1 && params["distance2"] !== undefined) return { stepId: step.stepId, params: { distance2: value } };
+    return { stepId: step.stepId, params: { distance: d < 0 ? -value : value } };
   }
   if (step.command === "sketch.draw.dimensioned") {
     // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
