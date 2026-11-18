@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the plan for extensions, mesh bodies and assemblies (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). A plan, no code:
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
+
+- **NuoCAD is planned as the base of Wingwright Studio.** Studio embeds NuoCAD as a library and its aviation tools
+  become NuoCAD extensions, the wing builder first. The same extension, as a signed zip, loads into standalone NuoCAD.
+- **An extension step owns ordinary steps in the log.** The wing is one step holding the wing's values; the sketches and
+  lofts its code generates are log entries marked as its own. Without the extension NuoCAD shows them locked, and a
+  user may release them for good.
+- **Planned with it:** `MeshBody` and `MeshSurface` as primitives, mesh import that takes the file's unit and the
+  welding gap as inputs, `BodyMesh` renamed `Tessellation`, assemblies after upstream's components and occurrences, and
+  user scripts as extensions.
+- **Results and overlays (step V1).** An extension may attach analysis results to a design: data that builds nothing,
+  kept outside the log with a hash of its inputs, marked stale when the design moves on, and drawn by NuoCAD as
+  overlays (a value over a mesh, polylines, arrows) with or without the extension installed.
+- **A published built package (step E1).** An embedding app installs NuoCAD from a tarball attached to each GitHub
+  release, with the packages it shares as peers so OCCT loads once, and never needs bun or TypeScript 7.
+- **The port's order stands.** Spline curves are the sketcher's next unit (`TODOS.md`); the wing waits for loft and
+  mirror in milestone 2.
+- **Notes in `docs/design.md`** at phase 3, "Log schema versioning" and open question 2, and under the roadmap of
+  `docs/solidcraft-porting-guide.md` §16, point at the plan.
+
 ## Unreleased: construction replay, and recorded sessions as tests for every change (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 to 4 of

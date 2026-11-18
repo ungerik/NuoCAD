@@ -48,6 +48,8 @@ So the relationship has three phases:
 2. **v1.** NuoCAD is a general-purpose AI-first CAD tool, open to customization. Aviation is
    the exemplar customization and the dogfood domain, not the product.
 3. **Later.** Wingwright is rewritten on top of NuoCAD, as the aircraft specialization.
+   *(2026-11-18: planned in `docs/plans/2026-11-18-extensions-mesh-assemblies.md`. Studio embeds NuoCAD as a
+   library and its aviation tools are NuoCAD extensions, the wing builder first.)*
 
 This matters for reading the rest of this document: **the aircraft content is the worked
 example, not the scope.** Every rib mentioned below is there to prove a general mechanism.
@@ -1455,7 +1457,10 @@ mass. Kilograms are a display unit like every other display unit.
 header outside the entry stream: `{"kind": "header", "schema": 1, "app": …, "saved": …}`. The loader
 refuses a newer schema and an op naming a command the code does not implement, and drops a torn last
 line with a warning. `requires`, `tolerances`, the header fingerprint and migrations are not built; a
-fingerprint per entry lives in the golden files beside the recorded sessions (`tests/sessions/`).)*
+fingerprint per entry lives in the golden files beside the recorded sessions (`tests/sessions/`).
+`requires` is specified as part of schema 2 in `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
+("Extension steps in the log"): it lists extensions with their versions, and a file that needs a
+missing one opens with that extension's generated steps locked, where this section refuses it.)*
 
 Entry 0 is a header:
 
@@ -1702,6 +1707,10 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    Emscripten port of OndselSolver (LGPL-2.1) is a multi-month project and belongs on the
    risk register, not in the resolution column. Designing the cross-part reference *format*
    is the near-term work and does not require a solver.
+   *(2026-11-18: assemblies are planned, without a solver, in
+   `docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Assemblies", steps A1 to A3): components
+   and their placements follow upstream's `component.*` and `occurrence.*`, and a reference across
+   components that stops resolving is a conflict like any other.)*
 3. **skills/ versus knowledge/.** The split was agreed in principle (model-specific adapters
    on top of model-agnostic domain knowledge) but no skill file was designed, and it is not
    clear what actually differs per model beyond prompt phrasing.
@@ -1992,6 +2001,7 @@ contradicted the success criteria:
 - **Variant UI, variant diffing, and branch merge.** The tree structure ships in v1; nothing
   that browses or reconciles it does. Merge is not planned at all.
 - Supplier downloads, FreeCAD compatibility, the embedded Pi chat, OndselSolver, assemblies.
+  *(2026-11-18: assemblies with rigid placement are planned after v1's scope, see open question 2.)*
 - **USD BRep export** (usd-brep). Revisit when AOUSD ratifies UsdSolid; see *usd-brep:
   researched, not used for now*.
 

@@ -910,3 +910,8 @@ as an implementation commitment.
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
 | 6. Agent surface | the MCP server over the catalogue, `batch`, profiles, the re-authored skills (§12), the token floor (D12), the exposure-policy eval (`TODOS.md`) | the example sequence runs over MCP from Claude Code and Codex |
 | 7. The rib workflow | GATE-WRITE-ONE-UNIT, the knowledge unit, tags resolved | a knowledge unit changes an engineering decision on replay |
+
+The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
+hangs NuoCAD's own work on them: spline curves are the sketcher's next unit (its step S1); loft, mirror,
+revolve and combine of milestone 2 are what the first extension, Wingwright Studio's wing builder, waits
+for (K1 to K3); upstream's components and occurrences join the scope when its step A1 starts.

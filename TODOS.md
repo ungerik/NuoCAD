@@ -16,6 +16,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
 
+## P1 — Spline curves in the sketcher, next
+
+- **What:** Port `sketch.spline.fit_point` (a curve through 2 to 500 points, `periodic` closing it) and `sketch.spline.control_point` as the sketcher's next unit, ahead of the other open items of "Continue the UI port" (1): the spline as a curve of the sketch model (`src/sketch/model.ts`), in the solver seam, in the profile finder (`src/sketch/profiles.ts`), as a `ProfileSegment` the kernel extrudes, and as two drawing tools.
+- **Why:** The owner's order of 2026-11-18. Aircraft outlines are free-form, and an extension that should generate sketches a person can edit, where today it can only hand over point lists, needs the curve (`docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decision 18 and step S1).
+- **Pros:** Also what a hand-drawn fuselage section and a loft's guide rails need.
+- **Cons:** Touches every layer of the sketcher; the solver question below may limit which constraints a spline takes.
+- **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
+- **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
+
+## P1 — Extensions, mesh bodies and assemblies (the plan)
+
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps wait for nothing: E1 (packaging), M1 (`BodyMesh` renamed `Tessellation`) and S1 (the item above).
+- **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
+- **Pros:** One mechanism serves Studio, other tools and user scripts.
+- **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
+- **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
+- **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
 ## P2 — Upstream's shell redesign (#2016), with its icons and palette
 
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:
