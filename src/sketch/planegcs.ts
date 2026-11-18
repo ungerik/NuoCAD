@@ -24,6 +24,10 @@ function pinRadius(tag: string, c: SketchCurve, radius: number, temporary = fals
   return [{ id: `${tag}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: c.id, radius, ...(temporary ? { temporary } : {}) }];
 }
 
+/** How far determined() steps off the pose to read the rank again, as a fraction of the largest coordinate (upstream
+ *  NEARBY_STEP). */
+const NEARBY_STEP = 1e-4;
+
 let modulePromise: Promise<unknown> | null = null;
 
 /** A browser bundle passes `locateFile` with the wasm URL its bundler emitted. */
@@ -51,6 +55,24 @@ export class PlanegcsSolver implements SketchSolver {
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
     for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
+    // Upstream 2f2cf36d3 (#17852, #18189): a mirror axis resists moving, so it stays put when the geometry it mirrors is
+    // edited. planegcs has no per-variable weights: the solve first holds the axes' ends, and its result stands when it
+    // solves; an edit the axis must follow (a dimension on the axis itself) falls through to the ordinary solve. Not
+    // while something is dragged or held for apply_in_order: the drag of an axis moves it.
+    const axes = options.toward || options.hold?.length || options.holdRadii?.length ? [] : mirrorAxisEnds(model);
+    if (axes.length) {
+      const trial = structuredClone(model);
+      const held = this.solveOnce(trial, [...extra, ...axes.flatMap((id) => pinPoint(`#axis.${id}`, id, pointById(model, id).pos))]);
+      if (held.status === "ok") {
+        model.points = trial.points;
+        model.curves = trial.curves;
+      }
+    }
+    return this.solveOnce(model, extra);
+  }
+
+  /** One solve of `model` with `extra` primitives (holds, drag targets): positions written back on success. */
+  private solveOnce(model: SketchModel, extra: Primitive[]): SolveReport {
     let s = this.system(model, extra);
     try {
       let status = s.gcs.solve();
@@ -93,8 +115,32 @@ export class PlanegcsSolver implements SketchSolver {
     }
   }
 
-  /** A point is determined when holding it removes no degree of freedom; a circle's radius likewise. */
+  /**
+   * A point is determined when holding it removes no degree of freedom; a circle's radius likewise. The rank this reads
+   * is the Jacobian's at one pose: where a dimension is at a turning point along a freedom (a distance at its longest),
+   * that freedom leaves it unchanged to first order and what it does move reads as fixed. So the sketch is measured again
+   * a short step along its freedoms, solved back onto its constraints, and only what is determined at both poses counts
+   * (upstream 91005b0bf, #17842, Nearby::determined).
+   */
   determined(model: SketchModel): Determination {
+    const here = this.determinedAt(model);
+    if (here.base === 0 || (here.points.size === 0 && here.curves.size === 0)) return here;
+    const near = structuredClone(model);
+    const size = model.points.reduce((m, p) => Math.max(m, Math.abs(p.pos[0]), Math.abs(p.pos[1])), 1);
+    const step = NEARBY_STEP * size;
+    // Weights no simple relation ties together, so the step mixes every freedom (upstream null_mix's weights).
+    let k = 0;
+    const w = () => (k++ % 2 ? -1 : 1) * (1 + 0.5 * ((k * 0.618033988749895) % 1));
+    for (const p of near.points) if (!p.fixed) p.pos = [p.pos[0] + step * w(), p.pos[1] + step * w()];
+    for (const c of near.curves) if (c.type === "circle") c.r += step * w();
+    const back = this.solveOnce(near, []);
+    if (back.status !== "ok") return here;
+    const there = this.determinedAt(near);
+    if (there.base !== here.base) return here;
+    return { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) };
+  }
+
+  private determinedAt(model: SketchModel): Determination & { base: number } {
     const dofWith = (extra: Primitive[]): number => {
       const s = this.system(model, extra);
       try {
@@ -121,7 +167,7 @@ export class PlanegcsSolver implements SketchSolver {
       if (c.type === "circle" && base !== 0 && dofWith(pinRadius("#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
     }
-    return { points, curves };
+    return { points, curves, base };
   }
 
   private system(model: SketchModel, extra: Primitive[]): System {
@@ -141,6 +187,18 @@ export class PlanegcsSolver implements SketchSolver {
     }
     return { gcs, system };
   }
+}
+
+/** The free end points of every line a symmetry mirrors about. */
+function mirrorAxisEnds(model: SketchModel): string[] {
+  const out = new Set<string>();
+  for (const c of model.constraints) {
+    if (c.driven || c.kind.kind !== "symmetric") continue;
+    const l = model.curves.find((x) => x.id === (c.kind as { curve: string }).curve);
+    if (l?.type !== "line") continue;
+    for (const p of [l.start, l.end]) if (!pointById(model, p).fixed) out.add(p);
+  }
+  return [...out];
 }
 
 /** The solved positions of a system into `model`: every free point's position and every circle's radius. */

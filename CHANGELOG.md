@@ -84,6 +84,17 @@ the pin-move session moves). Each unit below landed in its own commit.
   degree of freedom, in upstream's order. `tolerance`, `angle_tolerance` and `dimensions: false` adjust it. The step
   records what it added, so a replay after an earlier change applies the same constraints. In the app,
   CONSTRAINTS › AutoConstrain runs it at once on the open sketch, as upstream's ribbon button does.
+- **Upstream's four solver fixes since the pin, pinned on planegcs** (`tests/solver-behaviour.test.ts`): a circle
+  tangent to two lines stays inside the angle when a dimension is added (0f5a5e22d, #18631; NuoCAD already did); a
+  distance driven to zero and back keeps its side (8265105ba #18034, 3f1b48944 #18077; NuoCAD already did, as an amend
+  replays from the drawing). Two were NuoCAD's faults too and are fixed: **a mirror axis no longer drifts** when the
+  geometry it mirrors is dimensioned (2f2cf36d3, #18189; the solve first holds every symmetry line's ends and keeps
+  that result when it solves, falling back to the ordinary solve, never while something is dragged), and **a point
+  hung off a line that can still move is no longer reported fixed** when a distance dimension holding the line is at
+  its longest (91005b0bf, #17842; what the constraints determine is measured again a short step along the sketch's
+  freedoms, and only what is determined at both poses counts, so the fixed colour and `sketch.inspect` agree). One
+  difference stays: driving a horizontal distance between two free points, planegcs moves the two ends unevenly where
+  upstream's solver shares the change equally; the sides are kept either way.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
