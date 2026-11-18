@@ -114,7 +114,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.line": ["points", "closed", "construction", "infer", "connect", "sketch"],
   "sketch.circle.center": ["center", "radius", "diameter", "through", "construction", "connect", "sketch"],
   "sketch.arc.three_point": ["start", "end", "through", "construction", "connect", "sketch"],
-  "sketch.arc.center_point": ["center", "start", "end", "sweep", "construction", "connect", "sketch"],
+  "sketch.arc.center_point": ["center", "start", "end", "sweep", "clockwise", "construction", "connect", "sketch"],
   "sketch.rectangle.center": ["center", "corner", "construction", "connect", "sketch"],
   "sketch.rectangle.three_point": ["p0", "p1", "p2", "construction", "connect", "sketch"],
   "sketch.circle.two_point": ["p0", "p1", "construction", "connect", "sketch"],
@@ -549,8 +549,9 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ang = (q: Vec2) => Math.atan2(q[1] - o[1], q[0] - o[0]);
       const span = (from: number, to: number) => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
       const ccw = span(ang(a.pos), ang(t.pos)) < span(ang(a.pos), ang(b.pos));
-      const [s, e] = ccw ? [a, b] : [b, a];
-      const arc = addArc(m, { pos: o }, s, e, !ccw);
+      // Clockwise: stored counter-clockwise from the end and reversed, its own points named by the role the user drew
+      // them in, so `<id>.start` is where the drawing started (TODOS.md "Name a clockwise three-point arc's own points").
+      const arc = ccw ? addArc(m, { pos: o }, a, b) : addArcReversed(m, { pos: o }, a, b);
       if (t.ref) addConstraint(m, { kind: "point_on_curve", point: t.ref, curve: arc.id });
       return draw([arc.id]);
     }
@@ -565,7 +566,17 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         const arc = sw > 0 ? addArc(m, c, a, end) : addArcReversed(m, c, a, end);
         return draw([arc.id]);
       }
-      const arc = addArc(m, c, a, pointArg(m, p["end"], "end"));
+      const b = pointArg(m, p["end"], "end");
+      if (p["clockwise"] !== undefined && typeof p["clockwise"] !== "boolean") throw new RangeError("clockwise must be true or false");
+      if (p["clockwise"] === true) {
+        // Clockwise from start to end (upstream #6645): stored counter-clockwise from the end and reversed, as a negative
+        // sweep is; the start keeps the radius and `<id>.start`, a new end goes onto the circle through the start.
+        const r = dist(a.pos, c.pos), d = sub(b.pos, c.pos), len = Math.hypot(d[0], d[1]);
+        if (!(len > 1e-12)) throw new RangeError("end must not be on center");
+        const end: PointArg = b.ref ? b : { pos: [c.pos[0] + (d[0] / len) * r, c.pos[1] + (d[1] / len) * r] };
+        return draw([addArcReversed(m, c, a, end).id]);
+      }
+      const arc = addArc(m, c, a, b);
       return draw([arc.id]);
     }
     case "sketch.rectangle.center": {

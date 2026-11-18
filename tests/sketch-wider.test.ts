@@ -570,3 +570,52 @@ describe("first-dimension scaling moves dimension texts too", () => {
     expect(near(fresh.sketches().at(-1)!.constraints.find((c) => c.kind.kind === "angle")!.textAt!, [32, 13], 1e-9)).toBe(true);
   });
 });
+
+describe("clockwise arcs keep <id>.start where the drawing started", () => {
+  const rolePos = (ops: PilotCadOps, ref: string) => pos(ops, ref);
+
+  // Value: protects=a clockwise three-point arc's `a1.start` names the point the user started at, and `a1.end` the
+  // end, also when a later step names them (a dimension); fails_when=`a1.start` resolves to the point minted under that
+  // id at the other end; why_new=TODOS.md P2 "Name a clockwise three-point arc's own points by role"; seam=the three-point
+  // arc's addArcReversed; no_claim=logs recorded before, which replay their recorded ids.
+  it("names a clockwise three-point arc's ends by the order they were drawn", () => {
+    const ops = open();
+    const r = must(ops.sketch.arcThreePoint({ start: [0, 0], end: [10, 0], through: [5, 5] }, meta(ops, "clockwise over the top")));
+    const a = r.created!.curves[0]!;
+    const arc = view(ops).curves.find((c) => c.id === a) as { reversed: boolean };
+    expect(arc.reversed).toBe(true);
+    const ids = ops.sketches().at(-1)!.points.map((p) => p.id);
+    expect(ids).toContain(`${a}.start`);
+    expect(near(view(ops).points.find((p) => p.id === `${a}.start`)!.pos, [0, 0])).toBe(true);
+    // Resolved through a later step: the length dimension from the origin to `a1.start` measures 0 (it is the origin's
+    // place), to `a1.end` 10.
+    const d = must(ops.sketch.dimension({ entities: ["origin", `${a}.end`], type: "horizontal" }, meta(ops, "to the end")));
+    const k = view(ops).constraints.find((c) => c.id === d.created!.dimensions[0])!.kind as { value: number };
+    expect(k.value).toBeCloseTo(10, 9);
+    expect(near(rolePos(ops, `${a}.start`), [0, 0])).toBe(true);
+  });
+
+  // Value: protects=a centre-point arc with clockwise: true runs clockwise from start to end, stored reversed with
+  // `<id>.start` at the start and the end projected onto the start's circle (upstream #6645); clockwise with sweep is
+  // refused; fails_when=the arc runs counter-clockwise, or the start moves; why_new=the key was refused before;
+  // seam=the centre-point arc's clockwise branch.
+  it("draws a centre-point arc clockwise with clockwise: true (#6645)", () => {
+    const ops = open();
+    const r = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: true }, meta(ops, "the long way round")));
+    const a = r.created!.curves[0]!;
+    const arc = view(ops).curves.find((c) => c.id === a) as { reversed: boolean };
+    expect(arc.reversed).toBe(true);
+    expect(near(rolePos(ops, `${a}.start`), [10, 0])).toBe(true);
+    expect(near(rolePos(ops, `${a}.end`), [0, 10])).toBe(true);
+    expect(view(ops).points.find((p) => p.id === `${a}.start`)!.pos).toEqual([10, 0]);
+    // Clockwise from (10, 0) to (0, 10): three quarters of the circle, through (0, -10).
+    const ops2 = open();
+    must(ops2.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: true }, meta(ops2, "clockwise")));
+    must(ops2.sketch.dimension({ entities: ["a1"], type: "arc_length" }, meta(ops2, "its length")));
+    const len = (view(ops2).constraints.at(-1)!.kind as { value: number }).value;
+    expect(len).toBeCloseTo(10 * 1.5 * Math.PI, 9);
+    const o = open();
+    refused(o.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], sweep: -90, clockwise: true }, meta(o, "both")), "BadParams");
+    refused(o.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: "yes" as unknown as boolean }, meta(o, "not a flag")), "BadParams");
+  });
+});

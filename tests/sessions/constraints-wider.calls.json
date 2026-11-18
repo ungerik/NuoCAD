@@ -1,5 +1,5 @@
 {
-  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point; dimensions from a point, a circle and a line to a circle's edge, and an arc's length; a negative horizontal distance that flips its point, and a refused negative length.",
+  "description": "Package 5's wider constraint and dimension inputs on one XY sketch: a point and a line started at curve crossings (\"x:<a>+<b>:x,y\"), held on both curves while a dimension resizes one; a refused crossing of curves that do not meet; a rough quadrilateral made a regular polygon, and a refused polygon of two lines; Concentric with a circle and a point; Tangent from a line's end to a circle; a line's middle made coincident with a point; dimensions from a point, a circle and a line to a circle's edge, and an arc's length; a negative horizontal distance that flips its point, and a refused negative length; clockwise centre-point and three-point arcs, the latter's start named where it was drawn.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "circle a", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 10 } } },
@@ -33,6 +33,9 @@
     { "intent": "a point right of the origin", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [15, 90] } } },
     { "intent": "-10 across: it flips to the left", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["origin", "$29.created.points.0"], "type": "horizontal", "value": -10 } } },
     { "intent": "a negative length is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.curves.0"], "value": -40 } } },
+    { "intent": "an arc about a centre, clockwise from start to end", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [80, 90], "start": [90, 90], "end": [80, 95], "clockwise": true } } },
+    { "intent": "a clockwise arc through three points", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [100, 90], "end": [110, 90], "through": [105, 95] } } },
+    { "intent": "dimension from the three-point arc's start", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["origin", "a3.start"], "type": "vertical" } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

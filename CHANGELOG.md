@@ -61,6 +61,13 @@ the pin-move session moves). Each unit below landed in its own commit.
 - **First-dimension scaling moves dimension texts too** (the gap left open at `22aa00d0`): when the first length
   dimension scales the sketch, a dimension text placed before it scales about the same point, so it keeps its place
   next to what it measures, as upstream's `scaled_for_first_dimension` does.
+- **Clockwise arcs.** `sketch.arc.center_point` takes `clockwise: true` (upstream #6645): the arc runs clockwise from
+  start to end, stored reversed as a negative sweep is, `<id>.start` at the start and the end on the start's circle;
+  `clockwise` with `sweep` is refused. A clockwise three-point arc now names its own points by the order they were
+  drawn (TODOS.md "Name a clockwise three-point arc's own points by role"): `a1.start` is where the drawing started.
+  Before, the point minted as `a1.start` sat at the other end, and a constraint, dimension or Break that named it
+  acted there. Designs saved before keep their recorded ids; the `sketch-draw` session was recorded again for this
+  (its arc's points are named the other way round, its bodies are unchanged).
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there

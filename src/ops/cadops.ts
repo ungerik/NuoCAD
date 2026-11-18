@@ -133,7 +133,8 @@ export interface SketchEditParams {
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; through?: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.three_point": { start: PointRef; end: PointRef; through: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
-  "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `clockwise`: from start to end clockwise (upstream #6645), stored reversed so `<id>.start` stays at the start. */
+  "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; clockwise?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.rectangle.center": { center: [number, number]; corner: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.rectangle.three_point": { p0: [number, number]; p1: [number, number]; p2: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
@@ -1560,7 +1561,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.arc.three_point": return point("start") ?? point("end") ?? point("through") ?? flags("construction", "connect");
     case "sketch.arc.center_point":
       if ((p["end"] === undefined) === (p["sweep"] === undefined)) return badParams(id, "/end", "an end point, or sweep: signed degrees instead", p["end"]);
-      return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? flags("construction", "connect");
+      return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? (p["clockwise"] !== undefined && p["sweep"] !== undefined ? badParams(id, "/clockwise", "absent with sweep (its sign says the way round)", p["clockwise"]) : null) ?? flags("construction", "connect", "clockwise");
     case "sketch.rectangle.center": return vec("center") ?? vec("corner") ?? flags("construction", "connect");
     case "sketch.rectangle.three_point": return vec("p0") ?? vec("p1") ?? vec("p2") ?? flags("construction", "connect");
     case "sketch.circle.two_point": return vec("p0") ?? vec("p1") ?? flags("construction", "connect");
