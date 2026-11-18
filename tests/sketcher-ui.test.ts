@@ -9,6 +9,7 @@ import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch, commitDimension, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
+import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
 import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
@@ -263,5 +264,30 @@ describe("the tool preview's lines", () => {
     const [l1, l2] = [segmentsWith([0, 0, 0, 1, 0, 0], m), segmentsWith([0, 0, 0, 0, 1, 0], m)];
     expect(l1.material).toBe(m);
     expect(l2.material).toBe(m);
+  });
+});
+
+describe("a running tool's key pressed again", () => {
+  // Value: protects=upstream 5f92af26e (#18071): the running tool's shortcut (or its lit toolbar button) pressed again
+  // closes it as Esc does, a held key's repeat does nothing, and the next press starts it again; a dialog's command
+  // pressed again closes the dialog; fails_when=the key restarts the tool (dropping its points but keeping it on), or a
+  // held key flickers it on and off; why_new=package 7 (sketch-tool UI triage); seam=the keydown listener and
+  // endRunningCommand.
+  it("closes it, and the next press starts it", async () => {
+    await sketchOnXY();
+    const key = await standInKeys();
+    key("l");
+    expect(useStore.getState().tool).toBe("sketch.line");
+    key("l");
+    expect(useStore.getState().tool).toBeNull();
+    key("l");
+    expect(useStore.getState().tool).toBe("sketch.line");
+    expect(endRunningCommand("sketch.circle.center")).toBe(false);
+    expect(useStore.getState().tool).toBe("sketch.line");
+    expect(endRunningCommand("sketch.line")).toBe(true);
+    expect(useStore.getState().tool).toBeNull();
+    useStore.getState().openDialog({ kind: "measure", items: [] } as never);
+    expect(endRunningCommand("inspect.measure")).toBe(true);
+    expect(useStore.getState().dialog).toBeNull();
   });
 });

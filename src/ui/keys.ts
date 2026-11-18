@@ -9,6 +9,7 @@
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
+import { endRunningCommand } from "./shell/Toolbar";
 import { useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
@@ -178,7 +179,8 @@ export function installKeys(): () => void {
     const pick = sketching ? COMMANDS.find((c) => c.shortcut === k && c.tab === "SKETCH") ?? hit : COMMANDS.find((c) => c.shortcut === k && c.tab !== "SKETCH") ?? hit;
     if (pick) {
       e.preventDefault();
-      if (!e.repeat) void start(pick.id);
+      // Pressed again, the running tool or dialog's key closes it (upstream #18071); a held key does nothing more.
+      if (!e.repeat && !endRunningCommand(pick.id)) void start(pick.id);
     }
   };
   // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.
