@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135`, which
+the pin-move session moves). Each unit below landed in its own commit.
+
+- **Inspect Sketch (`sketch.inspect`) and the Sketch Report window.** What the solver says about a sketch: solved or
+  failed, the degrees of freedom left, whether it is fully constrained, the constraints that conflict or add nothing
+  (redundant), and per curve and per point whether the constraints determine it, with its constraints and profiles.
+  On the SKETCH tab's INSPECT panel (where upstream puts it now; the vendored registry lists it off the toolbar) it
+  opens a window of its own that follows every edit, stays open while the sketch tools work and copies the whole
+  report as JSON; NuoCAD's window also lists the redundant and conflicting constraints. An agent calls
+  `ops.sketch.inspect({sketch?})`. Determination is measured by holding each point (planegcs), up to 500 probes; a
+  larger sketch reports `determination: "skipped"`.
+- **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
+  and redundant constraints, profile count). Not offered in the UI, as upstream.
+
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).

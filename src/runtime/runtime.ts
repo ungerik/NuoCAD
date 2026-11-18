@@ -92,6 +92,10 @@ export class CadRuntime {
         const r = this.view.inspect.measure(req.body ? { body: req.body } : {});
         return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
       }
+      case "sketch.inspect": {
+        const r = this.view.sketch.inspect(req.sketch ? { sketch: req.sketch } : {});
+        return r.ok ? { kind: "sketch.inspected", ok: true, report: r.value } : { kind: "sketch.inspected", ok: false, error: r.error };
+      }
       case "log":
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
       case "open": {

@@ -81,6 +81,8 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to fillet yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
+    case "sketch.inspect":
+      return sketching ? null : "no sketch is being edited";
     case "edit.undo":
       return state.head >= 0 ? null : "nothing to undo";
     default:
@@ -170,6 +172,9 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "measure", items });
       return;
     }
+    case "sketch.inspect":
+      useStore.setState({ sketchReport: state.activeSketch });
+      return;
     case "edit.undo":
       await s.mutate({ op: "undo" }, "undo");
       return;

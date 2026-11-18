@@ -15,7 +15,8 @@ import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type Sketc
 import type { Dragged } from "../sketch/drag.js";
 import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { inspectSketch, solvedReport, type SketchInspected, type SketchSolved } from "../sketch/inspect.js";
+import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
@@ -279,6 +280,11 @@ export interface CadOps {
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
+    /** Upstream sketch.inspect, a read: the sketch's solve, its degrees of freedom and redundancy, and per curve and point
+     *  whether the constraints determine it (src/sketch/inspect.ts). */
+    inspect(params: { sketch?: string }): Result<SketchInspected>;
+    /** Upstream sketch.solve, a read for agents: the solver's status and degrees of freedom. */
+    solve(params: { sketch?: string }): Result<SketchSolved>;
   };
   readonly solid: {
     extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult>;
@@ -306,6 +312,8 @@ const KEYS = {
   "sketch.finish": ["sketch"],
   "sketch.cancel": [],
   "sketch.edit": ["sketch"],
+  "sketch.inspect": ["sketch"],
+  "sketch.solve": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
   "solid.fillet": ["edges", "radius"],
   "inspect.measure": ["body"],
@@ -329,6 +337,9 @@ export { MAX_ID_CHARS, MAX_INTENT_CHARS };
 /** Committed results kept for retries and get_operation. An older operationId still answers committed (without
  *  its result), and any resend of it is BadParams: the log keeps every operationId, so nothing is applied twice. */
 export const COMMITTED_LIMIT = 1000;
+/** The most probes sketch.inspect spends measuring what the constraints determine (one solve per point and circle): it is
+ *  asked for on demand, so it measures larger sketches than the live display does (replay.ts DETERMINED_PROBES). */
+export const INSPECT_PROBES = 500;
 /** Warnings one result carries; the rest are counted. */
 export const WARNINGS_LIMIT = 20;
 /** References one fillet may name (each edge once). */
@@ -508,6 +519,16 @@ export class PilotCadOps implements CadOps {
         if (!sk?.closed) return fail(disabled("sketch.edit", `sketch ${id} did not build or is not finished`, "sketch.finish"));
         return this.appendOp("sketch.edit", { sketch: id }, meta);
       }),
+    inspect: (params: { sketch?: string }): Result<SketchInspected> => {
+      const sk = this.readSketch("sketch.inspect", params);
+      if (!sk.ok) return sk;
+      return ok(this.inspectOf(sk.value));
+    },
+    solve: (params: { sketch?: string }): Result<SketchSolved> => {
+      const sk = this.readSketch("sketch.solve", params);
+      if (!sk.ok) return sk;
+      return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
+    },
   };
 
   readonly solid = {
@@ -580,6 +601,8 @@ export class PilotCadOps implements CadOps {
       }
       case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
       case "sketch.export_dxf": return fail(badParams("sketch.export_dxf", "/", "a read: call ops.sketch.exportDxf, it takes no meta", undefined));
+      case "sketch.inspect": return fail(badParams("sketch.inspect", "/", "a read: call ops.sketch.inspect, it takes no meta", undefined));
+      case "sketch.solve": return fail(badParams("sketch.solve", "/", "a read: call ops.sketch.solve, it takes no meta", undefined));
       default: {
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
@@ -825,6 +848,38 @@ export class PilotCadOps implements CadOps {
   private openerOf(sketch: string): string {
     const edit = this.folded.steps.filter((s) => s.command === "sketch.edit" && s.params["sketch"] === sketch && !this.folded.retracted.has(s.stepId)).at(-1);
     return edit?.stepId ?? sketch;
+  }
+
+  /** The sketch a read names (its sketch.create step id or its name), else the open one (upstream sketch_store::target). */
+  private readSketch(id: "sketch.inspect" | "sketch.solve", params: { sketch?: string }): Result<SketchState> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (params.sketch === undefined) {
+      const open = this.state.openSketch;
+      if (!open) return fail(disabled(id, "no sketch is being edited; name one with `sketch`", "sketch.edit"));
+      return ok(this.state.sketches.get(open)!);
+    }
+    const key = this.sketchByKey(params.sketch);
+    const sk = key ? this.state.sketches.get(key) : undefined;
+    if (!sk) return fail(badParams(id, "/sketch", "a sketch on the path: its sketch.create step id or its name", params.sketch));
+    return ok(sk);
+  }
+
+  /** sketch.inspect's reply for a sketch on the path. */
+  private inspectOf(sk: SketchState): SketchInspected {
+    const create = this.folded.steps.find((s) => s.stepId === sk.stepId);
+    const index = [...this.state.sketches.keys()].indexOf(sk.stepId);
+    const name = typeof create?.params["name"] === "string" ? create.params["name"] : `Sketch${index + 1}`;
+    return inspectSketch({
+      id: sk.stepId,
+      name,
+      frame: sk.frame,
+      model: sk.model,
+      report: sk.report,
+      profiles: this.replayer.profiles(sk).profiles,
+      determined: this.replayer.determined(sk.model, INSPECT_PROBES),
+      open: !sk.closed,
+    });
   }
 
   /** A sketch by its sketch.create step id or its name, among the sketches on the path. */
@@ -1371,6 +1426,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return optionalString(id, p, "body");
     case "sketch.export_dxf":
       return null; // dxfops.ts checks its params
+    case "sketch.inspect":
+    case "sketch.solve":
+      return optionalString(id, p, "sketch");
     case "edit.undo":
     case "edit.redo":
       return null;
