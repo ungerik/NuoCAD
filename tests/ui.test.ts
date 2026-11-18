@@ -381,12 +381,12 @@ describe("sketch tool logic", () => {
     expect(arcThrough([10, 0], [-10, 0], [0, -1e-7])).toBeNull();
   });
 
-  // Value: protects=dim_view.rs text forms ("12.5", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
+  // Value: protects=dim_view.rs text forms ("12.50 mm", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
   // its stored position, and glyphs kept clear of each other and of dimension texts; fails_when=formats or the
   // placement rule drift; why_new=sketch annotations are new; seam=none.
   it("lays out dimensions and glyphs", () => {
-    expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.5");
-    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6)");
+    expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.50 mm");
+    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6.00 mm)");
     expect(dimensionText({ kind: "angle", a: "l1", b: "l2", value: Math.PI / 6 }, false)).toBe("30.0°");
     const placedAt = { ...sketch, constraints: [{ ...sketch.constraints[1]!, textAt: [14, 5] as const }] };
     const d = layoutDimensions(placedAt, project, 0.1);

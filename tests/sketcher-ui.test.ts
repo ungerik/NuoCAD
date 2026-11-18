@@ -16,6 +16,8 @@ import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
+import { layoutDimensions } from "../src/ui/sketch/annotate.js";
+import type { SketchView } from "../src/ops/cadops.js";
 import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
@@ -234,12 +236,12 @@ describe("the Dimension tool's live dimension", () => {
     toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false });
     const dim = useTool.getState().dim!;
     const v = draftView(dim, projector(sk), pixelSize(camera.get()))!;
-    expect(v.text).toBe("20");
+    expect(v.text).toBe("20.00 mm");
     expect(v.lines.length).toBeGreaterThanOrEqual(3); // two extension lines and the dimension line
     expect(v.arrows).toHaveLength(2);
     expect(Math.hypot(v.at.x - above.x, v.at.y - above.y)).toBeLessThan(1); // the text at the pointer
     setDimensionText("25");
-    expect(draftView(useTool.getState().dim!, projector(sk), pixelSize(camera.get()))!.text).toBe("25");
+    expect(draftView(useTool.getState().dim!, projector(sk), pixelSize(camera.get()))!.text).toBe("25.00 mm");
     await commitDimension();
     await useStore.getState().settled();
     expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ entities: ["l1"], value: 25 });
@@ -549,5 +551,41 @@ describe("small picking fixes", () => {
     const call = preselectionCall("sketch.constraint.fix", [{ kind: "skpoint", id: start }, { kind: "skcons", id: "k9" }, { kind: "skcurve", id: "l1" }]);
     expect(paramsOf(call)).toEqual({ entities: [start, "l1"] });
     expect(preselectionCall("sketch.constraint.fix", [{ kind: "skcons", id: "k9" }])).toBeNull();
+  });
+});
+
+describe("dimension layout", () => {
+  const view = (constraints: SketchView["constraints"]): SketchView => ({
+    stepId: "s",
+    frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
+    points: [{ id: "origin", pos: [0, 0], fixed: true }, { id: "p1", pos: [0, 0], fixed: false }, { id: "p2", pos: [0, 10], fixed: false }, { id: "p3", pos: [10, 0], fixed: false }, { id: "p4", pos: [10, 10], fixed: false }],
+    curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }, { id: "l2", type: "line", start: "p1", end: "p3", construction: false }, { id: "l3", type: "line", start: "p3", end: "p4", construction: false }],
+    constraints,
+    profiles: [],
+    report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "planegcs" },
+  } as unknown as SketchView);
+  const project = (p: readonly [number, number]) => ({ x: p[0] * 10, y: -p[1] * 10 });
+
+  // Value: protects=upstream bc18e7c15 (#12482), f8d2d90a1 (#44), d089302e1 (#11800) and 8b98f6c7e (#1155): an unplaced
+  // length's text on a vertical line sits far enough out that its box keeps 8 px clear of the line; a text that would
+  // land on another steps a row clear of it; an angle's arc follows its text into the opposite sector; lengths say
+  // "mm"; fails_when=a wide value covers its line, two texts overlap, or the arc stays across from its text;
+  // why_new=package 7 (sketch-tool UI triage); seam=layoutDimensions.
+  it("keeps texts clear of their lines and of each other", () => {
+    const [tall] = layoutDimensions(view([{ id: "k1", kind: { kind: "length", curve: "l1", value: 10 }, driven: false }]), project, 0.1);
+    expect(tall!.text).toBe("10.00 mm");
+    expect(Math.abs(tall!.at.x - 0) - tall!.half.w).toBeGreaterThanOrEqual(8 - 1e-9);
+    // Two lengths whose texts are both asked to sit at the same place: the second steps a row away.
+    const same = layoutDimensions(view([
+      { id: "k1", kind: { kind: "length", curve: "l2", value: 10 }, driven: false, textAt: [5, 3] },
+      { id: "k2", kind: { kind: "length", curve: "l3", value: 10 }, driven: false, textAt: [5, 3] },
+    ]), project, 0.1);
+    const [a, b] = [same[0]!, same[1]!];
+    expect(Math.abs(a.at.x - b.at.x) >= a.half.w + b.half.w - 0.5 || Math.abs(a.at.y - b.at.y) >= a.half.h + b.half.h - 0.5).toBe(true);
+    // An angle of 90° between l2 (along X) and l1 (along Y) with its text down-left: the arc is drawn there.
+    const [ang] = layoutDimensions(view([{ id: "k3", kind: { kind: "angle", a: "l2", b: "l1", value: Math.PI / 2 }, driven: false, textAt: [-4, -4] }]), project, 0.1);
+    const mid = ang!.arcs[0]![Math.floor(ang!.arcs[0]!.length / 2)]!;
+    expect(mid.x).toBeLessThan(0);
+    expect(mid.y).toBeGreaterThan(0); // screen y grows downward
   });
 });
