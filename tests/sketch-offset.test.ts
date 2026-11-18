@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
+import { DocumentLog } from "../src/log/document.js";
+import { Replayer } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -16,6 +18,7 @@ function open(): PilotCadOps {
 const view = (ops: PilotCadOps): SketchView => ops.sketches().at(-1)!;
 const at = (v: SketchView, id: string): Vec2 => v.points.find((p) => p.id === id)!.pos;
 const curveOf = (v: SketchView, id: string) => v.curves.find((c) => c.id === id)!;
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** The box round a set of curves' end points (a circle's whole extent). */
 function bounds(v: SketchView, ids: readonly string[]): [Vec2, Vec2] {
@@ -138,6 +141,161 @@ describe("sketch.offset", () => {
     const r = must(ops.sketch.offset({ curves: ["l1"], distance: 5, direction: "symmetric" }, meta(ops, "the extrude word")));
     expect(sides(r)).toHaveLength(2);
   });
+
+  // Value: protects=`flip` puts the copy on the other side of the chain (the Offset dialog's Flip box), and `side` picks
+  // one line's half-plane with `chain: false`; fails_when=offsetParams drops `flip`, or the one-line side test is
+  // inverted; why_new=the dialog test checks only that Flip is sent, no op test sends it; seam=none;
+  // no_claim=flip together with side (side wins; not a declared contract).
+  it("flips the side with `flip`, and reads one line's side off its half-plane", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    const plain = must(ops.sketch.offset({ curves: ["l1"], distance: 2 }, meta(ops, "2 mm")));
+    const flipped = must(ops.sketch.offset({ curves: ["l1"], distance: 2, flip: true }, meta(ops, "2 mm the other way")));
+    expect(sides(flipped)[0]!.distance).toBeCloseTo(-sides(plain)[0]!.distance, 12);
+    const v = view(ops);
+    // The rectangle walks anticlockwise: its left is inside.
+    expectBox(v, plain.created!.curves, [2, 2], [38, 28]);
+    expectBox(v, flipped.created!.curves, [-2, -2], [42, 32]);
+    for (const [side, y] of [[[20, -10], -2], [[20, 10], 2]] as const) {
+      const r = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [...side], chain: false }, meta(ops, "the bottom alone, toward a point")));
+      expectBox(view(ops), r.created!.curves, [0, y], [40, y]);
+    }
+  });
+
+  // Value: protects=a circle's Two Sides offset: the primary side by the distance's sign or `side`, the second by
+  // `distance2` the other way, each side's signed distance (positive toward the centre); fails_when=the grow test or the
+  // radii order of the distance2 branch is inverted, or distance2 is applied on the primary side; why_new=only the
+  // symmetric circle offset is tested; seam=none; no_claim=none beyond protects.
+  it("offsets a circle by `distance` one way and `distance2` the other (offset_two_sides of a circle)", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+    const cases: [Record<string, unknown>, number[], number[]][] = [
+      [{ distance: 3, distance2: 2 }, [7, 12], [3, -2]],
+      [{ distance: -3, distance2: 2 }, [13, 8], [-3, 2]],
+      [{ distance: 3, distance2: 2, side: [20, 0] }, [13, 8], [-3, 2]],
+    ];
+    for (const [p, radii, distances] of cases) {
+      const r = must(ops.sketch.offset({ curves: ["c1"], ...p } as never, meta(ops, "two sides")));
+      const v = view(ops);
+      expect(sides(r).map((s) => curveOf(v, s.curves[0]!)).map((c) => (c.type === "circle" ? c.r : NaN))).toEqual(radii);
+      expect(sides(r).map((s) => s.distance)).toEqual(distances);
+    }
+    // The second side toward the centre still has to have a size.
+    expect(ops.sketch.offset({ curves: ["c1"], distance: -3, distance2: 10 }, meta(ops, "too far in")).ok).toBe(false);
+  });
+
+  // Value: protects=a lone arc's copy: concentric, inside or outside by `side` or the sign, its ends on its source's
+  // rays, and refused when the distance takes it to nothing; fails_when=the arc's inside/outside test or newPiece's
+  // radius sign is inverted, or a collapsing arc is drawn; why_new=arcs are only offset inside chains; seam=none;
+  // no_claim=arcs drawn clockwise (the sketch stores arcs anticlockwise).
+  it("offsets a lone arc concentrically toward `side`, and refuses one it would shrink to nothing", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(ops, "a quarter")));
+    const copy = (p: Record<string, unknown>) => {
+      const r = must(ops.sketch.offset({ curves: ["a1"], ...p } as never, meta(ops, "an offset")));
+      const v = view(ops), c = curveOf(v, r.created!.curves[0]!) as { type: string; center: string; start: string; end: string };
+      expect(c.type).toBe("arc");
+      expectClose(at(v, c.center), [0, 0], 1e-9);
+      return [...at(v, c.start), ...at(v, c.end)];
+    };
+    expectClose(copy({ distance: 2, side: [1, 1] }), [8, 0, 0, 8], 1e-9);
+    expectClose(copy({ distance: 2, side: [20, 20] }), [12, 0, 0, 12], 1e-9);
+    // Walked anticlockwise, the arc's left is toward its centre.
+    expectClose(copy({ distance: 2 }), [8, 0, 0, 8], 1e-9);
+    expectClose(copy({ distance: -2 }), [12, 0, 0, 12], 1e-9);
+    const n = view(ops).curves.length;
+    const no = ops.sketch.offset({ curves: ["a1"], distance: 10, side: [1, 1] }, meta(ops, "to nothing"));
+    expect(no.ok).toBe(false);
+    if (!no.ok) expect(no.error.what).toContain("collapses an arc");
+    expect(view(ops).curves).toHaveLength(n);
+  });
+
+  // Value: protects=with `chain`, a closed outline is walked among curves of its own kind only: a construction diagonal
+  // meeting two corners neither breaks the rectangle's chain nor joins it, and the diagonal alone is a chain of its own;
+  // fails_when=offsetGroup's construction filter on the pool goes (three curves at a corner end the walk: an open copy of
+  // two sides); why_new=no test puts a construction curve on a chain's corner; seam=none; no_claim=a construction outline
+  // with a drawn curve on its corner (the same filter, the other way).
+  it("walks a chain among curves of its kind, past a construction diagonal at its corners", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    must(ops.sketch.line({ points: [[0, 0], [40, 30]], construction: true }, meta(ops, "a construction diagonal")));
+    const r = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [20, 15] }, meta(ops, "2 mm in")));
+    expect(sides(r)).toHaveLength(1);
+    expect(r.created!.curves).toHaveLength(4);
+    expectClosedLoop(view(ops), r.created!.curves);
+    expectBox(view(ops), r.created!.curves, [2, 2], [38, 28]);
+    expect(view(ops).offsets![0]!.sources.map((s) => s.curve)).not.toContain("l5");
+    const d = must(ops.sketch.offset({ curves: ["l5"], distance: 1 }, meta(ops, "the diagonal")));
+    expect(d.created!.curves).toHaveLength(1);
+    expect(view(ops).offsets![1]!.sources.map((s) => s.curve)).toEqual(["l5"]);
+  });
+
+  // Value: protects=one call over curves of separate shapes offsets each connected group once, as its own side with its
+  // own dimension; curves of one chain picked twice give one side; a later group never walks the copies an earlier group
+  // just made (the pool is frozen first); fails_when=applyOffset stops after the first group, offsets a chain once per
+  // picked curve, or reads the pool after each group; why_new=every op test picks one shape; seam=none; no_claim=a group
+  // of mixed circles and lines (a circle is its own group).
+  it("offsets each connected group of the picked curves once, never walking another group's copies", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [120, 10] }, meta(ops, "a smaller one")));
+    must(ops.sketch.circleCenter({ center: [200, 0], radius: 10 }, meta(ops, "a circle")));
+    const r = must(ops.sketch.offset({ curves: ["l1", "l3", "l5", "c1"], distance: 2 }, meta(ops, "all three 2 in")));
+    expect(sides(r).map((s) => s.curves.length)).toEqual([4, 4, 1]);
+    expect(new Set(sides(r).map((s) => s.dimension)).size).toBe(3);
+    const v = view(ops);
+    expectBox(v, sides(r)[0]!.curves, [2, 2], [38, 28]);
+    expectBox(v, sides(r)[1]!.curves, [102, 2], [118, 8]);
+    expectBox(v, sides(r)[2]!.curves, [192, -8], [208, 8]);
+    // Two open lines apart, the first's copy landing on the second's start: the second is offset alone.
+    const apart = open();
+    must(apart.sketch.line({ points: [[0, 0], [10, 0]] }, meta(apart, "a")));
+    must(apart.sketch.line({ points: [[10, 2], [20, 2]] }, meta(apart, "b")));
+    const two = must(apart.sketch.offset({ curves: ["l1", "l2"], distance: 2 }, meta(apart, "both up 2")));
+    expect(sides(two).map((s) => s.curves.length)).toEqual([1, 1]);
+    expectBox(view(apart), sides(two)[1]!.curves, [10, 4], [20, 4]);
+  });
+
+  // Value: protects=an unknown curve id is refused naming it, nothing made; a recorded offset a log carries that is no
+  // association (names no curve, no sources, an infinite distance, a copy another offset owns, null) fails its step on
+  // replay with placeOffsets' own refusal, not a raw TypeError, and is never placed; fails_when=applyOffset's id check
+  // goes, or a placeOffsets shape, curve or ownership check goes; why_new=placeOffsets' refusals and the unknown-id
+  // refusal are untested; seam=none (public entries(), DocumentLog, Replayer); no_claim=a document loader (none exists
+  // yet; the log is rebuilt from entries as one would). Red at HEAD on the null row: placeOffsets reads `roles` first.
+  it("refuses an unknown curve, and fails a replayed step whose recorded offset is no association", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    const no = ops.sketch.offset({ curves: ["l1", "l9"], distance: 2 }, meta(ops, "a curve that is not there"));
+    expect(no.ok).toBe(false);
+    if (!no.ok) expect(no.error.what).toContain("unknown curve `l9`");
+    expect(view(ops).curves).toHaveLength(4);
+    const first = must(ops.sketch.offset({ curves: ["l1"], distance: 2 }, meta(ops, "2 in")));
+    const second = must(ops.sketch.offset({ curves: ["l1"], distance: 4 }, meta(ops, "4 in")));
+    const replayWith = (edit: (o: Record<string, unknown>) => unknown) => {
+      const log = new DocumentLog();
+      for (const { entry } of ops.entries()) {
+        const sk = entry.kind === "op" && entry.stepId === second.feature ? (entry.decided?.["sketch"] as { offsets: Record<string, unknown>[] }) : undefined;
+        if (sk) sk.offsets = [edit(sk.offsets[0]!) as Record<string, unknown>];
+        log.append(entry);
+      }
+      return new Replayer(kernel, solver).replay(log.fold()).steps.find((s) => s.stepId === second.feature)!;
+    };
+    expect(replayWith((o) => o).status).toBe("ok");
+    const firstCopy = first.created!.curves[0]!;
+    const cases: [(o: Record<string, unknown>) => unknown, string][] = [
+      [(o) => ({ ...o, outputs: ["l99", ...(o["outputs"] as string[]).slice(1)] }), "names no curve \"l99\""],
+      [(o) => ({ ...o, sources: [], outputs: [] }), "is not an offset association"],
+      [(o) => ({ ...o, distance: Infinity }), "is not an offset association"],
+      [(o) => ({ ...o, outputs: [firstCopy, ...(o["outputs"] as string[]).slice(1)] }), "belongs to another offset"],
+      // A null record is refused as the others are, not with a raw TypeError (placeOffsets reads `roles` before its null check).
+      [() => null, "is not an offset association"],
+    ];
+    for (const [edit, why] of cases) {
+      const step = replayWith(edit);
+      expect(step.status).toBe("failed");
+      expect(String(step.error)).toContain(why);
+    }
+  });
 });
 
 describe("an offset follows its source", () => {
@@ -174,6 +332,56 @@ describe("an offset follows its source", () => {
     const v = view(ops);
     expect(v.report.status).toBe("ok");
     expectBox(v, r.created!.curves, [-2, -2], [52, 32], 1e-7);
+  });
+
+  // Value: protects=a source change the offset cannot follow (an inward copy deeper than the shape becomes) is refused,
+  // naming the offset's dimension, with nothing moved; fails_when=solveFollowingSources stops naming the offset
+  // dimension, or the refresh draws crossing copies; why_new=only moves the copy can follow are tested; seam=none;
+  // no_claim=restorePositions itself (the refused op discards the model anyway); an amend of an earlier step the offset
+  // cannot follow (replay path).
+  it("refuses a source change its offset cannot follow, naming the offset's dimension", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    must(ops.sketch.constraintFix({ entity: "p1" }, meta(ops, "hold a corner")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 5, side: [20, 15] }, meta(ops, "5 mm in")));
+    const before = JSON.stringify(view(ops).points);
+    const r = ops.sketch.dimension({ entities: ["l2"], type: "length", value: 8 }, meta(ops, "lower than the wall"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain(o.sides![0]!.dimension!);
+    expect(JSON.stringify(view(ops).points)).toBe(before);
+    expectBox(view(ops), o.created!.curves, [5, 5], [35, 25]);
+    // A height the wall still fits in is taken, the copy following.
+    must(ops.sketch.dimension({ entities: ["l2"], type: "length", value: 12 }, meta(ops, "just high enough")));
+    expectBox(view(ops), o.created!.curves, [5, 5], [35, 7], 1e-7);
+  });
+
+  // Value: protects=an amend that is no value edit runs the offset again: a new sign puts the copy on the other side,
+  // `distance2` added or removed adds or drops the second side, a flip turns it, and a Two Sides offset of equal sizes
+  // amended to differ keeps each side's own size; fails_when=offsetValueEdit drops its sign, distance2 or equal-sizes
+  // guard (the recorded copy keeps its side, or both sides take the new size); why_new=only same-sign value edits are
+  // tested; seam=none; no_claim=the copies' ids on a re-run (adoptIds, not asserted).
+  it("runs the offset again when an amend changes its side or its sides", () => {
+    /** A rectangle's offset made with `params`, amended with `amend`: each side's signed distance and box, in order. */
+    const amended = (params: Record<string, unknown>, amend: Record<string, unknown>) => {
+      const ops = open();
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+      const r = must(ops.sketch.offset({ curves: ["l1"], ...params } as never, meta(ops, "an offset")));
+      must(ops.amend(r.feature, amend, meta(ops, "amended")));
+      const v = view(ops);
+      return v.offsets!.flatMap((o) => [o.distance, ...bounds(v, o.outputs).flat()]);
+    };
+    // expectClose reads only as far as the actual list: the number of sides is checked first.
+    const expectSides = (got: number[], want: number[]) => {
+      expect(got).toHaveLength(want.length);
+      expectClose(got, want, 1e-7);
+    };
+    // The rectangle walks anticlockwise: a positive distance is inside.
+    expectSides(amended({ distance: 2 }, { distance: -2 }), [-2, -2, -2, 42, 32]);
+    expectSides(amended({ distance: 2 }, { flip: true }), [-2, -2, -2, 42, 32]);
+    expectSides(amended({ distance: -2 }, { distance2: 3 }), [-2, -2, -2, 42, 32, 3, 3, 3, 37, 27]);
+    expectSides(amended({ distance: -2, distance2: 3 }, { distance2: null }), [-2, -2, -2, 42, 32]);
+    // Two sides of one size: the amend cannot tell which recorded side `distance` was, so the step runs again.
+    expectSides(amended({ distance: 2, distance2: 2 }, { distance: 3 }), [3, 3, 3, 37, 27, -2, -2, -2, 42, 32]);
   });
 });
 
@@ -446,6 +654,51 @@ describe("what other tools do with an offset", () => {
     const w = view(ops);
     const arc = w.curves.find((c) => c.type === "arc")! as { center: string; start: string };
     expect(Math.hypot(...at(w, arc.start))).toBeCloseTo(6, 7);
+  });
+
+  // Value: protects=Trim of a slot's copy (lines and arcs, not a rounded convex outline) releases it into curves that
+  // still follow: each arc concentric with its source and its radius gap dimensioned, each line at its point-line
+  // distance, the first source's taking the offset dimension's id; an amend of the offset's distance then moves them all;
+  // fails_when=releaseOffsets drops the Concentric or the radius gap of an arc (its own centre is fixed no longer and the
+  // arc drifts), or the dimension's id is lost; why_new=only all-line and circle copies are released in tests; seam=none;
+  // no_claim=a release by Fillet or Chamfer of a chain with arcs (the same releaseOffsets).
+  it("releases a slot's copy before Trim cuts it, its arcs kept concentric at their gap (release_offsets with arcs)", () => {
+    const ops = open();
+    must(ops.sketch.slotCenterToCenter({ p0: [0, 0], p1: [20, 0], width: 6 }, meta(ops, "a slot")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 1, side: [10, 20] }, meta(ops, "1 out")));
+    const pairs = view(ops).offsets![0]!.sources.map((s, i) => [s.curve, view(ops).offsets![0]!.outputs[i]!] as const);
+    const copyArcs = pairs.filter(([s]) => curveOf(view(ops), s).type === "arc");
+    expect(copyArcs).toHaveLength(2);
+    const bottom = o.created!.curves.find((id) => {
+      const c = curveOf(view(ops), id);
+      return c.type === "line" && at(view(ops), c.start)[1] < 0;
+    })!;
+    must(ops.sketch.line({ points: [[10, -10], [10, -3.5]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trim({ curve: bottom, at: [15, -4] }, meta(ops, "cut the copy")));
+    let v = view(ops);
+    expect(v.offsets ?? []).toHaveLength(0);
+    expect(v.report.status).toBe("ok");
+    const kinds = v.constraints.map((c) => c.kind);
+    for (const [s, out] of copyArcs) {
+      expect(kinds.some((k) => k.kind === "concentric" && k.a === s && k.b === out)).toBe(true);
+      expect(kinds.some((k) => k.kind === "radius_gap" && k.a === s && k.b === out && Math.abs(k.value - 1) < 1e-9)).toBe(true);
+    }
+    expect(kinds.filter((k) => k.kind === "point_line_distance")).toHaveLength(2);
+    // The chain is walked from the picked l1, whose line takes the offset dimension's id.
+    expect(pairs[0]![0]).toBe("l1");
+    expect(v.constraints.find((c) => c.id === o.sides![0]!.dimension)?.kind.kind).toBe("point_line_distance");
+    const placed = (d: number) => {
+      v = view(ops);
+      for (const [s, out] of copyArcs) {
+        const src = curveOf(v, s) as { center: string; start: string }, c = curveOf(v, out) as { center: string; start: string };
+        expectClose(at(v, c.center), at(v, src.center), 1e-7);
+        expect(dist(at(v, c.start), at(v, c.center))).toBeCloseTo(3 + d, 7);
+      }
+    };
+    placed(1);
+    must(ops.amend(o.feature, { distance: 2 }, meta(ops, "2 out")));
+    expect(view(ops).report.status).toBe("ok");
+    placed(2);
   });
 
   it("releases the survivors when a copy's curve is deleted, and refuses deleting a source (analytic_offset_partial_delete_releases_survivors_preserves_source_and_undo)", () => {

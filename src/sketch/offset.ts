@@ -858,6 +858,7 @@ export function offsetSides(m: Pick<SketchModel, "offsets" | "constraints">, cur
 export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): void {
   const curve = (id: unknown) => (typeof id === "string" && m.curves.some((c) => c.id === id) ? id : fail(`the recorded offset names no curve ${JSON.stringify(id)}`));
   for (const o of recorded) {
+    if (o === null || typeof o !== "object") fail("the recorded offset is not an offset association");
     const roles = (o as { roles?: unknown }).roles;
     const roleOk = (r: unknown): r is OffsetRole => {
       const x = r as Partial<OffsetRole> | null;
