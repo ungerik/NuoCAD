@@ -17,6 +17,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Planned with it:** `MeshBody` and `MeshSurface` as primitives, mesh import that takes the file's unit and the
   welding gap as inputs, `BodyMesh` renamed `Tessellation`, assemblies after upstream's components and occurrences, and
   user scripts as extensions.
+- **Results and overlays (step V1).** An extension may attach analysis results to a design: data that builds nothing,
+  kept outside the log with a hash of its inputs, marked stale when the design moves on, and drawn by NuoCAD as
+  overlays (a value over a mesh, polylines, arrows) with or without the extension installed.
+- **A published built package (step E1).** An embedding app installs NuoCAD from a tarball attached to each GitHub
+  release, with the packages it shares as peers so OCCT loads once, and never needs bun or TypeScript 7.
 - **The port's order stands.** Spline curves are the sketcher's next unit (`TODOS.md`); the wing waits for loft and
   mirror in milestone 2.
 - **Notes in `docs/design.md`** at phase 3, "Log schema versioning" and open question 2, and under the roadmap of

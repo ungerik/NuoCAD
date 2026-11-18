@@ -106,6 +106,8 @@ assemblies, and parameters.
 21. **Extensions may attach results to a design:** data that builds nothing, shown as overlays
     NuoCAD draws from data, also when the extension is missing. A result belongs to the extension
     that made it. An extension still never touches NuoCAD's scene.
+22. **An embedding app installs NuoCAD as a built package pinned to a version,** published with
+    each release, and never compiles it. Studio's install needs neither bun nor TypeScript 7.
 
 ## Open, with a recommendation each
 
@@ -259,8 +261,8 @@ next change, so host and NuoCAD keep loading one OCCT. The current list of share
 their ranges is "Shared packages" in Studio's `docs/studio-on-nuocad-plan.md`; this plan does not
 copy it.
 
-An embedding app installs NuoCAD built and pinned to a version, and never compiles it (owner,
-2026-11-18). A git dependency would make npm run NuoCAD's build in every install of the host, its
+An embedding app installs NuoCAD built and pinned to a version, and never compiles it (decision
+22). A git dependency would make npm run NuoCAD's build in every install of the host, its
 CI and its Electron build included, and that build needs bun and TypeScript 7. CI builds the
 package from a version tag and attaches the tarball to that tag's GitHub release. A host installs
 it by URL:
