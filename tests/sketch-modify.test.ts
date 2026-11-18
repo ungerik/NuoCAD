@@ -309,6 +309,31 @@ describe("sketch.trim.path", () => {
     expectClose(pos(ops, (curve(ops, "l1") as { start: string }).start), [10, 0], 1e-6);
   });
 
+  // Value: protects=a trim along a path that cuts a piece an earlier Trim made keeps working after an unrelated earlier
+  // amend renumbers that piece (re-running edits mint above the path's floor), so the record never fails a trim that
+  // still cuts the same piece; fails_when=the record holds or compares the piece's raw id; why_new=/ship review pass 2
+  // (red team reproduced l5 replaying as l8 and the step failing); seam=none; no_claim=pieces cut by re-running edits are
+  // not checked at all (only curves drawn by recorded steps are).
+  it("keeps trimming a piece an earlier trim made after an unrelated earlier amend renumbers it", () => {
+    const ops = open();
+    const first = must(ops.sketch.line({ points: [[0, 0], [30, 0]], connect: false }, meta(ops, "l1")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]], connect: false }, meta(ops, "l2")));
+    must(ops.sketch.line({ points: [[20, -5], [20, 5]], connect: false }, meta(ops, "l3")));
+    must(ops.sketch.trim({ curve: "l1", at: [15, 0] }, meta(ops, "the middle of l1")));
+    must(ops.sketch.trimPath({ points: [[25, 3], [25, -3]] }, meta(ops, "the right piece")));
+    expect((ops.entries().at(-1)!.entry as { decided?: Record<string, unknown> }).decided).toEqual({ trimmed: [] });
+    must(ops.sketch.line({ points: [[50, -5], [50, 5]], connect: false }, meta(ops, "a later line")));
+    must(ops.amend(first.feature, { points: [[-5, 0], [30, 0]] }, meta(ops, "start further left")));
+    const trim = ops.getState().steps.find((x) => x.command === "sketch.trim.path")!;
+    expect(trim.status).toBe("ok");
+    // The right piece is still cut back to l3: nothing of l1 lies right of x = 20.
+    for (const c of view(ops).curves.filter((c) => c.type === "line")) {
+      const xs = [(c as { start: string }).start, (c as { end: string }).end].map((q) => pos(ops, q)[0]);
+      if (xs.some((x) => x > 20 + 1e-6)) expect(Math.min(...xs)).toBeGreaterThan(19);
+    }
+    expect(view(ops).curves.some((c) => c.type === "line" && [(c as { start: string }).start, (c as { end: string }).end].every((q) => pos(ops, q)[1] === 0 && pos(ops, q)[0] > 20.5))).toBe(false);
+  });
+
   // Value: protects=trimPath passes over a crossing whose trim throws part way: that curve and the ids it minted are
   // left exactly as they were, the reason is named once in `skipped`, the rest of the path still trims, and a path
   // where every trim fails refuses with that reason; fails_when=the rollback is dropped (a stray point or half-split

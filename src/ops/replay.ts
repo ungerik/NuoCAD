@@ -118,6 +118,9 @@ interface Ctx {
   floors: Map<string, Record<string, number>>;
   /** Per step without a record of its own, the counters past every id the steps before it on its sketch recorded. */
   floorsBefore: Map<string, Record<string, number>>;
+  /** Per sketch, the curves edits that record no decision made on this pass (a trim's pieces, a fillet's arc): their ids
+   *  change when an earlier amend mints above the path's floor, so a trim along a path neither records nor compares them. */
+  unstable: Map<string, Set<string>>;
 }
 
 export class Replayer {
@@ -138,7 +141,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -397,11 +400,21 @@ export class Replayer {
     const chain = (d: SketchDecision | undefined, status: StepStatus, aborted: boolean) => hash([d ? keyOf(d, undefined) : key, status, aborted]);
     // A trim along a path records the curves it trimmed when it landed; one that now trims others fails rather than cut
     // whatever an earlier change moved under its path. The check is not memoised: the memo keeps the run itself.
-    const recorded = trimmedRecord(step.decided?.["trimmed"]);
-    const retrimmed = (now: readonly string[] | undefined): string | null =>
-      recorded && now && canonical([...recorded].sort()) !== canonical([...now].sort())
-        ? `the path now trims ${now.join(", ") || "no curve that was there before it"} where it trimmed ${recorded.join(", ") || "only pieces it cut itself"} when it landed: an earlier change moved the sketch under it; amend its points or retract it`
+    const unstable = ctx.unstable.get(target.stepId) ?? new Set<string>();
+    ctx.unstable.set(target.stepId, unstable);
+    const stable = (ids: readonly string[]) => ids.filter((id) => !unstable.has(id));
+    const recordedAll = trimmedRecord(step.decided?.["trimmed"]);
+    const recorded = recordedAll && stable(recordedAll);
+    const retrimmed = (all: readonly string[] | undefined): string | null => {
+      const now = all && stable(all);
+      return recorded && now && canonical([...recorded].sort()) !== canonical([...now].sort())
+        ? `the path now trims ${now.join(", ") || "no curve that was there before it"} where it trimmed ${recorded.join(", ") || "only pieces other edits cut"} when it landed: an earlier change moved the sketch under it; amend its points or retract it`
         : null;
+    };
+    // What an edit with no decision made is renumbered by an earlier amend (see Ctx.unstable).
+    const markUnstable = (r: StepResult, d: SketchDecision | undefined) => {
+      if (r.status === "ok" && !d) for (const id of r.sketch?.created?.curves ?? []) unstable.add(id);
+    };
     const hit = this.memoGet(step.stepId, key);
     const hitWrong = hit && hit.result.status === "ok" ? retrimmed(hit.trimmed) : null;
     if (hit && hitWrong) {
@@ -410,7 +423,8 @@ export class Replayer {
       return { result: { ...base, status: "failed", error: hitWrong, memoHit: true } };
     }
     if (hit) {
-      if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: [...hit.trimmed] });
+      if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
+      markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
       if (hit.decided && !decided) ctx.decided.set(step.stepId, { sketch: hit.decided });
@@ -520,8 +534,9 @@ export class Replayer {
       ctx.stepHash.set(target.stepId, target.hash);
       return { result: { ...base, status: "failed", error: wrong, memoHit: false } };
     }
-    if (trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: [...trimmed] });
+    if (trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(trimmed) });
     target.report = report;
+    markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
     return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(edit.trimmedPath ? { trimmedPath: edit.trimmedPath } : {}) }, memoHit: false }, trimmed);
   }
 
