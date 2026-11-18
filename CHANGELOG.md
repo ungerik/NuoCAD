@@ -18,10 +18,13 @@ top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-
   slider to a step and press **Add note** beside the step's caption (or use the bound key or button). A playing replay
   pauses while you speak; the note plays after that step and the next step waits for it. The bar shows how many notes
   the step has and plays them, and Save keeps them, during the replay too.
-- **Notes are saved in the project file:** each clip is an asset (`assets/<sha256>.webm`) and `audio.jsonl` lists them
-  with their revision and duration. A new or deleted note counts as an unsaved change.
-- **The replay plays them** (the bar's **Audio** box, on by default when the design has notes): each note plays at its
-  step, and the next step waits until it ends, in every pace, *as fast as possible* included. In recorded time the wait
+- **Notes are saved in the project file:** each clip is an asset (`assets/<sha256>.webm`, `.m4a` from Safari) and
+  `audio.jsonl` lists them with their revision and duration. A new or deleted note counts as an unsaved change. Notes a
+  newer NuoCAD wrote are never erased. Lines this version cannot read are written back as they were, and an index from a
+  newer version refuses new notes rather than being replaced. A note that would make the design's file too large to open
+  again is refused.
+- **A replay plays each note at its step and holds the next step until the note ends,** in every pace, *as fast as
+  possible* included. The bar's **Audio** box, on by default when the design has notes, turns them off. In recorded time the wait
   moves the later steps with it, so their gaps keep their length. With only the final path shown, a note recorded during
   a step the path leaves out plays with the step before it. **Export Video** records the notes as the video's sound.
 - **The SDK:** `addAudio`, `removeAudio` and `audioOf` in `src/project/audio.ts` add, remove and read notes on a project,
