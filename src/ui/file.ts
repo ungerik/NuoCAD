@@ -4,7 +4,7 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type Project } from "../project/container";
+import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
 import { logIdOf, recorder } from "./track";
@@ -26,6 +26,9 @@ export interface FileIO {
   save(suggestedName: string, bytes: Uint8Array, handle: unknown): Promise<{ name: string; handle: unknown } | null>;
   /** Asks the user to confirm dropping unsaved changes. */
   confirm(text: string): boolean;
+  /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
+   *  the page itself. */
+  read?(bytes: Uint8Array): Promise<DesignRead>;
 }
 
 let io: FileIO | null = null;
@@ -37,6 +40,12 @@ export function setFileIO(x: FileIO | null): void {
 
 function fileIO(): FileIO {
   return (io ??= browserIO());
+}
+
+/** A picked file's design, read where the IO reads it (the browser's: a worker). */
+function readPicked(bytes: Uint8Array): Promise<DesignRead> {
+  const io = fileIO();
+  return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
 }
 
 /** A design's name from its file name: the extension goes. */
@@ -83,8 +92,12 @@ export async function openDesign(): Promise<boolean> {
 /** Opens a picked file: a project, or a bare log. */
 export async function openFile(file: PickedFile): Promise<boolean> {
   const s = useStore.getState();
-  const read = readDesignFile(file.bytes);
+  const revision = s.snapshot?.state.revision;
+  const read = await readPicked(file.bytes);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
+  // The page stayed live while the file was read: a replay begun or an edit made meanwhile is not dropped unasked.
+  if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
+  if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
@@ -107,7 +120,7 @@ export async function watchRecording(): Promise<boolean> {
     return useStore.getState().say(`Watch Recording: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
   if (!picked) return false;
-  const read = readDesignFile(picked.bytes);
+  const read = await readPicked(picked.bytes);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
   return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()] });
 }
@@ -200,6 +213,19 @@ function browserIO(): FileIO {
     },
     confirm(text) {
       return globalThis.confirm(text);
+    },
+    read(bytes) {
+      return new Promise((resolve) => {
+        // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
+        const worker = new Worker(new URL("../project/read-worker.ts", import.meta.url), { type: "module" });
+        const done = (r: DesignRead) => {
+          worker.terminate();
+          resolve(r);
+        };
+        worker.onmessage = (e: MessageEvent) => done(e.data as DesignRead);
+        worker.onerror = () => done(readDesignFile(bytes));
+        worker.postMessage(bytes);
+      });
     },
   };
 }

@@ -6,6 +6,11 @@
 
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
 
+/** The longest intent and id (operationId, stepId, a name, a command) a call may send, and a log entry may hold: the
+ *  live call (cadops.ts) and the loader (file.ts) share them, so a design the app saved always opens again. */
+export const MAX_INTENT_CHARS = 1000;
+export const MAX_ID_CHARS = 200;
+
 export interface EntryMeta {
   readonly intent: string;
   readonly operationId: string;

@@ -7,7 +7,7 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
-import { conflictKey, DocumentLog, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -319,9 +319,8 @@ const COMMANDS: readonly { id: string; method: string; toolName: string }[] = (O
 export { MODEL_RANGE_MM };
 /** A stale write's Conflict lists at most this many of the latest entries (and counts the rest). */
 const CHANGELOG_LIMIT = 20;
-/** Text an agent sends is bounded: it is stored in the log and repeated in later results (a conflict's phrase). */
-export const MAX_INTENT_CHARS = 1000;
-export const MAX_ID_CHARS = 200;
+// Text an agent sends is bounded (src/log/document.ts): it is stored in the log and repeated in later results.
+export { MAX_ID_CHARS, MAX_INTENT_CHARS };
 /** Committed results kept for retries and get_operation. An older operationId still answers committed (without
  *  its result), and any resend of it is BadParams: the log keeps every operationId, so nothing is applied twice. */
 export const COMMITTED_LIMIT = 1000;

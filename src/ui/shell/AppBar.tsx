@@ -6,7 +6,7 @@ import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { newDesign, openDesign, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
-import { unsaved, useStore } from "../store";
+import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
 import { Menu, type MenuItem } from "./Menu";
 
@@ -28,7 +28,8 @@ export function AppBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
-  const revision = useStore((s) => s.snapshot?.state.revision ?? 0);
+  // The open design's, not the replay's prefix (which may be the empty design).
+  const revision = useStore(openRevision);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);

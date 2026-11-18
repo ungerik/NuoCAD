@@ -7,7 +7,7 @@ import { COMMAND_IDS, loadedParamsError, PilotCadOps, type DisplayBody, type Met
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import type { Entry } from "../log/document.js";
-import { historyOf, LogPlayer, type History } from "../ops/player.js";
+import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import type { BodyView, OpCall, PickRef, PreviewSnapshot, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
@@ -119,22 +119,20 @@ export class CadRuntime {
         const player = new LogPlayer(this.kernel, this.solver);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
         this.replay = { histories, player, shown: player.at(histories.everything, 0) };
-        const list = (h: Entry[]): ReplayEntry[] => {
-          const index = new Map(entries.map((r) => [r.entry, r.index]));
-          return h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
-        };
+        const index = new Map(entries.map((r) => [r.entry, r.index]));
+        const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
       }
       case "replay.show": {
         if (!this.replay) return { kind: "replay.shown", ok: false, error: disabled("replay.show", "no replay is running", "replay.begin") };
-        const list = this.replay.histories[req.history];
+        const list = isHistory(req.history) ? this.replay.histories[req.history] : undefined;
         if (!list || !Number.isInteger(req.upTo) || req.upTo < 0 || req.upTo > list.length) return { kind: "replay.shown", ok: false, error: badParams("replay.show", "/upTo", `an entry count from 0 to ${list?.length ?? 0} of history everything or path`, [req.history, req.upTo]) };
         this.replay.shown = this.replay.player.at(list, req.upTo);
         return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot() };
       }
       case "replay.grow": {
         const rp = this.replay;
-        const list = rp?.histories[req.history];
+        const list = isHistory(req.history) ? rp?.histories[req.history] : undefined;
         const e = list?.[req.upTo - 1];
         if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
         const call = growCall(e, req.fraction);

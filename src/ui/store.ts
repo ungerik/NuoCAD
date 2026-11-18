@@ -93,11 +93,15 @@ export interface DocFile {
 
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
 
-/** Whether the design has changes its file does not hold. During a replay the snapshot is the prefix shown, so the open
- *  design's revision is the one the replay began on (nothing changes it until the replay ends). */
+/** The open design's revision. During a replay the snapshot is the prefix shown, so it is the one the replay began on
+ *  (nothing changes it until the replay ends). */
+export function openRevision(s: Pick<AppState, "snapshot" | "replay">): number {
+  return s.replay ? s.replay.docRevision : (s.snapshot?.state.revision ?? 0);
+}
+
+/** Whether the design has changes its file does not hold. */
 export function unsaved(s: Pick<AppState, "snapshot" | "doc" | "replay">): boolean {
-  const revision = s.replay ? s.replay.docRevision : (s.snapshot?.state.revision ?? 0);
-  return revision !== s.doc.savedRevision;
+  return openRevision(s) !== s.doc.savedRevision;
 }
 
 /** A replay running (docs/plans/2026-11-18-construction-replay.md step 3): what it plays, which history, how many of its
@@ -231,8 +235,9 @@ export function mergeMeshes(prev: ReadonlyMap<string, BodyMesh>, snap: Snapshot)
 }
 
 export const useStore = create<AppState>()((set, get) => {
-  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759). */
-  const adopt = (snap: Snapshot): void => {
+  /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
+   *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
+  const adopt = (snap: Snapshot, also?: (s: AppState) => Partial<AppState>): void => {
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
     // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
@@ -255,6 +260,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
         : true,
       ),
+      ...also?.(s),
     }));
   };
 
@@ -547,8 +553,7 @@ export const useStore = create<AppState>()((set, get) => {
           get().say(`Replay: ${r.kind === "replay.shown" && !r.ok ? r.error.what : r.kind === "failed" ? r.error.what : r.kind}`, true);
           return false;
         }
-        adopt(r.snapshot);
-        set((s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
+        adopt(r.snapshot, (s) => ({ replay: s.replay && { ...s.replay, history: h, at: upTo }, preview: null }));
         return true;
       });
     },

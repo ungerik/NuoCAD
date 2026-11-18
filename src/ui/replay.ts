@@ -92,18 +92,16 @@ export function newFeature(before: Snapshot | null, after: Snapshot | null): { s
 }
 
 // The view follows the shown entry; a camera the player did not place lets go of the recording. With no camera recorded,
-// it turns to each new feature instead.
-// The store adopts a shown prefix's snapshot before it moves the position, so the design before the step is kept here.
-let shownBefore: Snapshot | null = null;
+// it turns to each new feature instead. The store moves the position in the same update that adopts the prefix's
+// snapshot, so the previous state holds the design before the step.
 useStore.subscribe((n, p) => {
   const a = n.replay, b = p.replay;
+  // A replay that begins or ends forgets the camera the last one placed: it is not this replay's to compare against.
+  if (!a !== !b) placed = null;
   if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
-  if (!a) return void (shownBefore = null);
-  if (!b || a.at === b.at) return void (b || (shownBefore = n.snapshot));
-  const before = shownBefore;
-  shownBefore = n.snapshot;
+  if (!a || !b || a.at === b.at) return;
   if (a.track.some((e) => e.kind === "camera")) return;
-  const f = newFeature(before, n.snapshot);
+  const f = newFeature(p.snapshot, n.snapshot);
   if (f && "sketch" in f) n.requestLookAtSketch();
   else if (f) fitBodies(f.bodies);
 });
@@ -155,7 +153,10 @@ export async function play(): Promise<boolean> {
     if (id !== run) return false;
     if (pace.mode !== "fast" && pace.grow) await grow(next + 1, () => id !== run);
     if (id !== run) return false;
-    if (!(await useStore.getState().showReplay(next + 1)) || id !== run) return false;
+    const shown = await useStore.getState().showReplay(next + 1);
+    if (id !== run) return false;
+    // The runtime refused or failed the step (it said why): the play stops there, and the bar says so.
+    if (!shown) return useStore.getState().setReplayPlaying(false), false;
     await drawn();
     drawnAt = now();
   }

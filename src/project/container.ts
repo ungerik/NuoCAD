@@ -91,9 +91,12 @@ export function sessionsOf(project: Project): Map<string, string> {
   return out;
 }
 
+/** A design file read: its project and whether it was one (a zip), or why it was refused. */
+export type DesignRead = { ok: true; project: Project; zip: boolean } | { ok: false; code: ProjectCode; what: string };
+
 /** A design file's project, as Open and the CLI read it: a zip as it is, a bare log (UTF-8 text) wrapped in an empty
  *  project. */
-export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project; zip: boolean } | { ok: false; code: ProjectCode; what: string } {
+export function readDesignFile(bytes: Uint8Array): DesignRead {
   if (isZip(bytes)) {
     const r = readProject(bytes);
     return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, code: r.error.code, what: r.error.what };

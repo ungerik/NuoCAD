@@ -40,7 +40,8 @@ export function pointerAt(from: V3 | null, moves: readonly PointerMove[], t: num
     left -= GLIDE_MS;
     if (m.drag) {
       if (left < TRACE_MS) {
-        const n = Math.max(1, Math.round((left / TRACE_MS) * (m.to.length - 1)));
+        // A drag recorded as one point (no plane point at its release) rests on it.
+        const n = Math.min(m.to.length - 1, Math.max(1, Math.round((left / TRACE_MS) * (m.to.length - 1))));
         return { at: m.to[n]!, trail: m.to.slice(0, n + 1), pressing: true, done: false };
       }
       left -= TRACE_MS;

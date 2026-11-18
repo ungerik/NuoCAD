@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DocumentLog } from "../src/log/document.js";
 import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
+import type { History } from "../src/ops/player.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
 import { assetName, crc32, isZip, MAX_ENTRIES, MAX_PART_BYTES, newProject, PROJECT_CODES, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
 import { CadRuntime, growCall } from "../src/runtime/runtime.js";
@@ -334,6 +335,11 @@ describe("the runtime's log, open and new", () => {
       expect(rt.handle({ kind: "replay.show", history: "everything", upTo })).toMatchObject({ kind: "replay.shown", ok: false, error: { code: "BadParams" } });
     }
     expect(rt.handle({ kind: "replay.show", history: "path", upTo: 4 })).toMatchObject({ kind: "replay.shown", ok: true, upTo: 4 });
+    // A history named after a key every object has is refused as a bad parameter, not failed as a defect.
+    for (const history of ["constructor", "toString", "__proto__"] as unknown as History[]) {
+      expect(rt.handle({ kind: "replay.show", history, upTo: 1 }), history).toMatchObject({ kind: "replay.shown", ok: false, error: { code: "BadParams" } });
+      expect(rt.handle({ kind: "replay.grow", history, upTo: 1, fraction: 1 }), history).toMatchObject({ kind: "replay.grown", ok: false, error: { code: "BadParams" } });
+    }
     const ended = rt.handle({ kind: "replay.end" });
     expect(ended.kind === "snapshot" && ended.snapshot.bodies.map((b) => b.name)).toEqual(["Box"]);
     expect([rt.replaying, rt.ops.getState().revision]).toEqual([false, 4]);

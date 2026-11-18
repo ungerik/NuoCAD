@@ -14,6 +14,11 @@ import { Replayer } from "./replay.js";
  *  entries the final design is built from, in order. */
 export type History = "everything" | "path";
 
+/** Whether a request names a history (and not, say, a key every object has, like "constructor"). */
+export function isHistory(h: unknown): h is History {
+  return h === "everything" || h === "path";
+}
+
 /** The entries a history walks. `path` keeps the final head's ancestors without the head moves (an undone dead end and
  *  the undo that left it are gone). */
 export function historyOf(entries: readonly LogEntry[], history: History): Entry[] {

@@ -4438,3 +4438,123 @@ describe("replay hardening, round 3", () => {
     await stopReplay();
   });
 });
+
+describe("replay review fixes, round 4", () => {
+  // Value: protects=a play whose step the runtime refuses or fails stops as a play: the bar offers Play again and Export
+  // Video is not locked; fails_when=play() returns on a failed show without clearing `playing`; why_new=/code-review
+  // 2026-11-18; seam=play() over the store (its showReplay stood in to fail); no_claim=why the runtime failed.
+  it("stops playing when the runtime does not show a step", async () => {
+    const { play, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await startReplay()).toBe(true);
+    const showReplay = useStore.getState().showReplay;
+    useStore.setState({ showReplay: async () => false });
+    expect(await play()).toBe(false);
+    expect(useStore.getState().replay!.playing).toBe(false);
+    useStore.setState({ showReplay });
+    expect(await play()).toBe(true); // Play works again without a Pause first
+    await stopReplay();
+  });
+
+  // Value: protects=a replay compares the view only against cameras it placed itself, so following a track without a
+  // camera at its first revision is not let go by the next redraw; fails_when=the camera the previous replay placed is
+  // kept and a resize (camera.refresh) reads as the person moving the view; why_new=/code-review 2026-11-18;
+  // seam=src/ui/replay.ts over the store and the camera; no_claim=the gesture handlers.
+  it("forgets the camera the last replay placed", async () => {
+    const { startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await startReplay()).toBe(true);
+    useStore.getState().setReplayTrack([{ rev: 0, t: 0, kind: "camera", camera: { ...DEFAULT_CAMERA, yaw: 0.7 } }], true);
+    expect(camera.goal().yaw).toBeCloseTo(0.7, 9);
+    await stopReplay();
+    camera.set({ ...DEFAULT_CAMERA, yaw: 1.4 });
+    expect(await startReplay()).toBe(true);
+    useStore.getState().setReplayTrack([{ rev: 0, t: 0, kind: "selection", selection: [] }], true);
+    camera.refresh();
+    expect(useStore.getState().replay!.follow).toBe(true);
+    await stopReplay();
+  });
+
+  // Value: protects=the first step of a replay is compared with the empty design, not the open one, so it turns onto the
+  // sketch the step opened even while the open design edits that same sketch; and the File menu's Replay Construction
+  // reads the open design's revision while a replay shows its empty start; fails_when=the design before the step is the
+  // snapshot the replay began on, or the menu reads the shown prefix; why_new=/code-review 2026-11-18; seam=the store
+  // and src/ui/replay.ts; no_claim=the camera's glide onto the sketch (tests above).
+  it("turns onto the first sketch while the open design edits it, and keeps Replay Construction enabled", async () => {
+    const { seek, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { openRevision } = await import("../src/ui/store.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch, left open");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    expect(useStore.getState().snapshot!.state.activeSketch).not.toBeNull();
+    const revision = useStore.getState().snapshot!.state.revision;
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    expect([useStore.getState().snapshot!.state.revision, openRevision(useStore.getState())]).toEqual([0, revision]);
+    const look = useStore.getState().lookAtSketch;
+    await seek(1);
+    expect(useStore.getState().lookAtSketch).toBe(look + 1);
+    await stopReplay();
+  });
+
+  // Value: protects=a drag recorded as one point (no plane point at its release) is traced as resting on that point;
+  // fails_when=the trace reads past the path's end and the pointer vanishes; why_new=/code-review 2026-11-18;
+  // seam=pointerAt; no_claim=the overlay's drawing.
+  it("rests the pointer on a one-point drag", async () => {
+    const { GLIDE_MS, TRACE_MS, pointerAt } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const p = pointerAt([0, 0, 0], [{ to: [[1, 2, 3]], drag: true }], GLIDE_MS + TRACE_MS / 2);
+    expect([p.at, p.trail, p.pressing]).toEqual([[1, 2, 3], [[1, 2, 3]], true]);
+    expect(pointerAt([0, 0, 0], [{ to: [[1, 2, 3]], drag: true }], GLIDE_MS + TRACE_MS).at).toEqual([1, 2, 3]);
+  });
+
+  // Value: protects=Open reads the file where the IO reads it (the browser's: a worker), and the page staying live
+  // meanwhile cannot lose work: an edit made during the read asks again before the design is replaced, and a replay
+  // begun during it refuses the Open; fails_when=Open reads on the page, or replaces a design edited or replaying since
+  // the confirm; why_new=/code-review 2026-11-18 (the read moved off the page); seam=src/ui/file.ts with a stand-in
+  // FileIO over an in-process runtime; no_claim=the worker itself (a browser API).
+  it("reads an opened file through the IO and guards what changed during the read", async () => {
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { readDesignFile } = await import("../src/project/container.js");
+    const { startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { recorder } = await import("../src/ui/track.js");
+    recorder.dispose();
+    let disk: Uint8Array | null = null;
+    let asked = 0;
+    let during: () => Promise<unknown> = async () => undefined;
+    setFileIO({
+      pick: async () => null,
+      save: async (name, bytes) => ((disk = bytes), { name, handle: null }),
+      confirm: () => (asked++, false),
+      read: async (bytes) => (await during(), readDesignFile(bytes)),
+    });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await saveDesign()).toBe(true);
+    // Unchanged during the read: opens without asking.
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+    expect(asked).toBe(0);
+    // Edited during the read: asked, declined, the edit stays.
+    during = () => mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an edit while reading");
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(false);
+    expect([asked, useStore.getState().snapshot!.state.revision]).toEqual([1, 2]);
+    // A replay begun during the read: refused.
+    during = () => startReplay();
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(false);
+    expect(useStore.getState().status?.text).toContain("a replay is running");
+    await stopReplay();
+    expect(useStore.getState().snapshot!.state.revision).toBe(2);
+    setFileIO(null);
+  });
+});

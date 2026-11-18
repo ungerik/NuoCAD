@@ -42,8 +42,13 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   tightens a parameter check ships a log migration, so saved designs open again (porting guide §10).
 - Leaving the page during a replay still asks while the open design is unsaved; New Design and Open ask once edits
   still on their way have landed. Ending a replay clears its growth preview and closes a dialog opened on it.
-- - A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
+- A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
   view away).
+- Open and Watch Recording read the file in a worker, so a large project no longer freezes the page; an edit made or a
+  replay begun while it reads is not dropped unasked. A play whose step the runtime cannot show stops as a play; a new
+  replay no longer lets go of the recorded view because of the camera the last one placed; the first step turns onto
+  its sketch even while the open design edits that sketch; File › Replay Construction stays enabled while a replay
+  shows its empty start; a drag recorded as one point no longer hides the pointer.
 - The Browser's root row shows the design's file name.
 
 ## Unreleased: save and open a design, the log out and in (2026-11-18)
