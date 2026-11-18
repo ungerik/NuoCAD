@@ -7,10 +7,12 @@
 // top of each other between the same two vertices are one boundary, named by the earliest (upstream's
 // `without_overlaps`). A circle that meets other curves at fewer than two points is a loop of its own, and the curves
 // it touches are not cut there. Every piece is named by the curve it is part of, so a curve cut into pieces names
-// several segments, of one profile or of several.
+// several segments, of one profile or of several. Curve ends that nearly meet are one corner first (profile-joins.ts:
+// 1e-4 mm apart, or up to 1e-3 mm where each lies on the other curve), and the curves are made to meet there.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchModel } from "./model.js";
+import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 
 export type { Profile, ProfileLoop, ProfileSegment };
 
@@ -51,6 +53,8 @@ interface HalfEdge {
   readonly angle: number;
   /** Signed curvature leaving `from`: positive turning left (a counter-clockwise arc), 0 for a line. */
   readonly bend: number;
+  /** The piece's chord (mm): how far its bend has to cross back a neighbour leaving along nearly its tangent. */
+  readonly chord: number;
 }
 
 /** A curve to cut: a line from `a` to `b`, or a circle's arc from `a0` counter-clockwise through `sweep` (a whole circle:
@@ -118,11 +122,18 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   let crossings = 0;
   const crossing = (pos: Vec2) => vertexAt(pos, `#x${++crossings}`);
 
+  // Ends of lines and arcs that lie close together are one corner (profile-joins.ts): each joined vertex is its corner's
+  // root, at the corner, and the curves ending there are made to meet at it.
+  const joins = joinedEnds(m, curves, vertex, at, grid, cell);
+  const corner = (pid: string): { v: string; pos: Vec2 } => {
+    const v = joins.root(vertex(pid));
+    return { v, pos: joins.corners.get(v) ?? pointById(m, pid).pos };
+  };
+
   const carriers: Carrier[] = [];
   for (const c of curves) {
     if (c.type === "line") {
-      const [a, b] = lineEnds(m, c);
-      const u = vertex(c.start), v = vertex(c.end);
+      const { v: u, pos: a } = corner(c.start), { v, pos: b } = corner(c.end);
       if (u === v) continue; // a line whose ends are tied: no boundary
       carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else if (c.type === "circle") {
@@ -131,8 +142,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     } else {
       const ctr = pointById(m, c.center).pos, s = pointById(m, c.start).pos;
       const r = dist(s, ctr);
-      const [a0, a1] = arcAngles(m, c);
-      const u = vertex(c.start), v = vertex(c.end);
+      let [a0, a1] = arcAngles(m, c);
+      const { v: u, pos: ps } = corner(c.start), { v, pos: pe } = corner(c.end);
+      // An end joined into a corner moves round its circle to the corner (a turn of at most a join's length).
+      const turn = (th: number, p: Vec2) => th + wrapPi(Math.atan2(p[1] - ctr[1], p[0] - ctr[0]) - th);
+      if (joins.corners.has(u)) a0 = turn(a0, ps);
+      if (joins.corners.has(v)) a1 = turn(a1, pe);
+      if (u !== v && !(a1 > a0)) continue; // an arc shorter than the joins that moved its ends: a point
       // An arc whose ends are tied is a whole circle.
       carriers.push({ id: c.id, round: { c: ctr, r, a0, sweep: u === v ? TAU : a1 - a0 }, ends: u === v ? null : [u, v], box: roundBox(ctr, r), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     }
@@ -188,10 +204,10 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     }
     const last = k.line ? 1 : k.round!.sweep;
     const stops = k.ends ? [{ at: 0, v: k.ends[0] }, ...k.cuts, { at: last, v: k.ends[1] }] : [...k.cuts, { at: k.cuts[0]!.at + TAU, v: k.cuts[0]!.v }];
-    for (let n = 0; n + 1 < stops.length; n++) if (stops[n]!.v !== stops[n + 1]!.v) edges.push(piece(k, stops[n]!, stops[n + 1]!));
+    for (let n = 0; n + 1 < stops.length; n++) if (stops[n]!.v !== stops[n + 1]!.v) edges.push(piece(k, stops[n]!, stops[n + 1]!, at));
   }
 
-  let live = withoutOverlaps(edges);
+  let live = withoutOverlaps(withoutHairlines(edges, at));
   let faces: { halves: HalfEdge[]; poly: Vec2[]; area: number }[];
   for (;;) {
     live = withoutDanglers(live);
@@ -208,7 +224,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     }
     // Pieces of one curve that only each other meet (where a pruned or bridging curve cut it) are one piece again; a
     // circle whose pieces close round it so is a loop of its own, and what it touched may dangle now.
-    const joined = rejoined(live);
+    const joined = rejoined(live, at);
     joined.closed.forEach(loopOf);
     if (joined.edges.length === live.length) break;
     live = joined.edges;
@@ -253,11 +269,14 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     outlines.push({ loop: { segments: [l.seg] }, poly: [...l.poly].reverse(), area, comp, probe: l.seg.center });
   }
   // An outline is a hole of the smallest region of another component that contains it.
+  // A loop drawn twice on top of itself is no hole of its copy (#10521).
   for (const o of outlines) {
-    const holder = regions.filter((r) => r.area > o.area && r.comp !== o.comp && inside(o.probe, r.poly)).sort((a, b) => a.area - b.area)[0];
+    const holder = regions.filter((r) => r.area > o.area && r.comp !== o.comp && inside(o.probe, r.poly) && !sameLoop(r, o)).sort((a, b) => a.area - b.area)[0];
     if (holder) holder.holes.push(o);
   }
-  // A hole inside a hole of the same region belongs to the inner region only.
+  // A loop drawn twice is one hole of the region round it, the one listed first (upstream without_repeated_loops); a hole
+  // inside a hole of the same region belongs to the inner region only.
+  for (const r of regions) r.holes = r.holes.filter((h, i) => !r.holes.slice(0, i).some((g) => sameLoop(g, h)));
   for (const r of regions) r.holes = r.holes.filter((h) => !r.holes.some((g) => g !== h && g.area > h.area && inside(h.probe, g.poly)));
   const profiles = regions
     .map((r) => ({ outer: r.loop, holes: r.holes.map((h) => h.loop), area: r.area - r.holes.reduce((s, h) => s + h.area, 0), at: centroid(r.poly) }))
@@ -266,27 +285,65 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   return { profiles };
 }
 
-/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. */
-function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }): Edge {
+/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. It
+ *  starts and ends exactly at its vertices' positions (`at`), so pieces meeting at a vertex close a loop exactly, as
+ *  upstream's loops close (an arc's end may lie a solver's residual off its circle, a cut's vertex a hair off the curve). */
+function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }, at: ReadonlyMap<string, Vec2>): Edge {
   const { at: t0, v: u } = from, { at: t1, v } = to, id = k.id;
   const base = { curveId: id, u, v, carrier: k, t0, t1 };
   if (k.line) {
-    const { a: p, b: q } = k.line;
-    const pos = (t: number): Vec2 => (t === 0 ? p : t === 1 ? q : [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
-    const a = pos(t0), b = pos(t1);
+    const a = at.get(u)!, b = at.get(v)!;
     return { ...base, poly: [a, b], bulge: 0, seg: (f) => ({ kind: "line", from: f ? a : b, to: f ? b : a, curveId: id }) };
   }
   const { c, r, a0 } = k.round!;
   const poly = arcPoly(c, r, a0 + t0, a0 + t1);
+  poly[0] = at.get(u)!;
+  poly[poly.length - 1] = at.get(v)!;
   const s = poly[0]!, e = poly.at(-1)!;
   const tm = a0 + (t0 + t1) / 2, mid: Vec2 = [c[0] + r * Math.cos(tm), c[1] + r * Math.sin(tm)];
   const sweep = t1 - t0, bulge = ((r * r) / 2) * (sweep - Math.sin(sweep));
   return { ...base, poly, round: { center: c, r, mid }, bulge, seg: (f) => ({ kind: "arc", from: f ? s : e, to: f ? e : s, center: c, mid, ccw: f, curveId: id }) };
 }
 
+/**
+ * Edges without hairline pairs (upstream island_loops, #14520): a piece no longer than the join tolerance that runs
+ * beside another piece between the same two vertices is a point, and its ends become one vertex (a split next to where a
+ * curve touches an arc leaves such pairs, and the hairline face they close hides the profile around them). A short piece
+ * with no such partner is a gap the sketch keeps open, so it stays. The vertex kept is a curve's end where one is, and
+ * the pieces ending at the other are made to end there.
+ */
+function withoutHairlines(edges: readonly Edge[], at: Map<string, Vec2>): Edge[] {
+  // Contracting a pair can make another (a piece that ran beside the contracted one now ends where its partner does).
+  for (let live = [...edges]; ; ) {
+    const next = contractHairlines(live, at);
+    if (next.length === live.length) return live;
+    live = next;
+  }
+}
+
+function contractHairlines(edges: readonly Edge[], at: Map<string, Vec2>): Edge[] {
+  const pair = (e: Edge) => (e.u < e.v ? `${e.u}|${e.v}` : `${e.v}|${e.u}`);
+  const between = new Map<string, number>();
+  for (const e of edges) between.set(pair(e), (between.get(pair(e)) ?? 0) + 1);
+  const into = new Map<string, string>();
+  const find = (x: string): string => (into.has(x) ? find(into.get(x)!) : x);
+  const short = (e: Edge) => (e.carrier.line ? dist(e.poly[0]!, e.poly.at(-1)!) : e.carrier.round!.r * Math.abs(e.t1 - e.t0)) <= JOIN_TOL;
+  const kept = edges.filter((e) => {
+    if (e.u === e.v || between.get(pair(e))! < 2 || !short(e)) return true;
+    const a = find(e.u), b = find(e.v);
+    if (a !== b) b.startsWith("#x") ? into.set(b, a) : into.set(a, b);
+    return false;
+  });
+  if (!into.size) return [...edges];
+  return kept.map((e) => {
+    const u = find(e.u), v = find(e.v);
+    return u === e.u && v === e.v ? e : piece(e.carrier, { at: e.t0, v: u }, { at: e.t1, v }, at);
+  });
+}
+
 /** Pieces of one curve joined again where nothing else meets them: at a vertex with two edges, both of one curve, one
  *  ending where the other starts. Pieces that close round a whole circle so are not an edge but the circle, `closed`. */
-function rejoined(edges: readonly Edge[]): { edges: Edge[]; closed: Carrier[] } {
+function rejoined(edges: readonly Edge[], pos: ReadonlyMap<string, Vec2>): { edges: Edge[]; closed: Carrier[] } {
   const live = new Set(edges);
   const at = new Map<string, Set<Edge>>();
   const link = (e: Edge) => {
@@ -319,7 +376,7 @@ function rejoined(edges: readonly Edge[]): { edges: Edge[]; closed: Carrier[] } 
     }
     // Round a whole circle the second piece's angles follow the first's past a full turn.
     const shift = second.t0 < first.t1 - 1e-9 ? TAU : 0;
-    const merged = piece(first.carrier, { at: first.t0, v: first.u }, { at: second.t1 + shift, v: second.v });
+    const merged = piece(first.carrier, { at: first.t0, v: first.u }, { at: second.t1 + shift, v: second.v }, pos);
     live.add(merged);
     link(merged);
     queue.push(merged.u, merged.v);
@@ -330,6 +387,14 @@ function rejoined(edges: readonly Edge[]): { edges: Edge[]; closed: Carrier[] } 
 /** How far apart (radians) two tangents leaving a vertex may be and still be one direction, which their curvature then
  *  orders (upstream's TANGENT_ANGLE_TOL: curves the solver holds tangent differ by about 1e-7). */
 const TANGENT_ANGLE = 1e-6;
+
+/** Whether two pieces leaving one vertex `angle` radians apart, with curvatures `dk` apart and the shorter `reach` mm long,
+ *  leave it the same way, so that their curvature orders them (upstream leave_same_way, #16566): their tangents are
+ *  within TANGENT_ANGLE, or the bend crosses them back within TANGENT_JOIN_TOL of the vertex and within both pieces. An
+ *  end joined that far along a tangent tilts an arc's tangent by about that over its radius. */
+function sameWay(angle: number, dk: number, reach: number): boolean {
+  return Math.abs(angle) <= Math.max(TANGENT_ANGLE, Math.abs(dk) * Math.min(Math.max(reach, 0), TANGENT_JOIN_TOL) * 0.5);
+}
 
 /** The direction a piece leaves its start (or, run backward, its end) and how it bends there. */
 function leaving(e: Edge, forward: boolean): { angle: number; bend: number } {
@@ -360,9 +425,12 @@ function aroundVertex(list: readonly HalfEdge[]): HalfEdge[] {
   }
   const turned = raw.map((h, i) => ({ h, angle: i < cut ? h.angle + 2 * Math.PI : h.angle, group: 0 }));
   turned.sort((a, b) => a.angle - b.angle);
-  // One direction is a run whose neighbours are within TANGENT_ANGLE (a comparator with the tolerance in it would not be
-  // transitive, and ids would reorder nearly parallel lines); inside it by bend, then angle, then curve and direction.
-  turned.forEach((x, i) => (x.group = i && x.angle - turned[i - 1]!.angle > TANGENT_ANGLE ? turned[i - 1]!.group + 1 : i ? turned[i - 1]!.group : 0));
+  // One direction is a run whose neighbours leave the same way (sameWay; a comparator with the tolerance in it would not
+  // be transitive, and ids would reorder nearly parallel lines); inside it by bend, then angle, then curve and direction.
+  turned.forEach((x, i) => {
+    const prev = turned[i - 1];
+    x.group = !prev ? 0 : sameWay(x.angle - prev.angle, x.h.bend - prev.h.bend, Math.min(x.h.chord, prev.h.chord)) ? prev.group : prev.group + 1;
+  });
   turned.sort((a, b) => a.group - b.group || a.h.bend - b.h.bend || a.angle - b.angle || a.h.edge.curveId.localeCompare(b.h.edge.curveId) || Number(a.h.forward) - Number(b.h.forward));
   return turned.map((x) => x.h);
 }
@@ -386,7 +454,7 @@ function traceFaces(live: readonly Edge[]): { halves: HalfEdge[]; poly: Vec2[]; 
   const halves: HalfEdge[] = [];
   for (const e of live) {
     for (const forward of [true, false]) {
-      const h: HalfEdge = { edge: e, forward, from: forward ? e.u : e.v, to: forward ? e.v : e.u, ...leaving(e, forward) };
+      const h: HalfEdge = { edge: e, forward, from: forward ? e.u : e.v, to: forward ? e.v : e.u, ...leaving(e, forward), chord: dist(e.poly[0]!, e.poly.at(-1)!) };
       halves.push(h);
       const list = out.get(h.from) ?? [];
       list.push(h);
@@ -441,6 +509,24 @@ function withoutOverlaps(edges: readonly Edge[]): Edge[] {
     between.set(key, list);
     return true;
   });
+}
+
+/**
+ * Whether two loops bound the same region, within 1e-7 of their size (upstream without_repeated_loops' same_region): of
+ * nearly equal area, each piece of one lying on a piece of the other, the same way round or not.
+ */
+function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop; area: number }): boolean {
+  const size = a.loop.segments.reduce((s, x) => s + (x.kind === "circle" ? TAU * x.r : dist(x.from, x.to)), 0);
+  const tol = 1e-7 * (1 + size);
+  if (Math.abs(a.area - b.area) > tol * (1 + size) || a.loop.segments.length !== b.loop.segments.length) return false;
+  const near = (p: Vec2, q: Vec2) => dist(p, q) <= tol;
+  const same = (x: ProfileSegment, y: ProfileSegment): boolean => {
+    if (x.kind === "circle" || y.kind === "circle") return x.kind === "circle" && y.kind === "circle" && near(x.center, y.center) && Math.abs(x.r - y.r) <= tol;
+    const ends = (near(x.from, y.from) && near(x.to, y.to)) || (near(x.from, y.to) && near(x.to, y.from));
+    if (x.kind === "line" || y.kind === "line") return x.kind === y.kind && ends;
+    return ends && near(x.center, y.center) && near(x.mid, y.mid);
+  };
+  return a.loop.segments.every((x) => b.loop.segments.some((y) => same(x, y)));
 }
 
 /** Profiles past this many are taken whole, as upstream's default_extrude_profiles takes them. */
@@ -536,6 +622,42 @@ function inside(p: Vec2, poly: readonly Vec2[]): boolean {
 }
 
 
+/** The joins of the profile curves' ends (profile-joins.ts), with the vertex grid moved to match: a joined vertex is
+ *  its corner's root, at the corner. */
+function joinedEnds(m: SketchModel, curves: readonly SketchCurve[], vertex: (pid: string) => string, at: Map<string, Vec2>, grid: Map<string, string[]>, cell: (x: number) => number): Joins {
+  const ends: CurveEnd[] = [];
+  for (const c of curves) {
+    if (c.type === "circle") continue;
+    const u = vertex(c.start), v = vertex(c.end);
+    if (u === v) continue;
+    let carrier: JoinCarrier | null;
+    if (c.type === "line") {
+      const [a, b] = lineEnds(m, c);
+      carrier = dist(a, b) > MERGE ? { kind: "line", a, b } : null;
+    } else {
+      const ctr = pointById(m, c.center).pos;
+      carrier = { kind: "circle", c: ctr, r: dist(pointById(m, c.start).pos, ctr) };
+    }
+    ends.push({ vertex: u, curve: c.id, carrier, other: v }, { vertex: v, curve: c.id, carrier, other: u });
+  }
+  const joins = joinEnds(ends, (v) => at.get(v)!, 16 * MAX_PIECES);
+  if (!joins) return { root: (v) => v, corners: new Map() };
+  const key = (p: Vec2) => `${cell(p[0])},${cell(p[1])}`;
+  const unlist = (v: string) => {
+    const k = key(at.get(v)!);
+    grid.set(k, (grid.get(k) ?? []).filter((w) => w !== v));
+  };
+  for (const v of new Set(ends.map((e) => e.vertex))) if (joins.root(v) !== v) unlist(v);
+  for (const [r, p] of joins.corners) {
+    unlist(r);
+    at.set(r, p);
+    grid.set(key(p), [...(grid.get(key(p)) ?? []), r]);
+  }
+  return joins;
+}
+
+const wrapPi = (a: number) => a - TAU * Math.round(a / TAU);
+
 class OutOfWork extends Error {}
 class TooManyCuts extends Error {}
 
@@ -565,9 +687,13 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
   const found = new Set<string>();
   for (const [k, other] of [[a, b], [b, a]] as const) for (const v of k.ends ?? []) if (paramOn(other, at.get(v)!) !== null) found.add(v);
   const ends = [...(a.ends ?? []), ...(b.ends ?? [])];
+  // An end of either curve lying on both, within 100 ON of a crossing, is where they meet (upstream island_loops' near
+  // ends): curves meeting along one tangent at a joined corner touch up to 1e-4 mm along it, and cut there they would
+  // leave a sliver between the corner and the touch.
+  const onBoth = (v: string) => paramOn(a, at.get(v)!) !== null && paramOn(b, at.get(v)!) !== null;
   for (const p of meetPoints(a, b)) {
     if (paramOn(a, p) === null || paramOn(b, p) === null) continue;
-    found.add(ends.find((v) => dist(at.get(v)!, p) <= ON) ?? crossing(p));
+    found.add(ends.find((v) => dist(at.get(v)!, p) <= ON) ?? ends.find((v) => dist(at.get(v)!, p) <= 100 * ON && onBoth(v)) ?? crossing(p));
   }
   for (const v of found) {
     const p = at.get(v)!;

@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135`).
+Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile detection (`crates/sketch/src/profiles.rs`).
+
+- **Curve ends that nearly meet close a profile.** Ends of lines and arcs up to 1e-4 mm apart are one corner when each is
+  the other's nearest end, and a third end joins a corner the other two already form (#16566). A line's and an arc's
+  ends, or two arcs' ends, join up to 1e-3 mm apart when each lies on the other curve, as a joint held by two
+  point-on-curve constraints leaves them (#14256). The joined curves meet exactly at the corner: on the arc where an arc
+  ends there, at the ends' middle where only lines do. Every profile loop now closes exactly at its corners.
+- **Corners where curves leave along one tangent keep their regions:** two pieces whose bend crosses them back within
+  1e-3 mm of the corner are ordered by curvature (#16566); curves touching that near a joined corner meet at the corner,
+  not at a second point beside it; and two pieces no longer than 1e-4 mm between the same two points are a point
+  (#14520).
+- **A circle (or any loop) drawn twice is one hole** of the region round it, and neither copy is a hole of the other
+  (#10521).
+- **Already right in NuoCAD, now tested:** an outline whose arcs leave a line tangentially (#15560), two tangent corner
+  arcs keeping their corner (#16607), a circle touching a cap's corner (#17479), adjacent profiles either side of a
+  split tangent end extruding as one block (#12612, which upstream fixed in `merge_regions`; NuoCAD fuses in the
+  kernel), and a curve ending beside the crossing of two others (#18214, since the pin; tested with lines, as NuoCAD has
+  no splines yet).
+- **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
+  were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
+  overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
+
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on
