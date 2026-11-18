@@ -105,15 +105,19 @@ export const ACTIVE_PICK_BONUS_PX = 2;
 /** The sketch entity under (x, y): the nearest point within POINT_PICK_PX, else the nearest curve within CURVE_PICK_PX
  *  (each ACTIVE_PICK_BONUS_PX more on the sketch being edited, viewport.rs pick). `points: false` leaves points out
  *  (curve-only picks). */
-export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean } = {}): SketchHit | null {
+export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean; preferMovable?: boolean } = {}): SketchHit | null {
   const bonus = opts.active === false ? 0 : ACTIVE_PICK_BONUS_PX;
   if (opts.points !== false) {
-    let best: { id: string; d: number } | null = null;
+    let best: { id: string; d: number; fixed: boolean } | null = null;
     for (const p of sk.points) {
       const s = project(p.pos);
       if (!s) continue;
       const d = Math.hypot(s.x - x, s.y - y);
-      if (d <= POINT_PICK_PX + bonus && (!best || d < best.d)) best = { id: p.id, d };
+      const fixed = p.fixed || p.id === ORIGIN;
+      // `preferMovable` (no tool out): of points as near, a movable one wins over the origin or a fixed one, so a
+      // point on the origin can be grabbed and dragged (upstream f937905cf, #4719).
+      const tie = best !== null && Math.abs(d - best.d) <= 1e-9 && opts.preferMovable === true && best.fixed && !fixed;
+      if (d <= POINT_PICK_PX + bonus && (!best || d < best.d - 1e-9 || tie)) best = { id: p.id, d, fixed };
     }
     if (best) return { kind: "point", id: best.id };
   }

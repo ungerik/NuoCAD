@@ -532,3 +532,22 @@ describe("Mirror", () => {
     expect(useStore.getState().tool).toBeNull();
   });
 });
+
+describe("small picking fixes", () => {
+  // Value: protects=upstream f937905cf (#4719) and 7139ee9d2 (#11663): with no tool out, a point on the origin is what
+  // a click there selects (the origin cannot move); Fix from a selection that holds a dimension fixes the points and
+  // curves and leaves the dimension out; fails_when=the origin wins the tie, or Fix falls back to its pick tool;
+  // why_new=package 7 (sketch-tool UI triage); seam=sketchSelAt, preselectionCall.
+  it("prefers a movable point at the origin, and Fix skips dimensions", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 5]], infer: false } }, "a line from the origin");
+    const sk = activeSketch()!;
+    const o = screenOf([0, 0]);
+    const start = (sk.curves[0] as { start: string }).start;
+    expect(start).not.toBe("origin");
+    expect(sketchSelAt(sk, o.x, o.y)).toEqual({ kind: "skpoint", id: start });
+    const call = preselectionCall("sketch.constraint.fix", [{ kind: "skpoint", id: start }, { kind: "skcons", id: "k9" }, { kind: "skcurve", id: "l1" }]);
+    expect(paramsOf(call)).toEqual({ entities: [start, "l1"] });
+    expect(preselectionCall("sketch.constraint.fix", [{ kind: "skcons", id: "k9" }])).toBeNull();
+  });
+});

@@ -940,6 +940,13 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
   if (cmd === "sketch.constraint.horizontal_vertical" && sk && pl && pl[0]!.kind === "skpoint" && pl[1]!.kind === "skcurve" && sk.curves.find((c) => c.id === pl[1]!.id)?.type === "line") {
     return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: pointLineAlignment(sk, pl[0]!.id!, pl[1]!.id!) };
   }
+  // Fix takes the selected points and curves, the selected dimensions and glyphs left out (a box over a corner takes
+  // its dimensions too; upstream 7139ee9d2, #11663); up to 10,000.
+  if (cmd === "sketch.constraint.fix") {
+    const kept = sel.filter((x) => x.kind !== "skcons");
+    if (kept.length && kept.length <= 10_000 && kept.every((x) => x.kind === "skpoint" || x.kind === "skcurve")) return { op: "sketch.edit", command: cmd, params: { entities: kept.map((x) => x.id!) } };
+    return null;
+  }
   const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
   if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
   const [a, b] = ids as string[];

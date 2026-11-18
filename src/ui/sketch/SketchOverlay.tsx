@@ -54,7 +54,7 @@ export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };
   if (a) return { kind: "skcons", id: a };
-  const hit = pickSketch(sk, projector(sk), x, y);
+  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
   if (!hit) return null;
   return hit.kind === "point" ? { kind: "skpoint", id: hit.id } : { kind: "skcurve", id: hit.id };
 }
