@@ -7,7 +7,7 @@ import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, setBox, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
@@ -703,5 +703,36 @@ describe("Fillet and Chamfer on several corners", () => {
     expect(rt.ops.foldedSteps().length).toBe(steps + 1);
     expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ radius: 2 });
     expect(activeSketch()!.curves.filter((c) => c.type === "arc")).toHaveLength(2);
+  });
+});
+
+describe("typing a new dimension's value", () => {
+  // Value: protects=upstream 8fb046aaa (#11584): while a value is typed for a new dimension, the sketch is previewed at
+  // that value (nothing is written), a value that does not parse previews nothing, and Esc takes the preview down;
+  // fails_when=the geometry only moves on Enter, or a dropped dimension leaves its preview up; why_new=package 7
+  // (sketch-tool UI triage); seam=setDimensionText and the store's preview.
+  it("previews the sketch at the typed value", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    startTool("sketch.dimension");
+    const on = screenOf([15, 5]);
+    await toolClick(on.x, on.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    const rev = rt.ops.getState().revision;
+    setDimensionText("30");
+    for (let i = 0; i < 100 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const shown = useStore.getState().preview!.snapshot.sketches.find((k) => k.stepId === activeSketch()!.stepId)!;
+    const l = shown.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const [a, b] = [shown.points.find((p) => p.id === l.start)!.pos, shown.points.find((p) => p.id === l.end)!.pos];
+    expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(30, 6);
+    expect(rt.ops.getState().revision).toBe(rev);
+    setDimensionText("3x");
+    for (let i = 0; i < 100 && useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().preview).toBeNull();
+    setDimensionText("28");
+    for (let i = 0; i < 100 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    toolEscape();
+    for (let i = 0; i < 100 && useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useStore.getState().preview).toBeNull();
   });
 });

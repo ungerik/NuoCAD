@@ -283,6 +283,7 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
 }
 
 export function startTool(cmd: string): void {
+  dropTypedPreview();
   session++;
   dropTrimDryRun();
   useStore.getState().setTool(cmd);
@@ -291,6 +292,7 @@ export function startTool(cmd: string): void {
 }
 
 export function endTool(): void {
+  dropTypedPreview();
   session++;
   dropTrimDryRun();
   useStore.getState().setTool(null);
@@ -300,6 +302,7 @@ export function endTool(): void {
 /** Drops what the tool has pending and keeps the tool: undo, redo and other commands may remove what a chained line
  *  starts from or a pick names. */
 export function resetToolPending(): void {
+  dropTypedPreview();
   session++;
   dropTrimDryRun();
   useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] });
@@ -1111,7 +1114,24 @@ async function rederive(at: P2): Promise<void> {
 
 export function setDimensionText(text: string): void {
   const d = useTool.getState().dim;
-  if (d) useTool.setState({ dim: { ...d, text, typed: true } });
+  if (!d) return;
+  const dim = { ...d, text, typed: true };
+  useTool.setState({ dim });
+  // While a value is typed, the whole sketch is drawn as it would leave it (dim_view.rs reevaluate, upstream 8fb046aaa,
+  // #11584): a preview of the dimension at that value; a value that does not parse previews nothing.
+  useStore.getState().requestPreview(typedDimensionCall(dim));
+}
+
+/** The dimension at its typed value, as the preview draws the sketch with it; null until a value parses. */
+function typedDimensionCall(d: LiveDimension): OpCall | null {
+  const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
+  if (v === null || (!d.angle && !(v > 0))) return null;
+  return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
+}
+
+/** The typed dimension's preview goes with the dimension (Enter, Esc, another tool). */
+function dropTypedPreview(): void {
+  if (useTool.getState().dim?.typed) useStore.getState().requestPreview(null);
 }
 
 /** Enter: the dimension with the typed value (or the measured one), placed where its text is. Nothing typed, the core
@@ -1126,7 +1146,10 @@ export async function commitDimension(): Promise<void> {
   const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
   const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
-  if (r && mine === session) useTool.setState({ dim: null, picks: [] });
+  if (r && mine === session) {
+    dropTypedPreview();
+    useTool.setState({ dim: null, picks: [] });
+  }
 }
 
 /** Esc and right-click (tools.rs finish): pending points, picks or a dimension are cleared and the tool stays; with

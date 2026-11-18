@@ -172,6 +172,16 @@ function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean
   );
 }
 
+/** The open sketch as the overlay draws it: where a preview stands for it (a drag, a dimension's typed value), its
+ *  points and the committed constraints at their previewed places, so the whole sketch is drawn as the preview leaves it
+ *  (dim_view.rs show, upstream #11584); what the preview adds (the dimension being typed) is drawn as the draft. */
+function shownSketch(sk: SketchView | null, previewed: readonly SketchView[] | undefined): SketchView | null {
+  const p = sk && previewed?.find((k) => k.stepId === sk.stepId);
+  if (!sk || !p) return sk;
+  const ids = new Set(sk.constraints.map((c) => c.id));
+  return { ...p, constraints: p.constraints.filter((c) => ids.has(c.id)) };
+}
+
 export function SketchOverlay() {
   const snap = useStore((s) => s.snapshot);
   const theme = useStore((s) => s.theme);
@@ -188,7 +198,8 @@ export function SketchOverlay() {
     if (edit.id) editor.current?.select();
   }, [edit.id]);
   void theme;
-  const sk = activeSketch();
+  const preview = useStore((s) => s.preview);
+  const sk = shownSketch(activeSketch(), preview?.snapshot.sketches);
   if (!snap) return null;
   const standalone = snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).flatMap((k) => standalonePoints(k).map((pt) => projector(k)(pt.pos)));
   const others = (
@@ -210,7 +221,7 @@ export function SketchOverlay() {
   const redundant = new Set(sk.report.redundant);
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
   const editing = dims.find((d) => d.id === edit.id);
-  const draft = liveDim ? draftView(liveDim, p, mmPerPx()) : null;
+  const draft = liveDim ? draftView(liveDim, p, mmPerPx(), liveDim.typed && preview ? sk : undefined) : null;
   const editorAt = editing ? dimensionBoxAt(editing.at, false, view) : null;
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
   // selected one) lights the entities its constraints tie and the hovered one shows its label.

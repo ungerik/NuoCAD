@@ -6,9 +6,11 @@ import { layoutDimensions, type DimView } from "./annotate";
 import type { Projector } from "./geom";
 import { shownDraft, type LiveDimension } from "./tools";
 
-export function draftView(dim: LiveDimension, project: Projector, px: number): DimView | null {
+/** `solved`: the sketch as the typed value's preview leaves it, to lay the draft out on (else the sketch it was
+ *  placed in). */
+export function draftView(dim: LiveDimension, project: Projector, px: number, solved?: SketchView | null): DimView | null {
   const d = shownDraft(dim);
   if (!d) return null;
-  const sk: SketchView = { ...d.sketch, constraints: [d.constraint] };
+  const sk: SketchView = { ...(solved ?? d.sketch), constraints: [d.constraint] };
   return layoutDimensions(sk, project, px)[0] ?? null;
 }
