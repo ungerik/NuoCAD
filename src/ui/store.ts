@@ -16,6 +16,7 @@ import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
+import type { PatternDialogState } from "./dialogs/pattern";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
 
@@ -74,7 +75,8 @@ export type Dialog =
       readonly defaults?: readonly ProfilePick[];
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
-  | { readonly kind: "measure"; readonly items: readonly Sel[] };
+  | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  | PatternDialogState;
 
 export interface Status {
   readonly text: string;

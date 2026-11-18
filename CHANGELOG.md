@@ -4,6 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: rectangular and circular patterns in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays at `122f1135`).
+Ported: `sketch.pattern.rectangular` and `sketch.pattern.circular` (`crates/sketch/src/pattern.rs`,
+`crates/engine/src/cmd/sketch_pattern.rs`, the PATTERN dialogs of `crates/ui-egui/src/sketch_modify_ui.rs`, and the
+quantity field's Up and Down keys of #18585).
+
+- **Rectangular Pattern** copies the selected curves and points in rows along the sketch's x axis or a picked line, and
+  optionally in a second direction (square to the first by default, or along a second picked line). **Circular
+  Pattern** turns copies about a picked point over a full turn or part of one. Quantities count the original, 500
+  instances at most. Center spreads the copies to both sides of the original, and Flip turns the direction.
+- **The copies stay associative:** move, resize or drag the seed, the centre or a direction line and the copies follow.
+  Drag a copy or dimension one and the seed follows. Double-click the pattern's glyph, or use Edit Pattern from the
+  right-click menu, to change it: the copies that keep their place keep their ids. Deleting or trimming away a seed, a
+  copy or one of its relations ends the pattern and leaves the geometry.
+- **For agents:** `ops.sketch.patternRectangular` and `ops.sketch.patternCircular` (`count`, `spacing`, `count2`,
+  `spacing2`, `dir`, `dir2`, `direction`, `direction2`, `center`, `angle`, `alignment`, `reversed`, and `pattern` to edit
+  one); the reply names the `pattern` and a circular pattern's `center` point. Counts, spacings and angles are numbers:
+  an expression is refused until parameters are ported.
+- **Solver:** copies that nothing else refers to are placed from their seeds after each solve rather than solved, so a
+  500-instance grid solves in about half a second within planegcs's fixed memory.
+
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on

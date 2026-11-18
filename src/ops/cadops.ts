@@ -11,11 +11,13 @@ import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, t
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
+import type { SketchPattern } from "../sketch/pattern.js";
 import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
+import { patternParamsError } from "./sketchpattern.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -40,6 +42,10 @@ export interface OpResult {
   /** sketch.extend: the point at the extension's stop (upstream ExtendResult.moved): the grown end, the far end of the
    *  line or arc it added, or the joined end of two curves. */
   readonly moved?: string;
+  /** sketch.pattern.*: the pattern made or edited (its id names it in a later edit), and a circular pattern's centre point
+   *  (upstream PatternResult). */
+  readonly pattern?: string;
+  readonly center?: string;
   /** sketch.trim.path (upstream TrimPathResult): each trim in the order the path crossed the pieces (`trimmed`: the curve
    *  cut back, or `deleted`: one nothing else crossed), each removed piece as a polyline in the same order, and why
    *  crossings were passed over. */
@@ -97,6 +103,8 @@ export interface SketchView {
   readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean }[];
   readonly curves: readonly SketchCurve[];
   readonly constraints: readonly SketchConstraint[];
+  /** The sketch's associative patterns (sketch/pattern.ts), when it has any. */
+  readonly patterns?: readonly SketchPattern[];
   readonly closed: boolean;
   readonly finished: boolean;
   /** The last solve: degrees of freedom, conflicting and redundant constraints. */
@@ -201,6 +209,25 @@ export interface SketchEditParams {
   "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** Associative copies of `entities` (curve and point ids) in rows along `dir` or the line `direction` (default sketch x)
+   *  and, with `count2`, along `dir2` or `direction2` (default square to the first): `count` and `count2` instances (the
+   *  original included, 500 at most in all), `spacing` and `spacing2` apart (signed; spacing2 defaults to spacing);
+   *  `alignment` left|center|right places the copies before, around or after the original (default right); `reversed`
+   *  flips the direction. With `pattern`, the existing pattern is edited: omitted values keep the pattern's, the copies
+   *  that keep their slot keep their ids. The reply names the `pattern`. */
+  "sketch.pattern.rectangular": {
+    entities?: string[]; pattern?: string; count?: number; spacing?: number; count2?: number; spacing2?: number;
+    dir?: [number, number]; dir2?: [number, number] | null; direction?: string | null; direction2?: string | null;
+    alignment?: "left" | "center" | "right"; alignment2?: "left" | "center" | "right"; reversed?: boolean; reversed2?: boolean; sketch?: string;
+  };
+  /** Associative copies of `entities` turned about `center` (a point id, or [x, y] where a new point is placed): `count`
+   *  instances (the original included, 500 at most) over `angle` degrees (default 360: a full turn spaces them
+   *  angle/count apart, a partial one angle/(count−1)); `alignment` and `reversed` as for the rectangular pattern. With
+   *  `pattern`, an edit as there. The reply names the `pattern` and its `center` point. */
+  "sketch.pattern.circular": {
+    entities?: string[]; pattern?: string; center?: [number, number] | string; count?: number; angle?: number;
+    alignment?: "left" | "center" | "right"; reversed?: boolean; sketch?: string;
+  };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -272,6 +299,8 @@ export interface CadOps {
     rectangleRounded: Edit<"sketch.rectangle.rounded">;
     mirror: Edit<"sketch.mirror">;
     move: Edit<"sketch.move">;
+    patternRectangular: Edit<"sketch.pattern.rectangular">;
+    patternCircular: Edit<"sketch.pattern.circular">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
@@ -443,6 +472,8 @@ export class PilotCadOps implements CadOps {
     rectangleRounded: this.editOp("sketch.rectangle.rounded"),
     mirror: this.editOp("sketch.mirror"),
     move: this.editOp("sketch.move"),
+    patternRectangular: this.editOp("sketch.pattern.rectangular"),
+    patternCircular: this.editOp("sketch.pattern.circular"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -1188,6 +1219,7 @@ export class PilotCadOps implements CadOps {
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
+      ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       evaluation,
@@ -1307,6 +1339,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.rectangle.rounded":
     case "sketch.mirror":
     case "sketch.move":
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1543,6 +1577,11 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (p["center"] !== undefined && !(inRangeVec(p["center"], 2) || typeof p["center"] === "string")) return badParams(id, "/center", "[x, y] in mm or a point id", p["center"]);
       return ids("entities") ?? flags("copy", "rotate_constraints");
     case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular": {
+      const bad = patternParamsError(id, p);
+      return bad ? badParams(id, bad.path, bad.expected, p[bad.path.slice(1)]) : null;
+    }
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
       if (p["points"] !== undefined) {
@@ -1737,6 +1776,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
       points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),
+      ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
       closed: s.closed,
       finished: s.finished,
       report: structuredClone(s.report),

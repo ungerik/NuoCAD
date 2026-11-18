@@ -8,6 +8,8 @@ import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
+import { followPatternSeeds, prunePatterns } from "./pattern.js";
+import { patternPrims, patternsLeftOut } from "./planegcs-pattern.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -42,6 +44,7 @@ export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    prunePatterns(model);
     const extra: Primitive[] = [];
     for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
@@ -72,6 +75,7 @@ export class PlanegcsSolver implements SketchSolver {
             if (c?.type === "circle") c.r = x["radius"] as number;
           }
         }
+        followPatternSeeds(model);
         refreshDriven(model);
       }
       return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
@@ -82,6 +86,7 @@ export class PlanegcsSolver implements SketchSolver {
 
   /** A point is determined when holding it removes no degree of freedom; a circle's radius likewise. */
   determined(model: SketchModel): Determination {
+    prunePatterns(model);
     const dofWith = (extra: Primitive[]): number => {
       const s = this.system(model, extra);
       try {
@@ -113,9 +118,11 @@ export class PlanegcsSolver implements SketchSolver {
 
   private system(model: SketchModel, extra: Primitive[]): System {
     const prims: Primitive[] = [];
-    for (const p of model.points) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
-    for (const c of model.curves) prims.push(...curvePrims(model, c));
-    for (const c of model.constraints) prims.push(...constraintPrims(model, c));
+    // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
+    const out = patternsLeftOut(model, extra);
+    for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
+    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c));
+    for (const c of model.constraints) if (!out.has(c.id)) prims.push(...constraintPrims(model, c));
     prims.push(...extra);
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
@@ -244,6 +251,8 @@ function constraintPrims(m: SketchModel, c: SketchConstraint): Primitive[] {
       if (a.type !== "line" || b.type !== "line") throw new RangeError("an angle needs two lines");
       return one({ type: "l2l_angle_pppp", l1p1_id: a.start, l1p2_id: a.end, l2p1_id: b.end, l2p2_id: b.start, angle: k.value });
     }
+    case "pattern_point":
+    case "pattern_radius": return patternPrims(m, c);
   }
 }
 

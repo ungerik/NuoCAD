@@ -7,6 +7,7 @@
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
+import { patternGlyph } from "./patterns";
 
 type S = { x: number; y: number };
 
@@ -168,6 +169,13 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
           const cu = sk.curves.find((x) => x.id === id);
           if (cu && cu.type !== "line") put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
         }
+        break;
+      }
+      // One glyph per pattern, on its first relation, at the centre or the seed (sketch_tools.rs glyph_constraints).
+      case "pattern_point":
+      case "pattern_radius": {
+        const g = patternGlyph(sk, c.id);
+        if (g) put(c, pointAnchor(g.at), { x: 0.7071, y: -0.7071 }, g.icon, null, name);
         break;
       }
       default: {

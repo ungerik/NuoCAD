@@ -1297,21 +1297,21 @@
       "id": "sketch.pattern.circular",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:155",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchpattern.ts#sketch.pattern.circular",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported at 0.45.0-rc.3: center as a point id or [x,y] (a new constrainable point), count 1..500 (the dialog asks 2..500), angle total degrees (full turn angle/count, partial angle/(count-1)), alignment and reversed, edits by pattern id keeping surviving ids; the turn is held exactly through planegcs with linear helper constraints, smooth for seeds on the centre; CIRCULAR PATTERN dialog. Not ported: the Quantity expression (count_expression) and angle expressions, resize_circular_pattern on parameter edits, the browser's pattern rows, the viewport's angle manipulator"
     },
     {
       "id": "sketch.pattern.rectangular",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:162",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchpattern.ts#sketch.pattern.rectangular",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported at 0.45.0-rc.3: count/spacing and count2/spacing2 (500 instances in all), dir/dir2 vectors, direction/direction2 as live sketch lines (the default second direction square to the first line), alignment left|center|right and reversed per direction, edits by pattern id keeping surviving instance ids (a changed seed list rebuilds, a copy cannot seed its own pattern), strict edits, associative pattern_point/pattern_radius relations through planegcs; Delete/Trim of a seed, copy or relation ends the pattern (prune before every solve), Move takes copies along, drags and constraints on copies drive the seeds; RECTANGULAR PATTERN dialog with Up/Down quantities (#18585), glyph double-click and Edit Pattern. Not ported: expressions for counts and spacings (numbers only until parameters land; a string is refused), sketch.scale with patterns, the browser's pattern rows (sketch_pattern_tree.rs), the viewport's spacing drag arrows, spline/ellipse/conic seeds (not in NuoCAD's model yet)"
     },
     {
       "id": "sketch.point",

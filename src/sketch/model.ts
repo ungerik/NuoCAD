@@ -6,6 +6,7 @@
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
 import type { Vec2 } from "../kernel/types.js";
+import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -81,7 +82,15 @@ export type ConstraintKind =
   | { readonly kind: "diameter"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
    *  direction (upstream Angle::flip: the supplement of the angle the lines are drawn at). */
-  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean };
+  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean }
+  /** A pattern copy `q` of seed point `p` (pattern.ts): `p` turned by `angle` (radians) about `center`, then moved by `offset`
+   *  and along and across the lines of `directions` (upstream PatternPoint). */
+  | { readonly kind: "pattern_point"; readonly p: string; readonly q: string; readonly center: string | null; readonly angle: number; readonly offset: Vec2; readonly directions: readonly PatternDirection[] }
+  /** A pattern copy circle `b` keeps the radius of its seed circle `a` (upstream PatternRadius). */
+  | { readonly kind: "pattern_radius"; readonly a: string; readonly b: string };
+
+/** A pattern copy's displacement along a sketch line (`[x, y]`: along the line's direction and across it, to its left). */
+export type PatternDirection = readonly [string, Vec2] | null;
 
 export type DimensionKind = Extract<ConstraintKind, { readonly value: number }>;
 
@@ -99,6 +108,8 @@ export interface SketchModel {
   curves: SketchCurve[];
   constraints: SketchConstraint[];
   counters: Record<string, number>;
+  /** The sketch's associative patterns (pattern.ts); absent when it has none. */
+  patterns?: SketchPattern[];
 }
 
 export interface Created {
@@ -154,6 +165,8 @@ export function constraintName(kind: ConstraintKind): string {
     case "radius": return "Radius";
     case "diameter": return "Diameter";
     case "angle": return "Angle";
+    case "pattern_point":
+    case "pattern_radius": return "Pattern";
   }
 }
 
@@ -306,6 +319,8 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
+    case "pattern_point": return { ...kind, p: point(kind.p), q: point(kind.q), center: kind.center === null ? null : point(kind.center), directions: kind.directions.map((d) => (d ? [curve(d[0]), d[1]] as const : null)) };
+    case "pattern_radius": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     default:
       // A recorded constraint from a log written by hand may name any kind.
       throw new RangeError(`unknown constraint kind ${JSON.stringify((kind as { kind?: unknown }).kind)}`);
@@ -357,6 +372,8 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "distance_y": if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
     case "point_on_curve": if (curvePoints(curveById(m, k.curve)).includes(k.point)) throw new RangeError(`${k.point} is a point of ${k.curve}`); break;
     case "fix": if (!(Array.isArray(k.at) && k.at.length === 2 && k.at.every(Number.isFinite))) throw new RangeError(`a fix needs the position it holds ${k.point} at`); break;
+    case "pattern_point":
+    case "pattern_radius": validatePatternConstraint(m, k); break;
   }
   if (isDimension(k) && !(Number.isFinite(k.value) && (k.kind === "angle" ? k.value > 0 && k.value < Math.PI : k.kind === "line_angle" ? Math.abs(k.value) <= 2 * Math.PI : k.value >= 0))) {
     throw new RangeError(k.kind === "angle" ? "an angle must lie between 0 and 180 degrees" : k.kind === "line_angle" ? "a line angle must lie between -360 and 360 degrees" : "a dimension must be a non-negative length");

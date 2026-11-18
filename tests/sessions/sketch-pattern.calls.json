@@ -1,0 +1,23 @@
+{
+  "description": "Both sketch patterns on one XY sketch: a bolt circle of holes about a constrainable centre, edited to eight and flipped; a 3 by 2 grid of slots along a live guide line the copies follow when it turns; a copy dragged and a copy dimensioned, both driving their seeds; a refused count past 500; a deleted copy that ends its pattern; then an extrude of the plate.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-60, -50], "p1": [90, 50] } } },
+    { "intent": "a bolt hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [25, 0], "radius": 3 } } },
+    { "intent": "six holes on a bolt circle about a new centre point", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "entities": ["$2.created.curves.0"], "center": [0, 0], "count": 6 } } },
+    { "intent": "eight holes, the other way round", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "pattern": "$3.pattern", "count": 8, "reversed": true } } },
+    { "intent": "a slot to repeat", "call": { "op": "sketch.edit", "command": "sketch.slot.center_to_center", "params": { "p0": [45, -35], "p1": [55, -35], "width": 4 } } },
+    { "intent": "a guide line for the grid", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[40, -45], [80, -45]] } } },
+    { "intent": "the guide as construction", "call": { "op": "sketch.edit", "command": "sketch.construction", "params": { "curves": ["$6.created.curves.0"] } } },
+    { "intent": "three by two slots along the guide", "call": { "op": "sketch.edit", "command": "sketch.pattern.rectangular", "params": { "entities": "$5.created.curves", "direction": "$6.created.curves.0", "count": 2, "spacing": 18, "count2": 3, "spacing2": 12 } } },
+    { "intent": "hold the guide's start", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$6.created.points.0", "fixed": true } } },
+    { "intent": "tilt the guide; the grid turns with it", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$6.created.points.1", "to": [80, -42] } } },
+    { "intent": "drag one copy of the hole; the seed and the others follow", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$3.created.points.1", "to": [19, -20] } } },
+    { "intent": "the bolt circle's centre on the origin", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$3.center", "b": "origin" } } },
+    { "intent": "a copy's diameter sizes every hole", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$4.created.curves.1"], "type": "diameter", "value": 5 } } },
+    { "intent": "too many slots", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.pattern.rectangular", "params": { "pattern": "$8.pattern", "count": 200, "count2": 3 } } },
+    { "intent": "one slot copy goes; the grid is plain geometry from now on", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$8.created.curves.0"] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 4 thick", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }
+  ]
+}

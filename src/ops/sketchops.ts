@@ -13,6 +13,8 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
+import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
+import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import {
@@ -91,6 +93,8 @@ export interface SketchEdit {
   /** The solve of the sketch as the edit left it, when the edit already ran one (a drag's snap): replay reuses it rather
    *  than solving the same model again. */
   readonly solved?: SolveReport;
+  /** sketch.pattern.*: the pattern made or edited, and a circular pattern's centre point. */
+  readonly pattern?: PatternMade;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -149,6 +153,8 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
+  "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -221,6 +227,8 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The patterns the step made (sketch.pattern.*), with their instances, placed after its constraints. */
+  readonly patterns?: readonly SketchPattern[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -246,7 +254,7 @@ const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", 
  *  step that names one (a delete) still finds it. */
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.drag") return mints(command, p);
-  if (RERUNS.has(command)) return false;
+  if (RERUNS.has(command) || isPatternEdit(command, p)) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -256,6 +264,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  const kept = new Set((before.patterns ?? []).map((x) => x.id));
+  const patterns = structuredClone((after.patterns ?? []).filter((x) => !kept.has(x.id)));
   return {
     points: made(after.points),
     curves: made(after.curves),
@@ -268,6 +278,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
+    ...(patterns.length ? { patterns } : {}),
   };
 }
 
@@ -309,6 +320,10 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
+  const patterns: unknown = d.patterns;
+  if (patterns !== undefined && !Array.isArray(patterns)) throw new RangeError("the recorded sketch patterns must be a list");
+  for (const x of (patterns ?? []) as SketchPattern[]) placePattern(m, x);
+  if (patterns) followPatternSeeds(m);
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
@@ -320,7 +335,14 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
+    ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
   };
+}
+
+/** A pattern step's reply, from the pattern it recorded. */
+function patternMadeOf(m: SketchModel, id: string): PatternMade {
+  const p = m.patterns?.find((x) => x.id === id);
+  return { pattern: id, ...(p?.kind.type === "circular" ? { center: p.kind.center } : {}) };
 }
 
 /** Whether a recorded decision scales about the sketch origin: when it records no pivot; "middle" runs the rule again on
@@ -431,6 +453,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return { ...c, id: id(c.id), center: id(c.center), start: id(c.start), end: id(c.end) };
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
+  if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   recount([...made].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
@@ -443,8 +466,16 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
     ...(edit.moved ? { moved: id(edit.moved) } : {}),
+    ...(edit.pattern ? { pattern: { pattern: edit.pattern.pattern, ...(edit.pattern.center ? { center: id(edit.pattern.center) } : {}) } } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
+}
+
+/** A pattern record with its entity ids passed through `id` (an amended pattern step keeping the ids it gave). */
+function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPattern {
+  const k = p.kind;
+  const kind = k.type === "circular" ? { ...k, center: id(k.center) } : { ...k, direction: k.direction === null ? null : id(k.direction), direction2: k.direction2 === null ? null : id(k.direction2) };
+  return { ...p, entities: p.entities.map(id), kind, instances: p.instances.map((i) => ({ ...i, curves: i.curves.map(id), points: i.points.map(([a, b]) => [id(a), id(b)] as const), constraints: i.constraints.map(id) })) };
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -923,11 +954,19 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         return { created: created(), strict: false };
       }
       moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
+      followPatternSeeds(m);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
       return applyDrag(p, m, solve);
+    }
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular": {
+      // Upstream edit(…, strict = true): a pattern (or an edit of one) the sketch cannot hold is refused.
+      const pattern = applyPattern(command, p, m);
+      return { created: created(), strict: true, pattern };
     }
   }
 }

@@ -346,7 +346,8 @@ and what happens to each:
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); not ported: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256), free-form curves, loose-end warnings |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
-| `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | deferred: patterns, dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
+| `pattern.rs` | | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
+| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | | deferred: dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
 
 **The `SketchSolver` seam** (`spec/cad-api.ts`; pilot `src/sketch/solver.ts`): `solve(model) →

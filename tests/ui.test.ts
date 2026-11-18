@@ -12,6 +12,8 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
+import { newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
+import { editPatternOf, patternDialogClick, patternGlyph } from "../src/ui/sketch/patterns.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -4758,5 +4760,60 @@ describe("replay review fixes, round 4", () => {
       vi.unstubAllGlobals();
       setFileIO(null);
     }
+  });
+});
+
+describe("the sketch pattern dialogs", () => {
+  // Value: protects=Circular and Rectangular Pattern open with the selection as their entities, take the centre or the
+  // direction from a click in the sketch, preview and apply one call, open an existing pattern from its glyph with its
+  // settings, and step a quantity with Up and Down within its limits (#18585); fails_when=the selection is lost, a click
+  // lands in the wrong input, the call carries a string count or the wrong alignment, or an edit makes a new pattern;
+  // why_new=the dialogs are new; seam=an in-process runtime and the dialog's call; no_claim=the dialog's layout.
+  it("opens with the selection, takes the centre from a click, applies, and edits from the glyph", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 0], radius: 2 } }, "a hole");
+    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
+    await start("sketch.pattern.circular");
+    let d = useStore.getState().dialog as PatternDialogState;
+    expect(d.kind).toBe("sketchPattern");
+    expect(d.entities).toEqual(["c1"]);
+    expect(patternCall(d)).toContain("centre");
+    patternDialogClick(activeSketch()!, { kind: "skpoint", id: "origin" });
+    d = useStore.getState().dialog as PatternDialogState;
+    expect(patternCall(d)).toEqual({ op: "sketch.edit", command: "sketch.pattern.circular", params: { entities: ["c1"], center: "origin", count: 6, angle: 360, alignment: "right", reversed: false } });
+    useStore.getState().patchDialog({ count: "4", centered: true } as never);
+    const r = await useStore.getState().mutate(patternCall(useStore.getState().dialog as PatternDialogState) as OpCall, "four holes");
+    expect(r.ok).toBe(true);
+    const sk = activeSketch()!;
+    expect(sk.patterns).toHaveLength(1);
+    const glyph = sk.patterns![0]!.instances[0]!.constraints[0]!;
+    expect(patternGlyph(sk, glyph)).toEqual({ at: "origin", icon: "sketch_circ_pattern" });
+    expect(editPatternOf(sk, glyph)).toBe(true);
+    d = useStore.getState().dialog as PatternDialogState;
+    expect(d.editing).toBe(sk.patterns![0]!.id);
+    expect([d.count, d.centered, d.flip]).toEqual(["4", true, false]);
+    useStore.getState().openDialog(null);
+  });
+
+  it("builds the rectangular call, refuses expressions and too many instances, and steps quantities", () => {
+    const d = { ...newPatternDialog("sketch.pattern.rectangular", ["l1"]), direction: "l2", count: "3", spacing: "12.5 mm", count2: "2", flip2: true };
+    expect(patternCall(d)).toEqual({
+      op: "sketch.edit",
+      command: "sketch.pattern.rectangular",
+      params: { entities: ["l1"], count: 3, spacing: 12.5, count2: 2, spacing2: 20, direction: "l2", direction2: null, alignment: "right", alignment2: "right", reversed: false, reversed2: true },
+    });
+    expect(patternCall({ ...d, count: "n + 1" })).toContain("not ported");
+    expect(patternCall({ ...d, count: "30", count2: "20" })).toContain("at most 500");
+    expect(patternCall({ ...d, spacing: "0" })).toContain("non-zero");
+    expect(stepCount("5", 1, 1, 10)).toBe("6");
+    expect(stepCount("1", -1, 1, 10)).toBeNull();
+    expect(stepCount("10", 1, 1, 10)).toBeNull();
+    expect(quantityLimit("4")).toBe(125);
+    // A pick into Direction must be a line; a second click on it clears it.
+    const sk = { curves: [{ id: "l2", type: "line" }, { id: "c1", type: "circle" }] } as never;
+    expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "c1" })).toContain("straight");
+    expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "l2" })).toEqual({ direction: null });
+    expect(pickIntoPattern({ ...d, input: 0 }, sk, { kind: "skcurve", id: "c1" })).toEqual({ entities: ["l1", "c1"] });
   });
 });

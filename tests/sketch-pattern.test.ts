@@ -1,0 +1,517 @@
+// Sketch patterns, ported from solidcraft's crates/engine/src/cmd/sketch_pattern_tests.rs and called through PilotCadOps
+// as an agent would: positions, ids and relation counts are upstream's expectations. Upstream names seeds with `id`
+// params NuoCAD's drawing commands do not take; the generated ids stand in (`c1`, `l1`…).
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import type { Vec2 } from "../src/kernel/types.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+function open(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  return ops;
+}
+
+const view = (ops: PilotCadOps) => ops.sketches().at(-1)!;
+/** A point's position: an id or `<curve>.start|end|center`. */
+function pos(ops: PilotCadOps, ref: string): Vec2 {
+  const v = view(ops);
+  const direct = v.points.find((p) => p.id === ref);
+  if (direct) return direct.pos;
+  const [cid, role] = ref.split(".") as [string, "start" | "end" | "center"];
+  const c = v.curves.find((x) => x.id === cid) as unknown as Record<string, string> | undefined;
+  if (!c) throw new Error(`no point ${ref}`);
+  const id = c.type === "arc" && c["reversed"] ? (role === "start" ? c["end"] : role === "end" ? c["start"] : c[role]) : c[role];
+  return v.points.find((p) => p.id === id)!.pos;
+}
+const turned = (q: Vec2, deg: number, c: Vec2 = [0, 0]): Vec2 => {
+  const a = (deg * Math.PI) / 180, d = [q[0] - c[0], q[1] - c[1]];
+  return [c[0] + d[0]! * Math.cos(a) - d[1]! * Math.sin(a), c[1] + d[0]! * Math.sin(a) + d[1]! * Math.cos(a)];
+};
+/** Every copy where its relation puts it (upstream check_relations, for the pattern relations). */
+function checkRelations(ops: PilotCadOps) {
+  const v = view(ops);
+  expect(v.report.status).toBe("ok");
+  for (const c of v.constraints) {
+    if (c.kind.kind !== "pattern_point") continue;
+    const k = c.kind;
+    const ctr = k.center === null ? [0, 0] as Vec2 : pos(ops, k.center);
+    let want = turned(pos(ops, k.p), (k.angle * 180) / Math.PI, ctr);
+    want = [want[0] + k.offset[0], want[1] + k.offset[1]];
+    for (const d of k.directions) {
+      if (!d) continue;
+      const l = v.curves.find((x) => x.id === d[0]) as { start: string; end: string };
+      const a = pos(ops, l.start), b = pos(ops, l.end), len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len] as const;
+      want = [want[0] + u[0] * d[1][0] - u[1] * d[1][1], want[1] + u[1] * d[1][0] + u[0] * d[1][1]];
+    }
+    expectClose(pos(ops, k.q), want, 1e-6);
+  }
+}
+
+describe("sketch.pattern.rectangular", () => {
+  // Upstream left_and_right_alignments_are_independent_and_invalid_alignment_values_roll_back.
+  it("places copies left and right of the original independently per direction, and refuses bad alignments", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 20, count2: 2, spacing2: 10, alignment: "left", alignment2: "right" }, meta(ops, "a grid of holes")));
+    expect(out.pattern).toBe("pat1");
+    const copies = out.created!.curves;
+    expect(copies).toHaveLength(5);
+    const far = copies[4]!;
+    expectClose(pos(ops, `${far}.center`), [-35, 15]);
+    must(ops.sketch.patternRectangular({ pattern: out.pattern!, alignment: "right", alignment2: "left" }, meta(ops, "the other way")));
+    expectClose(pos(ops, `${far}.center`), [45, -5]);
+    for (const bad of [{ reversed: "true" }, { reversed2: null }, { alignment: "unknown" }, { alignment2: null }]) {
+      refused(ops.sketch.patternRectangular({ pattern: out.pattern!, ...(bad as object) }, meta(ops, "a bad setting")), "BadParams");
+    }
+    checkRelations(ops);
+  });
+
+  // Upstream rectangular_pattern_preserves_signed_two_axis_offsets_and_circle_radii.
+  it("keeps signed offsets along both directions and the seed's radius through drags", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 5], radius: 2 }, meta(ops, "a hole")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["c1"], dir: [0, 1], count: 3, spacing: -8, count2: 2, spacing2: 6 }, meta(ops, "a column of holes")));
+    expect(out.evaluation.sketch?.dof).toBe(3);
+    must(ops.sketch.drag({ entity: "c1.center", from: [10, 5], to: [12, 7] }, meta(ops, "move the seed")));
+    must(ops.sketch.drag({ entity: "c1", from: [14, 7], to: [16, 7] }, meta(ops, "grow the seed")));
+    checkRelations(ops);
+    for (const id of out.created!.curves) expect((view(ops).curves.find((c) => c.id === id) as { r: number }).r).toBeCloseTo(4, 6);
+    expectClose(pos(ops, "c2.center"), [6, 7]);
+    expectClose(pos(ops, "c6.center"), [6, -9]);
+  });
+
+  // Upstream constrained_seed_prevents_independent_copy_motion (rectangular half).
+  it("holds a copy where its fixed seed puts it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a seed line")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 4, spacing: 10 }, meta(ops, "four in a row")));
+    expect(out.evaluation.sketch?.dof).toBe(0);
+    const before = pos(ops, "l2.start");
+    // NuoCAD refuses a drag the constraints do not let move at all (upstream leaves the copy where it was).
+    expect(refused(ops.sketch.drag({ entity: "l2.start", from: [before[0], before[1]], to: [7, 17] }, meta(ops, "try to pull a copy")), "BadParams").what).toContain("cannot move");
+    expectClose(pos(ops, "l2.start"), before);
+    checkRelations(ops);
+  });
+
+  // Upstream centered_two_direction_grid_keeps_original_fixed_and_follows_live_guides_after_reopen.
+  it("centres a grid on the original along two live guide lines, which the copies follow", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
+    must(ops.sketch.line({ points: [[0, -10], [10, -10]] }, meta(ops, "guide 1")));
+    must(ops.sketch.line({ points: [[0, -30], [6, -22]] }, meta(ops, "guide 2")));
+    must(ops.sketch.constraintFix({ entities: ["l1", "l2"] }, meta(ops, "hold the guides")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["c1"], direction: "l1", direction2: "l2", count: 3, spacing: 20, count2: 3, spacing2: 10, alignment: "center", alignment2: "center" }, meta(ops, "a centred grid")));
+    const expected: Vec2[] = [[11, 13], [-1, -3], [25, 5], [31, 13], [19, -3], [-15, 5], [-9, 13], [-21, -3]];
+    out.created!.curves.forEach((id, i) => expectClose(pos(ops, `${id}.center`), expected[i]!));
+    expectClose(pos(ops, "c1.center"), [5, 5]);
+    must(ops.sketch.drag({ entity: "c1.center", from: [5, 5], to: [7, 8] }, meta(ops, "move the seed")));
+    must(ops.sketch.constraintFix({ entities: ["c1"] }, meta(ops, "hold the seed")));
+    must(ops.sketch.constraintFix({ entities: ["l2"], fixed: false }, meta(ops, "let guide 2 go")));
+    must(ops.sketch.constraintFix({ entities: ["l2.start"] }, meta(ops, "hold its start")));
+    must(ops.sketch.drag({ entity: "l2.end", from: [6, -22], to: [8, -24] }, meta(ops, "turn guide 2")));
+    checkRelations(ops);
+    const far = out.created!.curves[7]!;
+    expectClose(pos(ops, `${far}.center`), [-21, 2]);
+    const edited = must(ops.sketch.patternRectangular({ pattern: out.pattern!, alignment: "left", alignment2: "right", count: 4 }, meta(ops, "realign it")));
+    expect(edited.pattern).toBe(out.pattern);
+    expectClose(pos(ops, `${far}.center`), [-17, 20]);
+    checkRelations(ops);
+  });
+
+  // Upstream two_picked_pattern_lines_remain_live_through_drag_reopen_and_edit.
+  it("keeps two picked direction lines live through a drag and an edit; deleting one ends the pattern", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 5], [15, 5]] }, meta(ops, "the seed")));
+    must(ops.sketch.line({ points: [[0, -20], [10, -20]] }, meta(ops, "direction 1")));
+    must(ops.sketch.line({ points: [[0, -40], [6, -32]] }, meta(ops, "direction 2")));
+    must(ops.sketch.constraintFix({ entities: ["l1", "l2.start", "l3.start"] }, meta(ops, "hold them")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["l1"], direction: "l2", direction2: "l3", count: 3, spacing: 20, count2: 2, spacing2: 10 }, meta(ops, "a 3 by 2 grid")));
+    const [copy, , , , far] = out.created!.curves as [string, string, string, string, string];
+    expectClose(pos(ops, `${copy}.start`), [16, 13]);
+    expectClose(pos(ops, `${far}.start`), [56, 13]);
+    must(ops.sketch.drag({ entity: "l3.end", from: [6, -32], to: [8, -34] }, meta(ops, "turn direction 2")));
+    checkRelations(ops);
+    expectClose(pos(ops, `${copy}.start`), [18, 11]);
+    const edited = must(ops.sketch.patternRectangular({ pattern: out.pattern!, count: 4, spacing2: -10 }, meta(ops, "one more, the other side")));
+    expect(edited.created!.curves).toEqual(view(ops).patterns![0]!.instances.slice(-2).flatMap((i) => i.curves)); // only the new column is new
+    expect(view(ops).patterns![0]!.instances[0]!.curves[0]).toBe(copy);
+    expectClose(pos(ops, `${copy}.start`), [2, -1]);
+    must(ops.sketch.constraintFix({ entities: ["l3"] }, meta(ops, "hold direction 2")));
+    must(ops.sketch.drag({ entity: "l2.end", from: [10, -20], to: [0, -10] }, meta(ops, "turn direction 1")));
+    checkRelations(ops);
+    expectClose(pos(ops, `${far}.start`), [2, 39]);
+    must(ops.sketch.delete({ entities: ["l3"] }, meta(ops, "delete direction 2")));
+    expect(view(ops).patterns).toBeUndefined();
+    expect(view(ops).constraints.some((c) => c.kind.kind === "pattern_point")).toBe(false);
+  });
+
+  // Upstream default_second_direction_follows_the_first_line_and_legacy_vectors_keep_their_grid (first half).
+  it("turns the default second direction with the first line", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
+    must(ops.sketch.line({ points: [[0, -10], [10, -10]] }, meta(ops, "a guide")));
+    must(ops.sketch.constraintFix({ entities: ["c1", "l1.start"] }, meta(ops, "hold them")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["c1"], direction: "l1", count: 2, spacing: 10, count2: 2, spacing2: 20 }, meta(ops, "a 2 by 2 grid")));
+    must(ops.sketch.drag({ entity: "l1.end", from: [10, -10], to: [0, 0] }, meta(ops, "turn the guide upright")));
+    expectClose(pos(ops, `${out.created!.curves[2]}.center`), [-15, 15]);
+    checkRelations(ops);
+  });
+});
+
+describe("sketch.pattern.circular", () => {
+  // Upstream circular_alignment_handles_odd_arcs_one_sided_rotation_and_full_turns.
+  it("places copies by alignment over partial arcs and full turns", () => {
+    const cases: [number, number, "left" | "center" | "right", boolean, number[]][] = [
+      [5, 90, "center", false, [22.5, -22.5, 45, -45]],
+      [3, 90, "right", false, [45, 90]],
+      [3, 90, "right", true, [-45, -90]],
+      [3, 90, "left", false, [-45, -90]],
+      [3, -90, "center", true, [45, -45]],
+      [6, 360, "center", false, [60, -60, 120, -120, 180]],
+      [6, 360, "center", true, [-60, 60, -120, 120, -180]],
+    ];
+    for (const [count, angle, alignment, reversed, expected] of cases) {
+      const ops = open();
+      must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+      const out = must(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count, angle, alignment, reversed }, meta(ops, "holes around")));
+      expect(out.created!.curves).toHaveLength(count - 1);
+      out.created!.curves.forEach((id, i) => expectClose(pos(ops, `${id}.center`), turned([20, 0], expected[i]!)));
+      checkRelations(ops);
+    }
+  });
+
+  // Upstream circular_pattern_keeps_seed_copy_and_center_related_during_drags.
+  it("keeps seed, copies and centre related while a copy or the seed is dragged", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    const out = must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 4 }, meta(ops, "four spokes")));
+    expect(out.evaluation.sketch?.dof).toBe(4);
+    expect(out.created!.constraints).toHaveLength(6);
+    must(ops.sketch.drag({ entity: "l2.start", from: [0, 10], to: [5, 13] }, meta(ops, "pull a copy")));
+    checkRelations(ops);
+    expectClose(pos(ops, "l1.start"), [13, -5]);
+    expectClose(pos(ops, "l3.start"), [-13, 5]);
+    must(ops.sketch.drag({ entity: "l1.end", from: [20, 0], to: [24, 3] }, meta(ops, "pull the seed")));
+    checkRelations(ops);
+    expectClose(pos(ops, "l2.end"), [-3, 24]);
+  });
+});
+
+describe("sketch.pattern.circular, centre and edits", () => {
+  // Upstream circular_centered_six_holes_span_ninety_degrees_and_flip_about_the_original.
+  it("balances six holes over 90 degrees, flips them keeping their ids, and follows the seed and the centre", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+    const out = must(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: 6, angle: 90, alignment: "center" }, meta(ops, "six holes")));
+    const copies = out.created!.curves;
+    const check = (angles: number[], seed: Vec2, center: Vec2) => {
+      expectClose(pos(ops, "c1.center"), seed);
+      copies.forEach((id, i) => expectClose(pos(ops, `${id}.center`), turned(seed, angles[i]!, center)));
+      checkRelations(ops);
+    };
+    check([18, -18, 36, -36, 54], [20, 0], [0, 0]);
+    const flipped = must(ops.sketch.patternCircular({ pattern: out.pattern!, reversed: true }, meta(ops, "flip them")));
+    expect(view(ops).patterns![0]!.instances.flatMap((i) => i.curves)).toEqual(copies);
+    expect(flipped.created!.curves).toEqual([]);
+    check([-18, 18, -36, 36, -54], [20, 0], [0, 0]);
+    // Omitted settings keep the pattern's.
+    must(ops.sketch.patternCircular({ pattern: out.pattern!, angle: 90 }, meta(ops, "the same angle")));
+    must(ops.sketch.constraintFix({ entities: [out.center!] }, meta(ops, "hold the centre")));
+    must(ops.sketch.drag({ entity: "c1.center", from: [20, 0], to: [25, 2] }, meta(ops, "move the seed")));
+    check([-18, 18, -36, 36, -54], [25, 2], [0, 0]);
+    must(ops.sketch.constraintFix({ entities: ["c1"] }, meta(ops, "hold the seed")));
+    must(ops.sketch.constraintFix({ entities: [out.center!], fixed: false }, meta(ops, "let the centre go")));
+    must(ops.sketch.drag({ entity: out.center!, from: [0, 0], to: [2, 3] }, meta(ops, "move the centre")));
+    check([-18, 18, -36, 36, -54], [25, 2], [2, 3]);
+  });
+
+  // Upstream circular_center_reference_follows_a_moved_circle_and_empty_space_center_is_constrainable.
+  it("turns about another circle's centre as it moves; a centre in empty space is a point to constrain", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [3, 4], radius: 2 }, meta(ops, "a boss")));
+    must(ops.sketch.line({ points: [[13, 4], [23, 4]] }, meta(ops, "a spoke")));
+    must(ops.sketch.patternCircular({ entities: ["l1"], center: "c1.center", count: 3, angle: -180 }, meta(ops, "spokes about the boss")));
+    must(ops.sketch.drag({ entity: "c1.center", from: [3, 4], to: [8, 9] }, meta(ops, "move the boss")));
+    checkRelations(ops);
+    expectClose(pos(ops, "c1.center"), [8, 9]);
+    const out = must(ops.sketch.patternCircular({ entities: ["l1"], center: [8, 9], count: 2 }, meta(ops, "a second pattern about a new point")));
+    expect(out.center).toMatch(/^p\d+$/);
+    must(ops.sketch.constraintCoincident({ a: out.center!, b: "c1.center" }, meta(ops, "on the boss")));
+    checkRelations(ops);
+  });
+
+  // Upstream pattern_edits_retain_surviving_ids_and_work_after_undo_and_reopen.
+  it("keeps the surviving copies' ids when the count shrinks and grows, after undo and redo", () => {
+    for (const circular of [false, true]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a seed")));
+      const call = (p: Record<string, unknown>, intent: string) =>
+        must(circular ? ops.sketch.patternCircular(p as never, meta(ops, intent)) : ops.sketch.patternRectangular(p as never, meta(ops, intent)));
+      const original = call(circular ? { entities: ["l1"], center: "origin", count: 4 } : { entities: ["l1"], count: 4, spacing: 10 }, "four");
+      const pattern = original.pattern!;
+      call({ pattern, count: 2 }, "two");
+      expect(view(ops).patterns![0]!.instances.flatMap((i) => i.curves)).toEqual(["l2"]);
+      must(ops.undo(meta(ops, "back")));
+      expect(view(ops).patterns![0]!.instances).toHaveLength(3);
+      must(ops.redo(meta(ops, "again")));
+      const grown = call({ pattern, count: 5, ...(circular ? { angle: -180 } : { spacing: 12 }) }, "five");
+      const ids = view(ops).patterns![0]!.instances.flatMap((i) => i.curves);
+      expect(ids[0]).toBe("l2");
+      expect(ids).toHaveLength(4);
+      expect(ids).not.toContain("l3"); // a removed copy's id is never given again
+      expect(grown.created!.curves).toEqual(ids.slice(1));
+      checkRelations(ops);
+      expectClose(pos(ops, "l2.start"), circular ? [10 / Math.SQRT2, -10 / Math.SQRT2] : [22, 0]);
+    }
+  });
+
+  // Upstream pattern_edits_can_add_and_remove_seed_entities_but_not_copy_their_own_copies.
+  it("rebuilds every copy when the seeds change, and refuses a copy as a seed of its own pattern", () => {
+    for (const circular of [false, true]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a")));
+      must(ops.sketch.line({ points: [[10, 5], [20, 5]] }, meta(ops, "b")));
+      const call = (p: Record<string, unknown>) => (circular ? ops.sketch.patternCircular(p as never, meta(ops, "pattern")) : ops.sketch.patternRectangular(p as never, meta(ops, "pattern")));
+      const original = must(call(circular ? { entities: ["l1"], center: "origin", count: 4 } : { entities: ["l1"], count: 4, spacing: 10 }));
+      const pattern = original.pattern!;
+      const moved = (q: Vec2): Vec2 => (circular ? [-q[1], q[0]] : [q[0] + 10, q[1]]);
+      const starts = (ids: readonly string[]) => ids.map((id) => pos(ops, `${id}.start`));
+      must(call({ pattern, entities: ["l1", "l2"] }));
+      let copies = view(ops).patterns![0]!.instances.flatMap((i) => i.curves);
+      expect(copies).toHaveLength(6);
+      expect(view(ops).curves).toHaveLength(8); // the old copies are gone, not kept beside the new ones
+      for (const seed of [[10, 0], [10, 5]] as Vec2[]) expect(starts(copies).some((q) => Math.hypot(q[0] - moved(seed)[0], q[1] - moved(seed)[1]) < 1e-6)).toBe(true);
+      checkRelations(ops);
+      must(call({ pattern, entities: ["l2"] }));
+      copies = view(ops).patterns![0]!.instances.flatMap((i) => i.curves);
+      expect(copies).toHaveLength(3);
+      expect(view(ops).curves).toHaveLength(5);
+      expectClose(pos(ops, "l1.start"), [10, 0]);
+      checkRelations(ops);
+      expect(refused(call({ pattern, entities: ["l2", copies[0]!] }), "BadParams").what).toContain("its own copies");
+    }
+  });
+
+  // Upstream a_changed_seed_list_keeps_a_line_drawn_from_a_copys_end_point.
+  it("keeps a line drawn from a copy's end where it is when the seeds change", () => {
+    for (const circular of [false, true]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a")));
+      must(ops.sketch.line({ points: [[10, 5], [20, 5]] }, meta(ops, "b")));
+      const call = (p: Record<string, unknown>) => must(circular ? ops.sketch.patternCircular(p as never, meta(ops, "pattern")) : ops.sketch.patternRectangular(p as never, meta(ops, "pattern")));
+      const original = call(circular ? { entities: ["l1"], center: "origin", count: 4 } : { entities: ["l1"], count: 4, spacing: 10 });
+      const copyEnd = `${original.created!.curves[0]}.end`;
+      const tail = must(ops.sketch.line({ points: [copyEnd, [50, 50]] }, meta(ops, "a tail"))).created!.curves[0]!;
+      const start = pos(ops, `${tail}.start`);
+      call({ pattern: original.pattern!, entities: ["l1", "l2"] });
+      expect(view(ops).curves.some((c) => c.id === tail)).toBe(true);
+      expectClose(pos(ops, `${tail}.start`), start);
+      expectClose(pos(ops, `${tail}.end`), [50, 50]);
+      expect(view(ops).curves).toHaveLength(9); // two seeds, the tail and six new copies
+      checkRelations(ops);
+    }
+  });
+
+  // Upstream a_changed_seed_list_survives_retiring_an_earlier_pattern_seeded_by_a_copy.
+  it("retires an earlier pattern whose seed was a copy the edit removed", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[10, 5], [20, 5]] }, meta(ops, "b")));
+    must(ops.sketch.line({ points: [[10, -50], [20, -50]] }, meta(ops, "x")));
+    const earlier = must(ops.sketch.patternRectangular({ entities: ["l3"], count: 2, spacing: 10, dir: [0, -1] }, meta(ops, "earlier")));
+    const later = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 3, spacing: 10 }, meta(ops, "later")));
+    must(ops.sketch.patternRectangular({ pattern: earlier.pattern!, entities: [later.created!.curves[0]!] }, meta(ops, "seed the earlier with a copy")));
+    const out = must(ops.sketch.patternRectangular({ pattern: later.pattern!, entities: ["l1", "l2"] }, meta(ops, "two seeds")));
+    expect(out.created!.curves).toHaveLength(4);
+    expect(view(ops).patterns!.map((p) => p.id)).toEqual([later.pattern]);
+    checkRelations(ops);
+  });
+
+  // Upstream malformed_pattern_edits_roll_back_and_deleted_seed_does_not_panic.
+  it("refuses malformed edits, changing nothing, and an edit of a pattern whose seed was deleted", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a seed")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["l1", "l1"], count: 3, spacing: 10 }, meta(ops, "three")));
+    expect(out.created!.curves).toHaveLength(2);
+    const revision = ops.getState().revision;
+    for (const bad of [{ count: 2.5 }, { count: 501 }, { count2: 500 }, { dir: [0, 0] }, { spacing: 1e308 }, { count: "n" }, { spacing: "2 * w" }]) {
+      refused(ops.sketch.patternRectangular({ pattern: out.pattern!, ...(bad as object) }, meta(ops, "a bad edit")), "BadParams");
+    }
+    expect(ops.getState().revision).toBe(revision);
+    must(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "delete the seed")));
+    expect(view(ops).patterns).toBeUndefined();
+    refused(ops.sketch.patternRectangular({ pattern: out.pattern!, count: 4 }, meta(ops, "edit what is gone")), "BadParams");
+  });
+
+  it("refuses an expression where a number is wanted, naming the key", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+    const e = refused(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: "holes" as never }, meta(ops, "holes from a parameter")), "BadParams");
+    expect(e.what).toContain("/count");
+    expect(e.what).toContain("expressions are not ported");
+    refused(ops.sketch.patternCircular({ entities: ["c1"], count: 4 }, meta(ops, "no centre")), "BadParams");
+    refused(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: 4, angle: 0 }, meta(ops, "no angle")), "BadParams");
+    refused(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: 4, angle: 400 }, meta(ops, "too far")), "BadParams");
+    refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 20, spacing: 5, count2: 26 }, meta(ops, "too many")), "BadParams");
+    refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 2, spacing: 5, direction: "c1" }, meta(ops, "a circle as a direction")), "BadParams");
+  });
+});
+
+describe("sketch patterns and the other sketch commands", () => {
+  // Upstream pattern_seed_move_and_scale_preserve_shape_and_shared_points (Move; Scale is not ported).
+  it("shares a copied chain's corner and takes the copies along when the seeds move", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0], [20, 10]] }, meta(ops, "a corner")));
+    const out = must(ops.sketch.patternCircular({ entities: ["l1", "l2"], center: "origin", count: 3 }, meta(ops, "three corners")));
+    const v = view(ops);
+    const [a, b] = out.created!.curves as [string, string];
+    expect((v.curves.find((c) => c.id === a) as { end: string }).end).toBe((v.curves.find((c) => c.id === b) as { start: string }).start);
+    expect(out.created!.constraints).toHaveLength(6);
+    must(ops.sketch.move({ entities: ["l1", "l2"], translate: [5, 3] }, meta(ops, "move the seeds")));
+    expectClose(pos(ops, "l1.start"), [15, 3]);
+    expectClose(pos(ops, `${a}.start`), turned([15, 3], 120));
+    checkRelations(ops);
+  });
+
+  // Upstream mirror_and_both_patterns_keep_selected_line_chains_driven_by_the_source.
+  it("keeps mirrored and patterned chains driven by the source chain", () => {
+    for (const mode of [0, 1, 2]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[10, 0], [15, 0], [15, 5]] }, meta(ops, "a chain")));
+      must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "an axis")));
+      must(ops.sketch.constraintFix({ entities: ["l3"] }, meta(ops, "hold the axis")));
+      const out = must(
+        mode === 0 ? ops.sketch.mirror({ entities: ["l1", "l2"], line: "l3" }, meta(ops, "mirror"))
+        : mode === 1 ? ops.sketch.patternRectangular({ entities: ["l1", "l2"], dir: [1, 0], dir2: [0.6, 0.8], count: 2, spacing: 30, count2: 2, spacing2: 10 }, meta(ops, "a grid"))
+        : ops.sketch.patternCircular({ entities: ["l1", "l2"], center: "origin", count: 4 }, meta(ops, "around")),
+      );
+      must(ops.sketch.drag({ entity: "l1.end", from: [15, 0], to: [18, 2] }, meta(ops, "move the corner")));
+      const original = pos(ops, "l1.end");
+      expectClose(original, [18, 2]);
+      const expected: Vec2 = mode === 0 ? [-original[0], original[1]] : mode === 1 ? [original[0] + 6, original[1] + 8] : [-original[1], original[0]];
+      const [a, b] = out.created!.curves as [string, string];
+      // Upstream's mirror reverses each copied line (its end is the reflected start); NuoCAD's mirror keeps the order.
+      const [end, start] = ["end", "start"];
+      expectClose(pos(ops, `${a}.${end}`), expected);
+      const v = view(ops);
+      const role = (id: string, r: string) => (v.curves.find((c) => c.id === id) as unknown as Record<string, string>)[r];
+      expect(role(a, end)).toBe(role(b, start));
+      if (mode > 0) checkRelations(ops);
+    }
+  });
+
+  it("lets a dimension on a copy drive the seed, and refuses an edit the sketch then cannot hold", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 0], radius: 2 }, meta(ops, "a hole")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 10 }, meta(ops, "three holes")));
+    const last = out.created!.curves[1]!;
+    must(ops.sketch.dimension({ entities: [last], type: "diameter", value: 6 }, meta(ops, "size the last copy")));
+    expect((view(ops).curves.find((c) => c.id === "c1") as { r: number }).r).toBeCloseTo(3, 9);
+    must(ops.sketch.dimension({ entities: ["origin", `${last}.center`], type: "horizontal", value: 40 }, meta(ops, "place the last copy")));
+    expectClose(pos(ops, "c1.center"), [20, 0]);
+    checkRelations(ops);
+    // Upstream edit(strict): with the seed held as well, a spacing the copy's dimension contradicts is refused.
+    must(ops.sketch.constraintFix({ entity: "c1.center" }, meta(ops, "hold the seed")));
+    const revision = ops.getState().revision;
+    expect(refused(ops.sketch.patternRectangular({ pattern: out.pattern!, spacing: 15 }, meta(ops, "wider")), "BadParams").what).toContain("conflict");
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  it("solves a pattern of 500 instances, the copies nothing else refers to placed from their seeds", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [2, 1] }, meta(ops, "a vent")));
+    const t0 = performance.now();
+    const out = must(ops.sketch.patternRectangular({ entities: ["l1", "l2", "l3", "l4"], count: 25, spacing: 3, count2: 20, spacing2: 2 }, meta(ops, "a vent grid")));
+    expect(performance.now() - t0).toBeLessThan(20_000);
+    expect(out.created!.curves).toHaveLength(499 * 4);
+    expect(view(ops).report.status).toBe("ok");
+    must(ops.sketch.dimension({ entities: ["l1"], type: "length", value: 2.5 }, meta(ops, "a wider vent")));
+    const far = view(ops).patterns![0]!.instances.at(-1)!.curves[0]!;
+    expectClose(pos(ops, `${far}.end`), [24 * 3 + 2.5, 19 * 2]);
+  });
+});
+
+describe("sketch patterns in the log", () => {
+  // Porting guide §10: a pattern step records the pattern with its decision, so it is tested amended and replayed fresh.
+  it("keeps the copies' ids when an earlier step is amended, and replays fresh to the same sketch", () => {
+    const ops = open();
+    const seed = must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a spoke")));
+    const made = must(ops.sketch.patternCircular({ entities: ["l1"], center: "origin", count: 4 }, meta(ops, "four spokes")));
+    const copy = made.created!.curves[0]!;
+    const tail = must(ops.sketch.line({ points: [`${copy}.end`, [5, 30]] }, meta(ops, "a line from a copy's end"))).created!.curves[0]!;
+    must(ops.sketch.patternCircular({ pattern: made.pattern!, count: 6 }, meta(ops, "six spokes")));
+    const ids = () => view(ops).patterns![0]!.instances.flatMap((i) => i.curves);
+    const before = ids();
+    expect(before.slice(0, 3)).toEqual(made.created!.curves);
+    must(ops.amend(seed.feature, { points: [[12, 0], [24, 0]] }, meta(ops, "a longer spoke")));
+    expect(ids()).toEqual(before);
+    expectClose(pos(ops, `${copy}.end`), turned([24, 0], 60));
+    const tailLine = view(ops).curves.find((c) => c.id === tail) as { start: string };
+    expect(tailLine.start).toBe((view(ops).curves.find((c) => c.id === copy) as { end: string }).end);
+    checkRelations(ops);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    const same = (o: PilotCadOps) => {
+      const v = o.sketches().at(-1)!;
+      return { points: v.points.map((p) => [p.id, p.pos.map((x) => Number(x.toFixed(6)))]), curves: v.curves, constraints: v.constraints.map((c) => [c.id, c.kind.kind]), patterns: v.patterns, dof: v.report.dof };
+    };
+    expect(same(fresh)).toEqual(same(ops));
+  });
+
+  it("undoes a pattern and its edit, and ends the association when a copy is trimmed away", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a seed")));
+    const made = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 3, spacing: 20 }, meta(ops, "three")));
+    must(ops.undo(meta(ops, "no pattern")));
+    expect(view(ops).patterns).toBeUndefined();
+    expect(view(ops).curves).toHaveLength(1);
+    must(ops.redo(meta(ops, "the pattern again")));
+    expect(view(ops).patterns![0]!.id).toBe(made.pattern);
+    // A line across the last copy, then Trim the copy's right end away: a copy point goes, so the pattern ends.
+    must(ops.sketch.line({ points: [[45, -5], [45, 5]] }, meta(ops, "a cutter")));
+    const last = made.created!.curves[1]!;
+    must(ops.sketch.trim({ curve: last, at: [48, 0] }, meta(ops, "trim the copy")));
+    expect(view(ops).patterns).toBeUndefined();
+    expect(view(ops).constraints.some((c) => c.kind.kind === "pattern_point")).toBe(false);
+    expect(view(ops).curves.some((c) => c.id === made.created!.curves[0])).toBe(true); // the geometry stays
+  });
+});
+
+describe("sketch pattern params", () => {
+  // Upstream crates/engine/src/tests.rs hostile params, for these two commands: every key, every hostile value, alone and
+  // beside valid params, is a typed refusal on a sketch with a seed, never a throw.
+  it("refuses hostile values for every key with a typed error", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+    const made = must(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: 3 }, meta(ops, "three")));
+    const hostile: unknown[] = [null, 1e308, -1e308, "1/0", "((((((((((1", [], {}];
+    const keys = {
+      "sketch.pattern.rectangular": ["entities", "pattern", "count", "spacing", "count2", "spacing2", "dir", "dir2", "direction", "direction2", "alignment", "alignment2", "reversed", "reversed2"],
+      "sketch.pattern.circular": ["entities", "pattern", "center", "count", "angle", "alignment", "reversed"],
+    } as const;
+    const valid = { "sketch.pattern.rectangular": { entities: ["c1"], count: 2, spacing: 5 }, "sketch.pattern.circular": { entities: ["c1"], center: [0, 0], count: 2 } };
+    let n = 0;
+    for (const [command, ks] of Object.entries(keys) as [keyof typeof keys, readonly string[]][]) {
+      for (const k of ks) {
+        for (const v of hostile) {
+          for (const base of [{}, valid[command]]) {
+            const params = { ...base, [k]: v };
+            const r = ops.execute(command, params, meta(ops, "a hostile value"));
+            // A few hostile values are fine where the key takes them: a null direction is "none".
+            if (r.ok) {
+              expect(["direction", "direction2", "dir2"]).toContain(k);
+              expect(v).toBeNull();
+              must(ops.undo(meta(ops, "take it back")));
+            } else expect(["BadParams", "UnresolvedReference", "Disabled"]).toContain(r.error.code);
+            n++;
+          }
+        }
+      }
+    }
+    expect(n).toBe(2 * 7 * 21);
+    expect(view(ops).patterns!.map((p) => p.id)).toEqual([made.pattern]);
+  });
+});
