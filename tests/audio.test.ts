@@ -424,6 +424,45 @@ describe("recording voice notes", () => {
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600]));
   });
 
+  // Value: protects=a note added after the design was built: replaying the open design, the slider moved to a step and
+  // Add note pressed while the replay plays, the play pauses and the note belongs to the step shown; it is saved with
+  // the design (also while the replay still runs) and a later replay plays it there; fails_when=the note lands at the
+  // design's last revision, the play runs on past the step while the person speaks, or Save during a replay loses it;
+  // why_new=the owner asked for tutorials narrated after the construction was finished; seam=none; no_claim=the replay
+  // bar's rendering (StepNotes).
+  it("adds a note to a step of a finished design from the replay", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    setAudioBackend({ load: async () => 50, start: () => undefined, stopAll: () => undefined, stream: () => null });
+    await plate();
+    const { play, seek, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { recordForStep } = await import("../src/ui/voice.js");
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => null, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    expect(await startReplay()).toBe(true);
+    await seek(1);
+    // gstack-timing-ok: an even pace slow enough that the play is still waiting at step 1 when the note starts.
+    setPace({ mode: "even", intervalMs: 5000, grow: false });
+    const playing = play();
+    expect(useStore.getState().replay!.playing).toBe(true);
+    expect(await recordForStep()).toBe(true);
+    await playing;
+    expect([useStore.getState().replay!.playing, useStore.getState().replay!.at, useVoice.getState().recording?.rev]).toEqual([false, 1, 1]);
+    clock.now += 3000;
+    await stopVoice();
+    expect(await saveDesign()).toBe(true); // while the replay still runs
+    await stopReplay();
+    await connected();
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => [c.rev, c.durationMs])).toEqual([[1, 3000]]);
+    expect(await startReplay()).toBe(true);
+    expect(useNarration.getState().clips.map((c) => c.rev)).toEqual([1]);
+    await stopReplay();
+    setPace({ mode: "recorded", intervalMs: 1000, grow: true });
+    setFileIO(null);
+  });
+
   // Value: protects=a note under way when New Design or Open replaces the design is dropped, never added to the design
   // that replaced it; fails_when=New or Open leaves the take running and the note lands in the next design at the old
   // design's revision; why_new=/ship review pass 1 (state-machines reader); seam=none; no_claim=the browser's

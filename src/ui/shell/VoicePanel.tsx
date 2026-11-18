@@ -4,7 +4,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
-import { buttonName, buttonPhrase, deleteNote, designNotes, keyName, setVoiceSettings, startVoice, stopVoice, useVoice, VOICE_BUTTONS, type VoiceMode } from "../voice";
+import { buttonName, buttonPhrase, deleteNote, designNotes, keyName, recordForStep, setVoiceSettings, startVoice, stopVoice, useVoice, VOICE_BUTTONS, type VoiceMode } from "../voice";
+import { clipsAt, speakAt, useNarration } from "../narration";
 
 const MODES: readonly { mode: VoiceMode; label: string }[] = [
   { mode: "hold", label: "Hold to speak" },
@@ -149,5 +150,38 @@ export function MicButton() {
       </svg>
       {recording && <span className="secs">{secs.toFixed(0)} s</span>}
     </button>
+  );
+}
+
+/** The replay bar's notes for the step shown: hear them, and (replaying the open design) record one for this step after
+ *  the design was built, to narrate it as a tutorial. A note recorded here plays after this step, and the next step
+ *  waits for it. */
+export function StepNotes({ disabled }: { disabled: boolean }) {
+  const rp = useStore((s) => s.replay);
+  const clips = useNarration((n) => n.clips);
+  const recording = useVoice((v) => v.recording);
+  if (!rp) return null;
+  const list = rp.histories[rp.history];
+  const here = clipsAt(clips, list, rp.at);
+  const secs = here.reduce((t, c) => t + c.durationMs, 0) / 1000;
+  const where = rp.at === 0 ? "before the first step" : `after step ${rp.at}`;
+  return (
+    <span className="stepnotes">
+      {here.length > 0 && (
+        <button className="btn" disabled={disabled} title={`Hear the voice ${here.length === 1 ? "note" : "notes"} ${where}`} onClick={() => void speakAt(list, rp.at)}>
+          ▶ {here.length} {here.length === 1 ? "note" : "notes"} · {secs.toFixed(1)} s
+        </button>
+      )}
+      {!rp.source && (
+        <button
+          className={`btn rec ${recording ? "on" : ""}`}
+          disabled={disabled}
+          title={recording ? "Stop the voice note and keep it with this step" : `Record a voice note ${where}: the replay pauses while you speak, plays the note here and waits for it before the next step. Save keeps it with the design.`}
+          onClick={() => void (recording ? stopVoice() : recordForStep())}
+        >
+          {recording ? "■ Stop note" : "● Add note"}
+        </button>
+      )}
+    </span>
   );
 }

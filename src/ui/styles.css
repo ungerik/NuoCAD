@@ -235,3 +235,6 @@ input { font: inherit; }
 .voicepanel .note .len { color: var(--text_dim); font-variant-numeric: tabular-nums; width: 48px; text-align: right; }
 .voicepanel .note .btn { min-width: 0; }
 .voicepanel .footer { display: flex; justify-content: flex-end; padding: 6px 8px 8px; }
+.replaybar .stepnotes { display: flex; gap: 4px; margin-left: 8px; }
+.replaybar .stepnotes .btn { min-width: 0; font-size: 12px; white-space: nowrap; }
+.replaybar .stepnotes .rec.on { color: #ff5a52; border-color: #ff5a52; }

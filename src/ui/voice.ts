@@ -11,7 +11,7 @@
 import { create } from "zustand";
 import { addAudio, MAX_CLIP_MS, removeAudio, audioOf, type AudioClip } from "../project/audio";
 import { newProject } from "../project/container";
-import { replayAudio, shownRevision } from "./replay";
+import { pause, replayAudio, shownRevision } from "./replay";
 import { useStore } from "./store";
 
 export type VoiceMode = "hold" | "toggle";
@@ -224,6 +224,14 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   useStore.getState().say(`Recording a voice note at revision ${rev}…`);
   if (stopWanted) await stopVoice();
   return true;
+}
+
+/** Records a note for the step the replay shows (the replay bar's slider), so a finished design can be narrated step by
+ *  step: a play pauses first, so the note stays with the step it was started on. Outside a replay, a note at the
+ *  design's revision. */
+export async function recordForStep(): Promise<boolean> {
+  if (useStore.getState().replay?.playing) pause();
+  return startVoice("button", "toggle");
 }
 
 /** Stops the note under way and adds it to the open design (a press shorter than MIN_CLIP_MS is dropped). */

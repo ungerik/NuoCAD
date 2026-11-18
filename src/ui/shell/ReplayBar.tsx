@@ -11,6 +11,7 @@ import { stateAt } from "../track";
 import { exportReplayVideo, useExporting } from "../video";
 import type { PaceMode } from "../pacing";
 import { useNarration } from "../narration";
+import { StepNotes } from "./VoicePanel";
 
 const MODES: readonly { mode: PaceMode; label: string }[] = [
   { mode: "fast", label: "As fast as possible" },
@@ -71,6 +72,7 @@ export function ReplayBar() {
         {shown ? entryCaption(shown) : "Start: the empty design"}
         {out && <span className="was"> · then: {out}</span>}
       </span>
+      <StepNotes disabled={exporting} />
       {rp.track.length > 0 && (
         <label className="follow" title="Move the camera and the selection as they were recorded; moving the view yourself lets go">
           <input type="checkbox" checked={rp.follow} onChange={(e) => setFollow(e.target.checked)} />

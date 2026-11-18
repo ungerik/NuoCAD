@@ -13,8 +13,11 @@ top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-
   microphone in the app bar to start and again to stop. **Preferences › Voice Notes…** sets the key and the mouse button
   (middle, back or forward), each either *hold to speak* or *press to start, again to stop*, kept in the browser; it
   also lists the design's notes to listen to or delete. A note belongs to the step the design is at when you start
-  speaking. During a replay of the open design it belongs to the step shown, so a finished design can be narrated as a
-  tutorial.
+  speaking.
+- **Add a note to a step after the design is built,** to narrate it as a tutorial: File › Replay Construction, move the
+  slider to a step and press **Add note** beside the step's caption (or use the bound key or button). A playing replay
+  pauses while you speak; the note plays after that step and the next step waits for it. The bar shows how many notes
+  the step has and plays them, and Save keeps them, during the replay too.
 - **Notes are saved in the project file:** each clip is an asset (`assets/<sha256>.webm`) and `audio.jsonl` lists them
   with their revision and duration. A new or deleted note counts as an unsaved change.
 - **The replay plays them** (the bar's **Audio** box, on by default when the design has notes): each note plays at its

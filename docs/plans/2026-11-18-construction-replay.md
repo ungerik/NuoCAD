@@ -210,6 +210,7 @@ Each step lands with its tests and ends with something a person can try.
 
 - **Live collaboration:** several people editing the same model at once, with an audio discussion recorded beside the
   log (see "Voice notes" below).
+- **Speech that builds the model:** a spoken request forwarded to an AI agent that makes the step (see "Voice notes").
 
 - **Re-deciding replay** (decision 2): each entry issued again as the call that made it, with its recorded
   decisions dropped and its step id kept (`appendOp` takes one already), compared against the appended
@@ -307,8 +308,13 @@ Spoken comments on what was done, or a tutorial's narration, recorded with the d
   shows that revision, before the step after it. A comment made after a step therefore follows that step, and narration
   spoken before a step comes before it. With only the final path shown, position k plays the notes from the revision it
   shows up to the one the next position shows, so a note recorded during a left-out entry plays with the step before it.
-  During a replay of the open design a note belongs to the revision shown (narrating a finished design); over a watched
-  recording, which is another design, none is recorded.
+  During a replay of the open design a note belongs to the revision shown; over a watched recording, which is another
+  design, none is recorded.
+- **Notes after the fact** (owner's request, 2026-11-18). A design can be narrated after it was built, as a tutorial:
+  File › Replay Construction, move the replay bar's slider (or step) to a step, and press **Add note** beside the step's
+  caption (or the bound key or mouse button). A play pauses so the note stays with that step; the note plays after the
+  step and the next step waits for it. The bar shows how many notes the step has and plays them. Save works during the
+  replay too.
 - **Pacing.** A step lasts at least as long as its notes, in every pace: the next step waits for them to end
   (`holdForAudio`, `src/ui/pacing.ts`), rather than the replay cutting a note off. In recorded time the added wait
   moves every later step by as much. The replay bar's Audio box turns notes off, and the steps take their pace alone.
@@ -332,6 +338,13 @@ each person's view, pointer and dialogs would stream as a live session track, as
 The voice notes would become a live audio discussion; recorded beside the log, keyed by revision as notes are, it would
 play back with the replay like any other note. Not designed yet: who may edit what at once, how two people's refused or
 conflicting edits are shown, and how the audio travels between them (WebRTC is the likely carrier).
+
+Later, at the owner's request (2026-11-18): **speech that builds the model.** Instead of only recording what is said,
+forward it to an AI agent (speech to text, then the agent's calls through `PilotCadOps` as any agent's are), so a person
+describes a step and the agent makes it. The spoken request and the agent's steps would land together: the audio as a
+note at the revision it was spoken, the steps in the log with the request as their `intent`, so a replay shows and
+plays how the design was talked into being. Not designed yet: confirming a step before it lands, and correcting the
+agent by voice (undo by speech).
 
 ## Effort
 
