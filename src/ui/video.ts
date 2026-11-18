@@ -133,7 +133,9 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
     // A pause, a seek, Esc or End Replay during the export: the recording is incomplete and is not saved.
     if (!finished) return useStore.getState().say("Export Video: cancelled (the replay was stopped before its end)", true), false;
     deps.download(new Blob(chunks, { type }), name);
-    useStore.getState().say(capped ? `Export Video: saved the first ${MAX_VIDEO_MS / 60_000} minutes as ${name} (the replay is longer)` : `Export Video: saved ${name}`);
+    // The plan's privacy promise is said where the recording lands, not only in this file's header.
+    const local = "on this machine only, until you share it";
+    useStore.getState().say(capped ? `Export Video: saved the first ${MAX_VIDEO_MS / 60_000} minutes as ${name} (the replay is longer), ${local}` : `Export Video: saved ${name}, ${local}`);
     return true;
   } catch (e) {
     return useStore.getState().say(`Export Video: ${e instanceof Error ? e.message : String(e)}`, true), false;

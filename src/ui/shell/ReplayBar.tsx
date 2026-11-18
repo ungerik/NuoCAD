@@ -96,7 +96,7 @@ export function ReplayBar() {
         <input type="checkbox" disabled={exporting} checked={pace.grow} onChange={(e) => setPace({ grow: e.target.checked })} />
         Grow
       </label>
-      <button className="btn" style={{ marginLeft: 8 }} title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
+      <button className="btn" style={{ marginLeft: 8 }} title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
         Export Video
       </button>
       <button className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
