@@ -4,9 +4,10 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { isZip, newProject, PROJECT_EXTENSION, readProject, writeProject, type Project } from "../project/container";
+import { isZip, newProject, PROJECT_EXTENSION, readProject, sessionsOf, writeProject, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
+import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
@@ -49,7 +50,11 @@ export async function saveDesign(as = false): Promise<boolean> {
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
   const doc = useStore.getState().doc;
-  const project: Project = { ...(doc.project ?? newProject("")), log: r.log };
+  // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
+  const files = new Map(doc.project?.files ?? []);
+  const track = recorder.text(logIdOf(r.log).first);
+  if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
+  const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
     written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, writeProject(project), as ? null : doc.handle);
@@ -86,6 +91,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
+  recorder.start();
   s.say(`Opened ${file.name}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   useStore.getState().requestFit();
   return true;
@@ -117,7 +123,7 @@ export async function watchRecording(): Promise<boolean> {
   if (!picked) return false;
   const read = readDesignFile(picked.bytes);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.what}`, true), false;
-  return startReplay({ text: read.project.log, source: picked.name });
+  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()] });
 }
 
 /** New Design: an empty design in place of this one. */
@@ -129,6 +135,7 @@ export async function newDesign(): Promise<boolean> {
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
   useStore.getState().setDoc(UNTITLED);
+  recorder.start();
   return true;
 }
 

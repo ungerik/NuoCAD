@@ -2139,7 +2139,10 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
     expect(await saveDesign()).toBe(true);
     const again = readProject(disk!);
-    expect(again.ok && [...again.project.files.keys()]).toEqual([assetName(asset, "bin")]);
+    // The asset is kept, and this sitting's session track (Open started it) goes in beside it.
+    const files = again.ok ? [...again.project.files.keys()] : [];
+    expect(files.filter((k) => !k.startsWith("sessions/"))).toEqual([assetName(asset, "bin")]);
+    expect(files.filter((k) => k.startsWith("sessions/"))).toHaveLength(1);
     // A broken file is refused and the design stays.
     const kept = useStore.getState().snapshot!.state.revision;
     expect(await openFile({ name: "broken.jsonl", bytes: new TextEncoder().encode('{"kind":"header","schema":99}\n') })).toBe(false);
@@ -3769,6 +3772,105 @@ describe("construction replay in the app", () => {
     disk = new TextEncoder().encode('{"kind":"header","schema":99}\n');
     expect(await watchRecording()).toBe(false);
     expect(useStore.getState().replay).toBeNull();
+    setFileIO(null);
+  });
+});
+
+describe("the session track", () => {
+  // Value: protects=a track is refused against another log or past the log's revisions, several sittings merge in
+  // revision order, and the state at a revision is the last event of each kind; fails_when=a track from another design
+  // moves this one's camera, or a later sitting's events play before an earlier one's; why_new=the track is new (plan
+  // step 4); seam=src/ui/track.ts; no_claim=the recorder (below).
+  it("belongs to one log and merges its sittings", async () => {
+    const { logIdOf, mergeTracks, parseTrack, serializeTrack, stateAt } = await import("../src/ui/track.js");
+    const log = '{"kind":"header","schema":1}\n{"index":0,"parent":-1,"revision":1,"entry":{"operationId":"op-a"}}\n{"index":1}\n{"index":2}\n';
+    const id = logIdOf(log);
+    expect(id).toEqual({ first: "op-a", revision: 3 });
+    const cam = (yaw: number) => ({ ...DEFAULT_CAMERA, yaw });
+    const one = serializeTrack({ kind: "track", schema: 1, id: "s1", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [
+      { rev: 0, t: 0, kind: "camera", camera: cam(0) },
+      { rev: 1, t: 5, kind: "tool", tool: "sketch.line" },
+    ]);
+    const two = serializeTrack({ kind: "track", schema: 1, id: "s2", started: "2026-11-18T11:00:00.000Z", log: { first: "op-a", from: 1, to: 3 } }, [
+      { rev: 2, t: 0, kind: "camera", camera: cam(2) },
+      { rev: 3, t: 9, kind: "selection", selection: [{ kind: "body", body: "Body1" }] },
+    ]);
+    expect(parseTrack(one, { first: "op-b", revision: 3 })).toMatchObject({ ok: false, what: expect.stringContaining("another log") });
+    expect(parseTrack(two, { first: "op-a", revision: 2 })).toMatchObject({ ok: false, what: expect.stringContaining("spans revisions 1 to 3") });
+    const merged = mergeTracks([two, one, "not a track"], id);
+    expect(merged.map((e) => [e.rev, e.kind])).toEqual([[0, "camera"], [1, "tool"], [2, "camera"], [3, "selection"]]);
+    expect(stateAt(merged, 1).camera?.camera.yaw).toBe(0);
+    expect(stateAt(merged, 2)).toMatchObject({ camera: { camera: { yaw: 2 } }, tool: { tool: "sketch.line" } });
+    expect(stateAt(merged, 3).selection?.selection).toEqual([{ kind: "body", body: "Body1" }]);
+  });
+
+  // Value: protects=the recorder keeps the camera at each commit and where a move stopped, the selection and the tool,
+  // keyed by revision, and Save writes it as sessions/<id>.jsonl beside the log; the player puts the recorded camera and
+  // selection on the view at each entry shown, a camera the person moves lets go of it, and the toggle takes it again;
+  // fails_when=the track is lost on save, keyed to the wrong revision, the player ignores it, or a gesture is overridden
+  // by the next step; why_new=plan step 4; seam=the store, src/ui/track.ts, src/ui/file.ts and src/ui/replay.ts over an
+  // in-process runtime with a stand-in FileIO; no_claim=the drawn pointer and dialog fields (not built).
+  // Value: protects=a canvas resize redraws without stopping a camera glide (it took the recorded view away from a
+  // replay that followed it, and cut short the turn onto a sketch); fails_when=the resize observer sets the camera
+  // again; why_new=found driving the player in the browser, 2026-11-18; seam=CameraController.refresh; no_claim=the
+  // ResizeObserver itself.
+  it("keeps a camera glide through a resize", () => {
+    const to = { ...DEFAULT_CAMERA, yaw: 1 };
+    camera.set(DEFAULT_CAMERA);
+    camera.animateTo(to, 0);
+    camera.refresh();
+    expect(camera.goal()).toBe(to);
+    camera.tick(1e9);
+    expect(camera.get().yaw).toBeCloseTo(1, 9);
+  });
+
+  it("records the view with the design and follows it on replay", async () => {
+    const { recorder } = await import("../src/ui/track.js");
+    const { saveDesign, setFileIO, watchRecording } = await import("../src/ui/file.js");
+    const { setFollow, setPace, seek, stopReplay } = await import("../src/ui/replay.js");
+    const { readProject, sessionsOf } = await import("../src/project/container.js");
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => disk && { name: "plate.nuocad", bytes: disk }, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    recorder.start();
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+    const view1 = { ...DEFAULT_CAMERA, yaw: 0.3, distance: 90 };
+    camera.set(view1);
+    await settle();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
+    const view4 = { ...DEFAULT_CAMERA, yaw: 1.2, pitch: 0.2, distance: 120 };
+    camera.set(view4);
+    await settle();
+    useStore.getState().select({ kind: "body", body: "Body1" });
+    expect(await saveDesign()).toBe(true);
+    recorder.dispose();
+    const r = readProject(disk!);
+    if (!r.ok) throw new Error(r.error.what);
+    const [text] = [...sessionsOf(r.project).values()];
+    const events = text!.trim().split("\n").slice(1).map((l) => JSON.parse(l) as { rev: number; kind: string });
+    expect(events.filter((e) => e.kind === "camera").map((e) => e.rev)).toEqual([0, 0, 1, 2, 3, 4, 4]);
+    expect(events.some((e) => e.kind === "selection" && e.rev === 4)).toBe(true);
+    // Watched: the camera follows the recording, entry by entry.
+    camera.set(DEFAULT_CAMERA);
+    setPace({ mode: "fast" });
+    expect(await watchRecording()).toBe(true);
+    expect(useStore.getState().replay!.follow).toBe(true);
+    expect(camera.goal()).toMatchObject({ yaw: 0.3, distance: 90 });
+    await seek(4);
+    expect(camera.goal()).toMatchObject({ yaw: 1.2, pitch: 0.2, distance: 120 });
+    expect(useStore.getState().selection).toEqual([{ kind: "body", body: "Body1" }]);
+    // A gesture lets go; the next step leaves the view where the person put it.
+    camera.set({ ...view4, yaw: 2 });
+    expect(useStore.getState().replay!.follow).toBe(false);
+    await seek(1);
+    expect(camera.goal().yaw).toBe(2);
+    setFollow(true);
+    expect(camera.goal()).toMatchObject({ yaw: 0.3, distance: 90 });
+    await stopReplay();
     setFileIO(null);
   });
 });

@@ -5,7 +5,9 @@
 // stay with the history marker (timeline.roll_to), which a replay never moves.
 
 import { useStore } from "../store";
-import { pause, play, seek, setHistory, setPace, step, stopReplay, usePace } from "../replay";
+import { pause, play, seek, setFollow, setHistory, setPace, shownRevision, step, stopReplay, usePace } from "../replay";
+import { label } from "../commands";
+import { stateAt } from "../track";
 import type { PaceMode } from "../pacing";
 
 const MODES: readonly { mode: PaceMode; label: string }[] = [
@@ -38,6 +40,9 @@ export function ReplayBar() {
   if (!rp) return null;
   const list = rp.histories[rp.history];
   const shown = rp.at > 0 ? list[rp.at - 1] : null;
+  // What the person had out at this point of the recording: the tool, or the dialog.
+  const was = rp.track.length ? stateAt(rp.track, shownRevision(rp)) : {};
+  const out = was.dialog?.dialog ? `${was.dialog.dialog.kind} dialog` : was.tool?.tool ? label(was.tool.tool) : null;
   return (
     <div className="timeline replaybar">
       <button className="play" title="To the start (the empty design)" disabled={rp.at === 0} onClick={() => void seek(0)}>
@@ -59,7 +64,14 @@ export function ReplayBar() {
       <span className="count">{rp.at} / {list.length}</span>
       <span className="caption" title={shown ? `${entryCaption(shown)}\n${shown.at}` : "the empty design"}>
         {shown ? entryCaption(shown) : "Start: the empty design"}
+        {out && <span className="was"> · then: {out}</span>}
       </span>
+      {rp.track.length > 0 && (
+        <label className="follow" title="Move the camera and the selection as they were recorded; moving the view yourself lets go">
+          <input type="checkbox" checked={rp.follow} onChange={(e) => setFollow(e.target.checked)} />
+          Follow recording
+        </label>
+      )}
       <select aria-label="Pace" value={pace.mode} onChange={(e) => setPace({ mode: e.target.value as PaceMode })}>
         {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}
       </select>

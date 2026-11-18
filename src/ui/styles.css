@@ -190,6 +190,8 @@ input { font: inherit; }
 .replaybar .caption { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .replaybar select { font-size: 12px; height: 24px; margin-left: 6px; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 3px; }
 .replaybar .end { margin-left: 10px; }
+.replaybar .was { color: var(--text_dim); }
+.replaybar .follow { font-size: 12px; display: flex; align-items: center; gap: 4px; margin-left: 8px; white-space: nowrap; }
 .tlmarker { width: 6px; height: 30px; border-radius: 1px; background: var(--timeline_marker); flex: none; margin: 0 2px; }
 
 /* ---- S box (shortcut_box.rs) ---------------------------------------------------------------------------------- */

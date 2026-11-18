@@ -211,7 +211,7 @@ export function Viewport() {
       view.height = el.clientHeight;
       const dpr = globalThis.devicePixelRatio ?? 1;
       setLineResolution(view.width * dpr, view.height * dpr);
-      camera.set(camera.get());
+      camera.refresh();
     });
     ro.observe(el);
     return () => ro.disconnect();

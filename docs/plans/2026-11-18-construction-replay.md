@@ -1,7 +1,8 @@
 # Plan: construction replay (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
-`122f11357011` (the pin). Status: steps 1 to 3 built 2026-11-18 (see "Built" at the end); step 4 open. It is NuoCAD's own feature, not a port
+`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18 (see "Built" at the end); step 4's drawn pointer, dialog
+field display and the polish items are open. It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
@@ -252,6 +253,12 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
 - Step 3: the runtime's `replay.begin`, `replay.show`, `replay.end`; `src/ui/pacing.ts` (the three modes),
   `src/ui/replay.ts`, the replay bar, File › Replay Construction and Watch Recording…, the lock in the store and in
   the worker, Measure on the prefix shown, Esc ends.
+- Step 4, its core: `src/ui/track.ts` records the camera (at each commit and where a move stopped), viewport size,
+  selection, tool, tab, dialog, display settings and refusals, keyed by revision; Save writes it as
+  `sessions/<id>.jsonl` (one per sitting, earlier sittings kept); a track is refused against another log. The player
+  merges a design's tracks, follows the recorded camera and selection, shows the tool or dialog that came next, lets
+  go when the person moves the view, and Follow recording takes it again. Open: the drawn pointer moving to each pick
+  (the recorder does not keep pointer positions yet), showing a recorded dialog's field values, and the polish items.
 
 ## What else the recording is good for
 

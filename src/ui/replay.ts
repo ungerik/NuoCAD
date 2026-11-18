@@ -4,9 +4,13 @@
 
 import { create } from "zustand";
 import type { History } from "../ops/player";
+import type { TrackEvent } from "./track";
 import { DEFAULT_PACE, recordedClock, waitBefore, type Pace } from "./pacing";
 import { endTool } from "./sketch/tools";
-import { useStore } from "./store";
+import { sessionsOf } from "../project/container";
+import { useStore, type AppState } from "./store";
+import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
+import { camera, type OrbitCamera } from "./viewport/camera";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -20,15 +24,75 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
 /** Starts a replay of the open design (no `log`) or of a recording watched without replacing the design. */
-export async function startReplay(log?: { text: string; source: string }): Promise<boolean> {
+export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[] }): Promise<boolean> {
   const s = useStore.getState();
   if (s.replay) await stopReplay();
   endTool();
+  // The session tracks: a watched file's own; for the open design, its file's and this sitting's so far.
+  let tracks: TrackEvent[] = [];
+  if (log) tracks = mergeTracks(log.tracks ?? [], logIdOf(log.text));
+  else {
+    const own = await s.fetchLog();
+    if (own.ok) {
+      const id = logIdOf(own.log);
+      const live = recorder.text(id.first);
+      tracks = mergeTracks([...(s.doc.project ? sessionsOf(s.doc.project).values() : []), ...(live ? [live.text] : [])], id);
+    }
+  }
   const r = await s.beginReplay(log);
   if (!r.ok) return s.say(`Replay: ${r.error.what}`, true), false;
+  useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = useStore.getState().replay!.histories.everything.length;
-  s.say(`Replaying ${log ? log.source : useStore.getState().doc.name}: ${n} ${n === 1 ? "entry" : "entries"}; the design is locked until the replay ends (Esc)${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
+  s.say(`Replaying ${log ? log.source : useStore.getState().doc.name}: ${n} ${n === 1 ? "entry" : "entries"}${tracks.length ? ", following the recorded view" : ""}; the design is locked until the replay ends (Esc)${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   return true;
+}
+
+/** The log revision the replay shows: the last shown entry's index + 1 (0: the empty design). */
+export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
+  const e = rp.at > 0 ? rp.histories[rp.history][rp.at - 1] : undefined;
+  return e ? e.index + 1 : 0;
+}
+
+/** The camera the player last put on the view; another one there means the person moved it. */
+let placed: OrbitCamera | null = null;
+
+function near(a: OrbitCamera, b: OrbitCamera): boolean {
+  const d = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x));
+  const turn = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y))) <= 1e-6;
+  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance) && a.perspective === b.perspective;
+}
+
+/** Puts the recorded view of the revision shown on the screen: its camera (gliding there, or at once when the pace is
+ *  as fast as possible) and its selection. */
+export function applyTrack(): void {
+  const rp = useStore.getState().replay;
+  if (!rp?.follow || !rp.track.length) return;
+  const at = stateAt(rp.track, shownRevision(rp));
+  if (at.camera) placed = at.camera.camera;
+  if (at.camera && !near(at.camera.camera, camera.goal())) {
+    if (usePace.getState().mode === "fast") camera.set(at.camera.camera);
+    else camera.animateTo(at.camera.camera);
+  }
+  if (at.selection) useStore.setState({ selection: at.selection.selection });
+}
+
+// The view follows the shown entry; a camera the player did not place lets go of the recording.
+useStore.subscribe((n, p) => {
+  const a = n.replay, b = p.replay;
+  if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
+});
+camera.subscribe(() => {
+  const rp = useStore.getState().replay;
+  if (!rp?.follow || !placed) return;
+  if (!near(camera.goal(), placed)) {
+    placed = null;
+    useStore.getState().setReplayTrack(null, false);
+  }
+});
+
+/** Follow the recorded view again, or let go of it. */
+export function setFollow(follow: boolean): void {
+  useStore.getState().setReplayTrack(null, follow);
 }
 
 /** Ends the replay and shows the open design again. */

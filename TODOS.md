@@ -75,14 +75,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`src/ops/sketchops.ts` around line 535). Break now names a freed end by role (`curveRolePoint`).
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
 
-## P2 — Construction replay, step 4: the session track
+## P3 — Construction replay: the drawn pointer and the polish items
 
-- **What:** Steps 1 to 3 of `docs/plans/2026-11-18-construction-replay.md` landed 2026-11-18 (save and open, the headless replayer with golden files as a test lane, the player in the app). Open: step 4, the session track: a recorder of camera, selection, tool, dialog values and pointer picks in the UI, written as `sessions/<id>.jsonl` in the project file; the player following the recorded camera (a gesture detaches it, "follow recording" attaches it again), recorded dialogs and tools shown, a drawn pointer moving to each pick; then, each on its own, a growing extrude through the preview path, a camera turning to each new feature, video export. Also open from the corpus: a recording with a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`).
-- **Why:** A replay shows the construction; the track shows how the person worked, for a demo and for a bug report.
-- **Pros:** The container already keeps `sessions/*.jsonl` (`sessionsOf`); the player has a step hook.
-- **Cons:** A recording then holds every hesitation: say so where a file is shared.
-- **Context:** Owner request and decisions, 2026-11-18 (the track is a sidecar, not log entries).
-- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
+- **What:** Steps 1 to 4 of `docs/plans/2026-11-18-construction-replay.md` landed 2026-11-18, step 4 without these: record the pointer at each click in model coordinates and a drag's path, and draw a pointer that moves to each pick during a replay; show a recorded dialog with its field values (the track keeps the dialog state, the bar names it only); then, each on its own, an extrude or fillet that grows through the preview path, a camera that turns to each new feature when no camera was recorded, export as a video. Also open from the corpus: a recording with a `resolution` entry (`UNCOVERED` in `tests/sessions.test.ts`).
+- **Why:** A replay for a demo or a bug report shows where the person clicked.
+- **Pros:** The track format takes new event kinds without a schema change (a reader skips what it does not draw).
+- **Cons:** Pointer events make tracks much larger; record them per click, not per move.
+- **Context:** Owner request and decisions, 2026-11-18.
+- **Effort:** human M / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## DONE (2026-11-18, the container) — The project file: a zip of the log and its assets
 

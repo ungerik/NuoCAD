@@ -6,7 +6,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: construction replay, and recorded sessions as tests for every change (2026-11-18)
 
-**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 and 3 of
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 to 4 of
 `docs/plans/2026-11-18-construction-replay.md`:
 
 - **File › Replay Construction plays back how the design was built,** step by step as its author took them, in a bar
@@ -25,6 +25,12 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   constraint and the modify and solid commands. A coverage gate fails when a command is in no recording.
 - **`bun scripts/project.ts`** gains `golden`, `replay` and `record <name>.calls.json` (a session from a script, on a
   fixed clock). AGENTS.md asks for a recorded session with every new or changed command.
+- **The session track.** While you work, the app records the camera (at each step and where you stopped moving it),
+  the selection, the tool, the dialog and the display settings, and Save puts them in the project file beside the log
+  (`sessions/<id>.jsonl`, one per sitting). A replay follows the recorded view and selection and names the tool or
+  dialog that came next; moving the view yourself lets go, **Follow recording** takes it again.
+- A canvas resize no longer stops a camera glide (it cut short the turn onto a sketch, and took a replay's recorded
+  view away).
 - The Browser's root row shows the design's file name.
 
 ## Unreleased: save and open a design, the log out and in (2026-11-18)

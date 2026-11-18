@@ -12,6 +12,7 @@ import type { ErrorBase } from "../ops/errors";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
+import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
@@ -107,6 +108,10 @@ export interface Replay {
   /** Entries of the history shown (0: the empty design). */
   readonly at: number;
   readonly playing: boolean;
+  /** The session track recorded with the log (camera, selection, tools), in revision order; empty when none was. */
+  readonly track: readonly TrackEvent[];
+  /** Whether the camera and selection follow the track (a viewport gesture lets go, the bar's toggle takes it again). */
+  readonly follow: boolean;
 }
 
 /** Why a change to the construction is refused while a replay runs. */
@@ -185,6 +190,8 @@ export interface AppState {
    *  overtaken by a later one is not adopted. */
   showReplay(upTo: number, history?: History): Promise<boolean>;
   setReplayPlaying(playing: boolean): void;
+  /** Sets the replay's track (null: keeps it) and whether the view follows it. */
+  setReplayTrack(track: readonly TrackEvent[] | null, follow: boolean): void;
   /** Ends the replay and shows the open design again. */
   endReplay(): Promise<void>;
 }
@@ -509,7 +516,7 @@ export const useStore = create<AppState>()((set, get) => {
         const r = await c.request(log ? { kind: "replay.begin", log: log.text } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
-        set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false }, selection: [], hover: null, tool: null });
+        set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });
         if (shown.kind === "replay.shown" && shown.ok) adopt(shown.snapshot);
         return { ok: true as const, warnings: r.warnings };
@@ -538,6 +545,10 @@ export const useStore = create<AppState>()((set, get) => {
 
     setReplayPlaying(playing) {
       set((s) => ({ replay: s.replay && { ...s.replay, playing } }));
+    },
+
+    setReplayTrack(track, follow) {
+      set((s) => ({ replay: s.replay && { ...s.replay, track: track ?? s.replay.track, follow } }));
     },
 
     endReplay() {
