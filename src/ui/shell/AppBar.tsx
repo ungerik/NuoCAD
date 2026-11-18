@@ -9,6 +9,8 @@ import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
 import { Menu, type MenuItem } from "./Menu";
+import { MicButton } from "./VoicePanel";
+import { useVoice } from "../voice";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
 function Brand() {
@@ -52,6 +54,8 @@ export function AppBar() {
   const settingsItems: MenuItem[] = [
     { label: "Dark theme", checked: theme === "dark", run: () => setTheme("dark") },
     { label: "Light theme", checked: theme === "light", run: () => setTheme("light") },
+    "sep",
+    { label: "Voice Notes…", tip: "The key and mouse button that record a voice note, and this design's notes", run: () => useVoice.setState({ panel: true }) },
   ];
   const helpItems: MenuItem[] = [
     { label: "Keyboard Shortcuts", disabled: NOT_YET },
@@ -88,6 +92,7 @@ export function AppBar() {
         </div>
       </div>
       <div className="right">
+        <MicButton />
         <button className="rbtn" title="Help" onClick={(e) => open(e, helpItems)}>
           <Icon id="help" size={16} dark />
         </button>

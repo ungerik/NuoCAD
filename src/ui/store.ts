@@ -89,6 +89,8 @@ export interface DocFile {
   readonly savedRevision: number;
   readonly project: Project | null;
   readonly handle: unknown;
+  /** Changes outside the log the file does not hold yet: a voice note recorded or deleted (src/ui/voice.ts). */
+  readonly changed?: boolean;
 }
 
 export const UNTITLED: DocFile = { name: "Untitled", savedRevision: 0, project: null, handle: null };
@@ -101,7 +103,7 @@ export function openRevision(s: Pick<AppState, "snapshot" | "replay">): number {
 
 /** Whether the design has changes its file does not hold. */
 export function unsaved(s: Pick<AppState, "snapshot" | "doc" | "replay">): boolean {
-  return openRevision(s) !== s.doc.savedRevision;
+  return openRevision(s) !== s.doc.savedRevision || s.doc.changed === true;
 }
 
 /** A replay running (docs/plans/2026-11-18-construction-replay.md step 3): what it plays, which history, how many of its

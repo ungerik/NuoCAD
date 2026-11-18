@@ -15,6 +15,7 @@ import { dragCancel } from "./sketch/drag";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
+import { voiceBusy } from "./voice";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
@@ -181,9 +182,10 @@ export function installKeys(): () => void {
     shiftChanged(false);
     hold = null;
   };
-  // The design lives in the runtime until it is saved: a reload or a closed tab asks first while it has unsaved changes.
+  // The design lives in the runtime until it is saved: a reload or a closed tab asks first while it has unsaved changes,
+  // a voice note being recorded included.
   const leave = (e: BeforeUnloadEvent) => {
-    if (unsaved(useStore.getState())) e.preventDefault();
+    if (unsaved(useStore.getState()) || voiceBusy()) e.preventDefault();
   };
   addEventListener("pointermove", move, true);
   addEventListener("keydown", fileKey, true);

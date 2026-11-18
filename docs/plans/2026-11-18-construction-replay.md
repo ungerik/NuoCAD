@@ -1,7 +1,7 @@
 # Plan: construction replay (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
-`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built" at the end). It is NuoCAD's own feature, not a port
+`122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built"), and voice notes on top (see "Voice notes"). It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
@@ -87,8 +87,9 @@ Missing:
 ```
 manifest.json                 {"format": "nuocad-project/1"}
 log.jsonl                     line 1 the header, then one log record per line
-assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries
+assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries or audio.jsonl
 sessions/<id>.jsonl           session tracks (step 4)
+audio.jsonl                   the voice notes' index ("Voice notes", below)
 ```
 
 A log record is `LogEntry` as the code holds it: `index`, `parent`, `revision`, `entry`. Loading appends
@@ -208,6 +209,9 @@ Each step lands with its tests and ends with something a person can try.
 
 ## Not in this plan
 
+- **Live collaboration:** several people editing the same model at once, with an audio discussion recorded beside the
+  log (see "Voice notes" below).
+- **Speech that builds the model:** a spoken request forwarded to an AI agent that makes the step (see "Voice notes").
 - **Re-deciding replay** (decision 2): each entry issued again as the call that made it, with its recorded
   decisions dropped and its step id kept (`appendOp` takes one already), compared against the appended
   replay's fingerprints. It is what would show a port iteration changing snapping or id assignment. It needs
@@ -289,6 +293,64 @@ Kept here so the ideas are not lost; none is planned.
 - **For agents, after the human app:** an agent's session replayed at human speed with the model's thinking
   time taken out; an agent given only the intent sentences, its geometry compared with the recording;
   hesitation and undo rate per command as a usability measure.
+
+## Voice notes (built 2026-11-18, at the owner's request)
+
+Spoken comments on what was done, or a tutorial's narration, recorded with the design and played by its replay.
+
+- **Where a note lives.** Like the session track, never in the log (a log entry would advance the revision other writers
+  check). Each clip is an asset, `assets/<sha256>.<ext>`, and `audio.jsonl` in the project lists them: a header line
+  (`{"kind":"audio","schema":1}`), then one clip per line with its id, revision, start time, duration, asset and MIME
+  type. `src/project/audio.ts` reads it defensively (a bad line, a missing asset or a revision past the log is skipped
+  with a warning; a newer schema plays nothing) and is the SDK: `addAudio`, `removeAudio`, `audioOf`, and the CLI's
+  `bun scripts/project.ts audio`. A line it cannot use is kept and written back, an index of a newer schema is never
+  rewritten, and `addAudio` refuses a note that would make the design too large to open (Open's bounds less 16 MiB and
+  100 parts of headroom) or one past 5,000 notes.
+- **Which step a note belongs to.** The log revision the design was at when recording started: a replay plays it once it
+  shows that revision, before the step after it. A comment made after a step therefore follows that step, and narration
+  spoken before a step comes before it. With only the final path shown, position k plays the notes from the revision it
+  shows up to the one the next position shows, so a note recorded during a left-out entry plays with the step before it.
+  During a replay of the open design a note belongs to the revision shown; over a watched recording, which is another
+  design, none is recorded.
+- **Notes after the fact** (owner's request, 2026-11-18). A design can be narrated after it was built, as a tutorial:
+  File › Replay Construction, move the replay bar's slider (or step) to a step, and press **Add note** beside the step's
+  caption (or the bound key or mouse button). A play pauses so the note stays with that step; the note plays after the
+  step and the next step waits for it. The bar shows how many notes the step has and plays them. Save works during the
+  replay too.
+- **Pacing.** A step lasts at least as long as its notes, in every pace: the next step waits for them to end
+  (`holdForAudio`, `src/ui/pacing.ts`), rather than the replay cutting a note off. In recorded time the added wait
+  moves every later step by as much. The replay bar's Audio box turns notes off, and the steps take their pace alone.
+  A step forwards plays the notes where it lands; a pause or a seek silences them.
+- **Recording** (`src/ui/voice.ts`). A keyboard key (by `KeyboardEvent.code`, default V, which no command uses) and a
+  mouse button (middle, back or forward; default forward), each *hold to speak* or *press to start, again to stop*,
+  kept in localStorage; plus the app bar's microphone. MediaRecorder records Opus in WebM (Ogg, MP4 on Safari); the
+  duration is measured while recording, because a browser's WebM recording often names none. A press shorter than
+  0.3 s is dropped; a note stops at 15 minutes; the microphone stays open a minute after a note so the next one keeps
+  its first word. Typing into a field and Ctrl/Cmd/Alt chords never record; a bound side button is kept from going back
+  a page; the mouse binding reads mouse events, so it works while another button is held. A note being recorded counts
+  as an unsaved change: New Design and Open end it, add it to the design it was recorded on and ask before dropping
+  that design, and leaving the page asks; a note never lands in the design that replaced its own. No note starts while
+  Export Video records (it would pause the replay the export is recording).
+- **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. A replay of
+  the open design plays its notes, those recorded this sitting included; Watch Recording plays the watched file's own.
+  Export Video adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
+
+Not built: trimming or moving a note to another step, a waveform in the timeline, captions from speech, notes recorded
+by an agent (text to speech through `addAudio` is the seam).
+
+Later, at the owner's request (2026-11-18): **several people editing the same model at the same time, talking while they
+do.** Each person's edits would land in the one log as they do now, with `expected_revision` refusing a stale write, and
+each person's view, pointer and dialogs would stream as a live session track, as the recorded track is for one person.
+The voice notes would become a live audio discussion; recorded beside the log, keyed by revision as notes are, it would
+play back with the replay like any other note. Not designed yet: who may edit what at once, how two people's refused or
+conflicting edits are shown, and how the audio travels between them (WebRTC is the likely carrier).
+
+Later, at the owner's request (2026-11-18): **speech that builds the model.** Instead of only recording what is said,
+forward it to an AI agent (speech to text, then the agent's calls through `PilotCadOps` as any agent's are), so a person
+describes a step and the agent makes it. The spoken request and the agent's steps would land together: the audio as a
+note at the revision it was spoken, the steps in the log with the request as their `intent`, so a replay shows and
+plays how the design was talked into being. Not designed yet: confirming a step before it lands, and correcting the
+agent by voice (undo by speech).
 
 ## Effort
 

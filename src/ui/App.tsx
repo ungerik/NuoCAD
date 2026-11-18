@@ -12,9 +12,12 @@ import { Timeline } from "./shell/Timeline";
 import { useStore } from "./store";
 import { Toolbar } from "./shell/Toolbar";
 import { Viewport } from "./viewport/Viewport";
+import { VoicePanel } from "./shell/VoicePanel";
+import { installVoice } from "./voice";
 
 export function App() {
   useEffect(() => installKeys(), []);
+  useEffect(() => installVoice(), []);
   const replaying = useStore((s) => s.replay !== null);
   return (
     <div className="app">
@@ -27,6 +30,7 @@ export function App() {
       <CommandLine />
       {replaying ? <ReplayBar /> : <Timeline />}
       <SBox />
+      <VoicePanel />
     </div>
   );
 }

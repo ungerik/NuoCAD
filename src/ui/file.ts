@@ -7,6 +7,7 @@
 import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
+import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 
@@ -79,7 +80,11 @@ export async function saveDesign(as = false): Promise<boolean> {
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
-  useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
+  // A voice note recorded or deleted while the file was written is kept, and still counts as unsaved.
+  const latest = useStore.getState().doc.project;
+  const meanwhile = latest !== doc.project && latest !== null;
+  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/"))]) } : project;
+  useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
   return true;
@@ -122,17 +127,21 @@ export async function openDesign(): Promise<boolean> {
 export async function openFile(file: PickedFile): Promise<boolean> {
   const s = useStore.getState();
   const revision = s.snapshot?.state.revision;
+  const doc = s.doc;
   const read = await readPicked(file.bytes);
   if (!read.ok) return s.say(`Open ${file.name}: ${read.code}: ${read.what}`, true), false;
-  // The page stayed live while the file was read: a replay begun or an edit made meanwhile is not dropped unasked.
-  // An edit still queued when the read answers counts too, so the revision is compared once the queue has drained.
+  // The page stayed live while the file was read: a replay begun, an edit made or a voice note recorded meanwhile is not
+  // dropped unasked. An edit still queued when the read answers counts too, so the revision is compared once the queue
+  // has drained.
   await useStore.getState().settled();
   if (useStore.getState().replay) return s.say(`Open: ${REPLAYING}`, true), false;
-  if (useStore.getState().snapshot?.state.revision !== revision && !(await dropChanges("Open"))) return false;
+  const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+  if (changed && !(await dropChanges("Open"))) return false;
   endTool();
   const r = await s.replaceDocument({ kind: "open", log: read.project.log });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
+  dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
   useStore.getState().setDoc({ name: designName(file.name), savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project: read.zip ? read.project : null, handle });
@@ -154,7 +163,7 @@ export async function watchRecording(): Promise<boolean> {
   if (!picked) return false;
   const read = await readPicked(picked.bytes);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
-  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()] });
+  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
 }
 
 /** New Design: an empty design in place of this one. */
@@ -166,15 +175,17 @@ export async function newDesign(): Promise<boolean> {
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
   replaced++;
+  dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
   return true;
 }
 
 /** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. Asked once the edits already queued
- *  have landed, so an edit still on its way is counted. */
+ *  have landed and a voice note under way is part of the design, so an edit or a note still on its way is counted. */
 async function dropChanges(what: string): Promise<boolean> {
   await useStore.getState().settled();
+  await settleVoice();
   const s = useStore.getState();
   if (!unsaved(s)) return true;
   return fileIO().confirm(`${what}: the changes to ${s.doc.name} since it was last saved will be lost. Continue?`);

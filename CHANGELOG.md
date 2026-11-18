@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
+
+**solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on
+top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-construction-replay.md`):
+
+- **Record a voice note while you work:** hold V, or hold the mouse's forward side button, and speak; or click the
+  microphone in the app bar to start and again to stop. **Preferences › Voice Notes…** sets the key and the mouse button
+  (middle, back or forward), each either *hold to speak* or *press to start, again to stop*, kept in the browser; it
+  also lists the design's notes to listen to or delete. A note belongs to the step the design is at when you start
+  speaking.
+- **Add a note to a step after the design is built,** to narrate it as a tutorial: File › Replay Construction, move the
+  slider to a step and press **Add note** beside the step's caption (or use the bound key or button). A playing replay
+  pauses while you speak; the note plays after that step and the next step waits for it. The bar shows how many notes
+  the step has and plays them, and Save keeps them, during the replay too.
+- **Notes are saved in the project file:** each clip is an asset (`assets/<sha256>.webm`, `.m4a` from Safari) and
+  `audio.jsonl` lists them with their revision and duration. A new or deleted note counts as an unsaved change, and so does one
+  still being recorded: New Design and Open end it, keep it in the design and ask first, and leaving the page asks. Notes a
+  newer NuoCAD wrote are never erased. Lines this version cannot read are written back as they were, and an index from a
+  newer version refuses new notes rather than being replaced. A note that would make the design's file too large to open
+  again is refused.
+- **A replay plays each note at its step and holds the next step until the note ends,** in every pace, *as fast as
+  possible* included. The bar's **Audio** box, on by default when the design has notes, turns them off. In recorded time the wait
+  moves the later steps with it, so their gaps keep their length. With only the final path shown, a note recorded during
+  a step the path leaves out plays with the step before it. Watch Recording plays the watched file's own notes.
+  **Export Video** records the notes as the video's sound; no
+  note starts while it records.
+- **The SDK:** `addAudio`, `removeAudio` and `audioOf` in `src/project/audio.ts` add, remove and read notes on a project,
+  and `bun scripts/project.ts audio <file.nuocad> <clip> --at <revision> [--duration <seconds>]` adds one to a saved file
+  (a WAV's duration is read from it). `check` counts the notes and prints their warnings. A refusal is `E_AUDIO`.
+
 ## Unreleased: resolved transforms and mirrored placements in the extensions plan (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Plan text only, brought
