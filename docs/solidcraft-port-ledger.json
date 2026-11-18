@@ -894,11 +894,11 @@
       "id": "sketch.auto_constrain",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:49",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#sketch.auto_constrain",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: tolerance (mm, default 0.01), angle_tolerance (deg, default 1; 0 or less, or 1e9 or more, reads as the default), dimensions (default true), datum (a point ref, default the origin): upstream run_auto's order (coincident points, horizontal/vertical lines, tangent line-arc and arc-arc joints, then diameter/radius/length per curve, then horizontal and vertical distances of every point from the datum), each kept when the sketch still solves and loses a degree of freedom (try_add), at most 2000 tries; refused when the sketch does not solve as it stands. The step records the constraints it added, so a replay applies them instead of inferring again. Dimension values are numbers (upstream makes a model parameter per dimension; parameters are not ported). The ribbon button runs it at once with the defaults, as upstream. Not ported: sketch.auto_constrain_from_datum and sketch.finish_auto_constrain (outside the scope block); a fixed circle is fixed through its centre only, so AutoConstrain still dimensions its radius (upstream's fix holds the radius too)"
     },
     {
       "id": "sketch.break",

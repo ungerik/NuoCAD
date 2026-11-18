@@ -18,6 +18,7 @@ import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCor
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
+import { autoConstrain } from "../sketch/autoConstrain.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import {
@@ -140,6 +141,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
+  "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
   "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
@@ -768,6 +770,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
       const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
+    }
+    case "sketch.auto_constrain": {
+      if (!solve) throw new RangeError("sketch.auto_constrain needs the solver");
+      autoConstrain(m, p, solve);
+      return { created: created(), strict: false };
     }
     case "sketch.constraint.polygon": {
       const list = p["lines"];

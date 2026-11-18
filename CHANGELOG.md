@@ -77,6 +77,13 @@ the pin-move session moves). Each unit below landed in its own commit.
   Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg,
   started from it, converges too. A sketch with redundant constraints (a symmetry that already levels a rectangle's
   sides, #4030) used to stall DogLeg and be refused.
+- **AutoConstrain (`sketch.auto_constrain`):** infers the constraints a drawing nearly has (points within 0.01 mm
+  coincident, lines within 1° horizontal or vertical, tangent joints of lines and arcs), then dimensions it until
+  nothing is left free (each circle's diameter, arc's radius and line's length, then every point's horizontal and
+  vertical distance from the origin or `datum`), keeping each constraint only when the sketch still solves and loses a
+  degree of freedom, in upstream's order. `tolerance`, `angle_tolerance` and `dimensions: false` adjust it. The step
+  records what it added, so a replay after an earlier change applies the same constraints. In the app,
+  CONSTRAINTS › AutoConstrain runs it at once on the open sketch, as upstream's ribbon button does.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there

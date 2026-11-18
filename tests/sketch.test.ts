@@ -2170,6 +2170,9 @@ describe("amend and retract of each sketch edit kind", () => {
   for (const [name, row] of rows) it(name, row);
 });
 
+/** Sketch edits whose params are all optional, so a bare {} is a call that lands. */
+const ALL_OPTIONAL: ReadonlySet<string> = new Set(["sketch.auto_constrain"]);
+
 describe("hostile params", () => {
   // Value: protects=the guide's §10 hostile-params pattern over every sketch edit: each key alone with null, ±1e308,
   // an expression, an unbalanced string, [] and {}, and the bare value as params, on a sketch with a rectangle, comes
@@ -2190,6 +2193,8 @@ describe("hostile params", () => {
       }
       for (const v of hostile) {
         const r = ops.execute(cmd, v as Record<string, unknown>, meta(ops, `bare ${cmd}`));
+        // A command whose params are all optional takes {} (AutoConstrain with its defaults, as its ribbon button sends).
+        if (ALL_OPTIONAL.has(cmd) && JSON.stringify(v) === "{}") continue;
         expect(r.ok, `${cmd} bare ${JSON.stringify(v)}`).toBe(false);
         if (!r.ok) expect(r.error.code).toBe("BadParams");
       }

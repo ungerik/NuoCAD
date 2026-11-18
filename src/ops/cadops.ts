@@ -165,6 +165,10 @@ export interface SketchEditParams {
   "sketch.constraint.equal": { a: string; b: string; sketch?: string } | { curves: string[]; sketch?: string };
   /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
   "sketch.constraint.polygon": { lines: string[]; sketch?: string };
+  /** Infer the constraints the drawing nearly has, then dimension it until nothing is left free (upstream run_auto):
+   *  `tolerance` mm (default 0.01), `angle_tolerance` degrees (default 1), `dimensions` (default true), `datum` the
+   *  point positions are measured from (default the origin). */
+  "sketch.auto_constrain": { tolerance?: number; angle_tolerance?: number; dimensions?: boolean; datum?: string; sketch?: string };
   "sketch.constraint.parallel": { a: string; b: string; sketch?: string };
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
@@ -259,6 +263,7 @@ export interface CadOps {
     constraintTangent: Edit<"sketch.constraint.tangent">;
     constraintEqual: Edit<"sketch.constraint.equal">;
     constraintPolygon: Edit<"sketch.constraint.polygon">;
+    autoConstrain: Edit<"sketch.auto_constrain">;
     constraintParallel: Edit<"sketch.constraint.parallel">;
     constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
     constraintConcentric: Edit<"sketch.constraint.concentric">;
@@ -446,6 +451,7 @@ export class PilotCadOps implements CadOps {
     constraintTangent: this.editOp("sketch.constraint.tangent"),
     constraintEqual: this.editOp("sketch.constraint.equal"),
     constraintPolygon: this.editOp("sketch.constraint.polygon"),
+    autoConstrain: this.editOp("sketch.auto_constrain"),
     constraintParallel: this.editOp("sketch.constraint.parallel"),
     constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
     constraintConcentric: this.editOp("sketch.constraint.concentric"),
@@ -1398,6 +1404,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.fix":
     case "sketch.constraint.symmetry":
     case "sketch.constraint.polygon":
+    case "sketch.auto_constrain":
     case "sketch.dimension":
     case "sketch.draw.dimensioned":
     case "sketch.construction":
@@ -1605,6 +1612,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear": return ref("a") ?? ref("b");
+    case "sketch.auto_constrain":
+      for (const k of ["tolerance", "angle_tolerance"] as const) if (p[k] !== undefined && !(typeof p[k] === "number" && Number.isFinite(p[k]))) return badParams(id, `/${k}`, k === "tolerance" ? "a distance in mm (0 or less reads as 0.01)" : "degrees (0 or less reads as 1)", p[k]);
+      return (p["datum"] !== undefined ? ref("datum") : null) ?? flags("dimensions");
     case "sketch.constraint.polygon":
       return Array.isArray(p["lines"]) && p["lines"].length >= MIN_POLYGON_LINES && p["lines"].length <= MAX_POLYGON_LINES && p["lines"].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS)
         ? null

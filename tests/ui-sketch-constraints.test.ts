@@ -187,3 +187,21 @@ describe("the Symmetry tool's line", () => {
     expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skcurve", id: "l3" }, { kind: "skcurve", id: "l1" }, { kind: "skcurve", id: "l2" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.symmetry", params: { a: "l1", b: "l2", line: "l3" } });
   });
 });
+
+describe("AutoConstrain from the ribbon", () => {
+  // Value: protects=a person constrains a rough drawing in one click: the button runs the command at once on the open
+  // sketch with upstream's defaults, one undo step; fails_when=it is disabled in a sketch, opens nothing and does
+  // nothing, or leaves freedom on a closed rectangle; why_new=sketch.auto_constrain is new; seam=actions.start.
+  it("runs on the open sketch in one step", async () => {
+    const rt = await connected();
+    expect(disabledReason("sketch.auto_constrain")).toBe("no sketch is being edited");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [40, 0.004], [40.003, 30], [0, 30.002]], closed: true } }, "a crooked rectangle");
+    expect(disabledReason("sketch.auto_constrain")).toBeNull();
+    const before = rt.ops.getState().revision;
+    await start("sketch.auto_constrain");
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    expect(rt.ops.sketches().at(-1)!.report.dof).toBe(0);
+  });
+});
