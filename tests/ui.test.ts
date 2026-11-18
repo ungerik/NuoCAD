@@ -931,14 +931,14 @@ describe("app state and sketch tools", () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
-    startTool("sketch.constraint.parallel");
+    startTool("sketch.constraint.coincident");
     const corner = screenOf("p2"); // (10, 0): p1 shares the origin
     useStore.setState({ busy: true });
     await toolClick(corner.x, corner.y, false);
     expect(useTool.getState().picks).toEqual([]);
     useStore.setState({ busy: false });
     await toolClick(corner.x, corner.y, false);
-    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the other pick tools
+    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the pick tools that take points (#12092)
     startTool("sketch.constraint.tangent");
     await toolClick(corner.x, corner.y, false);
     expect(useTool.getState().picks).toHaveLength(1);

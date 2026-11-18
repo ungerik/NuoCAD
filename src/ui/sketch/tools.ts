@@ -364,9 +364,15 @@ function alignArg(pick: string): string | { midpoint: string } {
   return pick.startsWith("mid:") ? { midpoint: pick.slice(4) } : pick;
 }
 
-/** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
+/** Constraints of two curves: their commands take no point, so a click on a curve's end picks the curve (tools.rs
+ *  curve_operands, upstream #12092). Upstream's Tangent takes an end point too (that end then lies on the other curve);
+ *  NuoCAD's core does not yet, so it stays with curves. */
+const CURVE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.tangent", "sketch.constraint.curvature", "sketch.constraint.collinear", "sketch.constraint.equal", "sketch.constraint.parallel", "sketch.constraint.perpendicular"]);
+
+/** What the tool picks: the two-curve constraints and the MODIFY tools take curves, so their hover and their click both
+ *  skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" && cmd !== "sketch.constraint.curvature" && TOOLS[cmd]?.kind !== "at" };
+  return { points: !CURVE_OPERANDS.has(cmd) && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */

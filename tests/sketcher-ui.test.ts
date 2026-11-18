@@ -429,3 +429,21 @@ describe("the construction drawing mode", () => {
     expect(drawingLineType()).toBe(0);
   });
 });
+
+describe("two-curve constraint tools", () => {
+  // Value: protects=upstream 6a1fe7468 (#12092): Parallel, Perpendicular, Equal and Collinear take curves only, so a
+  // click on a line's end picks the line and the constraint lands; fails_when=the end point is picked and the command
+  // refuses it; why_new=package 7 (sketch-tool UI triage); seam=toolClick.
+  it("pick the line at its end point", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 3]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [15, 18]], infer: false } }, "another");
+    for (const cmd of ["sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.equal", "sketch.constraint.collinear"]) {
+      startTool(cmd);
+      const end = screenOf([20, 3]);
+      await toolClick(end.x, end.y, false);
+      expect(useTool.getState().picks, cmd).toEqual(["l1"]);
+      endTool();
+    }
+  });
+});
