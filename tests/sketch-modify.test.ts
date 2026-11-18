@@ -156,7 +156,7 @@ describe("sketch.trim.path", () => {
     expect(r.skipped).toEqual([]);
     expect(shape(dragged)).toEqual(shape(clicked));
     // The removed pieces are the reply only: State keeps the trims and leaves the polylines out.
-    expect(dragged.getState().steps.at(-1)!.sketch!.trimmedPath).toEqual({ trimmed: r.trimmed, removed: [], skipped: [] });
+    expect(dragged.getState().steps.at(-1)!.sketch!.trimmedPath).toEqual({ trimmed: r.trimmed, skipped: [] });
 
     must(dragged.undo(meta(dragged, "undo")));
     expect(shape(dragged)).toEqual(before);
@@ -445,6 +445,25 @@ describe("sketch.break", () => {
     expectClose(pos(ops, end!), [20, 0], 1e-9);
     expect(start).toBe(curveRolePoint(curve(ops, "a1")!, "start"));
     expect(start).not.toBe((curve(ops, "l1") as { end: string }).end); // the line keeps the shared point
+  });
+
+  // Value: protects=Break at a tangent corner leaves the two curves free of each other: the Tangent that held them at
+  // their shared end goes with the corner, so a drag of one no longer turns or shrinks the other; fails_when=the Tangent
+  // stays and the solver takes it as tangency to the whole circle (tangent_la), coupling the curves and letting the arc
+  // collapse; why_new=/code-review; seam=planegcs sharedEnd; no_claim=a Tangent between curves that still meet at
+  // their other ends (it stays, still an endpoint tangency there).
+  it("lets go of a Tangent held at the corner it separates", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcTangent({ start: "l1.end", end: [20, 20] }, meta(ops, "a tangent arc on from it")));
+    const tangent = () => view(ops).constraints.some((c) => c.kind.kind === "tangent");
+    expect(tangent()).toBe(true);
+    must(ops.sketch.break({ curve: "l1", at: [20, 0] }, meta(ops, "pull the line off the arc")));
+    expect(tangent()).toBe(false);
+    // The line turns about its start; the arc stays where it was drawn.
+    const arcEnds = ["a1.start", "a1.end", "a1.center"].map((q) => pos(ops, resolvePoint(model(ops), q)!));
+    must(ops.sketch.drag({ entity: "l1.end", to: [18, -6] }, meta(ops, "turn the line away")));
+    ["a1.start", "a1.end", "a1.center"].forEach((q, i) => expectClose(pos(ops, resolvePoint(model(ops), q)!), arcEnds[i]!, 1e-6));
   });
 
   // The shared point carried the picked curve's own name (`l1.end`): it is renamed, so `l1.end` names l1's new end.

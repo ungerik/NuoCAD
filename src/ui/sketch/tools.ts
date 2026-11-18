@@ -20,7 +20,7 @@ import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
 import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
-import { asModel, pickSketch, pointAt, type P2, type Projector, type SketchHit } from "./geom";
+import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
@@ -247,6 +247,7 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
 
 export function startTool(cmd: string): void {
   session++;
+  dropTrimDryRun();
   useStore.getState().setTool(cmd);
   useTool.setState({ ...initial, cursorPx: useTool.getState().cursorPx });
   useStore.getState().say(hint(cmd));
@@ -254,6 +255,7 @@ export function startTool(cmd: string): void {
 
 export function endTool(): void {
   session++;
+  dropTrimDryRun();
   useStore.getState().setTool(null);
   useTool.setState(initial);
 }
@@ -262,8 +264,7 @@ export function endTool(): void {
  *  starts from or a pick names. */
 export function resetToolPending(): void {
   session++;
-  trimLast = null;
-  dryRun = null;
+  dropTrimDryRun();
   useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [] });
 }
 
@@ -398,20 +399,29 @@ const TRIM_STEP_PX = 4;
 let trimLast: { x: number; y: number } | null = null;
 
 /** The Trim drag's dry run: a copy of the sketch on screen, trimmed along the path so far. Each move continues it with
- *  the new end of the path only (upstream reruns the whole path on every move, which lags on a large sketch). */
-let dryRun: { readonly sketch: SketchView; readonly start: P2; readonly model: SketchModel; readonly run: TrimPathRun } | null = null;
+ *  the new end of the path only (upstream reruns the whole path on every move, which lags on a large sketch). `failed`:
+ *  the copy threw part way, so the preview stops where it got to and the release leaves the path to sketch.trim.path. */
+let dryRun: { readonly sketch: SketchView; readonly start: P2; readonly model: SketchModel; readonly run: TrimPathRun; failed: boolean } | null = null;
+
+/** Forgets the Trim drag's last point and dry run (with the copy of the sketch it holds). */
+function dropTrimDryRun(): void {
+  trimLast = null;
+  dryRun = null;
+}
 
 /** The pieces a Trim along `path` removes from the sketch on screen (upstream's dry run): a new sketch on screen or a new
- *  path starts the dry run again on a copy. */
+ *  path starts the dry run again on a copy. A dry run that threw keeps the pieces it found and goes no further: rerunning
+ *  the whole path on every move would throw again, and lag. */
 function trimmedAlong(sk: SketchView, path: readonly P2[]): P2[][] {
   if (!dryRun || dryRun.sketch !== sk || dryRun.start !== path[0]) {
-    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves] }, run: trimPathRun() };
+    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves] }, run: trimPathRun(), failed: false };
   }
-  try {
-    trimAlong(dryRun.model, path, dryRun.run);
-  } catch {
-    dryRun = null; // a model the trims left unusable: the next move starts again
-    return [];
+  if (!dryRun.failed) {
+    try {
+      trimAlong(dryRun.model, path, dryRun.run);
+    } catch {
+      dryRun.failed = true;
+    }
   }
   return dryRun.run.trimmed.map((t) => t.removed);
 }
@@ -435,15 +445,24 @@ export function trimDragTo(x: number, y: number): void {
     path = [...path, q];
     trimLast = { x, y };
     Object.assign(patch, { trimPath: path, trimRemoved: trimmedAlong(sk, path) });
+    if (path.length === MAX_PATH_POINTS) useStore.getState().say(`Trim: the path holds at most ${MAX_PATH_POINTS} points; let go to trim what it has crossed`, true);
   }
   useTool.setState(patch);
+}
+
+/** The Trim drag's path with the release point (x, y) as its last, when the pointer moved since the path took its last
+ *  point and the path has room: a flick across a curve under TRIM_STEP_PX before the release still crosses it (NuoCAD's:
+ *  upstream's path ends at its last step). */
+function trimPathTo(sk: SketchView, path: readonly P2[], x: number, y: number): readonly P2[] {
+  const q = toSketch(sk, x, y);
+  const moved = !trimLast || trimLast.x !== x || trimLast.y !== y;
+  return q && moved && path.length < MAX_PATH_POINTS ? [...path, q] : path;
 }
 
 /** The browser took the pointer away during a press (viewport onPointerCancel): a Trim drag's path is dropped and nothing
  *  is trimmed, so a later click does not commit it. */
 export function trimDragCancel(): void {
-  trimLast = null;
-  dryRun = null;
+  dropTrimDryRun();
   useTool.setState({ trimPath: null, trimRemoved: [], pressAt: null });
 }
 
@@ -458,7 +477,7 @@ function breakAt(sk: SketchView, id: string, x: number, y: number, at: P2): P2 {
     const pos = sk.points.find((p) => p.id === e)?.pos;
     const s = pos && scr(pos);
     const d = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
-    if (pos && d <= 10 && (!best || d < best.d) && sharedEndAt(m, id, pos) !== null) best = { pos, d };
+    if (pos && d <= POINT_PICK_PX + ACTIVE_PICK_BONUS_PX && (!best || d < best.d) && sharedEndAt(m, id, pos) !== null) best = { pos, d };
   }
   return best?.pos ?? at;
 }
@@ -471,13 +490,16 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   useTool.setState({ pressAt: null });
   const cmd = useStore.getState().tool;
   if (st.trimPath) {
-    // A Trim drag is let go: every piece its path crossed is trimmed in one step. A path that crossed nothing was a
-    // click that moved on the way (#2448): the release clicks (viewport.rs trim_drag_end).
-    const path = st.trimPath, crossed = st.trimRemoved.length > 0;
-    trimLast = null;
-    dryRun = null;
+    // A Trim drag is let go: every piece its path, run on to the release, crossed is trimmed in one step. A path that
+    // crossed nothing was a click that moved on the way (#2448): the release clicks (viewport.rs trim_drag_end). A dry
+    // run that threw cannot tell: the path goes to sketch.trim.path, which refuses one that crosses nothing.
+    const sk = cmd === "sketch.trim" && !useStore.getState().busy ? activeSketch() : null;
+    const path = sk ? trimPathTo(sk, st.trimPath, x, y) : st.trimPath;
+    const removed = sk && path !== st.trimPath ? trimmedAlong(sk, path) : st.trimRemoved;
+    const crossed = removed.length > 0 || dryRun?.failed === true;
+    dropTrimDryRun();
     useTool.setState({ trimPath: null, trimRemoved: [] });
-    if (cmd !== "sketch.trim" || useStore.getState().busy) return;
+    if (!sk) return;
     if (crossed && path.length >= 2) {
       await edit({ op: "sketch.edit", command: "sketch.trim.path", params: { points: path.map((q) => [q[0], q[1]] as [number, number]) } }, "trim along a path");
       return;

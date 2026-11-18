@@ -3217,6 +3217,48 @@ describe("the MODIFY tools Trim, Extend and Break", () => {
     for (let i = 0; i < MAX_PATH_POINTS + 100; i++) trimDragTo(a.x + (i % 2 ? 0 : 6), a.y);
     expect(useTool.getState().trimPath).toHaveLength(MAX_PATH_POINTS);
     expect(useTool.getState().trimRemoved).toHaveLength(1);
+    // The cap is said, so a drag that stops lighting pieces up is not a silent mystery.
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining(`at most ${MAX_PATH_POINTS} points`) });
+    await toolClick(end.x, end.y, true);
+    expect(rt.ops.getState().revision).toBe(revision + 1);
+    expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.trim.path" });
+    expect(activeSketch()!.curves).toHaveLength(4);
+  });
+
+  // Value: protects=the release point ends a Trim drag's path, so a flick across a piece under TRIM_STEP_PX before
+  // letting go still trims it along the path; fails_when=the path stops at its last 4 px step and the release becomes a
+  // click (or nothing); why_new=/code-review (upstream drops the release point too); seam=none; no_claim=real pointer
+  // events (the viewport routes moves to trimDragTo).
+  it("runs a Trim drag's path on to where it is let go", async () => {
+    const rt = await ladder();
+    const revision = rt.ops.getState().revision;
+    const scr = (q: [number, number]) => projector(activeSketch()!)(q)!;
+    const from = scr([5, 3]), cut = scr([10, 3]);
+    toolPress(from.x, from.y);
+    trimDragTo(cut.x - 2, cut.y); // the last step stops 2 px short of the middle piece
+    expect(useTool.getState().trimPath).toHaveLength(2);
+    expect(useTool.getState().trimRemoved).toEqual([]);
+    trimDragTo(cut.x + 1, cut.y); // 3 px on, past it: under TRIM_STEP_PX, so no new point
+    expect(useTool.getState().trimPath).toHaveLength(2);
+    await toolClick(cut.x + 1, cut.y, true);
+    expect(rt.ops.getState().revision).toBe(revision + 1);
+    expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.trim.path" });
+    expect(activeSketch()!.curves).toHaveLength(4); // the middle piece is gone
+  });
+
+  // Value: protects=a Trim drag whose dry run throws still sends its path to sketch.trim.path on release, which trims
+  // what it crosses on the real sketch; fails_when=a failed dry run reads as "crossed nothing" and the release becomes a
+  // click (or nothing); why_new=/code-review; seam=the shown sketch (a curve on a point it does not list stands in for
+  // any state the copy cannot trim); no_claim=which states make the dry run throw.
+  it("leaves a Trim drag whose dry run throws to sketch.trim.path", async () => {
+    const rt = await ladder();
+    const revision = rt.ops.getState().revision;
+    const snap = useStore.getState().snapshot!;
+    const id = snap.state.activeSketch;
+    const broken = { id: "lx", type: "line", start: "nowhere", end: "nowhere.else", construction: false } as unknown as SketchView["curves"][number];
+    useStore.setState({ snapshot: { ...snap, sketches: snap.sketches.map((k) => (k.stepId === id ? { ...k, curves: [...k.curves, broken] } : k)) } });
+    const end = pressAndMove([[5, 8], [15, 7]]);
+    expect(useTool.getState().trimRemoved).toEqual([]); // the dry run threw: nothing lights up
     await toolClick(end.x, end.y, true);
     expect(rt.ops.getState().revision).toBe(revision + 1);
     expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.trim.path" });

@@ -336,7 +336,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   private undone: number[] = []; // entry indices moved off by undo, for redo
@@ -615,9 +615,7 @@ export class PilotCadOps implements CadOps {
       revision: this.log.revision,
       head: this.log.head,
       // Copies: a caller that edits what it read must not reach the memo's topology or the log.
-      // A trim along a path's removed pieces are its reply only (OpResult.removed): State leaves them out, so later
-      // snapshots do not carry every past path's polylines.
-      steps: this.state.steps.map((s) => ({ ...structuredClone(s.sketch?.trimmedPath ? { ...s, sketch: { ...s.sketch, trimmedPath: { ...s.sketch.trimmedPath, removed: [] } } } : s), intent: intents.get(s.stepId) ?? "" })),
+      steps: this.state.steps.map((s) => ({ ...structuredClone(s), intent: intents.get(s.stepId) ?? "" })),
       bodies: [...this.state.bodies].map(([name, b]) => ({ name, step: b.step, measures: structuredClone(this.replayer.measure(b.body)) })),
       conflicts: structuredClone([...this.state.conflicts]),
       activeSketch: this.state.openSketch,
@@ -1158,7 +1156,8 @@ export class PilotCadOps implements CadOps {
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
-      ...(step?.sketch?.trimmedPath ? structuredClone(step.sketch.trimmedPath) : {}),
+      // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
+      ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,

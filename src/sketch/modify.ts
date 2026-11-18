@@ -352,19 +352,20 @@ function segCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): { t: number; q: Vec2 } | 
 type Box = readonly [number, number, number, number];
 const boxOf = (pts: readonly Vec2[]): Box => pts.reduce<Box>((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
 
+/** A curve's polyline and its bounding box, as nextCrossing searches it. */
+type Traced = { readonly poly: Vec2[]; readonly box: Box };
+
 /** The first place along `path` after `after` (segment, parameter along it) where the path crosses a curve: the
  *  segment, the parameter, the curve and the crossing (upstream next_crossing). Crossings are found on the curves'
  *  polylines; the trim projects them onto the exact curve. */
-function nextCrossing(m: SketchModel, path: readonly Vec2[], after: readonly [number, number], polys: Map<string, { poly: Vec2[]; box: Box }>): { si: number; t: number; id: string; q: Vec2 } | null {
-  // A trim moves no point, so a curve on the same positions as before keeps its polyline: only the pieces the last trim
-  // made are traced again (`polys`, kept for the whole path, is keyed by the positions a curve runs through).
-  const at = new Map(m.points.map((p) => [p.id, p.pos]));
+function nextCrossing(m: SketchModel, path: readonly Vec2[], after: readonly [number, number], polys: WeakMap<SketchCurve, Traced>): { si: number; t: number; id: string; q: Vec2 } | null {
+  // A trim moves no point and replaces every curve it changes, so a curve object it left alone runs where it ran: only
+  // the pieces the last trim made are traced again (`polys`, kept for the whole path, is keyed by the curve object).
   const curves = m.curves.map((c) => {
-    const key = `${c.type}:${curvePoints(c).map((p) => at.get(p)).join(";")}:${c.type === "circle" ? c.r : ""}`;
-    let hit = polys.get(key);
+    let hit = polys.get(c);
     if (!hit) {
       const sh = shapeOf(m, c), poly = polylineOf(sh, ...range(sh));
-      polys.set(key, (hit = { poly, box: boxOf(poly) }));
+      polys.set(c, (hit = { poly, box: boxOf(poly) }));
     }
     return { id: c.id, ...hit };
   });
@@ -410,10 +411,10 @@ export function trimPath(m: SketchModel, path: readonly Vec2[]): TrimPathOutcome
 export interface TrimPathRun extends TrimPathOutcome {
   after: readonly [number, number];
   crossings: number;
-  readonly polys: Map<string, { poly: Vec2[]; box: Box }>;
+  readonly polys: WeakMap<SketchCurve, Traced>;
 }
 
-export const trimPathRun = (): TrimPathRun => ({ after: [0, -Infinity], crossings: 0, trimmed: [], skipped: [], polys: new Map() });
+export const trimPathRun = (): TrimPathRun => ({ after: [0, -Infinity], crossings: 0, trimmed: [], skipped: [], polys: new WeakMap() });
 
 /** Trims the pieces `path` crosses from where `run` stopped (upstream trim_path's loop). `path` may have grown since the
  *  last call; the points `run` went past must be the same. */
@@ -453,10 +454,23 @@ export function sharedEndAt(m: SketchModel, id: string, at: Vec2): string | null
   return m.points.some((p) => p.id !== end && groups.get(p.id) === root && usedByOther(p.id)) ? end : null;
 }
 
+/** Whether curves `a` and `b` meet at an end of each, by a shared point or a Coincident (as planegcs sharedEnd takes a
+ *  Tangent between them as tangency at that end). */
+function meetAtEnds(m: SketchModel, groups: ReadonlyMap<string, string>, a: string, b: string): boolean {
+  const root = (p: string) => groups.get(p) ?? p;
+  const eb = new Set(endsOf(curveById(m, b)).map(root));
+  return endsOf(curveById(m, a)).some((p) => eb.has(root(p)));
+}
+
 /** Curve `id` no longer meets the curves at its end `end` (upstream separate_end): a shared point gives the curve its own
  *  point there (`<curve>.start` or `.end` when that id is free); a Coincident tie is let go, the points it held together
- *  with the end staying together. Both curves stay where they are. */
+ *  with the end staying together. Both curves stay where they are. A Tangent that held the curve to one it no longer
+ *  meets at any end goes too (NuoCAD's: upstream keeps it, but planegcs would take it as tangency to the whole circle,
+ *  coupling the curves Break pulled apart and letting the solver shrink an arc onto the line). */
 function separateEnd(m: SketchModel, id: string, end: string): void {
+  const tangents = (groups: ReadonlyMap<string, string>) =>
+    new Set(m.constraints.filter((k) => k.kind.kind === "tangent" && (k.kind.a === id || k.kind.b === id) && meetAtEnds(m, groups, k.kind.a, k.kind.b)).map((k) => k.id));
+  const atEnds = tangents(coincidentGroups(m));
   const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" }>;
   const field = c.start === end ? "start" : "end";
   if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) {
@@ -467,16 +481,18 @@ function separateEnd(m: SketchModel, id: string, end: string): void {
     // The name is the role the end plays, which a reversed arc stores in the other field (curveRolePoint).
     const name = `${id}.${curveRolePoint(curveById(m, id), "start") === own ? "start" : "end"}`;
     if (!m.points.some((q) => q.id === name)) renamePoint(m, own, name);
-    return;
+  } else {
+    const groups = coincidentGroups(m), root = groups.get(end);
+    const rest = m.points.filter((p) => p.id !== end && groups.get(p.id) === root).map((p) => p.id);
+    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && (k.kind.a === end || k.kind.b === end)));
+    // Ties that ran through the end are made again between the points left, one per group they fell apart into.
+    const after = coincidentGroups(m), firsts = new Map<string, string>();
+    for (const p of rest) if (!firsts.has(after.get(p)!)) firsts.set(after.get(p)!, p);
+    const reps = [...firsts.values()];
+    for (const p of reps.slice(1)) addConstraint(m, { kind: "coincident", a: reps[0]!, b: p });
   }
-  const groups = coincidentGroups(m), root = groups.get(end);
-  const rest = m.points.filter((p) => p.id !== end && groups.get(p.id) === root).map((p) => p.id);
-  m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && (k.kind.a === end || k.kind.b === end)));
-  // Ties that ran through the end are made again between the points left, one per group they fell apart into.
-  const after = coincidentGroups(m), firsts = new Map<string, string>();
-  for (const p of rest) if (!firsts.has(after.get(p)!)) firsts.set(after.get(p)!, p);
-  const reps = [...firsts.values()];
-  for (const p of reps.slice(1)) addConstraint(m, { kind: "coincident", a: reps[0]!, b: p });
+  const still = tangents(coincidentGroups(m));
+  m.constraints = m.constraints.filter((k) => !atEnds.has(k.id) || still.has(k.id));
 }
 
 /**
@@ -1018,7 +1034,8 @@ function renamePoint(m: SketchModel, from: string, to: string): void {
 /** Makes every curve and constraint that names point `from` name point `to` instead. */
 function retargetPoint(m: SketchModel, from: string, to: string): void {
   const r = (q: string) => (q === from ? to : q);
-  m.curves = m.curves.map((c) => (c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
+  // Curves that do not name it stay the same objects (a trim along a path keeps their traced polylines by object).
+  m.curves = m.curves.map((c) => (!curvePoints(c).includes(from) ? c : c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
   m.constraints = m.constraints.map((k) => ({ ...k, kind: mapConstraintRefs(k.kind, r, (c) => c) }));
 }
 

@@ -443,7 +443,6 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
     ...(edit.moved ? { moved: id(edit.moved) } : {}),
-    ...(edit.trimmedPath ? { trimmedPath: { ...edit.trimmedPath, trimmed: edit.trimmedPath.trimmed.map((t) => ("trimmed" in t ? { trimmed: id(t.trimmed) } : { deleted: id(t.deleted) })) } } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
 }

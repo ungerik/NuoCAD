@@ -60,8 +60,8 @@ export interface StepResult {
   readonly topology?: Topology;
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
-   *  on a sketch.drag; `trimmedPath` on a sketch.trim.path. */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: TrimmedPath };
+   *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed"> };
   readonly memoHit: boolean;
 }
 
@@ -75,6 +75,9 @@ export interface ReplayState {
   readonly sketches: ReadonlyMap<string, Readonly<SketchState>>;
   /** What this pass decided for steps whose entries record no decision, by step: what an append records. */
   readonly decided: ReadonlyMap<string, Decided>;
+  /** Per sketch.trim.path step that trimmed on this pass, the pieces it removed as polylines: its reply only
+   *  (OpResult.removed), kept out of the steps so a document's state does not carry every past path's polylines. */
+  readonly removed: ReadonlyMap<string, TrimmedPath["removed"]>;
 }
 
 export interface SketchState {
@@ -98,8 +101,10 @@ interface Memo {
   model?: SketchModel;
   /** A sketch edit decided on that pass: what its append records. */
   decided?: SketchDecision;
-  /** A sketch.trim.path: the curves it trimmed or deleted that were there before it (trimmedBefore). */
+  /** A sketch.trim.path: the curves it trimmed or deleted that were there before it (trimmedBefore), and the pieces it
+   *  removed (the reply of an append that finds the run its preview built). */
   trimmed?: readonly string[];
+  removed?: TrimmedPath["removed"];
   /** The replay that last used the entry. */
   gen: number;
 }
@@ -121,6 +126,8 @@ interface Ctx {
   /** Per sketch, the curves edits that record no decision made on this pass (a trim's pieces, a fillet's arc): their ids
    *  change when an earlier amend mints above the path's floor, so a trim along a path neither records nor compares them. */
   unstable: Map<string, Set<string>>;
+  /** ReplayState.removed. */
+  removed: Map<string, TrimmedPath["removed"]>;
 }
 
 export class Replayer {
@@ -141,7 +148,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -180,7 +187,7 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -424,6 +431,7 @@ export class Replayer {
     }
     if (hit) {
       if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
+      if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
       markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
@@ -455,12 +463,12 @@ export class Replayer {
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
-    const settle = (result: StepResult, trimmed?: readonly string[]): { result: StepResult } => {
+    const settle = (result: StepResult, trim?: Pick<Memo, "trimmed" | "removed">): { result: StepResult } => {
       const ok = result.status === "ok";
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
       if (!aborted) {
-        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), ...(trimmed ? { trimmed } : {}), gen: this.gen };
+        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
         this.memoSet(step.stepId, key, memo);
         // The append that records the decision replays it on this same sketch, and finds what this run built.
         if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);
@@ -521,13 +529,16 @@ export class Replayer {
       }
     }
     // Geometry that does not solve is kept where it was drawn (the solver leaves positions unchanged on failure).
-    const trimmed = edit.trimmedPath ? trimmedBefore(edit.trimmedPath, before) : undefined;
+    const path = edit.trimmedPath;
+    const trimmed = path ? trimmedBefore(path, before) : undefined;
+    const trim = path && trimmed ? { trimmed, removed: path.removed } : undefined;
+    const trimmedPath = path ? { trimmed: path.trimmed, skipped: path.skipped } : undefined;
     const wrong = retrimmed(trimmed);
     if (wrong) {
       // The run is memoised as it went, so a replay whose record matches it reuses it; this pass fails the step.
       const kept = target.report;
       target.report = report;
-      settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, trimmedPath: edit.trimmedPath! }, memoHit: false }, trimmed);
+      settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(trimmedPath ? { trimmedPath } : {}) }, memoHit: false }, trim);
       target.model = before;
       target.report = kept;
       target.hash = chain(decided, "failed", aborted);
@@ -535,9 +546,10 @@ export class Replayer {
       return { result: { ...base, status: "failed", error: wrong, memoHit: false } };
     }
     if (trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(trimmed) });
+    if (path) ctx.removed.set(step.stepId, path.removed);
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
-    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(edit.trimmedPath ? { trimmedPath: edit.trimmedPath } : {}) }, memoHit: false }, trimmed);
+    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}) }, memoHit: false }, trim);
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
