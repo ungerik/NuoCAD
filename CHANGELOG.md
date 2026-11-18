@@ -17,6 +17,10 @@ stays `122f1135`). Package 8 of the milestone-1 sketch split: the checks that sa
   65 and 66 pass, each sketch fully constrained. `26-sketch-belt` waits for the profile finder to join tangent lines
   held on a circle by point-on-curve constraints (upstream #14256): the solve leaves each line's end 3.4e-5 mm along the
   circle from the touching point, and the discs are lost.
+- **A `paramsSchema` for each of the 49 ported sketch commands** in `docs/cad-catalogue.overlay.json` (46 new),
+  so an agent reads each command's keys, types, ranges and defaults from the catalogue. `tests/params-schema.test.ts`
+  holds each schema to exactly the keys its command takes, and checks that every call the recorded sessions and the
+  oracle cases make validates against it; a sketch command ported without a schema fails it.
 - **The hostile-params test** (`tests/hostile-params.test.ts`, guide §10): every command whose overlay entry has a
   `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and
   bare, answers with a typed result; a refusal commits nothing. Beyond upstream, each sketch command also gets a call

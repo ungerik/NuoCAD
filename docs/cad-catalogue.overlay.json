@@ -1025,9 +1025,110 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center",
+          "start"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "end"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "sweep"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "sweep"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "end"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/pointArg",
+            "description": "arc centre: [x, y] or a point reference"
+          },
+          "start": {
+            "$ref": "#/$defs/pointArg",
+            "description": "where the arc starts; its distance from the centre is the radius"
+          },
+          "end": {
+            "$ref": "#/$defs/pointArg",
+            "description": "where the arc ends, counter-clockwise from start (or give sweep)"
+          },
+          "sweep": {
+            "type": "number",
+            "exclusiveMinimum": -360,
+            "exclusiveMaximum": 360,
+            "not": {
+              "const": 0
+            },
+            "description": "signed degrees from start, positive counter-clockwise, not 0 (instead of end)"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.arc.tangent": {
       "canonicalId": "sketch.arc.tangent",
@@ -1039,9 +1140,71 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^:]+$",
+            "description": "the end point of a line or arc the new arc leaves from, tangent to it (an id like \"l1.end\")"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "$ref": "#/$defs/pointRef"
+              }
+            ],
+            "description": "where the arc ends: [x, y], or an existing point it then ends on"
+          },
+          "curve": {
+            "type": "string",
+            "description": "the line or arc at start to be tangent to; default the first one ending there",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.arc.three_point": {
       "canonicalId": "sketch.arc.three_point",
@@ -1053,9 +1216,72 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end",
+          "through"
+        ],
+        "properties": {
+          "start": {
+            "$ref": "#/$defs/pointArg",
+            "description": "one end of the arc"
+          },
+          "end": {
+            "$ref": "#/$defs/pointArg",
+            "description": "the other end of the arc"
+          },
+          "through": {
+            "$ref": "#/$defs/pointArg",
+            "description": "a point the arc passes through between the ends; a point reference stays on the arc"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.auto_constrain": {
       "canonicalId": "sketch.auto_constrain",
@@ -1081,9 +1307,85 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "curve"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "at"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "curve": {
+            "type": "string",
+            "description": "the line, arc or circle to split",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "split at the crossings on either side of this spot (or give points)"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/vec2"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "split where each of these points projects onto the curve (instead of at)"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.cancel": {
       "canonicalId": "sketch.cancel",
@@ -1095,9 +1397,13 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.chamfer.distance_angle": {
       "canonicalId": "sketch.chamfer.distance_angle",
@@ -1109,9 +1415,183 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distance",
+          "angle"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "point"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "one corner: the point two lines end at (or give a and b, or points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/corner"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "several corners, each cut alike and each once"
+          },
+          "a": {
+            "type": "string",
+            "description": "first of two lines meeting at the corner; with b",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second of two lines meeting at the corner; with a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "distance": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm cut back along the first line"
+          },
+          "angle": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 180,
+            "description": "degrees between the first line and the chamfer"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "corner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the point two lines end at"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the point two lines end at"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "a",
+                  "b"
+                ],
+                "properties": {
+                  "a": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "first line at the corner"
+                  },
+                  "b": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "second line at the corner"
+                  }
+                }
+              }
+            ],
+            "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.chamfer.equal_distance": {
       "canonicalId": "sketch.chamfer.equal_distance",
@@ -1123,9 +1603,176 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distance"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "point"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "one corner: the point two lines end at (or give a and b, or points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/corner"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "several corners, each cut alike and each once"
+          },
+          "a": {
+            "type": "string",
+            "description": "first of two lines meeting at the corner; with b",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second of two lines meeting at the corner; with a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "distance": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm cut back along each line"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "corner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the point two lines end at"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the point two lines end at"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "a",
+                  "b"
+                ],
+                "properties": {
+                  "a": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "first line at the corner"
+                  },
+                  "b": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "second line at the corner"
+                  }
+                }
+              }
+            ],
+            "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.chamfer.two_distance": {
       "canonicalId": "sketch.chamfer.two_distance",
@@ -1137,9 +1784,183 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distance",
+          "distance2"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "point"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "one corner: the point two lines end at (or give a and b, or points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/corner"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "several corners, each cut alike and each once"
+          },
+          "a": {
+            "type": "string",
+            "description": "first of two lines meeting at the corner; with b",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second of two lines meeting at the corner; with a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "distance": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm cut back along the first line"
+          },
+          "distance2": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm cut back along the second line"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "corner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the point two lines end at"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the point two lines end at"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "a",
+                  "b"
+                ],
+                "properties": {
+                  "a": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "first line at the corner"
+                  },
+                  "b": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "second line at the corner"
+                  }
+                }
+              }
+            ],
+            "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.circle.center": {
       "canonicalId": "sketch.circle.center",
@@ -1151,9 +1972,108 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "radius"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "diameter"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "radius"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/pointArg",
+            "description": "circle centre: [x, y] or a point reference"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm; give radius or diameter, not both"
+          },
+          "diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm; give radius or diameter, not both"
+          },
+          "through": {
+            "$ref": "#/$defs/pointArg",
+            "description": "a point reference kept on the circle; a bare [x, y] adds nothing"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.circle.three_point": {
       "canonicalId": "sketch.circle.three_point",
@@ -1165,9 +2085,72 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1",
+          "p2"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/pointArg",
+            "description": "first point on the circle; a point reference stays on it"
+          },
+          "p1": {
+            "$ref": "#/$defs/pointArg",
+            "description": "second point on the circle"
+          },
+          "p2": {
+            "$ref": "#/$defs/pointArg",
+            "description": "third point on the circle; the three must not be collinear"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.circle.two_point": {
       "canonicalId": "sketch.circle.two_point",
@@ -1179,9 +2162,53 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "one end of a diameter"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "the other end of that diameter; must differ from p0"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.coincident": {
       "canonicalId": "sketch.constraint.coincident",
@@ -1193,9 +2220,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "a point reference or curve id; this one stays put",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "a point reference or curve id; two points meet, a point lands on a curve, two lines join their nearest ends, two circles/arcs coincide",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.collinear": {
       "canonicalId": "sketch.constraint.collinear",
@@ -1207,9 +2261,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; two lines on one straight line",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves to meet the first",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.concentric": {
       "canonicalId": "sketch.constraint.concentric",
@@ -1221,9 +2302,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; two circles or arcs sharing a centre",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves to meet the first",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.curvature": {
       "canonicalId": "sketch.constraint.curvature",
@@ -1249,9 +2357,86 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "curves"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "curves"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first line or circle/arc; with b (or give curves)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second line or circle/arc, made equal to a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 2,
+            "maxItems": 200,
+            "uniqueItems": true,
+            "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.fix": {
       "canonicalId": "sketch.constraint.fix",
@@ -1263,9 +2448,59 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "entity"
+            ]
+          },
+          {
+            "required": [
+              "entities"
+            ]
+          }
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "a point or curve to pin where it is (a curve pins its points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "several points or curves to pin; may be given with entity"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "true fixes, false unfixes; default: fix unless every named point is already fixed"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.horizontal_vertical": {
       "canonicalId": "sketch.constraint.horizontal_vertical",
@@ -1277,9 +2512,99 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "line"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "line"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "a line to make horizontal or vertical (or give points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "points": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/pointRef"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "midpoint"
+                  ],
+                  "properties": {
+                    "midpoint": {
+                      "type": "string",
+                      "description": "a line whose midpoint is aligned",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                }
+              ]
+            },
+            "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+          },
+          "mode": {
+            "enum": [
+              "horizontal",
+              "vertical"
+            ],
+            "description": "default: the axis the line or the two points are closer to"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "pointRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.midpoint": {
       "canonicalId": "sketch.constraint.midpoint",
@@ -1291,9 +2616,86 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "point",
+              "line"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "line"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "the point held at the line's middle; with line",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "line": {
+            "type": "string",
+            "description": "the line whose middle holds point",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "a": {
+            "type": "string",
+            "description": "first pick, a point or a line (instead of point and line); with b",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.parallel": {
       "canonicalId": "sketch.constraint.parallel",
@@ -1305,9 +2707,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; two lines made parallel",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves to meet the first",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.perpendicular": {
       "canonicalId": "sketch.constraint.perpendicular",
@@ -1319,9 +2748,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; two lines made perpendicular",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves to meet the first",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.polygon": {
       "canonicalId": "sketch.constraint.polygon",
@@ -1347,9 +2803,60 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "line"
+            ]
+          },
+          {
+            "required": [
+              "point"
+            ]
+          }
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first of two points or two curves (lines, or circles/arcs); it stays put",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second point or curve, mirrored onto a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "line": {
+            "type": "string",
+            "description": "the mirror line's id (a point id here is taken as point); the sketch axes are not accepted",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "point": {
+            "type": "string",
+            "description": "a point to be symmetric about, instead of a line; overrides line",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.tangent": {
       "canonicalId": "sketch.constraint.tangent",
@@ -1361,9 +2868,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; a line and a circle/arc, or two circles/arcs",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves to meet the first",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.construction": {
       "canonicalId": "sketch.construction",
@@ -1375,9 +2909,44 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "curves"
+        ],
+        "properties": {
+          "curves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "curves to switch between normal and construction"
+          },
+          "value": {
+            "type": "boolean",
+            "description": "true makes them construction, false normal; default: construction unless all already are"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.create": {
       "canonicalId": "sketch.create",
@@ -1496,9 +3065,40 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entities"
+        ],
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "points, curves and constraints to remove; what depends on them goes too; not the origin"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.dimension": {
       "canonicalId": "sketch.dimension",
@@ -1510,9 +3110,114 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entities"
+        ],
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "one or two point references, curve ids or \"mid:<line>\" to measure"
+          },
+          "type": {
+            "enum": [
+              "auto",
+              "distance",
+              "horizontal",
+              "vertical",
+              "length",
+              "radius",
+              "diameter",
+              "angle"
+            ],
+            "description": "what to measure; default auto, inferred from the entities (and text_at)"
+          },
+          "value": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm, or degrees for an angle; default what the geometry measures now"
+          },
+          "text_at": {
+            "$ref": "#/$defs/vec2",
+            "description": "where the dimension text sits; with auto it can pick horizontal or vertical"
+          },
+          "driven": {
+            "type": "boolean",
+            "description": "default false: a reference that measures without constraining"
+          },
+          "scale_sketch": {
+            "type": "boolean",
+            "description": "default false: the first length dimension of an unsized sketch scales the whole drawing to fit"
+          },
+          "scale_about_origin": {
+            "type": "boolean",
+            "description": "default false: with scale_sketch, scale about the sketch origin rather than the drawing's middle"
+          },
+          "reading": {
+            "enum": [
+              "direct",
+              "supplement"
+            ],
+            "description": "which of the two angles between two lines; default the one the lines or value suggest"
+          },
+          "if_redundant": {
+            "enum": [
+              "driven"
+            ],
+            "description": "place a dimension the sketch already determines as driven instead of refusing it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "if": {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "angle"
+            }
+          }
+        },
+        "then": {},
+        "else": {
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.drag": {
       "canonicalId": "sketch.drag",
@@ -1524,9 +3229,683 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entity",
+          "to"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "the point or curve grabbed",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "from": {
+            "$ref": "#/$defs/vec2",
+            "description": "where a curve was grabbed; default a line's middle or a circle's centre; ignored for a point"
+          },
+          "to": {
+            "$ref": "#/$defs/vec2",
+            "description": "where the cursor let go"
+          },
+          "with": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "other selected entities moved along by the same offset"
+          },
+          "constraint": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "command",
+                  "params"
+                ],
+                "properties": {
+                  "command": {
+                    "enum": [
+                      "sketch.constraint.coincident",
+                      "sketch.constraint.collinear",
+                      "sketch.constraint.concentric",
+                      "sketch.constraint.equal",
+                      "sketch.constraint.fix",
+                      "sketch.constraint.horizontal_vertical",
+                      "sketch.constraint.midpoint",
+                      "sketch.constraint.parallel",
+                      "sketch.constraint.perpendicular",
+                      "sketch.constraint.symmetry",
+                      "sketch.constraint.tangent"
+                    ],
+                    "description": "the snap's constraint command"
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "that command's params, without sketch"
+                  }
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.coincident"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "a point reference or curve id; this one stays put",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "a point reference or curve id; two points meet, a point lands on a curve, two lines join their nearest ends, two circles/arcs coincide",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.collinear"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first curve; two lines on one straight line",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second curve; it is the one that moves to meet the first",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.concentric"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first curve; two circles or arcs sharing a centre",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second curve; it is the one that moves to meet the first",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.equal"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "oneOf": [
+                            {
+                              "required": [
+                                "a",
+                                "b"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "curves"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "required": [
+                                "curves"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "a"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "b"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first line or circle/arc; with b (or give curves)",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second line or circle/arc, made equal to a",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "curves": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/$defs/id"
+                              },
+                              "minItems": 2,
+                              "maxItems": 200,
+                              "uniqueItems": true,
+                              "description": "2 to 200 lines or circles/arcs, each made equal to the first (instead of a and b)"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.fix"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "anyOf": [
+                            {
+                              "required": [
+                                "entity"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "entities"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "entity": {
+                              "type": "string",
+                              "description": "a point or curve to pin where it is (a curve pins its points)",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "entities": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/$defs/id"
+                              },
+                              "minItems": 1,
+                              "maxItems": 10000,
+                              "description": "several points or curves to pin; may be given with entity"
+                            },
+                            "fixed": {
+                              "type": "boolean",
+                              "description": "true fixes, false unfixes; default: fix unless every named point is already fixed"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.horizontal_vertical"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "oneOf": [
+                            {
+                              "required": [
+                                "line"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "points"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "required": [
+                                "points"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "line"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "properties": {
+                            "line": {
+                              "type": "string",
+                              "description": "a line to make horizontal or vertical (or give points)",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "points": {
+                              "type": "array",
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/pointRef"
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "midpoint"
+                                    ],
+                                    "properties": {
+                                      "midpoint": {
+                                        "type": "string",
+                                        "description": "a line whose midpoint is aligned",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "description": "two distinct points to align, each a point reference or {midpoint: <line>} (instead of line)"
+                            },
+                            "mode": {
+                              "enum": [
+                                "horizontal",
+                                "vertical"
+                              ],
+                              "description": "default: the axis the line or the two points are closer to"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.midpoint"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "oneOf": [
+                            {
+                              "required": [
+                                "point",
+                                "line"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "a"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "b"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "required": [
+                                "a",
+                                "b"
+                              ],
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "point"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "line"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "properties": {
+                            "point": {
+                              "type": "string",
+                              "description": "the point held at the line's middle; with line",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "line": {
+                              "type": "string",
+                              "description": "the line whose middle holds point",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "a": {
+                              "type": "string",
+                              "description": "first pick, a point or a line (instead of point and line); with b",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.parallel"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first curve; two lines made parallel",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second curve; it is the one that moves to meet the first",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.perpendicular"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first curve; two lines made perpendicular",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second curve; it is the one that moves to meet the first",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.symmetry"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "anyOf": [
+                            {
+                              "required": [
+                                "line"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "point"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first of two points or two curves (lines, or circles/arcs); it stays put",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second point or curve, mirrored onto a",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "line": {
+                              "type": "string",
+                              "description": "the mirror line's id (a point id here is taken as point); the sketch axes are not accepted",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "point": {
+                              "type": "string",
+                              "description": "a point to be symmetric about, instead of a line; overrides line",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "command": {
+                          "const": "sketch.constraint.tangent"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "params": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "a",
+                            "b"
+                          ],
+                          "properties": {
+                            "a": {
+                              "type": "string",
+                              "description": "first curve; a line and a circle/arc, or two circles/arcs",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "b": {
+                              "type": "string",
+                              "description": "second curve; it is the one that moves to meet the first",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "description": "the snap's constraint to add on release; default none"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          },
+          "pointRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.edit": {
       "canonicalId": "sketch.edit",
@@ -1538,9 +3917,23 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sketch"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "description": "the finished sketch to reopen: its sketch.create stepId or its name",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.ellipse": {
       "canonicalId": "sketch.ellipse",
@@ -1580,9 +3973,108 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "curve",
+              "at"
+            ],
+            "not": {
+              "required": [
+                "curves"
+              ]
+            },
+            "properties": {
+              "at": {
+                "$ref": "#/$defs/vec2"
+              }
+            }
+          },
+          {
+            "required": [
+              "curves"
+            ],
+            "not": {
+              "required": [
+                "curve"
+              ]
+            },
+            "properties": {
+              "at": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec2"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        ],
+        "properties": {
+          "curve": {
+            "type": "string",
+            "description": "one line or arc to grow (with at), or give curves",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "two lines or arcs grown until they meet (instead of curve)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec2"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            ],
+            "description": "with curve: [x, y] near the end to grow; with curves: optional [[x, y], [x, y]], one near each curve's end to grow"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.fillet": {
       "canonicalId": "sketch.fillet",
@@ -1594,9 +4086,176 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "radius"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "point"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "a",
+              "b"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "point": {
+            "type": "string",
+            "description": "one corner: the point two lines end at (or give a and b, or points)",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/corner"
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "several corners, each cut alike and each once"
+          },
+          "a": {
+            "type": "string",
+            "description": "first of two lines meeting at the corner; with b",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second of two lines meeting at the corner; with a",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm, every listed corner rounded alike"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "corner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the point two lines end at"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the point two lines end at"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "a",
+                  "b"
+                ],
+                "properties": {
+                  "a": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "first line at the corner"
+                  },
+                  "b": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "second line at the corner"
+                  }
+                }
+              }
+            ],
+            "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.finish": {
       "canonicalId": "sketch.finish",
@@ -1704,9 +4363,75 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/pointArg"
+            },
+            "minItems": 2,
+            "maxItems": 10000,
+            "description": "a chain of 2 or more points, one line between each neighbouring pair"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "default false: also join the last point back to the first"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "infer": {
+            "type": "boolean",
+            "description": "default false: add the horizontal, vertical, perpendicular or tangent constraints each line already meets"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.line.midpoint": {
       "canonicalId": "sketch.line.midpoint",
@@ -1718,9 +4443,63 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mid",
+          "end"
+        ],
+        "properties": {
+          "mid": {
+            "$ref": "#/$defs/pointArg",
+            "description": "the line's midpoint: [x, y] or a point reference held there"
+          },
+          "end": {
+            "$ref": "#/$defs/vec2",
+            "description": "one end; the other is its mirror image through mid"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.mirror": {
       "canonicalId": "sketch.mirror",
@@ -1732,9 +4511,47 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entities",
+          "line"
+        ],
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "curves or points to copy mirrored"
+          },
+          "line": {
+            "type": "string",
+            "description": "the mirror line's id; the sketch axes \"x\" and \"y\" are not accepted yet",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.move": {
       "canonicalId": "sketch.move",
@@ -1746,9 +4563,98 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entities"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "translate"
+            ]
+          },
+          {
+            "required": [
+              "angle"
+            ]
+          }
+        ],
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "curves or points to move or copy"
+          },
+          "translate": {
+            "$ref": "#/$defs/vec2",
+            "description": "[dx, dy] in mm, applied after the turn; default [0, 0]"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees to turn about center, counter-clockwise; default 0"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "$ref": "#/$defs/pointRef"
+              }
+            ],
+            "description": "the turn's pivot: [x, y] or a point reference; default the sketch origin"
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "default false: add moved copies and leave the originals"
+          },
+          "rotate_constraints": {
+            "type": "boolean",
+            "description": "default true: with a turn, axis constraints on what moves turn too (horizontal and vertical swap, a line angle turns); ignored with copy"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          },
+          "pointRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.offset": {
       "canonicalId": "sketch.offset",
@@ -1802,9 +4708,54 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "point"
+        ],
+        "properties": {
+          "point": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(mid|on):."
+              }
+            ],
+            "description": "[x, y], or a snap: \"mid:<line>\" or \"on:<curve>:x,y\""
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.polygon.circumscribed": {
       "canonicalId": "sketch.polygon.circumscribed",
@@ -1816,9 +4767,102 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "radius"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "diameter"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "radius"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/vec2",
+            "description": "polygon centre"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm from centre to the middle of each side; give radius or diameter, not both"
+          },
+          "diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm, twice the radius; give radius or diameter, not both"
+          },
+          "sides": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 200,
+            "description": "number of sides, 3 to 200; default 6"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees from the x axis to the middle of a side; default 90"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.polygon.edge": {
       "canonicalId": "sketch.polygon.edge",
@@ -1830,9 +4874,59 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "start of one side"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "end of that side; the polygon lies to its left"
+          },
+          "sides": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 200,
+            "description": "number of sides, 3 to 200; default 6"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.polygon.inscribed": {
       "canonicalId": "sketch.polygon.inscribed",
@@ -1844,9 +4938,102 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "radius"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "diameter"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "radius"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/vec2",
+            "description": "polygon centre"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm from centre to each corner; give radius or diameter, not both"
+          },
+          "diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm, twice the radius; give radius or diameter, not both"
+          },
+          "sides": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 200,
+            "description": "number of sides, 3 to 200; default 6"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees from the x axis to the first corner; default 90"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.project": {
       "canonicalId": "sketch.project",
@@ -1872,9 +5059,53 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center",
+          "corner"
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/vec2",
+            "description": "rectangle centre"
+          },
+          "corner": {
+            "$ref": "#/$defs/vec2",
+            "description": "one corner; must differ from center in x and in y"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.rectangle.rounded": {
       "canonicalId": "sketch.rectangle.rounded",
@@ -1886,9 +5117,60 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1",
+          "radius"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "one corner of the axis-aligned rectangle"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "the opposite corner"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm, every corner rounded alike; under half the shorter side"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.rectangle.three_point": {
       "canonicalId": "sketch.rectangle.three_point",
@@ -1900,9 +5182,58 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1",
+          "p2"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "start of the first side"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "end of the first side; must differ from p0"
+          },
+          "p2": {
+            "$ref": "#/$defs/vec2",
+            "description": "a point the opposite side passes through; not on the first side"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.rectangle.two_point": {
       "canonicalId": "sketch.rectangle.two_point",
@@ -2034,9 +5365,60 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center",
+          "end",
+          "width"
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/vec2",
+            "description": "the slot's middle"
+          },
+          "end": {
+            "$ref": "#/$defs/vec2",
+            "description": "one arc centre; the other is its mirror image through center"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm across the slot"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.slot.center_to_center": {
       "canonicalId": "sketch.slot.center_to_center",
@@ -2048,9 +5430,60 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1",
+          "width"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "first arc centre"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "second arc centre; must differ from p0"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm across the slot"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.slot.overall": {
       "canonicalId": "sketch.slot.overall",
@@ -2062,9 +5495,60 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "p0",
+          "p1",
+          "width"
+        ],
+        "properties": {
+          "p0": {
+            "$ref": "#/$defs/vec2",
+            "description": "one outer end of the slot"
+          },
+          "p1": {
+            "$ref": "#/$defs/vec2",
+            "description": "the other outer end; farther from p0 than the width"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm across the slot"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.solve": {
       "canonicalId": "sketch.solve",
@@ -2132,9 +5616,33 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "constraint"
+        ],
+        "properties": {
+          "constraint": {
+            "type": "string",
+            "description": "the dimension's constraint id",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "driven": {
+            "type": "boolean",
+            "description": "true makes it a reference, false makes it drive at what it measures now; default the opposite of now"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.trim": {
       "canonicalId": "sketch.trim",
@@ -2146,9 +5654,47 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "curve",
+          "at"
+        ],
+        "properties": {
+          "curve": {
+            "type": "string",
+            "description": "the curve to trim",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "a spot on the piece to remove, between the nearest crossings"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.trim.path": {
       "canonicalId": "sketch.trim.path",
@@ -2162,9 +5708,45 @@
         "dry_run (NuoCAD previews any mutation with `preview`)"
       ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/vec2"
+            },
+            "minItems": 2,
+            "maxItems": 2000,
+            "description": "a polyline drawn across the sketch; each piece it crosses is trimmed"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "solid.boundary_fill": {
       "canonicalId": "solid.boundary_fill",
