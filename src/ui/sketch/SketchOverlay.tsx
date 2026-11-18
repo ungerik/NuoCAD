@@ -20,6 +20,8 @@ import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, p
 import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { LooseEndMarkers } from "./LooseEnds";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
+import { draftView } from "./draft";
+import { dimensionBoxAt } from "./dims";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
@@ -144,6 +146,32 @@ function GlyphTip({ glyph, label }: { glyph: { x: number; y: number }; label: st
   );
 }
 
+/** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
+ *  editor covers it). */
+function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean }) {
+  return (
+    <g stroke={color} fill={color}>
+      {d.lines.map(([a, b], i) => (
+        <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={1} />
+      ))}
+      {d.arcs.map((arc, i) => (
+        <polyline key={`a${i}`} points={arc.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" strokeWidth={1} />
+      ))}
+      {d.arrows.map((t, i) => (
+        <polygon key={`t${i}`} points={t.map((q) => `${q.x},${q.y}`).join(" ")} stroke="none" />
+      ))}
+      {text && (
+        <>
+          <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
+          <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
+            {d.text}
+          </text>
+        </>
+      )}
+    </g>
+  );
+}
+
 export function SketchOverlay() {
   const snap = useStore((s) => s.snapshot);
   const theme = useStore((s) => s.theme);
@@ -151,6 +179,7 @@ export function SketchOverlay() {
   const selection = useStore((s) => s.selection);
   const picks = useTool((s) => s.picks);
   const hoverHit = useTool((s) => s.hoverHit);
+  const liveDim = useTool((s) => s.dim);
   const edit = useDimEdit();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
@@ -179,6 +208,8 @@ export function SketchOverlay() {
   const redundant = new Set(sk.report.redundant);
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
   const editing = dims.find((d) => d.id === edit.id);
+  const draft = liveDim ? draftView(liveDim, p, mmPerPx()) : null;
+  const editorAt = editing ? dimensionBoxAt(editing.at, false, view) : null;
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
   // selected one) lights the entities its constraints tie and the hovered one shows its label.
   const selectedCons = new Set(selection.flatMap((x) => (x.kind === "skcons" ? [x.id] : [])));
@@ -226,28 +257,10 @@ export function SketchOverlay() {
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
           const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";
-          return (
-            <g key={d.id} stroke={color} fill={color}>
-              {d.lines.map(([a, b], i) => (
-                <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={1} />
-              ))}
-              {d.arcs.map((arc, i) => (
-                <polyline key={`a${i}`} points={arc.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" strokeWidth={1} />
-              ))}
-              {d.arrows.map((t, i) => (
-                <polygon key={`t${i}`} points={t.map((q) => `${q.x},${q.y}`).join(" ")} stroke="none" />
-              ))}
-              {d.id !== edit.id && (
-                <>
-                  <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
-                  <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
-                    {d.text}
-                  </text>
-                </>
-              )}
-            </g>
-          );
+          return <DimShape key={d.id} d={d} color={color} text={d.id !== edit.id} />;
         })}
+        {/* The Dimension tool's draft, drawn as it will be placed (dim_view.rs show); a pinned value box covers its text. */}
+        {draft && <DimShape d={draft} color={liveDim!.draft!.constraint.driven ? "var(--text_dim)" : "var(--dimension)"} text={!liveDim!.pinned} />}
         {tied && (
           <g stroke="var(--accent)" fill="var(--accent)">
             {tied.curves.map((id) => {
@@ -299,11 +312,11 @@ export function SketchOverlay() {
       <div className={`dof ${sk.report.status !== "ok" ? "error" : ""}`}>
         {dofLine(name, sk)}
       </div>
-      {editing && (
+      {editing && editorAt && (
         <input
           ref={editor}
           className="dimeditor"
-          style={{ left: editing.at.x - 45, top: editing.at.y - 11 }}
+          style={editorAt}
           value={edit.text}
           placeholder={`Dimension: ${edit.id}`}
           autoFocus

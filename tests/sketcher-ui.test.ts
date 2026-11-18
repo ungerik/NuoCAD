@@ -1,15 +1,20 @@
 // The sketch tools behaving as upstream's do (package 7 of the "Sketch by hand" milestone): what a person sees and
 // clicks in the sketcher, driven through the store and the tool state machine as the viewport drives them.
 
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, preselectionCall, projector, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
+import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
+import { draftView } from "../src/ui/sketch/draft.js";
+import { pixelSize } from "../src/ui/viewport/view.js";
+import { camera } from "../src/ui/viewport/camera.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 
@@ -200,5 +205,41 @@ describe("the cursor's coordinates", () => {
     expect(Math.hypot(past[0] - 10.04, past[1] - 4.98)).toBeGreaterThan(0.01);
     expect(idlePoint(sk, p, pt.x, pt.y, null)).toEqual([10.04, 4.98]);
     expect(idlePoint(sk, p, pt.x + 50, pt.y, null)).toBeNull();
+  });
+});
+
+describe("the Dimension tool's live dimension", () => {
+  // Value: protects=dim_view.rs show and edit_box (the "Upstream behaviour NuoCAD's sketch tools lack" TODO): before
+  // Enter the draft is laid out as a placed dimension, with extension lines, arrows and its text where the pointer is,
+  // showing the measured value, then the typed one; the value box is the click-to-edit editor's 90 × 22 widget;
+  // fails_when=the draft has no lines or arrows, its text stays where it was picked, it shows the old value after
+  // typing, or the editor's size drifts from what placement assumes; why_new=package 7; seam=the tool state and
+  // draftView, as the overlay draws them.
+  it("draws its lines, arrows and text before Enter", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: false } }, "a line");
+    startTool("sketch.dimension");
+    const on = screenOf([10, 0]);
+    await toolClick(on.x, on.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    const sk = activeSketch()!;
+    const above = screenOf([10, 6]);
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false });
+    const dim = useTool.getState().dim!;
+    const v = draftView(dim, projector(sk), pixelSize(camera.get()))!;
+    expect(v.text).toBe("20");
+    expect(v.lines.length).toBeGreaterThanOrEqual(3); // two extension lines and the dimension line
+    expect(v.arrows).toHaveLength(2);
+    expect(Math.hypot(v.at.x - above.x, v.at.y - above.y)).toBeLessThan(1); // the text at the pointer
+    setDimensionText("25");
+    expect(draftView(useTool.getState().dim!, projector(sk), pixelSize(camera.get()))!.text).toBe("25");
+    await commitDimension();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ entities: ["l1"], value: 25 });
+    expect(useTool.getState().dim).toBeNull();
+    // One widget: styles.css gives .dimeditor the size its placement works with.
+    const css = /\.dimeditor \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
+    expect({ width: px("width"), height: px("height") }).toEqual(DIM_EDITOR);
   });
 });

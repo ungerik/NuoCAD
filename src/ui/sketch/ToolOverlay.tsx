@@ -13,9 +13,11 @@ import { THEMES } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { disposeLine, lineSegments } from "../viewport/lines";
 import { toWorld } from "../viewport/scene";
-import { view } from "../viewport/view";
+import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, live, lockedValue, polygonSides, roundedRadius, VALUE_BOX, valueBoxAt } from "./dims";
+import { axisAligned, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
+import { draftView } from "./draft";
+import type { DimView } from "./annotate";
 import { READOUT, readoutText } from "./readout";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
@@ -157,7 +159,7 @@ export function ToolPreview() {
   );
 }
 
-function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.focused && ref.current && document.activeElement !== ref.current) {
@@ -166,7 +168,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
       ref.current.scrollLeft = 0;
     }
   }, [props.focused]);
-  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view, props.pointer);
+  const { left, top } = valueBoxAt(props.at, view, props.pointer);
   return (
     <input
       ref={ref}
@@ -207,8 +209,10 @@ export function ToolOverlay() {
   const cursor = e ? at(e) : st.cursorPx;
   const drawing = cmd !== "sketch.dimension" && !cmd.startsWith("sketch.constraint.");
   const ring = st.hover?.label ? 6 : 3;
-  // The ring stays off the Dimension tool's value box, so it never covers the value being placed (pointer_ring_shown).
-  const ringShown = e !== null && !(st.dim && overDraft(st.dim, st.cursorPx, cursor, at));
+  // The Dimension tool's draft, drawn by the sketch overlay: the ring stays off its text, so it never covers the value
+  // being placed (pointer_ring_shown), and a pinned value box sits over it.
+  const draft = st.dim ? draftView(st.dim, scr, pixelSize(camera.get())) : null;
+  const ringShown = e !== null && !(draft && overDraft(draft, cursor));
   // Line exactly horizontal or vertical: "H"/"V" 12 px off the segment's midpoint (tools.rs:885-895).
   let hv: React.ReactNode = null;
   const last = st.pts.at(-1)?.pos;
@@ -294,30 +298,49 @@ export function ToolOverlay() {
       )}
       {hv}
       {boxes}
-      {dim && (
-        <ValueBox
-          text={dim.text}
-          locked={dim.typed}
-          focused={st.focus === 0}
-          title="Dimension"
-          at={dim.at ? at(dim.at) : st.cursorPx}
-          beside={!dim.pinned}
-          onText={setDimensionText}
-          onFocus={() => useTool.setState({ focus: 0 })}
-          onTab={() => {}}
-          onEnter={() => void commitDimension()}
-        />
-      )}
+      {dim && <DimValueBox dim={dim} at={dim.pinned ? (draft?.at ?? (dim.at ? at(dim.at) : st.cursorPx)) : st.cursorPx} />}
     </>
   );
 }
 
-/** Whether the pointer (or the ring at `ring`) is on the Dimension tool's value box, grown by the ring's reach (6 px and
- *  half its 1.5 px stroke, tools.rs pointer_ring_shown). */
-function overDraft(dim: LiveDimension, pointer: { x: number; y: number }, ring: { x: number; y: number }, at: (p: P2) => { x: number; y: number }): boolean {
+/** Whether the ring at `ring` is on the draft's text, grown by the ring's reach (6 px and half its 1.5 px stroke,
+ *  tools.rs pointer_ring_shown, upstream #14467). */
+function overDraft(draft: DimView, ring: { x: number; y: number }): boolean {
   const reach = 6 + 1.5 / 2;
-  const { left, top } = valueBoxAt(dim.at ? at(dim.at) : pointer, !dim.pinned, view, pointer);
-  return ring.x >= left - reach && ring.x <= left + VALUE_BOX.width + reach && ring.y >= top - reach && ring.y <= top + VALUE_BOX.height + reach;
+  return Math.abs(ring.x - draft.at.x) <= draft.half.w + reach && Math.abs(ring.y - draft.at.y) <= draft.half.h + reach;
+}
+
+/** The Dimension tool's value: the same widget as the click-to-edit editor (`.dimeditor`, dim_view.rs edit_box), beside
+ *  the pointer while the text follows it and over the text once a click pins it. It keeps the keyboard when a click pins
+ *  the text, and its whole value stays selected until a key is typed, so typing replaces it. */
+function DimValueBox({ dim, at }: { dim: LiveDimension; at: { x: number; y: number } }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || document.activeElement === el) return;
+    el.focus();
+    if (!dim.typed) el.select();
+  }, [dim.pinned, dim.at, dim.typed]);
+  const { left, top } = dimensionBoxAt(at, !dim.pinned, view);
+  return (
+    <input
+      ref={ref}
+      className="dimeditor"
+      style={{ left, top }}
+      value={dim.text}
+      title="Dimension"
+      onChange={(e) => {
+        const v = e.target.value;
+        setDimensionText(!dim.typed && v.startsWith(dim.text) ? v.slice(dim.text.length) : v);
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") void commitDimension();
+        else if (e.key === "Escape") escapeTwice(e.timeStamp), toolEscape(); // counts towards a double Esc (keys.ts)
+      }}
+    />
+  );
 }
 
 /** Where each value box sits (sketch coordinates), from dims.ts live. */

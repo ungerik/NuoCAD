@@ -261,18 +261,10 @@ export const VALUE_BOX = { width: 76, height: 24 } as const;
 
 /** A value box's top-left corner (screen pixels) for the place `at` it stands for. A drawing tool's box goes at
  *  at + (-34, -11) as sketch_dims.rs in_view places it: as it is when it fits in the drawing area, else mirrored through
- *  the pointer (to the cursor's other side, still clear of it, #2201), else pushed inside. The Dimension tool's
- *  type-first box goes `beside` its text at +(18, 10), clear of the pointer so a click still reaches the sketch
- *  (dim_view.rs edit_box), and, where upstream only clamps it, on the pointer's other side first near an edge, so it
- *  never covers the pointer. */
-export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: { width: number; height: number }, pointer?: { x: number; y: number } | null): { left: number; top: number } {
+ *  the pointer (to the cursor's other side, still clear of it, #2201), else pushed inside. */
+export function valueBoxAt(at: { x: number; y: number }, area: { width: number; height: number }, pointer?: { x: number; y: number } | null): { left: number; top: number } {
   const { width: w, height: h } = VALUE_BOX;
   const clamp = (x: number, y: number) => ({ left: Math.max(0, Math.min(area.width - w, x)), top: Math.max(0, Math.min(area.height - h, y)) });
-  if (beside) {
-    const x = at.x + 18 + w > area.width ? at.x - 18 - w : at.x + 18;
-    const y = at.y + 10 + h > area.height ? at.y - 10 - h : at.y + 10;
-    return clamp(x, y);
-  }
   const fits = (x: number, y: number) => x >= 0 && y >= 0 && x + w <= area.width && y + h <= area.height;
   const [x, y] = [at.x - 34, at.y - 11];
   if (fits(x, y)) return { left: x, top: y };
@@ -281,6 +273,34 @@ export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: 
     if (fits(mx, my)) return { left: mx, top: my };
   }
   return clamp(x, y);
+}
+
+/** The Dimension value box (the inline editor, `.dimeditor`): one widget for a new dimension's value and for editing a
+ *  placed one (dim_view.rs edit_box). */
+export const DIM_EDITOR = { width: 90, height: 22 } as const;
+/** The gap a type-first box keeps from the pointer, so a click there reaches the sketch (dim_view.rs EDIT_GAP, #11057). */
+export const EDIT_GAP = 30;
+/** The room the box leaves at the view's right and bottom edges (EDIT_MARGIN). */
+export const EDIT_MARGIN = 6;
+
+/** Where the Dimension value box opens (dim_view.rs edit_anchor): beside the pointer `at` while its text follows the
+ *  pointer (`live`), else over the text at `at` - (45, 11). Beside the pointer it keeps EDIT_GAP on at least one axis:
+ *  below right, else below left, above right, above left; where no corner fits it keeps the gap below or above and slides
+ *  sideways, else keeps it to one side and slides up or down. */
+export function dimensionBoxAt(at: { x: number; y: number }, live: boolean, area: { width: number; height: number }, size: { width: number; height: number } = DIM_EDITOR): { left: number; top: number } {
+  const { width: w, height: h } = size;
+  const clampX = (x: number) => Math.max(0, Math.min(Math.max(0, area.width - w - EDIT_MARGIN), x));
+  const clampY = (y: number) => Math.max(0, Math.min(Math.max(0, area.height - h - EDIT_MARGIN), y));
+  if (!live) return { left: clampX(at.x - 45), top: clampY(at.y - 11) };
+  const fitsX = (x: number) => x >= 0 && x + w <= area.width - EDIT_MARGIN;
+  const fitsY = (y: number) => y >= 0 && y + h <= area.height - EDIT_MARGIN;
+  const [right, left, below, above] = [at.x + EDIT_GAP, at.x - EDIT_GAP - w, at.y + EDIT_GAP, at.y - EDIT_GAP - h];
+  for (const [x, y] of [[right, below], [left, below], [right, above], [left, above]] as const) if (fitsX(x) && fitsY(y)) return { left: x, top: y };
+  const y = [below, above].find(fitsY);
+  if (y !== undefined) return { left: clampX(right), top: y };
+  const x = [right, left].find(fitsX);
+  if (x !== undefined) return { left: x, top: clampY(below) };
+  return { left: clampX(right), top: clampY(below) };
 }
 
 /** A box's live text for a value (mm, or radians for an angle). */

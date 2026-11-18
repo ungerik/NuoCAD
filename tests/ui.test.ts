@@ -22,7 +22,7 @@ import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
-import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
+import { axisAligned, boxesFor, DIM_EDITOR, dimensionBoxAt, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
@@ -314,21 +314,23 @@ describe("sketch tool logic", () => {
     const css = /\.valuebox \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(VALUE_BOX);
-    expect(valueBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 366, top: 289 });
-    expect(valueBoxAt({ x: 790, y: 300 }, false, area, { x: 760, y: 300 })).toEqual({ left: 688, top: 287 }); // mirrored
-    expect(valueBoxAt({ x: 790, y: 300 }, false, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
-    // The Dimension tool's sits beside the pointer, on its other side near each edge, so it never covers the pointer.
-    const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + VALUE_BOX.width && p.y >= b.top && p.y <= b.top + VALUE_BOX.height;
+    expect(valueBoxAt({ x: 400, y: 300 }, area)).toEqual({ left: 366, top: 289 });
+    expect(valueBoxAt({ x: 790, y: 300 }, area, { x: 760, y: 300 })).toEqual({ left: 688, top: 287 }); // mirrored
+    expect(valueBoxAt({ x: 790, y: 300 }, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
+    // The Dimension tool's sits 30 px from the pointer (dim_view.rs edit_anchor, #11057), on its other side near each
+    // edge, so it never covers the pointer; pinned, over its text at -(45, 11).
+    const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + DIM_EDITOR.width && p.y >= b.top && p.y <= b.top + DIM_EDITOR.height;
     for (const [p, box] of [
-      [{ x: 400, y: 300 }, { left: 418, top: 310 }],
-      [{ x: 790, y: 595 }, { left: 696, top: 561 }],
-      [{ x: 790, y: 300 }, { left: 696, top: 310 }],
-      [{ x: 400, y: 595 }, { left: 418, top: 561 }],
-      [{ x: 5, y: 3 }, { left: 23, top: 13 }],
+      [{ x: 400, y: 300 }, { left: 430, top: 330 }],
+      [{ x: 790, y: 595 }, { left: 670, top: 543 }],
+      [{ x: 790, y: 300 }, { left: 670, top: 330 }],
+      [{ x: 400, y: 595 }, { left: 430, top: 543 }],
+      [{ x: 5, y: 3 }, { left: 35, top: 33 }],
     ] as const) {
-      expect(valueBoxAt(p, true, area)).toEqual(box);
-      expect(covers(p, valueBoxAt(p, true, area))).toBe(false);
+      expect(dimensionBoxAt(p, true, area)).toEqual(box);
+      expect(covers(p, dimensionBoxAt(p, true, area))).toBe(false);
     }
+    expect(dimensionBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 355, top: 289 });
   });
 
   const sketch: SketchView = {

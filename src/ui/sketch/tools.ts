@@ -12,6 +12,7 @@ import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, curveEnds, isAngle, type SketchModel } from "../../sketch/model";
+import { arcAngles, isAngle, type SketchConstraint, type SketchModel } from "../../sketch/model";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -157,6 +158,14 @@ export interface LiveDimension {
   /** Where the text goes (sketch coordinates); it follows the pointer until pinned by a click. */
   readonly at: P2 | null;
   readonly pinned: boolean;
+  /** The dimension the dry run placed, with the sketch it placed it in: drawn live, its text at `at` (dim_view.rs show). */
+  readonly draft: DimensionDraft | null;
+}
+
+/** A dry run's dimension and the sketch it is in (a midpoint pick may have added a point). */
+export interface DimensionDraft {
+  readonly sketch: SketchView;
+  readonly constraint: SketchConstraint;
 }
 
 export interface ToolState {
@@ -905,19 +914,31 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
     s.say(`Dimension: ${r.error.what}`, true);
     return;
   }
-  const draft = draftOf(r.preview);
-  if (!draft) return;
-  useTool.setState({ dim: { entities, ...draft, typed: false, at, pinned: false }, focus: 0 });
+  const d = draftOf(r.preview);
+  if (!d) return;
+  useTool.setState({ dim: { entities, angle: d.angle, text: d.text, typed: false, at, pinned: false, draft: d.draft }, focus: 0 });
 }
 
-/** The dimension a dry run placed: whether it is an angle, and what it measures as the value box shows it. */
-function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: boolean } | null {
+/** The dimension a dry run placed: whether it is an angle, what it measures as the value box shows it, and the draft
+ *  drawn live. */
+function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: boolean; draft: DimensionDraft } | null {
   const id = p.result.created?.dimensions[0];
   const sk = p.sketches.find((k) => k.stepId === useStore.getState().snapshot?.state.activeSketch);
   const c = sk?.constraints.find((x) => x.id === id);
-  if (!c || !("value" in c.kind)) return null;
+  if (!sk || !c || !("value" in c.kind)) return null;
   const angle = isAngle(c.kind);
-  return { angle, text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven };
+  return { angle, text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven, draft: { sketch: sk, constraint: c } };
+}
+
+/** The draft as it is drawn now: its text where the tool has it, and the typed value once it parses (a length greater
+ *  than zero, or degrees). */
+export function shownDraft(d: LiveDimension): DimensionDraft | null {
+  if (!d.draft) return null;
+  const c = d.draft.constraint;
+  const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
+  const value = v === null || (!d.angle && !(v > 0)) ? null : d.angle ? (v * Math.PI) / 180 : v;
+  const kind = value !== null && "value" in c.kind ? { ...c.kind, value } : c.kind;
+  return { sketch: d.draft.sketch, constraint: { ...c, kind, ...(d.at ? { textAt: [d.at[0], d.at[1]] as const } : {}) } as SketchConstraint };
 }
 
 /** What a text position makes a dimension of two points or one line measure (sketchops.ts autoOrientation): the
@@ -950,8 +971,8 @@ async function rederive(at: P2): Promise<void> {
   const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]] } });
   const now = useTool.getState().dim;
   if (!r || mine !== session || !now || now.typed || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
-  const draft = draftOf(r.preview);
-  if (draft && !draft.driven) useTool.setState({ dim: { ...now, angle: draft.angle, text: draft.text } });
+  const d2 = draftOf(r.preview);
+  if (d2 && !d2.driven) useTool.setState({ dim: { ...now, angle: d2.angle, text: d2.text, draft: d2.draft } });
 }
 
 export function setDimensionText(text: string): void {
