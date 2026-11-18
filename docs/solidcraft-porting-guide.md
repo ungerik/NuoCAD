@@ -815,6 +815,9 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 #### E_REPLAY_DIFFERS
 **What:** `scripts/project.ts replay`: a recorded session builds something else than its golden file at the entry named, with its intent and what moved. **Fix:** fix the change that moved it, or, when the move is meant, write the golden again (`scripts/project.ts golden`) and say why in the commit. Exit 1.
 
+#### E_AUDIO
+**What:** `scripts/project.ts audio`: the voice note was not added to the project: its revision is past the log's, the file is not audio the app plays (webm, ogg, m4a, mp3, wav, aac, flac), or `addAudio` (`src/project/audio.ts`) refused it (an empty clip, a duration out of range, a taken id). **Fix:** the revision the note belongs to is 0 to the log's entry count (`check` prints it); convert the clip to a type named. Exit 1.
+
 ## 14. Known upstream problems not to inherit
 
 The list, with receipts, is `docs/solidcraft-investigation.md` §16; filing them upstream is a

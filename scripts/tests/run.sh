@@ -803,5 +803,25 @@ expect "project: replay without a golden is usage, naming golden" 2 "project.ts 
 expect "project: golden writes <name>.golden.json" 0 "wrote $P/fresh.golden.json: 12 fingerprints" -- bun "$S/project.ts" golden "$P/fresh.nuocad"
 expect "project: replay passes against the golden just written" 0 "all 12 entries build what they recorded" -- bun "$S/project.ts" replay "$P/fresh.nuocad"
 
+# Value: protects=`audio` adds a voice note to a project as an asset and an index line (a WAV's duration read from its
+# header), and refuses a revision past the log, a file that is not audio, a bare log, and a missing --at or --duration;
+# fails_when=a note lands at a revision the log does not have, or the CLI guesses a duration it cannot read;
+# why_new=voice notes are new; seam=scripts/project.ts audio; no_claim=playing the clip (tests/audio.test.ts).
+cp "$ROOT/tests/sessions/plate.nuocad" "$P/voiced.nuocad"
+python3 -I - "$P/note.wav" <<'PY'
+import sys, wave
+with wave.open(sys.argv[1], "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 12000)
+PY
+printf 'not audio' > "$P/note.txt"
+printf 'ID3' > "$P/note.mp3"
+expect "project: audio adds a WAV note, its duration read" 0 "added voice note v1 to $P/voiced.nuocad: 1.5 s at revision 3" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav" --at 3
+expect "project: check counts the voice notes" 0 "1 voice notes" -- bun "$S/project.ts" check "$P/voiced.nuocad"
+expect "project: audio past the log's revision → E_AUDIO" 1 "past the log's 10" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav" --at 11
+expect "project: audio of a file that is not audio → E_AUDIO" 1 "not an audio file" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.txt" --at 1
+expect "project: audio without --at is usage" 2 "needs --at" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.wav"
+expect "project: an mp3 without --duration is usage" 2 "needs --duration" -- bun "$S/project.ts" audio "$P/voiced.nuocad" "$P/note.mp3" --at 1
+expect "project: audio into a bare log is usage" 2 "is a bare log" -- bun "$S/project.ts" audio "$P/good.jsonl" "$P/note.wav" --at 0
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

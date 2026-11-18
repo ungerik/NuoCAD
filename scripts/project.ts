@@ -10,6 +10,10 @@
 //   record <name>.calls.json
 //                    sends the calls through the runtime as the app does (src/runtime/record.ts) and writes
 //                    <name>.nuocad and <name>.golden.json beside it: how a script adds a session to tests/sessions/
+//   audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]
+//                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
+//                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
+//                    it; a WAV's duration is read from it, other types need --duration
 //
 // Exit 0 ok · 1 the file is refused · 2 usage.
 
@@ -21,8 +25,9 @@ import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
+import { addAudio, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
 
-const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json\n";
+const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]\n";
 
 function usage(message: string): never {
   process.stderr.write(`${message}\n${USAGE}`);
@@ -52,6 +57,7 @@ if (cmd === "-h" || cmd === "--help") {
   process.stdout.write(USAGE);
   process.exit(0);
 }
+if (cmd === "audio") addAudioCommand(file, rest);
 if (!["check", "golden", "replay", "record"].includes(cmd ?? "") || !file || rest.length) usage(cmd ? `unknown arguments: ${process.argv.slice(2).join(" ")}` : "no command");
 if (cmd === "record") {
   if (!file.endsWith(".calls.json")) usage(`record takes a <name>.calls.json file, not ${file}`);
@@ -80,9 +86,44 @@ const kinds = new Map<string, number>();
 for (const r of parsed.log.entries) kinds.set(r.entry.kind, (kinds.get(r.entry.kind) ?? 0) + 1);
 const summary = [...kinds].map(([k, n]) => `${n} ${k}`).join(", ") || "no entries";
 process.stdout.write(`${zip ? "project" : "log"} ${file}: schema ${parsed.log.header.schema}, ${parsed.log.entries.length} entries (${summary})`);
-if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks`);
+if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks, ${audioOf(project).clips.length} voice notes`);
 process.stdout.write("\n");
 for (const w of parsed.log.warnings) process.stderr.write(`warning: ${w}\n`);
+
+/** `audio`: adds a voice note to a project file, in place. */
+function addAudioCommand(file: string | undefined, args: readonly string[]): never {
+  const [clipFile, ...flags] = args;
+  if (!file || !clipFile) usage("audio takes a project file and a clip");
+  const opts = new Map<string, string>();
+  for (let i = 0; i < flags.length; i += 2) {
+    const k = flags[i]!, v = flags[i + 1];
+    if (!["--at", "--duration", "--id"].includes(k) || v === undefined) usage(`audio: unknown or incomplete option ${k}`);
+    opts.set(k, v);
+  }
+  const at = Number(opts.get("--at"));
+  if (!opts.has("--at") || !Number.isInteger(at) || at < 0) usage("audio needs --at <revision>: the log revision the note belongs to (0: before the first step)");
+  const { project, zip } = readFile(file);
+  if (!zip) usage(`audio adds to a project (.nuocad); ${file} is a bare log: open it in the app and Save it as a project first`);
+  const parsed = parseLog(project.log, COMMAND_IDS, loadedParamsError);
+  if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
+  if (at > parsed.log.entries.length) refuse("E_AUDIO", `revision ${at} is past the log's ${parsed.log.entries.length}`);
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(fs.readFileSync(clipFile));
+  } catch (e) {
+    return usage(`cannot read ${clipFile}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const mime = audioMimeOf(clipFile);
+  if (!mime) refuse("E_AUDIO", `${clipFile}: not an audio file this app plays (webm, ogg, m4a, mp3, wav, aac, flac)`);
+  const seconds = opts.has("--duration") ? Number(opts.get("--duration")) : null;
+  const durationMs = seconds !== null ? seconds * 1000 : mime === "audio/wav" ? wavDurationMs(bytes) : null;
+  if (durationMs === null || !Number.isFinite(durationMs)) usage(`audio: ${clipFile} needs --duration <seconds> (only a WAV's is read from the file)`);
+  const r = addAudio(project, bytes, { mime, rev: at, durationMs, ...(opts.has("--id") ? { id: opts.get("--id")! } : {}) });
+  if (!r.ok) refuse("E_AUDIO", `${clipFile}: ${r.what}`);
+  fs.writeFileSync(file, writeProject(r.project));
+  process.stdout.write(`added voice note ${r.clip.id} to ${file}: ${(r.clip.durationMs / 1000).toFixed(1)} s at revision ${at} (${r.clip.asset})\n`);
+  process.exit(0);
+}
 
 /** Where a recording's golden file lives: beside it, `<name>.golden.json`. */
 function goldenPath(file: string): string {
