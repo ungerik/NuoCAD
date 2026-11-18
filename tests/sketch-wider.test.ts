@@ -552,3 +552,21 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-4, 6);
   });
 });
+
+describe("first-dimension scaling moves dimension texts too", () => {
+  // Value: protects=a text placed before the first length dimension scales about the same pivot as the drawing, so it
+  // keeps its place relative to what it measures (upstream scaled_for_first_dimension), live and on replay;
+  // fails_when=the text stays where it was while the drawing doubles; why_new=the TODOS.md gap at 22aa00d0;
+  // seam=scaledForFirstDimension's textAt and applyDecision.
+  it("scales an angle's text about the drawing's middle", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 10], [30, 10], [10, 20]], connect: false }, meta(ops, "two lines from a corner")));
+    must(ops.sketch.dimension({ entities: ["l1", "l2"], type: "angle", text_at: [26, 14] }, meta(ops, "their angle, text placed")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 40, scale_sketch: true }, meta(ops, "first length: double it")));
+    // The drawing's box is (10..30, 10..20): its middle (20, 15) stays; the text at (26, 14) goes to (32, 13).
+    const angle = view(ops).constraints.find((c) => c.kind.kind === "angle")!;
+    expect(near(angle.textAt!, [32, 13], 1e-9)).toBe(true);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(near(fresh.sketches().at(-1)!.constraints.find((c) => c.kind.kind === "angle")!.textAt!, [32, 13], 1e-9)).toBe(true);
+  });
+});

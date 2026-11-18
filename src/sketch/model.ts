@@ -616,6 +616,9 @@ export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOri
   const out = structuredClone(m);
   for (const p of out.points) if (!p.fixed) p.pos = [about[0] + (p.pos[0] - about[0]) * factor, about[1] + (p.pos[1] - about[1]) * factor];
   for (const c of out.curves) if (c.type === "circle") c.r *= factor;
+  // Dimension texts keep their places relative to what they measure (upstream scaled_for_first_dimension).
+  const scale = (t: Vec2): Vec2 => [about[0] + (t[0] - about[0]) * factor, about[1] + (t[1] - about[1]) * factor];
+  out.constraints = out.constraints.map((c) => (c.textAt ? { ...c, textAt: scale(c.textAt) } : c));
   const inRange = out.points.every((p) => p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM));
   return inRange && out.curves.every((c) => c.type !== "circle" || radiusInRange(c.r)) ? out : null;
 }

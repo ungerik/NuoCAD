@@ -300,6 +300,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   if (big) {
     m.points = big.points;
     m.curves = big.curves;
+    m.constraints = big.constraints;
   }
   for (const q of d.points) addPoint(m, q.pos, q.id, q.fixed);
   for (const c of d.curves) placeCurve(m, c);
@@ -1762,6 +1763,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     if (big) {
       m.points = big.points;
       m.curves = big.curves;
+      m.constraints = big.constraints;
       scaled = factor;
       // The rule's pick, recorded as the rule so a replay decides it again: a point recorded here would go stale when an
       // earlier amend moves the drawing (onto or off the origin, or to a middle at the origin).

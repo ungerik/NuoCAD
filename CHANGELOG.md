@@ -58,6 +58,9 @@ the pin-move session moves). Each unit below landed in its own commit.
   edits flip from wherever the point stands, so a second negative edit flips back; NuoCAD replays an amend from the
   steps before it, so the side follows the sign. The Dimension tool and the click-to-edit box take a minus sign, and
   zero, for a distance with sides, as upstream's editor does.
+- **First-dimension scaling moves dimension texts too** (the gap left open at `22aa00d0`): when the first length
+  dimension scales the sketch, a dimension text placed before it scales about the same point, so it keeps its place
+  next to what it measures, as upstream's `scaled_for_first_dimension` does.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
