@@ -372,7 +372,8 @@ const CURVE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.tangent"
 /** What the tool picks: the two-curve constraints and the MODIFY tools take curves, so their hover and their click both
  *  skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: !CURVE_OPERANDS.has(cmd) && TOOLS[cmd]?.kind !== "at" };
+  // Mirror takes points too: a click on one adds it to what is mirrored (#11700).
+  return { points: !CURVE_OPERANDS.has(cmd) && (TOOLS[cmd]?.kind !== "at" || cmd === "sketch.mirror") };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -597,6 +598,13 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   }
   if (kind.kind === "at") {
     const landed = toSketch(sk, x, y);
+    // Mirror: a circle, an arc or a point clicked after the tool opened joins what is mirrored, or leaves it (upstream
+    // feeac232f, #11700); only a line is a mirror line.
+    if (cmd === "sketch.mirror" && hit && (hit.kind === "point" || sk.curves.find((c) => c.id === hit.id)?.type !== "line")) {
+      if (hit.id === "origin") return;
+      useStore.getState().select({ kind: hit.kind === "point" ? "skpoint" : "skcurve", id: hit.id }, "toggle");
+      return useStore.getState().say("Mirror: click the mirror line, or more entities to mirror");
+    }
     if (!hit || hit.kind !== "curve" || !landed) return;
     const at = cmd === "sketch.break" ? breakAt(sk, hit.id, x, y, landed) : landed;
     if (cmd === "sketch.mirror") {
@@ -919,8 +927,15 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
   // Two points, line midpoints among them, line up (selection.rs alignment_points, upstream #5159).
   const aligned = cmd === "sketch.constraint.horizontal_vertical" && sel.some((s) => s.kind === "skmid") ? alignmentPoints(sel) : null;
   if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };
-  // A point and a line, either order (#617).
   const sk = activeSketch();
+  // Mirror with exactly one straight construction line among the selection: it is the mirror line and the rest is
+  // mirrored about it (upstream d5e953871, #10486; upstream's preference for it is on by default).
+  if (cmd === "sketch.mirror" && sk) {
+    const lines = sel.filter((x) => x.kind === "skcurve" && sk.curves.some((c) => c.id === x.id && c.type === "line" && c.construction));
+    const rest = sel.filter((x) => !lines.includes(x) && (x.kind === "skcurve" || x.kind === "skpoint") && x.id !== "origin");
+    return lines.length === 1 && rest.length ? { op: "sketch.edit", command: "sketch.mirror", params: { entities: rest.map((x) => x.id!), line: lines[0]!.id! } } : null;
+  }
+  // A point and a line, either order (#617).
   const pl = sel.length === 2 ? (sel[0]!.kind === "skpoint" ? [sel[0]!, sel[1]!] : [sel[1]!, sel[0]!]) : null;
   if (cmd === "sketch.constraint.horizontal_vertical" && sk && pl && pl[0]!.kind === "skpoint" && pl[1]!.kind === "skcurve" && sk.curves.find((c) => c.id === pl[1]!.id)?.type === "line") {
     return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: pointLineAlignment(sk, pl[0]!.id!, pl[1]!.id!) };

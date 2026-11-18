@@ -499,3 +499,36 @@ describe("Horizontal/Vertical with a point and a line", () => {
     expect(useTool.getState().picks).toEqual([]);
   });
 });
+
+describe("Mirror", () => {
+  // Value: protects=upstream feeac232f (#11700) and d5e953871 (#10486): with Mirror running, a circle clicked joins what
+  // is mirrored (and leaves it on a second click) instead of being sent as the mirror line; a selection holding one
+  // construction line mirrors the rest about it at once; fails_when=the circle is refused as a mirror line, or Mirror
+  // waits for a line the selection already has; why_new=package 7 (sketch-tool UI triage); seam=toolClick, start.
+  it("adds clicked circles to the selection and takes a selected construction line", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -20], [0, 20]], infer: false } }, "an axis");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 0], radius: 3 } }, "a circle");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 10], [15, 12]], infer: false } }, "a line");
+    startTool("sketch.mirror");
+    const rim = screenOf([13, 0]);
+    await toolClick(rim.x, rim.y, false);
+    expect(useStore.getState().selection).toEqual([{ kind: "skcurve", id: "c1" }]);
+    await toolClick(rim.x, rim.y, false);
+    expect(useStore.getState().selection).toEqual([]);
+    await toolClick(rim.x, rim.y, false);
+    const axis = screenOf([0, 5]);
+    await toolClick(axis.x, axis.y, false);
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.filter((c) => c.type === "circle")).toHaveLength(2);
+    endTool();
+    // One construction line selected with the rest: Mirror runs at once about it.
+    await mutated({ op: "sketch.edit", command: "sketch.construction", params: { curves: ["l1"], value: true } }, "the axis as construction");
+    useStore.setState({ selection: [{ kind: "skcurve", id: "l2" }, { kind: "skcurve", id: "l1" }] });
+    const before = activeSketch()!.curves.length;
+    await start("sketch.mirror");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.length).toBe(before + 1);
+    expect(useStore.getState().tool).toBeNull();
+  });
+});
