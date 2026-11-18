@@ -13,7 +13,8 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
 
 - **The Dimension tool draws its dimension live** (dim_view.rs show): before Enter the draft is laid out as a placed
   dimension, extension lines, arrows and text, its text at the pointer until a click pins it, showing the measured and
-  then the typed value. **One value widget** (dim_view.rs edit_box): the type-first value is the click-to-edit editor,
+  then the typed value, and **the whole sketch is drawn at a typed value** before Enter (8fb046aaa, #11584; the overlay
+  draws from any preview of the open sketch, a drag's too). **One value widget** (dim_view.rs edit_box): the type-first value is the click-to-edit editor,
   30 px clear of the pointer (edit_anchor, #11057) and over the text at -(45, 11) once pinned; it keeps the keyboard
   when a click pins the text (the old box lost it, so Enter did nothing). With the tool on and nothing picked, a click
   on a dimension's text edits it (99fd05af, #5451).
@@ -35,14 +36,17 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
 - **Construction drawing mode** (sketch_palette.rs): X with nothing selected, or the palette's new Linetype row, draws
   construction curves until switched back; Centerline and Infinite are shown, disabled. Upstream folds the conversion
   into the drawing's undo step; NuoCAD's drawing commands take no line type, so it is a second step.
-- **Tools:** Horizontal/Vertical lines a point up with a line's middle (070b1414e, #617); Mirror adds clicked circles
+- **Tools:** Fillet and the chamfers cut every corner clicked in one step (8be56316f, #8998); drawing tools' value boxes
+  keep off the pointer and off each other, and the centre arc's Radius box sits past the cursor (46438b14a #12208,
+  c6bd384a2 #10543); Horizontal/Vertical lines a point up with a line's middle (070b1414e, #617); Mirror adds clicked circles
   and points to the selection, and mirrors a selection at once about its one construction line (feeac232f #11700,
   d5e953871 #10486); a Circle's or Centre Arc's centre snapped to a point is tied with a visible Coincident (75c870072,
   fac811565, #7299).
 - **Dimensions and glyphs:** labels say "mm" with 2 decimals (8b98f6c7e, #1155); an unplaced text keeps 8 px clear of a
   vertical line (bc18e7c15, #12482); overlapping texts step a row apart (f8d2d90a1, #44); an angle's arc follows its
   text into the opposite sector (d089302e1, #11800); what a conflicting constraint holds is drawn in the conflict colour
-  (fe265d74b, #7244).
+  (fe265d74b, #7244); glyphs hide below 2 px per mm (c0b0369aa, #8980), and a hovered glyph's label keeps clear of the
+  cursor (9c4970d2b, #10794).
 - **Drag** (`src/sketch/drag.ts`): a tangent line's far end stays still (a2ae3ffb, #4925); a linkage held by redundant
   parallelograms moves by its corner and its bottom side (60efbe39, #4585), the drag leaving out the constraints planegcs
   names redundant (upstream loosened its own solver's tolerance instead).
