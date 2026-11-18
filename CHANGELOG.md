@@ -4,6 +4,54 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour; the ledger pin
+stays `122f1135` and `ui.baseline` stays `2741cd9a`. Package 7 of milestone 1 ("Sketch by hand"): the sketch tools NuoCAD
+has behave as upstream's do. No new command; each change has its test (`tests/sketcher-ui.test.ts`, new, and
+`tests/drag.test.ts`).
+
+- **The Dimension tool draws its dimension live** (dim_view.rs show): before Enter the draft is laid out as a placed
+  dimension, extension lines, arrows and text, its text at the pointer until a click pins it, showing the measured and
+  then the typed value. **One value widget** (dim_view.rs edit_box): the type-first value is the click-to-edit editor,
+  30 px clear of the pointer (edit_anchor, #11057) and over the text at -(45, 11) once pinned; it keeps the keyboard
+  when a click pins the text (the old box lost it, so Enter did nothing). With the tool on and nothing picked, a click
+  on a dimension's text edits it (99fd05af, #5451).
+- **The cursor ring and coordinates for every sketch tool** (tools.rs preview), constraint, Dimension, MODIFY and corner
+  tools too, the readout "x mm, y mm" 26 px right of the pointer (#9480), and **with no tool running**, the pointer's
+  place on the sketch plane or a point's exact place within 10 px (sketch_cursor_readout.rs, #11070).
+- **Picking and selection:** a line's midpoint selected with no tool (4f4b1fc2, #5159), which Horizontal/Vertical takes
+  and a drag moves by; Ctrl/Cmd+A selects the open sketch's curves and loose points, or the shown bodies (8a3d02265,
+  #18329); a movable point wins over the origin (f937905cf, #4719); Parallel, Perpendicular, Equal and Collinear pick
+  the curve at its end point (6a1fe7468, #12092); Fix skips selected dimensions (7139ee9d2, #11663); a drawing tool
+  starts with nothing selected (c1aa8e43d, #17440).
+- **Menus and keys:** Create Sketch first in the empty-space right-click menu (a8051760, #3032); Esc first ends a
+  nav-bar Orbit, Pan or Zoom mode (c1e9d2f0, #4233); the running tool's key or toolbar button pressed again closes it,
+  and a dialog's (5f92af26e, #18071). Fixed on the way: no row of a viewport menu ran (the viewport took the press).
+- **The Line tool's snaps** (inference.rs, 43fa2545, #4326): through a circle's centre, tangent, parallel, perpendicular
+  and on an extension, with a dashed guide; placing the point adds the matching constraint when the sketch does not
+  already have it (a dry run, as NuoCAD's constraints take no `if_redundant`), as a second step. **A Line chain survives
+  Undo** (64a55392d #10016, 6b1eb5796 #11181).
+- **Construction drawing mode** (sketch_palette.rs): X with nothing selected, or the palette's new Linetype row, draws
+  construction curves until switched back; Centerline and Infinite are shown, disabled. Upstream folds the conversion
+  into the drawing's undo step; NuoCAD's drawing commands take no line type, so it is a second step.
+- **Tools:** Horizontal/Vertical lines a point up with a line's middle (070b1414e, #617); Mirror adds clicked circles
+  and points to the selection, and mirrors a selection at once about its one construction line (feeac232f #11700,
+  d5e953871 #10486); a Circle's or Centre Arc's centre snapped to a point is tied with a visible Coincident (75c870072,
+  fac811565, #7299).
+- **Dimensions and glyphs:** labels say "mm" with 2 decimals (8b98f6c7e, #1155); an unplaced text keeps 8 px clear of a
+  vertical line (bc18e7c15, #12482); overlapping texts step a row apart (f8d2d90a1, #44); an angle's arc follows its
+  text into the opposite sector (d089302e1, #11800); what a conflicting constraint holds is drawn in the conflict colour
+  (fe265d74b, #7244).
+- **Drag** (`src/sketch/drag.ts`): a tangent line's far end stays still (a2ae3ffb, #4925); a linkage held by redundant
+  parallelograms moves by its corner and its bottom side (60efbe39, #4585), the drag leaving out the constraints planegcs
+  names redundant (upstream loosened its own solver's tolerance instead).
+- **Performance:** the tool preview keeps its line materials for the tool's lifetime and renders no frame when it
+  draws nothing (the P3 TODO).
+
+The 212 upstream commits since `ui.baseline` that touch the sketch tools were triaged (PORT, WAITS, IRRELEVANT); what
+remains is in `TODOS.md`, "Sketch-tool UI commits triaged at 578451de", with the WAITS bucket.
+
 ## Unreleased: milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the
