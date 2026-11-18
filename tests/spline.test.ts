@@ -85,6 +85,44 @@ describe("sketch.spline.fit_point", () => {
     expectClose(extrudeAll(ops), 1525, 1e-6);
   });
 
+  // Value: protects=a closed spline drawn clockwise is a region of positive area that extrudes, and one inside a frame is
+  // its hole; fails_when=a lone free-form loop's winding is misread (reversedSegment, the region/hole swap) or the kernel
+  // mis-builds a reversed Bézier loop; why_new=only an anticlockwise closed spline, alone, was extruded; seam=none;
+  // no_claim=a closed spline cut by another curve.
+  it("drawn clockwise it is still one region of the same area; inside a rectangle it is the rectangle's hole", () => {
+    const cw = open();
+    must(cw.sketch.splineFitPoint({ points: [[0, 0], [0, 10], [10, 10], [10, 0]], periodic: true }, meta(cw, "clockwise")));
+    // The cyclic cubic of the test above, run the other way round.
+    expect(areas(cw)).toHaveLength(1);
+    expectClose(areas(cw)[0]!, 152.5, 1e-9);
+    expectClose(extrudeAll(cw), 1525, 1e-6);
+    for (const points of [[[0, 0], [10, 0], [10, 10], [0, 10]], [[0, 0], [0, 10], [10, 10], [10, 0]]] as [number, number][][]) {
+      const ops = open();
+      must(ops.sketch.rectangleTwoPoint({ p0: [-10, -10], p1: [20, 20] }, meta(ops, "a frame")));
+      must(ops.sketch.splineFitPoint({ points, periodic: true }, meta(ops, "a closed spline inside")));
+      // 30 × 30 less the spline's region, and the region inside it; the default rule extrudes the frame with its hole.
+      expectClose(areas(ops), [900 - 152.5, 152.5], 1e-9);
+      expectClose(extrudeAll(ops), (900 - 152.5) * 10, 1e-6);
+    }
+  });
+
+  // Value: protects=two splines that cross cut each other into regions of exact area, and a region bounded by spline
+  // pieces alone extrudes; fails_when=free-form crossings (freeMeetsFree) are missed or land off the curves;
+  // why_new=splines were crossed only by lines; seam=none; no_claim=a spline crossing a circle or an ellipse.
+  it("two arches that cross cut each other: three regions of exact area, and the lens between them extrudes", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "a base")));
+    must(ops.sketch.splineFitPoint({ points: ["l1.start", [10, 10], [20, 0]] }, meta(ops, "an arch")));
+    must(ops.sketch.splineFitPoint({ points: [[10, 0], [20, 10], "l1.end"] }, meta(ops, "the arch 10 mm on")));
+    // The second arch is the first moved 10 mm along. They cross at (15, 6.875), t = ½ on the first's second Bézier
+    // piece (10,10) (40/3,10) (50/3,5) (20,0); the lens under both is 2∫ y dx over x 15..20 = 575/16 (scipy quad), and
+    // each arch bounds 125 with its chord.
+    expectClose(areas(ops), [125 - 575 / 16, 125 - 575 / 16, 575 / 16], 1e-9);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, profiles: [{ point: [15, 3] }] }, meta(ops, "the lens")));
+    expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 5750 / 16, 1e-6);
+  });
+
   it("a periodic spline given its first point again closes on that point", () => {
     const ops = open();
     must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], periodic: true }, meta(ops, "closed twice")));
