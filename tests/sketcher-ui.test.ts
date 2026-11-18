@@ -16,7 +16,7 @@ import { DIM_EDITOR } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
-import { layoutDimensions } from "../src/ui/sketch/annotate.js";
+import { conflictHeld, layoutDimensions } from "../src/ui/sketch/annotate.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
@@ -587,5 +587,23 @@ describe("dimension layout", () => {
     const mid = ang!.arcs[0]![Math.floor(ang!.arcs[0]!.length / 2)]!;
     expect(mid.x).toBeLessThan(0);
     expect(mid.y).toBeGreaterThan(0); // screen y grows downward
+  });
+});
+
+describe("conflicting constraints", () => {
+  // Value: protects=upstream fe265d74b (#7244): while the sketch's constraints conflict, the points and curves a failing
+  // constraint holds (and the curves those points belong to) are drawn in the conflict colour; a sketch that solves has
+  // none; fails_when=the conflict shows only on the glyph, not on the geometry; why_new=package 7 (sketch-tool UI
+  // triage); seam=conflictHeld, which the scene and the overlay draw from.
+  it("names what a failing constraint holds", () => {
+    const sk = {
+      constraints: [{ id: "k1", kind: { kind: "coincident", a: "p2", b: "p3" }, driven: false }, { id: "k2", kind: { kind: "horizontal", curve: "l9" }, driven: false }],
+      curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }, { id: "l2", type: "line", start: "p3", end: "p4", construction: false }, { id: "l9", type: "line", start: "p5", end: "p6", construction: false }],
+      report: { status: "failed", dof: -1, redundant: [], conflicting: ["k1"], solver: "planegcs" },
+    } as unknown as SketchView;
+    const held = conflictHeld(sk);
+    expect([...held.points].sort()).toEqual(["p2", "p3"]);
+    expect([...held.curves].sort()).toEqual(["l1", "l2"]);
+    expect(conflictHeld({ ...sk, report: { ...sk.report, status: "ok", conflicting: [] } }).curves.size).toBe(0);
   });
 });

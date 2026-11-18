@@ -16,7 +16,7 @@ import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
-import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
+import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { LooseEndMarkers } from "./LooseEnds";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
@@ -205,6 +205,8 @@ export function SketchOverlay() {
   const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
   const determined = new Set(sk.determined?.points ?? []);
   const conflicting = new Set(sk.report.conflicting);
+  // Points a conflicting constraint holds, in the conflict colour (#7244).
+  const held = conflictHeld(sk).points;
   const redundant = new Set(sk.report.redundant);
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
   const editing = dims.find((d) => d.id === edit.id);
@@ -245,7 +247,7 @@ export function SketchOverlay() {
                 {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
               </g>
             );
-          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          const fill = held.has(pt.id) ? "var(--error)" : locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
           return (
             <g key={pt.id}>
               <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />

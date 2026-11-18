@@ -57,6 +57,22 @@ const ICONS: Record<string, string> = {
   fix: "c_fix",
 };
 
+/** What a failing constraint holds, drawn in the conflict colour while the sketch's constraints conflict (upstream
+ *  fe265d74b, #7244): the points and curves the conflicting constraints name, and the curves those points belong to. */
+export function conflictHeld(sk: Pick<SketchView, "constraints" | "curves" | "report">): { points: Set<string>; curves: Set<string> } {
+  const points = new Set<string>(), curves = new Set<string>();
+  if (sk.report.status === "ok" || !sk.report.conflicting.length) return { points, curves };
+  const failing = new Set(sk.report.conflicting);
+  for (const c of sk.constraints) {
+    if (!failing.has(c.id)) continue;
+    const r = constraintRefs(c.kind);
+    r.points.forEach((q) => points.add(q));
+    r.curves.forEach((q) => curves.add(q));
+  }
+  for (const c of sk.curves) if (curvePoints(c).some((q) => points.has(q))) curves.add(c.id);
+  return { points, curves };
+}
+
 /** The constraints one glyph stands for: a point at the middle of several lines (their midpoints meet) shows one
  *  MidPoint glyph, the first constraint's, for all of them; any other constraint stands for itself. */
 export function glyphGroup(sk: SketchView, id: string): string[] {
