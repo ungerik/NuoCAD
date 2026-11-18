@@ -7,7 +7,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { syncCamera, view } from "../src/ui/viewport/view.js";
 import { useStore } from "../src/ui/store.js";
@@ -169,5 +169,21 @@ describe("a negative distance in the Dimension tool", () => {
     const p = rt.ops.sketches().at(-1)!.points.find((x) => x.id === pid)!.pos;
     expect(Math.hypot(p[0] + 10, p[1])).toBeLessThan(1e-6);
     endTool();
+  });
+});
+
+describe("the Symmetry tool's line", () => {
+  // Value: protects=the only construction line among three picked lines is the symmetry line whatever the pick order,
+  // and the only line among two points and a line (upstream #1796's tool side); fails_when=picking the construction
+  // line first mirrors it out past the other line; why_new=52e496d0; seam=symmetryOperands.
+  it("takes the only construction line, or the only line beside two points, as the line", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 20]] } }, "left");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 20], [10, 0]], connect: false } }, "right");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[3, 2], [3, 18]], construction: true, connect: false } }, "between");
+    for (const order of [["l3", "l1", "l2"], ["l1", "l3", "l2"], ["l1", "l2", "l3"]]) expect(symmetryOperands(order), order.join()).toEqual({ a: order.filter((x) => x !== "l3")[0], b: order.filter((x) => x !== "l3")[1], line: "l3" });
+    expect(symmetryOperands(["l1", "l1.start", "l2.start"])).toEqual({ a: "l1.start", b: "l2.start", line: "l1" });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skcurve", id: "l3" }, { kind: "skcurve", id: "l1" }, { kind: "skcurve", id: "l2" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.symmetry", params: { a: "l1", b: "l2", line: "l3" } });
   });
 });

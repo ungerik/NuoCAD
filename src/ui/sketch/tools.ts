@@ -796,8 +796,22 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: alignArg(k[0]!), b: alignArg(k[1]!) } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetryOperands(k) : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: alignArg(k[0]!), b: alignArg(k[1]!) } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
+}
+
+/** Symmetry's three picks as a, b and the line (upstream tools.rs symmetry operands, #1796): the only construction line
+ *  among three curves is the symmetry line whatever the pick order, as is the only line among two points and a line;
+ *  otherwise the last pick. */
+export function symmetryOperands(k: readonly string[]): { a: string; b: string; line: string } {
+  const sk = activeSketch();
+  const curve = (id: string) => sk?.curves.find((c) => c.id === id);
+  const lines = k.filter((id) => curve(id)?.type === "line");
+  const construction = lines.filter((id) => curve(id)!.construction);
+  const points = k.filter((id) => !curve(id));
+  const line = lines.length === 3 && construction.length === 1 ? construction[0]! : points.length === 2 && lines.length === 1 ? lines[0]! : k[2]!;
+  const [a, b] = k.filter((id) => id !== line) as [string, string];
+  return { a, b, line };
 }
 
 /** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
@@ -816,7 +830,7 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
     // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
     case "sketch.constraint.concentric": return ids.length === 2 && curve(0) !== curve(1) ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
-    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
+    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: symmetryOperands(ids as string[]) } : null;
     // The selected lines of a closed chain (sketch_selection.rs polygon).
     case "sketch.constraint.polygon": return ids.length >= 3 && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { lines: ids as string[] } } : null;
     // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.

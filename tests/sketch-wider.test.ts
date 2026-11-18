@@ -619,3 +619,56 @@ describe("clockwise arcs keep <id>.start where the drawing started", () => {
     refused(o.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: "yes" as unknown as boolean }, meta(o, "not a flag")), "BadParams");
   });
 });
+
+describe("Symmetry moves what can move (#1796, #4030)", () => {
+  // Value: protects=a free symmetry line between two fixed lines is centred between them, keeping its length, the
+  // fixed lines' ends paired by mirror image though they run opposite ways; fails_when=it is refused as neither entity
+  // moving, or the line turns or stretches; why_new=52e496d0 #1796; seam=the symmetry holds and replay's fallback solve.
+  it("centres a line between two fixed lines (symmetry_pairs_the_ends_of_fixed_lines_drawn_the_opposite_way)", () => {
+    const ops = open();
+    const left = must(ops.sketch.line({ points: [[0, 0], [0, 20]] }, meta(ops, "left"))).created!.curves[0]!;
+    const right = must(ops.sketch.line({ points: [[10, 20], [10, 0]], connect: false }, meta(ops, "right, drawn down"))).created!.curves[0]!;
+    const mid = must(ops.sketch.line({ points: [[3, 2], [3, 18]], construction: true, connect: false }, meta(ops, "a construction line between"))).created!.curves[0]!;
+    must(ops.sketch.constraintFix({ entities: [left, right] }, meta(ops, "hold both sides")));
+    must(ops.sketch.constraintSymmetry({ a: left, b: right, line: mid }, meta(ops, "centre the line")));
+    for (const end of [`${mid}.start`, `${mid}.end`]) expect(pos(ops, end)[0], end).toBeCloseTo(5, 7);
+    expect(pos(ops, `${mid}.end`)[1] - pos(ops, `${mid}.start`)[1]).toBeCloseTo(16, 7);
+  });
+
+  // Value: protects=free lines mirror end to end by mirror image (a line drawn either way round, a V, lines end to end
+  // along the axis); fails_when=b flips or crosses; why_new=the pairing #1796 relies on; seam=symmetry()'s crossed test.
+  it("pairs ends by their mirror images (symmetry_pairs_ends_by_their_mirror_images)", () => {
+    const cases: [[number, number][], [number, number][], [number, number][], [number, number][]][] = [
+      [[[0, 0], [0, 20]], [[10, 21], [10, 1]], [[5, -5], [5, 30]], [[10, 20], [10, 0]]],
+      [[[0, 0], [4, 10]], [[10, 1], [6, 9]], [[5, -5], [5, 30]], [[10, 0], [6, 10]]],
+      [[[0, 0], [10, 0]], [[29, 1], [21, -1]], [[15, -5], [15, 5]], [[30, 0], [20, 0]]],
+    ];
+    for (const [a, b, axis, want] of cases) {
+      const ops = open();
+      const la = must(ops.sketch.line({ points: a, connect: false }, meta(ops, "a"))).created!.curves[0]!;
+      const lb = must(ops.sketch.line({ points: b, connect: false }, meta(ops, "b"))).created!.curves[0]!;
+      const m = must(ops.sketch.line({ points: axis, construction: true, connect: false }, meta(ops, "the axis"))).created!.curves[0]!;
+      must(ops.sketch.constraintFix({ entities: [la, m] }, meta(ops, "hold a and the axis")));
+      must(ops.sketch.constraintSymmetry({ a: la, b: lb, line: m }, meta(ops, "mirror")));
+      expect(near(pos(ops, `${lb}.start`), want[0]!, 1e-6), JSON.stringify(b)).toBe(true);
+      expect(near(pos(ops, `${lb}.end`), want[1]!, 1e-6), JSON.stringify(b)).toBe(true);
+    }
+  });
+
+  // Value: protects=a rectangle whose width is dimensioned slides sideways onto the axis, keeping its 42 mm width;
+  // fails_when=it is refused because neither side moves alone; why_new=a5f9ff45 #4030; seam=replay's plain solve after
+  // the held tries; no_claim=the sketch's own y axis as the line (axes are not constraint targets yet: a fixed line on it).
+  it("slides a dimensioned rectangle onto the axis (symmetry_slides_a_rectangle_whose_width_is_dimensioned)", () => {
+    const ops = open();
+    const r = must(ops.sketch.rectangleTwoPoint({ p0: [-19, -16], p1: [23, 10], construction: true }, meta(ops, "a rectangle")));
+    const sides = r.created!.curves;
+    must(ops.sketch.dimension({ entities: [sides[0]!], value: 42 }, meta(ops, "its width")));
+    const axis = must(ops.sketch.line({ points: [[0, -40], [0, 40]], construction: true, connect: false }, meta(ops, "an axis on y"))).created!.curves[0]!;
+    must(ops.sketch.constraintFix({ entity: axis }, meta(ops, "hold the axis")));
+    must(ops.sketch.constraintSymmetry({ a: sides[3]!, b: sides[1]!, line: axis }, meta(ops, "centre it on the axis")));
+    const l = pos(ops, `${sides[3]}.start`), rr = pos(ops, `${sides[1]}.start`);
+    expect(rr[0] - l[0]).toBeCloseTo(42, 6);
+    expect(l[0]).toBeCloseTo(-21, 6);
+    for (const s of [sides[3]!, sides[1]!]) expect(Math.abs(pos(ops, `${s}.end`)[1] - pos(ops, `${s}.start`)[1]), s).toBeCloseTo(26, 3);
+  });
+});

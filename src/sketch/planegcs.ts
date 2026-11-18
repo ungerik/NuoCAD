@@ -5,7 +5,7 @@
 // the report names the constraint itself.
 
 import type { Vec2 } from "../kernel/types.js";
-import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
+import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 
@@ -51,27 +51,40 @@ export class PlanegcsSolver implements SketchSolver {
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
     for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(`#drag.${id}`, curveById(model, id), radius, true));
-    const s = this.system(model, extra);
+    let s = this.system(model, extra);
     try {
-      const status = s.gcs.solve();
+      let status = s.gcs.solve();
+      // FreeCAD's sketch solve: when DogLeg does not converge and nothing conflicts, Levenberg-Marquardt and then BFGS
+      // try the same system afresh (a sketch with redundant constraints, such as a symmetry that already levels a
+      // rectangle's sides, can stall DogLeg where both solve it). Their answer stands only when DogLeg, started from it,
+      // converges too: either may report success at a least-squares compromise of equations that cannot all hold.
+      const converged = (st: number) => st === 0 || st === 1;
+      for (const algorithm of [Algorithm.LevenbergMarquardt, Algorithm.BFGS]) {
+        if (converged(status) || s.gcs.get_gcs_conflicting_constraints().length) break;
+        const alt = this.system(model, extra);
+        let check: System | null = null;
+        try {
+          if (!converged(alt.gcs.solve(algorithm)) || alt.gcs.get_gcs_conflicting_constraints().length) continue;
+          const trial = structuredClone(model);
+          writeSolution(trial, alt);
+          check = this.system(trial, extra);
+          const st = check.gcs.solve();
+          if (!converged(st)) continue;
+          s.gcs.destroy_gcs_module();
+          s = check;
+          check = null;
+          status = st;
+        } finally {
+          alt.gcs.destroy_gcs_module();
+          check?.gcs.destroy_gcs_module();
+        }
+      }
       const conflicting = tags(s.gcs.get_gcs_conflicting_constraints());
       const redundant = tags(s.gcs.get_gcs_redundant_constraints());
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
-      const ok = (status === 0 || status === 1) && conflicting.length === 0;
+      const ok = converged(status) && conflicting.length === 0;
       if (ok) {
-        s.gcs.apply_solution();
-        const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
-        const points = new Map(model.points.map((p) => [p.id, p]));
-        const curves = new Map(model.curves.map((c) => [c.id, c]));
-        for (const x of solved) {
-          if (x.type === "point") {
-            const p = points.get(x.id);
-            if (p && !p.fixed) p.pos = [x["x"] as number, x["y"] as number];
-          } else if (x.type === "circle") {
-            const c = curves.get(x.id);
-            if (c?.type === "circle") c.r = x["radius"] as number;
-          }
-        }
+        writeSolution(model, s);
         refreshDriven(model);
       }
       return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
@@ -127,6 +140,23 @@ export class PlanegcsSolver implements SketchSolver {
       throw e;
     }
     return { gcs, system };
+  }
+}
+
+/** The solved positions of a system into `model`: every free point's position and every circle's radius. */
+function writeSolution(model: SketchModel, s: System): void {
+  s.gcs.apply_solution();
+  const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
+  const points = new Map(model.points.map((p) => [p.id, p]));
+  const curves = new Map(model.curves.map((c) => [c.id, c]));
+  for (const x of solved) {
+    if (x.type === "point") {
+      const p = points.get(x.id);
+      if (p && !p.fixed) p.pos = [x["x"] as number, x["y"] as number];
+    } else if (x.type === "circle") {
+      const c = curves.get(x.id);
+      if (c?.type === "circle") c.r = x["radius"] as number;
+    }
   }
 }
 

@@ -68,6 +68,15 @@ the pin-move session moves). Each unit below landed in its own commit.
   Before, the point minted as `a1.start` sat at the other end, and a constraint, dimension or Break that named it
   acted there. Designs saved before keep their recorded ids; the `sketch-draw` session was recorded again for this
   (its arc's points are named the other way round, its bodies are unchanged).
+- **Symmetry moves what can move (upstream #1796, #4030).** A free line between two fixed lines is centred between
+  them (NuoCAD did this already; now pinned by upstream's tests), and a rectangle whose width is dimensioned slides
+  onto the symmetry axis instead of being refused. The Symmetry tool and a three-item preselection take the only
+  construction line among three lines, or the only line beside two points, as the symmetry line, whatever the pick
+  order.
+- **The solver tries harder before it fails:** when planegcs's DogLeg does not converge and no constraint conflicts,
+  Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg,
+  started from it, converges too. A sketch with redundant constraints (a symmetry that already levels a rectangle's
+  sides, #4030) used to stall DogLeg and be refused.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
