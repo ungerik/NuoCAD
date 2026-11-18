@@ -133,15 +133,16 @@ function entries() {
   return rp ? rp.histories[rp.history] : [];
 }
 
-/** Plays from the entry shown to the end (from the start when at the end). */
-export async function play(): Promise<void> {
+/** Plays from the entry shown to the end (from the start when at the end): true when it got there itself, false when a
+ *  pause, a seek, a pace change or the end of the replay stopped it first. */
+export async function play(): Promise<boolean> {
   const s = useStore.getState();
   const rp = s.replay;
-  if (!rp || rp.playing) return;
+  if (!rp || rp.playing) return false;
   const id = ++run;
   const list = entries();
   if (rp.at >= list.length) await s.showReplay(0);
-  if (id !== run) return;
+  if (id !== run) return false;
   const from = useStore.getState().replay?.at ?? 0;
   s.setReplayPlaying(true);
   const pace = usePace.getState();
@@ -151,14 +152,16 @@ export async function play(): Promise<void> {
   for (let next = from; next < list.length; next++) {
     const wait = waitBefore(pace, clock, next, from, startedAt, drawnAt, now());
     if (wait > 0) await sleep(wait);
-    if (id !== run) return;
+    if (id !== run) return false;
     if (pace.mode !== "fast" && pace.grow) await grow(next + 1, () => id !== run);
-    if (id !== run) return;
-    if (!(await useStore.getState().showReplay(next + 1)) || id !== run) return;
+    if (id !== run) return false;
+    if (!(await useStore.getState().showReplay(next + 1)) || id !== run) return false;
     await drawn();
     drawnAt = now();
   }
-  if (id === run) useStore.getState().setReplayPlaying(false);
+  if (id !== run) return false;
+  useStore.getState().setReplayPlaying(false);
+  return true;
 }
 
 /** Entry `upTo` growing to its size (an extrude's distance, a fillet's radius) over GROW_MS, drawn as a preview over

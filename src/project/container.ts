@@ -98,6 +98,8 @@ export function readDesignFile(bytes: Uint8Array): { ok: true; project: Project;
     const r = readProject(bytes);
     return r.ok ? { ok: true, project: r.project, zip: true } : { ok: false, code: r.error.code, what: r.error.what };
   }
+  // A bare log is one part: the same bound as a project's log.jsonl.
+  if (bytes.length > MAX_PART_BYTES) return { ok: false, code: PROJECT_CODES.bounds, what: `the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be` };
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -279,22 +281,23 @@ const INFLATE_STEP = 4096;
 /** A deflated entry's bytes, inflated a step at a time and stopped as soon as they pass `size`: a stream that expands far
  *  past its declared length costs one step's work, not the whole expansion. */
 function inflateBounded(raw: Uint8Array, size: number): Uint8Array | "too long" | "damaged" {
-  const out = new Uint8Array(size);
   let n = 0;
   let over = false;
-  const inf = new Inflate((chunk) => {
-    if (over) return;
-    if (n + chunk.length > size) return void (over = true);
-    out.set(chunk, n);
-    n += chunk.length;
-  });
   try {
+    // Inside the try: a declared size the browser cannot allocate refuses the file, as damage does.
+    const out = new Uint8Array(size);
+    const inf = new Inflate((chunk) => {
+      if (over) return;
+      if (n + chunk.length > size) return void (over = true);
+      out.set(chunk, n);
+      n += chunk.length;
+    });
     for (let i = 0; i < raw.length && !over; i += INFLATE_STEP) inf.push(raw.subarray(i, i + INFLATE_STEP), i + INFLATE_STEP >= raw.length);
     if (raw.length === 0) inf.push(raw, true);
+    return over ? "too long" : out.subarray(0, n);
   } catch {
     return "damaged";
   }
-  return over ? "too long" : out.subarray(0, n);
 }
 
 const CRC_TABLE = (() => {

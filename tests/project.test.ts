@@ -8,7 +8,7 @@ import { DocumentLog } from "../src/log/document.js";
 import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
-import { assetName, crc32, isZip, MAX_ENTRIES, newProject, PROJECT_CODES, readProject, sessionsOf, writeProject } from "../src/project/container.js";
+import { assetName, crc32, isZip, MAX_ENTRIES, MAX_PART_BYTES, newProject, PROJECT_CODES, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
 import { CadRuntime, growCall } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
@@ -422,5 +422,38 @@ describe("what a file may hand the app", () => {
     must(ops.solid.extrude({ distance: 5, name: "on:top" }, meta(ops, "thick")));
     const parsed = parseLog(serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z"), COMMAND_IDS, loadedParamsError);
     expect(parsed.ok ? parsed.log.entries.length : parsed.error.what).toBe(4);
+  });
+});
+
+describe("the loader's bounds, round 3", () => {
+  // Value: protects=an amend in a loaded log is checked as its live call is (the step's params on its path, with the
+  // amend applied, against the step's command), a fillet's reference count and entry text are bounded as a call's are,
+  // and a bare log is bounded like a project's log; fails_when=a crafted amend hands replay a distance no call could
+  // send, a log carries a megabyte intent or 1001 fillet references, or a bare log of any size is decoded;
+  // why_new=/ship review round 3 (Codex and the native adversarial pass); seam=parseLog with loadedParamsError and
+  // readDesignFile; no_claim=the CPU a refused file costs.
+  it("refuses an out-of-bounds amend, an overlong text and too many fillet references", () => {
+    const ops = new PilotCadOps(kernel, solver, fixed());
+    const { extrude } = box(ops);
+    must(ops.amend(extrude.feature, { distance: 12 }, meta(ops, "thinner")));
+    must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round it")));
+    const lines = serializeLog(ops.entries(), "2026-11-18T10:00:00.000Z").trimEnd().split("\n");
+    const at = (i: number, change: (e: Record<string, unknown>) => void) => {
+      const r = JSON.parse(lines[i]!) as { entry: Record<string, unknown> };
+      change(r.entry);
+      return [...lines.slice(0, i), JSON.stringify(r), ...lines.slice(i + 1)].join("\n") + "\n";
+    };
+    const code = (text: string) => {
+      const p = parseLog(text, COMMAND_IDS, loadedParamsError);
+      return p.ok ? "ok" : `${p.error.code}@${p.error.line}`;
+    };
+    expect(code(lines.join("\n") + "\n")).toBe("ok"); // the live session's own log, its amend included
+    expect(code(at(5, (e) => ((e["params"] as Record<string, unknown>)["distance"] = 1e308)))).toBe(`${LOG_CODES.entry}@6`);
+    expect(code(at(5, (e) => ((e["params"] as Record<string, unknown>)["color"] = "red")))).toBe(`${LOG_CODES.entry}@6`); // a key extrude does not take
+    expect(code(at(2, (e) => (e["intent"] = "x".repeat(1001))))).toBe(`${LOG_CODES.entry}@3`);
+    const refs = Array.from({ length: 1001 }, (_, i) => ({ step: extrude.feature, index: i }));
+    expect(code(at(6, (e) => ((e["params"] as Record<string, unknown>)["edges"] = refs)))).toBe(`${LOG_CODES.entry}@7`);
+    const big = readDesignFile(new Uint8Array(MAX_PART_BYTES + 1));
+    expect(big.ok ? null : big.code).toBe(PROJECT_CODES.bounds);
   });
 });

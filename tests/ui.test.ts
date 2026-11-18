@@ -4331,3 +4331,104 @@ describe("replay edge cases found in review", () => {
     expect([ok, downloaded, painting, useStore.getState().status?.text]).toEqual([false, 0, 0, "Export Video: cancelled (the replay was stopped before its end)"]);
   });
 });
+
+describe("replay hardening, round 3", () => {
+  // Value: protects=a track header without a string start or integer range is refused, a camera far outside the model
+  // and a dialog with more items than a person picks are skipped, and the recorder records nothing while a replay runs
+  // and keeps its range's end at the highest revision it saw; fails_when=two tracks with a bad start throw while merging,
+  // a 1e308 camera reaches the view, or an event at a replay's prefix revision shrinks the track's range;
+  // why_new=/ship review round 3 (Codex, native adversarial); seam=parseTrack, mergeTracks, TrackRecorder;
+  // no_claim=the camera-settle timer's own timing.
+  it("validates track headers and bounds, and records nothing during a replay", async () => {
+    const { mergeTracks, parseTrack, serializeTrack, TrackRecorder } = await import("../src/ui/track.js");
+    const head = (o: Record<string, unknown> = {}) => ({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 }, ...o });
+    const id = { first: "op-a", revision: 1 };
+    expect(parseTrack(serializeTrack(head({ started: null }) as never, []), id).ok).toBe(false);
+    expect(parseTrack(serializeTrack(head({ log: { first: "op-a", from: 0.5, to: 1 } }) as never, []), id).ok).toBe(false);
+    expect(() => mergeTracks([serializeTrack(head({ started: null }) as never, []), serializeTrack(head({ started: null, id: "t" }) as never, [])], id)).not.toThrow();
+    const far = { rev: 1, t: 0, kind: "camera", camera: { ...DEFAULT_CAMERA, target: [1e308, 0, 0] } };
+    const many = { rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: Array.from({ length: 1001 }, () => ({ kind: "body", body: "B" })) } };
+    const r = parseTrack(serializeTrack(head() as never, [far, many] as never), id);
+    expect(r.ok && r.events).toEqual([]);
+
+    const { setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    const rec = new TrackRecorder();
+    rec.start(); // from revision 2
+    camera.set({ ...DEFAULT_CAMERA, yaw: 0.4 }); // arms the 250 ms settle timer
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true); // the shown prefix is revision 0
+    rec.pressAt(400, 300);
+    rec.releaseAt(400, 300, false);
+    // gstack-timing-ok: the settle timer fires after 250 ms; this waits it out to show it records nothing mid-replay.
+    await new Promise((done) => setTimeout(done, 300));
+    expect(rec.recorded().filter((e) => e.kind === "click" || e.rev < 2)).toEqual([]);
+    await stopReplay();
+    const log = await useStore.getState().fetchLog();
+    const { logIdOf } = await import("../src/ui/track.js");
+    const lid = logIdOf(log.ok ? log.log : "");
+    expect(parseTrack(rec.text(lid.first)!.text, lid).ok).toBe(true);
+    rec.dispose();
+  });
+
+  // Value: protects=play() says whether it reached the end itself; an export stopped during its final hold is not saved;
+  // the bar's controls are locked while it records and unlocked after; a failure after recording started still stops
+  // the recorder and the stream; fails_when=a pace change or a seek to the end reads as a finished export, or a thrown
+  // export leaves MediaRecorder running; why_new=/ship review round 3 (native adversarial, Codex, Red Team);
+  // seam=VideoDeps and the replay controller; no_claim=the 30-minute cap (it needs a real clock).
+  it("reports a stopped play, cancels an export ended during its hold, and always stops the recorder", async () => {
+    const { exportReplayVideo, useExporting } = await import("../src/ui/video.js");
+    const { pause, play, seek, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    expect(await play()).toBe(true);
+    await seek(0);
+    const stopped = play();
+    pause();
+    expect(await stopped).toBe(false);
+
+    const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => undefined) });
+    let tracksStopped = 0;
+    const canvas = { width: 800, height: 600, clientWidth: 800, getContext: () => ctx, captureStream: () => ({ getTracks: () => [{ stop: () => tracksStopped++ }] }) } as unknown as HTMLCanvasElement;
+    const deps = (onStart: () => void, state: { v: string }) => ({
+      source: canvas,
+      makeCanvas: () => canvas,
+      supported: () => true,
+      makeRecorder: () => {
+        const r = { get state() { return state.v; }, ondataavailable: null, onstop: null as (() => void) | null, start: () => ((state.v = "recording"), onStart()), stop: () => ((state.v = "inactive"), r.onstop?.()) };
+        return r;
+      },
+      frame: () => 0,
+      cancelFrame: () => undefined,
+      afterRender: () => () => undefined,
+      invalidate: () => undefined,
+      download: () => {
+        throw new Error("nothing is downloaded");
+      },
+    });
+    // Ended during the final hold: cancelled, nothing saved, the controls unlocked.
+    const s1 = { v: "inactive" };
+    // gstack-timing-ok: the play (fast, two entries) is over well before 500 ms, the hold lasts 1000 ms after it.
+    const run = exportReplayVideo(deps(() => setTimeout(() => void seek(0), 500), s1));
+    expect(useExporting.getState()).toBe(true);
+    expect(await run).toBe(false);
+    expect([useStore.getState().status?.text, useExporting.getState(), s1.v]).toEqual(["Export Video: cancelled (the replay was stopped before its end)", false, "inactive"]);
+    // A failure after recording started: the recorder and the stream are stopped.
+    const s2 = { v: "inactive" };
+    const d2 = { ...deps(() => undefined, s2), invalidate: () => undefined };
+    const failing = exportReplayVideo({ ...d2, makeRecorder: () => {
+      const r = d2.makeRecorder();
+      return { ...r, get state() { return s2.v; }, start: () => { r.start(); throw new Error("encoder gone"); } };
+    } });
+    expect(await failing).toBe(false);
+    expect([s2.v, tracksStopped >= 1, useExporting.getState()]).toEqual(["inactive", true, false]);
+    await stopReplay();
+  });
+});

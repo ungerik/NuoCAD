@@ -5,7 +5,8 @@
 
 import { addAfterEffect, invalidate } from "@react-three/fiber";
 import { entryCaption } from "./shell/ReplayBar";
-import { play, seek } from "./replay";
+import { create } from "zustand";
+import { pause, play, seek } from "./replay";
 import { useStore } from "./store";
 import { overlayFrame } from "./viewport/ReplayOverlay";
 
@@ -17,6 +18,12 @@ export function videoType(supported: (type: string) => boolean): string | null {
   return VIDEO_TYPES.find(supported) ?? null;
 }
 
+/** Whether an export is recording: the replay bar locks its playback and pace controls meanwhile (End Replay cancels). */
+export const useExporting = create<boolean>(() => false);
+
+/** The longest video recorded (ms): a longer replay is saved up to it, and the status line says so. */
+export const MAX_VIDEO_MS = 30 * 60_000;
+
 /** The widest video written (px): a large or high-density window is scaled down to it. */
 export const MAX_VIDEO_WIDTH = 1920;
 
@@ -26,6 +33,7 @@ export function videoName(design: string, type: string): string {
 }
 
 interface Recorder {
+  readonly state?: string;
   ondataavailable: ((e: { data: Blob }) => void) | null;
   onstop: (() => void) | null;
   start(timeslice?: number): void;
@@ -86,39 +94,53 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
     ctx.drawImage(src, 0, 0, out.width, out.height);
     drawOverlay(ctx, scale, out.height);
   });
+  // The cap: past MAX_VIDEO_MS the play is paused and what was recorded is saved.
+  let capped = false;
+  const t0 = Date.now();
   const tick = () => {
     deps.invalidate();
+    if (!capped && Date.now() - t0 > MAX_VIDEO_MS) {
+      capped = true;
+      pause();
+    }
     raf = deps.frame(tick);
   };
   let raf = deps.frame(tick);
   // A watched recording is named after its file, the open design's own replay after the design.
   const source = s.replay.source;
   const name = videoName(source ? source.replace(/\.[^.]+$/, "") : s.doc.name, type);
+  let rec: Recorder | null = null;
+  let stream: MediaStream | null = null;
+  useExporting.setState(true, true);
   try {
     const chunks: Blob[] = [];
-    const rec = deps.makeRecorder((out as unknown as { captureStream(fps: number): MediaStream }).captureStream(30), type);
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
+    stream = (out as unknown as { captureStream(fps: number): MediaStream }).captureStream(30);
+    const r = (rec = deps.makeRecorder(stream, type));
+    r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const stopped = new Promise<void>((done) => (r.onstop = () => done()));
     await seek(0);
-    rec.start(1000);
+    r.start(1000);
     s.say("Export Video: recording the replay…");
-    await play();
-    const rp = useStore.getState().replay;
-    const finished = rp !== null && rp.at === rp.histories[rp.history].length;
-    // Hold the last frame a moment, so the design is seen built.
-    if (finished) await new Promise((r) => setTimeout(r, 1000));
-    rec.stop();
+    let finished = (await play()) || capped;
+    // Hold the last frame a moment, so the design is seen built; a seek or the end meanwhile still cancels.
+    const held = useStore.getState().replay;
+    if (finished) await new Promise((done) => setTimeout(done, 1000));
+    finished = finished && held !== null && useStore.getState().replay === held;
+    r.stop();
     await stopped;
     // A pause, a seek, Esc or End Replay during the export: the recording is incomplete and is not saved.
     if (!finished) return useStore.getState().say("Export Video: cancelled (the replay was stopped before its end)", true), false;
     deps.download(new Blob(chunks, { type }), name);
-    useStore.getState().say(`Export Video: saved ${name}`);
+    useStore.getState().say(capped ? `Export Video: saved the first ${MAX_VIDEO_MS / 60_000} minutes as ${name} (the replay is longer)` : `Export Video: saved ${name}`);
     return true;
   } catch (e) {
     return useStore.getState().say(`Export Video: ${e instanceof Error ? e.message : String(e)}`, true), false;
   } finally {
     deps.cancelFrame(raf);
     stopPainting();
+    if (rec && rec.state !== undefined && rec.state !== "inactive") rec.stop();
+    (stream as { getTracks?: () => { stop(): void }[] } | null)?.getTracks?.().forEach((t) => t.stop());
+    useExporting.setState(false, true);
   }
 }
 

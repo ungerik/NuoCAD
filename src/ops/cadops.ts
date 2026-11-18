@@ -1356,18 +1356,20 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
   return i < 0 ? null : badParams(id, `/profiles/${i}`, `each profile index once (profile ${String(profiles[i])} is listed twice)`, profiles[i]);
 }
 
+/** What is wrong with a loaded op's params (or an amended step's, merged) by the checks its live call runs that need no
+ *  document: paramsError's keys, ranges, list and id bounds, and a fillet's reference count. A log from a file can then
+ *  hand replay nothing a call could not, and anything a call could, so a saved design always opens again. */
+export function loadedParamsError(id: string, params: Record<string, unknown>): string | null {
+  if (!(id in KEYS)) return null;
+  const bad = paramsError(id as KeyedCommand, params);
+  if (bad) return bad.what;
+  const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
+  return refs > MAX_FILLET_REFS ? `${id}: at most ${MAX_FILLET_REFS} references, not ${refs}` : null;
+}
+
 /** Agent input stays bounded: every number finite and within the modelling range, every string a short id, every
  *  list at most MAX_LIST long, nesting shallow. The evaluator checks what the values mean. `snaps`: the params may hold
  *  points, so an "on:" string is a point snapped onto a curve whose coordinates are bounded too (a body name is not). */
-/** What is wrong with a loaded op's params by the very check its live call runs (paramsError: keys, ranges, list and
- *  id bounds), or null: a log from a file can hand replay nothing a call could not, and anything a call could, so a saved
- *  design always opens again. An amend's params are not checked here: its live check reads the step's params as they
- *  stand on the path, which parsing does not have. */
-export function loadedParamsError(id: string, params: Record<string, unknown>): string | null {
-  if (!(id in KEYS)) return null;
-  return paramsError(id as KeyedCommand, params)?.what ?? null;
-}
-
 function boundedValues(id: string, params: Record<string, unknown>, snaps = true): ErrorBase | null {
   const walk = (v: unknown, path: string, depth: number): ErrorBase | null => {
     if (typeof v === "number") return Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM ? null : badParams(id, path, `a finite number within ±${MODEL_RANGE_MM}`, v);

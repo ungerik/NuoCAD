@@ -97,9 +97,20 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     const bad = entryError(rec["entry"], commands);
     if (bad) return refuse(bad.code, `line ${n}: ${bad.what}`, n);
     const entry = rec["entry"] as unknown as Entry;
-    if (paramsError && (entry.kind === "op" || entry.kind === "amend")) {
-      const out = paramsError(entry.kind === "op" ? entry.command : "amend", entry.params);
+    if (paramsError && entry.kind === "op") {
+      const out = paramsError(entry.command, entry.params);
       if (out) return refuse(LOG_CODES.entry, `line ${n}: ${out}`, n);
+    }
+    // An amend is checked as its live call is: the step's params as they stand on the path where it lands, with the amend
+    // applied (a key set to null removed), against the step's command.
+    if (paramsError && entry.kind === "amend") {
+      const step = log.fold().steps.find((s) => s.stepId === entry.stepId);
+      if (step) {
+        const merged: Record<string, unknown> = { ...step.params, ...entry.params };
+        for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+        const out = paramsError(step.command, merged);
+        if (out) return refuse(LOG_CODES.entry, `line ${n}: an amend of ${step.command}: ${out}`, n);
+      }
     }
     const index = log.all().length;
     if (entry.kind === "head" && !(entry.to >= -1 && entry.to < index)) return refuse(LOG_CODES.head, `line ${n} moves the head to entry ${entry.to}, which is not an earlier entry (0..${index - 1}) or -1`, n);
@@ -114,9 +125,13 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
 }
 
 /** What is wrong with an entry's shape, or null. Params and decisions stay opaque: replay checks what it reads. */
+/** The longest text an entry's fields hold, as a live call's are bounded (cadops.ts MAX_INTENT_CHARS, MAX_ID_CHARS). */
+const MAX_TEXT: Readonly<Record<string, number>> = { intent: 1000, operationId: 200, stepId: 200, command: 200, at: 64, conflictKey: 1000 };
+
 function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): { code: LogCode; what: string } | null {
   const bad = (what: string) => ({ code: LOG_CODES.entry, what });
   for (const k of ["intent", "operationId", "at"]) if (typeof e[k] !== "string") return bad(`the entry's ${k} is not a string`);
+  for (const [k, max] of Object.entries(MAX_TEXT)) if (typeof e[k] === "string" && (e[k] as string).length > max) return bad(`the entry's ${k} is ${(e[k] as string).length} characters, more than the ${max} a call can send`);
   const str = (k: string) => typeof e[k] === "string";
   const obj = (k: string) => isObject(e[k]);
   const optObj = (k: string) => e[k] === undefined || isObject(e[k]);

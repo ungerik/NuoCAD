@@ -6,6 +6,7 @@
 // and make a regression replay depend on how someone orbited. Its header names the log (the operationId of its first
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
+import { MODEL_RANGE_MM } from "../sketch/model";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
@@ -118,7 +119,7 @@ export function parseTrack(text: string, log: LogId): TrackParse {
   } catch {
     return { ok: false, what: "line 1 is not a track header" };
   }
-  if (header?.kind !== "track" || !Number.isInteger(header.schema)) return { ok: false, what: "line 1 is not a track header" };
+  if (header?.kind !== "track" || !Number.isInteger(header.schema) || !str(header.id) || !str(header.started) || !obj(header.log) || !Number.isInteger(header.log.from) || !Number.isInteger(header.log.to)) return { ok: false, what: "line 1 is not a track header" };
   if (header.schema > TRACK_SCHEMA) return { ok: false, what: `the track is schema ${header.schema}, newer than this app's ${TRACK_SCHEMA}` };
   const { first, revision } = log;
   if (!header.log || header.log.first !== first) return { ok: false, what: `the track belongs to another log (its first entry ${JSON.stringify(header.log?.first)}, this log's ${JSON.stringify(first)})` };
@@ -143,6 +144,10 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 const v3 = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every(num);
 const str = (v: unknown): v is string => typeof v === "string" && v.length <= 10_000;
 const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A dialog's lists as a recording keeps them: at most as many items as a person picks. */
+const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
+/** The farthest a recorded camera may stand (mm): the model range and then some. */
+const MAX_CAMERA_DISTANCE = 1e7;
 const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
@@ -151,7 +156,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
   switch (e.kind) {
     case "camera": {
       const c = x["camera"];
-      return obj(c) && v3(c["target"]) && num(c["yaw"]) && num(c["pitch"]) && num(c["distance"]) && (c["distance"] as number) > 0 && typeof c["perspective"] === "boolean";
+      // Within what the view can draw: a target in the model range, a distance the near and far planes can hold.
+      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
     }
     case "viewport":
       return num(x["width"]) && num(x["height"]);
@@ -182,11 +188,11 @@ function dialogShapeOk(d: unknown): boolean {
     case "createSketch":
       return true;
     case "extrude":
-      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && Array.isArray(d["profiles"]);
+      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"]);
     case "fillet":
-      return str(d["radius"]) && Array.isArray(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]));
+      return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
-      return Array.isArray(d["items"]);
+      return list(d["items"]);
     default:
       return false;
   }
@@ -218,6 +224,8 @@ export class TrackRecorder {
   private t0 = 0;
   private stop: (() => void) | null = null;
   private settle: ReturnType<typeof setTimeout> | null = null;
+  /** The highest revision an event was recorded at (the track's `to`). */
+  private maxRev = 0;
   /** The press under way: where it started and the path so far (model coordinates). */
   private press: { path: V3[] } | null = null;
 
@@ -229,6 +237,7 @@ export class TrackRecorder {
     const t = this.now();
     this.t0 = t;
     this.events = [];
+    this.maxRev = 0;
     this.header = { kind: "track", schema: TRACK_SCHEMA, id: `s${new Date(t).toISOString().replace(/[-:.TZ]/g, "")}`, started: new Date(t).toISOString(), from: this.revision() };
     const s = useStore.getState();
     this.push({ kind: "viewport", width: view.width, height: view.height });
@@ -249,7 +258,7 @@ export class TrackRecorder {
     const offCamera = camera.subscribe(() => {
       if (useStore.getState().replay) return;
       if (this.settle) clearTimeout(this.settle);
-      this.settle = setTimeout(() => this.push({ kind: "camera", camera: camera.goal() }), 250);
+      this.settle = setTimeout(() => useStore.getState().replay || this.push({ kind: "camera", camera: camera.goal() }), 250);
     });
     this.stop = () => {
       offStore();
@@ -263,6 +272,7 @@ export class TrackRecorder {
     this.stop?.();
     this.stop = null;
     this.events = [];
+    this.maxRev = 0;
     this.press = null;
   }
 
@@ -270,7 +280,7 @@ export class TrackRecorder {
   text(firstOperationId: string | undefined): { id: string; text: string } | null {
     if (!firstOperationId || this.events.length === 0) return null;
     // Revisions only grow within a sitting: the last event's is the highest.
-    const to = Math.max(this.header.from, this.events.at(-1)?.rev ?? 0);
+    const to = Math.max(this.header.from, this.maxRev);
     const { from, ...h } = this.header;
     return { id: h.id, text: serializeTrack({ ...h, log: { first: firstOperationId, from, to } }, this.events) };
   }
@@ -294,7 +304,7 @@ export class TrackRecorder {
   releaseAt(x: number, y: number, moved: boolean): void {
     const press = this.press;
     this.press = null;
-    if (!press || !this.stop) return;
+    if (!press || !this.stop || useStore.getState().replay) return;
     const end = worldAt(x, y);
     if (!moved) return this.push({ kind: "click", at: end ?? press.path[0]! });
     const path = end ? [...press.path, end] : press.path;
@@ -319,6 +329,7 @@ export class TrackRecorder {
     const event = { rev, t: this.now() - this.t0, ...e } as TrackEvent;
     // A camera that did not move since its last event is not worth a line.
     if (e.kind === "camera" && last?.kind === "camera" && last.rev === rev && JSON.stringify(last.camera) === JSON.stringify((e as { camera: OrbitCamera }).camera)) return;
+    this.maxRev = Math.max(this.maxRev, rev);
     this.events.push(event);
   }
 }
