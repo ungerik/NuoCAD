@@ -259,6 +259,24 @@ next change, so host and NuoCAD keep loading one OCCT. The current list of share
 their ranges is "Shared packages" in Studio's `docs/studio-on-nuocad-plan.md`; this plan does not
 copy it.
 
+An embedding app installs NuoCAD built and pinned to a version, and never compiles it (owner,
+2026-11-18). A git dependency would make npm run NuoCAD's build in every install of the host, its
+CI and its Electron build included, and that build needs bun and TypeScript 7. CI builds the
+package from a version tag and attaches the tarball to that tag's GitHub release. A host installs
+it by URL:
+
+```
+npm install https://github.com/ungerik/nuocad/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
+```
+
+GitHub Packages follows if a registry is wanted. The tarball holds JavaScript, type declarations
+and the worker, and runs under Node or a bundler without bun or TypeScript 7.
+
+The shared packages (`replicad`, `replicad-opencascadejs`, `react`, `react-dom`,
+`@react-three/fiber`, `three`, `@salusoft89/planegcs`) are `peerDependencies` of NuoCAD's package,
+so the host's single copy is used and OCCT loads once. The two WASM files come with those peers.
+The core takes their location as a parameter, as it does today, and the host's bundler emits them.
+
 ### Files of an embedding app
 
 A project file is recognised by its content (a zip whose `manifest.json` names
@@ -367,7 +385,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
-| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version | PR #14 | S |
+| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | PR #14 | S |
 | **E2** | The step registry; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app | E2 | M |
 | **E4** | The wing: Studio's wing builder as a registered extension, its result checked against Studio's numeric references. Built in Studio's repository (its step W2) | E3, K1, K2 | M |
@@ -423,6 +441,8 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 - An extension writes a pressure result over a wing. The file reopens in standalone NuoCAD without
   the extension and shows the overlay with its legend; changing the wing marks the result stale.
 - `scripts/test.sh` replays a recorded session for each of the above.
+- On every release tag, CI checks the published package: a fresh npm project with only Node
+  installs the released NuoCAD package and builds the plate of `tests/sessions/plate.nuocad`.
 
 ## Risks
 
