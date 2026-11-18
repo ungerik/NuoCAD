@@ -6,6 +6,10 @@
 //              break plays as two seconds). Scheduled against the recording's own clock: step k starts at
 //              start + (t[k] − t[first]) / speed, so a slow rebuild delays one step and is not added to every later one
 //   even       a fixed interval, counted from when the step before was drawn (a demo of hand work without the waiting)
+//
+// With voice notes played (`audio`), a step lasts at least as long as the clips recorded at it, in every mode: the next
+// step waits for them to end rather than cutting them off (holdForAudio). In recorded time the wait moves every later
+// step by as much, so the gaps after it keep their length.
 
 export type PaceMode = "fast" | "recorded" | "even";
 
@@ -19,9 +23,11 @@ export interface Pace {
   readonly intervalMs: number;
   /** An extrude or fillet grows to its size before it lands (not when as fast as possible). */
   readonly grow: boolean;
+  /** Voice notes play at the step they were recorded at, and the next step waits for them (src/ui/narration.ts). */
+  readonly audio: boolean;
 }
 
-export const DEFAULT_PACE: Pace = { mode: "recorded", speed: 1, maxGapMs: 2000, intervalMs: 1000, grow: true };
+export const DEFAULT_PACE: Pace = { mode: "recorded", speed: 1, maxGapMs: 2000, intervalMs: 1000, grow: true, audio: true };
 
 /** The fractions a growing step is drawn at, and how long the growth takes in total (ms). */
 export const GROW_FRACTIONS: readonly number[] = [0.2, 0.4, 0.6, 0.8, 1];
@@ -59,4 +65,15 @@ export function waitBefore(pace: Pace, clock: readonly number[], next: number, f
       return Math.max(0, due - now);
     }
   }
+}
+
+/**
+ * The wait before the next step stretched so the clips playing are heard to their end (`audioEndsAt`, on the same clock
+ * as `now`; 0 when none play): the wait, and how much longer it is than the pace asked (`added`), which a recorded-time
+ * play adds to its start so the steps after it keep their spacing.
+ */
+export function holdForAudio(wait: number, now: number, audioEndsAt: number): { wait: number; added: number } {
+  const paced = Math.max(0, wait);
+  const held = Math.max(paced, audioEndsAt - now);
+  return { wait: held, added: held - paced };
 }

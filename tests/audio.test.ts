@@ -1,0 +1,430 @@
+// Voice notes: the project file's audio index and its SDK (src/project/audio.ts), the replay's pacing around them
+// (src/ui/pacing.ts holdForAudio, src/ui/narration.ts), the recorder and its key and button bindings (src/ui/voice.ts),
+// and Export Video's sound track. The browser's microphone, MediaRecorder and Web Audio are stand-ins; the store runs
+// over an in-process CadRuntime as in tests/ui.test.ts.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { addAudio, AUDIO_INDEX, audioExt, audioIndexText, audioMimeOf, audioOf, MAX_CLIP_MS, removeAudio, wavDurationMs } from "../src/project/audio.js";
+import { newProject, readProject, writeProject, type Project } from "../src/project/container.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import type { Transport } from "../src/runtime/client.js";
+import { UNTITLED, unsaved, useStore } from "../src/ui/store.js";
+import { endTool } from "../src/ui/sketch/tools.js";
+import { holdForAudio } from "../src/ui/pacing.js";
+import { clipsAt, setAudioBackend, useNarration, type AudioBackend } from "../src/ui/narration.js";
+import { DEFAULT_VOICE, installVoice, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
+import { kernel, solver } from "./support.js";
+
+const enc = (s: string) => new TextEncoder().encode(s);
+
+/** A project with a log of `n` ops' worth of revisions is not needed here: the index is checked against a revision. */
+function withClips(...clips: { rev: number; ms: number; byte: number }[]): Project {
+  let p = newProject("");
+  for (const c of clips) {
+    const r = addAudio(p, new Uint8Array([c.byte, 1, 2]), { mime: "audio/webm;codecs=opus", rev: c.rev, durationMs: c.ms, at: `2026-11-18T10:00:0${c.byte}.000Z` });
+    if (!r.ok) throw new Error(r.what);
+    p = r.project;
+  }
+  return p;
+}
+
+describe("the voice notes in a project file", () => {
+  // Value: protects=a clip is an asset named by its hash plus a line in audio.jsonl, read back in play order through the
+  // zip, ids count up, an identical recording shares its asset, and removing a clip drops an asset no other clip plays;
+  // fails_when=a clip is lost or reordered by Save and Open, or removal leaves an orphan asset or takes a shared one;
+  // why_new=voice notes are new; seam=src/project/audio.ts over writeProject/readProject; no_claim=the audio's content.
+  it("adds, reads back through the zip and removes clips", () => {
+    let p = withClips({ rev: 3, ms: 1500, byte: 2 }, { rev: 0, ms: 800, byte: 1 });
+    const r = addAudio(p, new Uint8Array([1, 1, 2]), { mime: "audio/webm", rev: 3, durationMs: 200.4, at: "2026-11-18T10:00:00.000Z" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    p = r.project;
+    expect(r.clip).toMatchObject({ id: "v3", rev: 3, durationMs: 200, mime: "audio/webm" });
+    const back = readProject(writeProject(p));
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    const { clips, warnings } = audioOf(back.project, 3);
+    expect(warnings).toEqual([]);
+    // In play order: by revision, then by when they were recorded.
+    expect(clips.map((c) => [c.id, c.rev, c.durationMs])).toEqual([["v2", 0, 800], ["v3", 3, 200], ["v1", 3, 1500]]);
+    // The same bytes, one asset; it stays while another clip plays it.
+    expect(clips[0]!.asset).toBe(clips[1]!.asset);
+    expect(clips[0]!.asset).toMatch(/^assets\/[0-9a-f]{64}\.webm$/);
+    let q = removeAudio(back.project, "v2");
+    expect(q.files.has(clips[0]!.asset)).toBe(true);
+    q = removeAudio(q, "v3");
+    expect([q.files.has(clips[0]!.asset), audioOf(q).clips.map((c) => c.id)]).toEqual([false, ["v1"]]);
+    q = removeAudio(q, "v1");
+    expect([q.files.has(AUDIO_INDEX), [...q.files.keys()].filter((k) => k.startsWith("assets/"))]).toEqual([false, []]);
+    expect(removeAudio(q, "nope")).toBe(q);
+  });
+
+  // Value: protects=addAudio refuses what a replay could not play (not audio, an empty clip, a duration out of range, a
+  // negative revision, a taken id); fails_when=a bad clip lands in the index; why_new=voice notes are new; seam=addAudio;
+  // no_claim=the CLI's messages (scripts/tests/run.sh).
+  it("refuses a clip a replay could not play", () => {
+    const p = withClips({ rev: 0, ms: 500, byte: 1 });
+    const bytes = new Uint8Array([9]);
+    const what = (r: ReturnType<typeof addAudio>) => (r.ok ? "landed" : r.what);
+    expect(what(addAudio(p, bytes, { mime: "video/mp4", rev: 0, durationMs: 100 }))).toMatch(/not an audio type/);
+    expect(what(addAudio(p, new Uint8Array(), { mime: "audio/ogg", rev: 0, durationMs: 100 }))).toMatch(/empty/);
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 0 }))).toMatch(/more than 0/);
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: MAX_CLIP_MS + 1 }))).toMatch(/at most 15 minutes/);
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: -1, durationMs: 100 }))).toMatch(/not a log revision/);
+    expect(what(addAudio(p, bytes, { mime: "audio/ogg", rev: 0, durationMs: 100, id: "v1" }))).toMatch(/taken/);
+    expect([audioExt("audio/mp4"), audioExt("AUDIO/OGG; codecs=opus"), audioExt("text/plain"), audioMimeOf("a.M4A"), audioMimeOf("a.flac"), audioMimeOf("a.txt")]).toEqual(["m4a", "ogg", null, "audio/mp4", "audio/flac", null]);
+  });
+
+  // Value: protects=an index from a file is read defensively: a line of the wrong shape, a clip whose asset is missing, a
+  // repeated id and a revision past the log are skipped with a warning naming the line, and an index from a newer app
+  // plays nothing; fails_when=a hostile line reaches the player or one bad line drops every clip; why_new=voice notes are
+  // new; seam=audioOf; no_claim=the zip's own refusals (tests/project.test.ts).
+  it("skips what it cannot play in an index from a file, with a warning", () => {
+    const p = withClips({ rev: 1, ms: 500, byte: 1 });
+    const good = audioOf(p).clips[0]!;
+    const lines = [
+      JSON.stringify({ kind: "audio", schema: 1 }),
+      JSON.stringify(good),
+      "{not json",
+      JSON.stringify({ ...good, id: "v2", durationMs: -5 }),
+      JSON.stringify({ ...good, id: "v3", asset: "assets/../../x.webm" }),
+      JSON.stringify({ ...good, id: "v4", asset: `assets/${"a".repeat(64)}.webm` }),
+      JSON.stringify({ ...good }),
+      JSON.stringify({ ...good, id: "v5", rev: 9 }),
+      JSON.stringify({ ...good, id: "v6", mime: "text/html" }),
+    ];
+    const files = new Map(p.files);
+    files.set(AUDIO_INDEX, enc(lines.join("\n")));
+    const r = audioOf({ ...p, files }, 5);
+    expect(r.clips.map((c) => c.id)).toEqual(["v1"]);
+    expect(r.warnings.map((w) => /line (\d+)/.exec(w)![1])).toEqual(["3", "4", "5", "6", "7", "8", "9"]);
+    files.set(AUDIO_INDEX, enc(`${JSON.stringify({ kind: "audio", schema: 2 })}\n${JSON.stringify(good)}\n`));
+    expect(audioOf({ ...p, files })).toMatchObject({ clips: [], warnings: [expect.stringMatching(/newer than this app's 1/)] });
+    files.set(AUDIO_INDEX, enc("garbage"));
+    expect(audioOf({ ...p, files }).clips).toEqual([]);
+    expect(audioIndexText([]).trim()).toBe('{"kind":"audio","schema":1}');
+  });
+
+  // Value: protects=the CLI reads a WAV's duration from its header (data length over byte rate) and nothing else as WAV;
+  // fails_when=the header walk misreads a chunk and a note plays for the wrong time; why_new=voice notes are new;
+  // seam=wavDurationMs; no_claim=compressed formats (their duration is given by --duration).
+  it("reads a WAV's duration from its header", () => {
+    const wav = (rate: number, frames: number) => {
+      const data = frames * 2;
+      const b = new Uint8Array(44 + data);
+      const v = new DataView(b.buffer);
+      b.set(enc("RIFF"), 0), v.setUint32(4, 36 + data, true), b.set(enc("WAVE"), 8);
+      b.set(enc("fmt "), 12), v.setUint32(16, 16, true), v.setUint16(20, 1, true), v.setUint16(22, 1, true), v.setUint32(24, rate, true), v.setUint32(28, rate * 2, true), v.setUint16(32, 2, true), v.setUint16(34, 16, true);
+      b.set(enc("data"), 36), v.setUint32(40, data, true);
+      return b;
+    };
+    expect(wavDurationMs(wav(8000, 12000))).toBe(1500);
+    expect(wavDurationMs(wav(44100, 441))).toBe(10);
+    expect(wavDurationMs(enc("OggS not a wav"))).toBeNull();
+  });
+});
+
+describe("pacing a replay around its voice notes", () => {
+  // Value: protects=a step lasts at least as long as its notes: the wait stretches to the audio's end and says how much it
+  // added (recorded time moves later steps by that much), and a longer paced wait is kept; fails_when=a fast or sped-up
+  // replay cuts a note off, or the hold counts twice; why_new=voice notes are new; seam=holdForAudio; no_claim=frame timing.
+  it("holds the next step until the notes end", () => {
+    expect(holdForAudio(0, 1000, 0)).toEqual({ wait: 0, added: 0 });
+    expect(holdForAudio(0, 1000, 1800)).toEqual({ wait: 800, added: 800 });
+    expect(holdForAudio(300, 1000, 1200)).toEqual({ wait: 300, added: 0 });
+    expect(holdForAudio(100, 1000, 1500)).toEqual({ wait: 500, added: 400 });
+    expect(holdForAudio(-50, 1000, 900)).toEqual({ wait: 0, added: 0 });
+  });
+
+  // Value: protects=each clip plays at the replay position that shows the revision it was recorded at, and with only the
+  // final path shown, a clip recorded during a left-out entry plays with the step before it, and one past the last entry
+  // at the end; fails_when=a clip plays a step late, twice, or never on the path; why_new=voice notes are new;
+  // seam=clipsAt; no_claim=the audio itself.
+  it("puts each clip at the position showing its revision, on either history", () => {
+    const clips = audioOf(withClips({ rev: 0, ms: 1, byte: 1 }, { rev: 2, ms: 1, byte: 2 }, { rev: 3, ms: 1, byte: 3 }, { rev: 5, ms: 1, byte: 4 }, { rev: 6, ms: 1, byte: 5 })).clips;
+    const at = (list: { index: number }[], k: number) => clipsAt(clips, list, k).map((c) => c.rev);
+    const everything = [0, 1, 2, 3, 4, 5].map((index) => ({ index }));
+    expect([0, 1, 2, 3, 4, 5, 6].map((k) => at(everything, k))).toEqual([[0], [], [2], [3], [], [5], [6]]);
+    // The path skips entries 2 and 3 (an undone step and its undo): their notes play after entry 1.
+    const path = [0, 1, 4, 5].map((index) => ({ index }));
+    expect([0, 1, 2, 3, 4].map((k) => at(path, k))).toEqual([[0], [], [2, 3], [5], [6]]);
+  });
+});
+
+/** The worker transport in-process (tests/ui.test.ts). */
+function inProcess(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(message) {
+      const { id, body } = message as Envelope<Request>;
+      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  return t;
+}
+
+async function connected(): Promise<CadRuntime> {
+  const rt = new CadRuntime(kernel, solver);
+  endTool();
+  useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+  await useStore.getState().connect(inProcess(rt));
+  return rt;
+}
+
+async function mutated(call: OpCall, intent: string): Promise<void> {
+  const r = await useStore.getState().mutate(call, intent);
+  if (!r.ok) throw new Error(r.error.what);
+}
+
+/** A plate in three steps: revision 3. */
+async function plate(): Promise<void> {
+  await connected();
+  await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+  await mutated({ op: "sketch.finish", params: {} }, "done");
+}
+
+/** A microphone that records `bytes`, on a clock the test moves. */
+function fakeMic(clock: { now: number }, bytes = new Uint8Array([7, 7, 7])): MicDeps & { opened: number } {
+  const d = {
+    opened: 0,
+    open: async () => (d.opened++, { getTracks: () => [{ stop: () => undefined }] } as unknown as MediaStream),
+    makeRecorder: () => {
+      const r = {
+        mimeType: "audio/webm;codecs=opus",
+        ondataavailable: null as ((e: { data: Blob }) => void) | null,
+        onstop: null as (() => void) | null,
+        start: () => undefined,
+        stop: () => (r.ondataavailable?.({ data: new Blob([bytes as BlobPart]) }), r.onstop?.()),
+      };
+      return r;
+    },
+    supported: (t: string) => t === "audio/webm;codecs=opus",
+    now: () => clock.now,
+  };
+  return d;
+}
+
+afterEach(() => {
+  setMicDeps(null);
+  setAudioBackend(null);
+  useVoice.setState({ recording: null, capturing: null, settings: DEFAULT_VOICE });
+});
+
+describe("recording voice notes", () => {
+  // Value: protects=a note records at the design's revision, lands in the open design's project with the duration
+  // measured, makes the design unsaved, survives Save and Open, and a tap shorter than MIN_CLIP_MS is dropped; the
+  // microphone is opened once for several notes; fails_when=a note is lost by Save, lands at the wrong revision, or does
+  // not count as a change to save; why_new=voice notes are new; seam=src/ui/voice.ts with a stand-in microphone, file.ts
+  // with a stand-in FileIO; no_claim=the browser's permission prompt.
+  it("records a note at the design's revision and saves it with the design", async () => {
+    const clock = { now: 1000 };
+    const mic = fakeMic(clock);
+    setMicDeps(mic);
+    await plate();
+    expect(await startVoice("key", "hold")).toBe(true);
+    expect(useVoice.getState().recording).toMatchObject({ rev: 3, by: "key" });
+    clock.now += 2500;
+    await stopVoice();
+    let notes = audioOf(useStore.getState().doc.project).clips;
+    expect(notes.map((n) => [n.rev, n.durationMs, n.mime])).toEqual([[3, 2500, "audio/webm;codecs=opus"]]);
+    expect(unsaved(useStore.getState())).toBe(true);
+    // A tap: dropped, and said so.
+    await startVoice("key", "hold");
+    clock.now += MIN_CLIP_MS - 1;
+    await stopVoice();
+    expect([audioOf(useStore.getState().doc.project).clips.length, useStore.getState().status?.text]).toEqual([1, expect.stringMatching(/dropped: shorter/)]);
+    expect(mic.opened).toBe(1);
+    // Save, then a fresh app opens the file: the note is there.
+    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => null, save: async (name, bytes) => ((disk = bytes), { name, handle: null }), confirm: () => true });
+    expect(await saveDesign()).toBe(true);
+    expect(unsaved(useStore.getState())).toBe(false);
+    await connected();
+    expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
+    notes = audioOf(useStore.getState().doc.project).clips;
+    expect(notes.map((n) => [n.id, n.rev, n.durationMs])).toEqual([["v1", 3, 2500]]);
+    expect(unsaved(useStore.getState())).toBe(false);
+    setFileIO(null);
+  });
+
+  // Value: protects=during a replay of the open design a note belongs to the revision shown (narrating a finished design)
+  // and the replay plays it at once; a watched recording is another design and takes no note; fails_when=a narration
+  // lands at the design's last revision, or a note is added to the open design while another file is watched;
+  // why_new=voice notes are new; seam=startVoice over src/ui/replay.ts; no_claim=the bar's rendering.
+  it("narrates a replay of the open design at the step shown, and not a watched one", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    setAudioBackend({ load: async () => 100, start: () => undefined, stopAll: () => undefined, stream: () => null });
+    await plate();
+    const { seek, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    expect(await startReplay()).toBe(true);
+    await seek(1);
+    await startVoice();
+    clock.now += 1000;
+    await stopVoice();
+    expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.rev)).toEqual([1]);
+    expect(useNarration.getState().clips.map((c) => c.rev)).toEqual([1]);
+    await stopReplay();
+    const { setFileIO, watchRecording } = await import("../src/ui/file.js");
+    setFileIO({ pick: async () => ({ name: "other.nuocad", bytes: writeProject(newProject(`{"kind":"header","schema":1,"saved":"2026-01-01T00:00:00.000Z"}\n`)) }), save: async () => null, confirm: () => true });
+    expect(await watchRecording()).toBe(true);
+    expect(await startVoice()).toBe(false);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/watched recording \(other\.nuocad\) is another design/) });
+    await stopReplay();
+    setFileIO(null);
+  });
+
+  // Value: protects=the bindings: a held key or button records while down and stops on its release (only a recording it
+  // started), a toggle starts and stops on presses, an unbound input is not taken, and stored settings of the wrong
+  // shape fall back to the defaults; the window listener ignores a key typed into a field and Ctrl+V, swallows the bound
+  // key's repeats, and a blur ends a held note; fails_when=typing V in a field records, a toggle's release stops it,
+  // a hold release stops a toggled note, or a held note runs on after the window loses focus; why_new=voice notes are new;
+  // seam=voiceAction and installVoice with stand-in window listeners; no_claim=the browser's side-button navigation.
+  it("records while a bound key or button is held, or between presses", async () => {
+    const hold = DEFAULT_VOICE;
+    const toggle = { key: { code: "Backquote", mode: "toggle" as const }, mouse: { button: 3, mode: "toggle" as const } };
+    const rec = (by: "key" | "mouse" | "button", mode: "hold" | "toggle") => ({ since: 0, rev: 0, by, mode });
+    expect(voiceAction(hold, { kind: "key", code: "KeyV", down: true }, null)).toBe("start");
+    expect(voiceAction(hold, { kind: "key", code: "KeyV", down: false }, rec("key", "hold"))).toBe("stop");
+    expect(voiceAction(hold, { kind: "key", code: "KeyV", down: false }, rec("button", "toggle"))).toBe("swallow");
+    expect(voiceAction(hold, { kind: "key", code: "KeyB", down: true }, null)).toBeNull();
+    expect(voiceAction(hold, { kind: "mouse", button: 4, down: true }, null)).toBe("start");
+    expect(voiceAction(hold, { kind: "mouse", button: 4, down: false }, rec("key", "hold"))).toBe("swallow");
+    expect(voiceAction(hold, { kind: "mouse", button: 0, down: true }, null)).toBeNull();
+    expect(voiceAction(toggle, { kind: "key", code: "Backquote", down: true }, null)).toBe("start");
+    expect(voiceAction(toggle, { kind: "key", code: "Backquote", down: false }, rec("key", "toggle"))).toBe("swallow");
+    expect(voiceAction(toggle, { kind: "mouse", button: 3, down: true }, rec("key", "toggle"))).toBe("stop");
+    expect(parseVoiceSettings(null)).toEqual(DEFAULT_VOICE);
+    expect(parseVoiceSettings("{bad")).toEqual(DEFAULT_VOICE);
+    expect(parseVoiceSettings('{"key":{"code":null,"mode":"toggle"},"mouse":{"button":0,"mode":"sing"}}')).toEqual({ key: { code: null, mode: "toggle" }, mouse: { button: 4, mode: "hold" } });
+
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    const saved = [g.addEventListener, g.removeEventListener];
+    const handlers = new Map<string, (e: unknown) => void>();
+    g.addEventListener = (type: string, fn: (e: unknown) => void, capture?: boolean) => handlers.set(capture === true ? `${type}:capture` : type, fn);
+    g.removeEventListener = () => undefined;
+    try {
+      installVoice();
+    } finally {
+      [g.addEventListener, g.removeEventListener] = saved;
+    }
+    let stopped = 0;
+    const key = (type: "keydown" | "keyup", over: Record<string, unknown> = {}) =>
+      handlers.get(`${type}:capture`)!({ code: "KeyV", key: "v", repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: { tagName: "DIV" }, preventDefault: () => undefined, stopPropagation: () => stopped++, ...over });
+    key("keydown", { target: { tagName: "INPUT" } });
+    key("keydown", { ctrlKey: true });
+    expect([useVoice.getState().recording, stopped]).toEqual([null, 0]);
+    key("keydown");
+    expect(useVoice.getState().recording).toMatchObject({ by: "key", mode: "hold", rev: 3 });
+    key("keydown", { repeat: true });
+    expect(stopped).toBe(2); // the press and its repeat go no further (the app's V key, the browser)
+    await vi.waitFor(() => expect(useStore.getState().status?.text).toMatch(/Recording a voice note/));
+    clock.now += 1200;
+    key("keyup");
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200]));
+    // A held note ends when the window loses focus.
+    key("keydown");
+    await vi.waitFor(() => expect(useStore.getState().status?.text).toMatch(/Recording a voice note/));
+    clock.now += 800;
+    handlers.get("blur")!({});
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800]));
+    expect(useVoice.getState().recording).toBeNull();
+  });
+});
+
+describe("replaying voice notes", () => {
+  // Value: protects=a replay plays each note at the step it belongs to, one after the other, and holds the next step until
+  // they end even as fast as possible; with Audio off it plays none and does not wait; a pause silences what plays;
+  // fails_when=a note is cut off by the next step, plays at the wrong step, or plays with Audio off; why_new=voice notes
+  // are new; seam=src/ui/replay.ts play over a stand-in AudioBackend; no_claim=Web Audio's decoding.
+  it("plays the notes at their steps and holds each step until they end", async () => {
+    await plate();
+    const durations = new Map<number, number>([[1, 120], [2, 100], [3, 100], [4, 80]]);
+    const project = withClips({ rev: 0, ms: 999, byte: 1 }, { rev: 2, ms: 999, byte: 2 }, { rev: 2, ms: 999, byte: 3 }, { rev: 3, ms: 999, byte: 4 });
+    const keyOf = new Map(audioOf(project).clips.map((c, i) => [c.asset, i + 1]));
+    useStore.getState().setDoc({ ...useStore.getState().doc, project });
+    const played: string[] = [];
+    let stops = 0;
+    const backend: AudioBackend = {
+      // The decoded duration counts, not the index's.
+      load: async (key) => durations.get(keyOf.get(key)!)!,
+      start: (key, delay) => played.push(`clip ${keyOf.get(key)} at step ${useStore.getState().replay!.at} +${delay}`),
+      stopAll: () => void stops++,
+      stream: () => null,
+    };
+    setAudioBackend(backend);
+    const { pause, play, setPace, startReplay, stopReplay, step } = await import("../src/ui/replay.js");
+    setPace({ mode: "fast", grow: false, audio: true });
+    expect(await startReplay()).toBe(true);
+    expect(useStore.getState().status?.text).toMatch(/4 voice notes/);
+    let t0 = performance.now();
+    await play();
+    const took = performance.now() - t0;
+    expect(played).toEqual(["clip 1 at step 0 +0", "clip 2 at step 2 +0", "clip 3 at step 2 +100", "clip 4 at step 3 +0"]);
+    // 120 ms before step 1, 200 ms at step 2, 80 ms at the end: as fast as possible still waits for every note.
+    expect(took).toBeGreaterThanOrEqual(390);
+    expect(useStore.getState().replay!.playing).toBe(false);
+    // A step forwards plays where it lands.
+    played.length = 0;
+    await useStore.getState().showReplay(1);
+    await step(1);
+    expect(played).toEqual(["clip 2 at step 2 +0", "clip 3 at step 2 +100"]);
+    // A pause silences.
+    const before = stops;
+    pause();
+    expect(stops).toBe(before + 1);
+    // Audio off: nothing plays and nothing waits.
+    played.length = 0;
+    setPace({ audio: false });
+    await useStore.getState().showReplay(0);
+    t0 = performance.now();
+    await play();
+    expect([played, performance.now() - t0 < 300]).toEqual([[], true]);
+    await stopReplay();
+    expect(useNarration.getState().clips).toEqual([]);
+    setPace({ mode: "recorded", grow: true, audio: true });
+  });
+
+  // Value: protects=Export Video carries the notes as its sound: the replay's audio stream joins the canvas stream and
+  // the recorder gets a type with an audio codec; fails_when=the video is silent or the recorder is given a video-only
+  // type with an audio track; why_new=voice notes are new; seam=VideoDeps.audio; no_claim=the encoded sound.
+  it("exports the notes as the video's sound", async () => {
+    await plate();
+    useStore.getState().setDoc({ ...useStore.getState().doc, project: withClips({ rev: 1, ms: 50, byte: 1 }) });
+    setAudioBackend({ load: async () => 20, start: () => undefined, stopAll: () => undefined, stream: () => null });
+    const { exportReplayVideo, videoType } = await import("../src/ui/video.js");
+    const { setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    expect(videoType((t) => t.endsWith("opus"), true)).toBe("video/webm;codecs=vp9,opus");
+    setPace({ mode: "fast", grow: false });
+    expect(await startReplay()).toBe(true);
+    const log: string[] = [];
+    const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10 }) : () => undefined) });
+    const canvas = { width: 800, height: 600, clientWidth: 800, getContext: () => ctx, captureStream: () => ({ addTrack: (t: { kind: string }) => log.push(`track ${t.kind}`) }) } as unknown as HTMLCanvasElement;
+    const ok = await exportReplayVideo({
+      source: canvas,
+      makeCanvas: () => canvas,
+      supported: (t) => t === "video/webm;codecs=vp8,opus" || t === "video/webm;codecs=vp9",
+      makeRecorder: (_s, type) => {
+        log.push(type);
+        const r = { ondataavailable: null as ((e: { data: Blob }) => void) | null, onstop: null as (() => void) | null, start: () => undefined, stop: () => (r.ondataavailable?.({ data: new Blob(["x"]) }), r.onstop?.()) };
+        return r;
+      },
+      frame: () => 0,
+      cancelFrame: () => undefined,
+      afterRender: () => () => undefined,
+      invalidate: () => undefined,
+      download: () => undefined,
+      audio: () => ({ getAudioTracks: () => [{ kind: "audio" }] }) as unknown as MediaStream,
+    });
+    expect([ok, log]).toEqual([true, ["track audio", "video/webm;codecs=vp8,opus"]]);
+    await stopReplay();
+    setPace({ mode: "recorded", grow: true });
+  });
+});

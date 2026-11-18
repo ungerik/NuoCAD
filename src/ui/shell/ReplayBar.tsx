@@ -10,6 +10,7 @@ import { label } from "../commands";
 import { stateAt } from "../track";
 import { exportReplayVideo, useExporting } from "../video";
 import type { PaceMode } from "../pacing";
+import { useNarration } from "../narration";
 
 const MODES: readonly { mode: PaceMode; label: string }[] = [
   { mode: "fast", label: "As fast as possible" },
@@ -38,6 +39,7 @@ export function entryCaption(e: { kind: string; intent: string; command?: string
 export function ReplayBar() {
   const rp = useStore((s) => s.replay);
   const pace = usePace();
+  const notes = useNarration((n) => n.clips.length);
   // While an export records, only End Replay (which cancels it) stays live.
   const exporting = useExporting();
   if (!rp) return null;
@@ -96,6 +98,12 @@ export function ReplayBar() {
         <input type="checkbox" disabled={exporting} checked={pace.grow} onChange={(e) => setPace({ grow: e.target.checked })} />
         Grow
       </label>
+      {notes > 0 && (
+        <label className="follow" title={`Play the ${notes} voice ${notes === 1 ? "note" : "notes"} recorded with the design; each step lasts at least as long as its notes`}>
+          <input type="checkbox" disabled={exporting} checked={pace.audio} onChange={(e) => setPace({ audio: e.target.checked })} />
+          Audio
+        </label>
+      )}
       <button className="btn" style={{ marginLeft: 8 }} title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
         Export Video
       </button>

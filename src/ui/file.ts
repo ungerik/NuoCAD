@@ -79,7 +79,11 @@ export async function saveDesign(as = false): Promise<boolean> {
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
-  useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project, handle: written.handle });
+  // A voice note recorded or deleted while the file was written is kept, and still counts as unsaved.
+  const latest = useStore.getState().doc.project;
+  const meanwhile = latest !== doc.project && latest !== null;
+  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/"))]) } : project;
+  useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
   return true;
@@ -154,7 +158,7 @@ export async function watchRecording(): Promise<boolean> {
   if (!picked) return false;
   const read = await readPicked(picked.bytes);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
-  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()] });
+  return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
 }
 
 /** New Design: an empty design in place of this one. */

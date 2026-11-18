@@ -5,7 +5,9 @@
 import { create } from "zustand";
 import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
-import { DEFAULT_PACE, GROW_FRACTIONS, GROW_MS, recordedClock, waitBefore, type Pace } from "./pacing";
+import { DEFAULT_PACE, GROW_FRACTIONS, GROW_MS, holdForAudio, recordedClock, waitBefore, type Pace } from "./pacing";
+import { clearReplayAudio, setReplayAudio, silence, speakAt, useNarration } from "./narration";
+import type { Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { sessionsOf } from "../project/container";
 import { useStore, type AppState } from "./store";
@@ -25,8 +27,9 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Resolves once the step just adopted has been drawn (the next animation frame), or at once without a DOM. */
 const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
-/** Starts a replay of the open design (no `log`) or of a recording watched without replacing the design. */
-export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[] }): Promise<boolean> {
+/** Starts a replay of the open design (no `log`) or of a recording watched without replacing the design (`project`: the
+ *  file it came from, whose voice notes play). */
+export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[]; project?: Project }): Promise<boolean> {
   const s = useStore.getState();
   if (s.replay) await stopReplay();
   endTool();
@@ -47,8 +50,17 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
   if (!r.ok) return s.say(`Replay: ${r.error.what}`, true), false;
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = useStore.getState().replay!.histories.everything.length;
-  s.say(`Replaying ${log ? log.source : useStore.getState().doc.name}: ${n} ${n === 1 ? "entry" : "entries"}${tracks.length ? ", following the recorded view" : ""}; the design is locked until the replay ends (Esc)${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
+  // The voice notes: a watched file's own; the open design's, this sitting's included (src/ui/voice.ts adds them there).
+  const notes = replayAudio(log ? (log.project ?? null) : useStore.getState().doc.project, n);
+  s.say(`Replaying ${log ? log.source : useStore.getState().doc.name}: ${n} ${n === 1 ? "entry" : "entries"}${tracks.length ? ", following the recorded view" : ""}${notes}; the design is locked until the replay ends (Esc)${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   return true;
+}
+
+/** Loads a replay's voice notes; what the status line says of them. */
+export function replayAudio(project: Project | null, revision: number): string {
+  const warnings = setReplayAudio(project, revision);
+  const clips = useNarration.getState().clips.length;
+  return `${clips ? `, ${clips} voice ${clips === 1 ? "note" : "notes"}` : ""}${warnings.length ? ` (${warnings.join("; ")})` : ""}`;
 }
 
 /** The log revision the replay shows: the last shown entry's index + 1 (0: the empty design). */
@@ -122,6 +134,7 @@ export function setFollow(follow: boolean): void {
 /** Ends the replay and shows the open design again. */
 export async function stopReplay(): Promise<void> {
   run++;
+  clearReplayAudio();
   await useStore.getState().endReplay();
 }
 
@@ -147,8 +160,20 @@ export async function play(): Promise<boolean> {
   const clock = recordedClock(list.map((e) => e.at), pace.maxGapMs);
   const startedAt = now();
   let drawnAt = startedAt;
+  // The voice notes of the position shown, then of each step as it lands; the next step waits for them to end, and in
+  // recorded time every later step moves by the same wait (`shift`), so the gaps after it keep their length.
+  const speak = async (k: number): Promise<number> => {
+    if (!pace.audio) return 0;
+    const end = await speakAt(list, k);
+    if (id !== run) silence();
+    return end;
+  };
+  let audioEnd = await speak(from);
+  let shift = 0;
   for (let next = from; next < list.length; next++) {
-    const wait = waitBefore(pace, clock, next, from, startedAt, drawnAt, now());
+    const held = holdForAudio(waitBefore(pace, clock, next, from, startedAt + shift, drawnAt, now()), now(), audioEnd);
+    if (pace.mode === "recorded") shift += held.added;
+    const wait = held.wait;
     if (wait > 0) await sleep(wait);
     if (id !== run) return false;
     if (pace.mode !== "fast" && pace.grow) await grow(next + 1, () => id !== run);
@@ -159,7 +184,11 @@ export async function play(): Promise<boolean> {
     if (!shown) return useStore.getState().setReplayPlaying(false), false;
     await drawn();
     drawnAt = now();
+    audioEnd = await speak(next + 1);
   }
+  // The last step's notes are heard to their end before the play is over.
+  const rest = audioEnd - now();
+  if (rest > 0 && id === run) await sleep(rest);
   if (id !== run) return false;
   useStore.getState().setReplayPlaying(false);
   return true;
@@ -182,6 +211,7 @@ export async function grow(upTo: number, stopped: () => boolean = () => false): 
 
 export function pause(): void {
   run++;
+  silence();
   useStore.getState().setReplayPlaying(false);
   void useStore.getState().growReplay(0, null);
 }
@@ -193,10 +223,13 @@ export async function seek(upTo: number): Promise<void> {
   await useStore.getState().showReplay(Math.max(0, Math.min(upTo, entries().length)));
 }
 
-/** One entry forwards (+1) or back (-1). */
+/** One entry forwards (+1) or back (-1); a step forwards plays the voice notes of where it lands. */
 export async function step(by: number): Promise<void> {
   const rp = useStore.getState().replay;
-  if (rp) await seek(rp.at + by);
+  if (!rp) return;
+  await seek(rp.at + by);
+  const at = useStore.getState().replay?.at;
+  if (by > 0 && at !== undefined && usePace.getState().audio) await speakAt(entries(), at);
 }
 
 /** Switches between every entry and the path, keeping the place: the same design where both have it. */

@@ -290,6 +290,39 @@ Kept here so the ideas are not lost; none is planned.
   time taken out; an agent given only the intent sentences, its geometry compared with the recording;
   hesitation and undo rate per command as a usability measure.
 
+## Voice notes (built 2026-11-18, at the owner's request)
+
+Spoken comments on what was done, or a tutorial's narration, recorded with the design and played by its replay.
+
+- **Where a note lives.** Like the session track, never in the log (a log entry would advance the revision other writers
+  check). Each clip is an asset, `assets/<sha256>.<ext>`, and `audio.jsonl` in the project lists them: a header line
+  (`{"kind":"audio","schema":1}`), then one clip per line with its id, revision, start time, duration, asset and MIME
+  type. `src/project/audio.ts` reads it defensively (a bad line, a missing asset or a revision past the log is skipped
+  with a warning; a newer schema plays nothing) and is the SDK: `addAudio`, `removeAudio`, `audioOf`, and the CLI's
+  `bun scripts/project.ts audio`.
+- **Which step a note belongs to.** The log revision the design was at when recording started: a replay plays it once it
+  shows that revision, before the step after it. A comment made after a step therefore follows that step, and narration
+  spoken before a step comes before it. With only the final path shown, position k plays the notes from the revision it
+  shows up to the one the next position shows, so a note recorded during a left-out entry plays with the step before it.
+  During a replay of the open design a note belongs to the revision shown (narrating a finished design); over a watched
+  recording, which is another design, none is recorded.
+- **Pacing.** A step lasts at least as long as its notes, in every pace: the next step waits for them to end
+  (`holdForAudio`, `src/ui/pacing.ts`), rather than the replay cutting a note off. In recorded time the added wait
+  moves every later step by as much. The replay bar's Audio box turns notes off, and the steps take their pace alone.
+  A step forwards plays the notes where it lands; a pause or a seek silences them.
+- **Recording** (`src/ui/voice.ts`). A keyboard key (by `KeyboardEvent.code`, default V, which no command uses) and a
+  mouse button (middle, back or forward; default forward), each *hold to speak* or *press to start, again to stop*,
+  kept in localStorage; plus the app bar's microphone. MediaRecorder records Opus in WebM (Ogg, MP4 on Safari); the
+  duration is measured while recording, because a browser's WebM recording often names none. A press shorter than
+  0.3 s is dropped; a note stops at 15 minutes; the microphone stays open a minute after a note so the next one keeps
+  its first word. Typing into a field and Ctrl/Cmd/Alt chords never record; a bound side button is kept from going back
+  a page.
+- **Playback** (`src/ui/narration.ts`) decodes each clip once through Web Audio when the replay begins. Export Video
+  adds the notes as an audio track (`video/webm;codecs=vp9,opus`).
+
+Not built: trimming or moving a note to another step, a waveform in the timeline, captions from speech, notes recorded
+by an agent (text to speech through `addAudio` is the seam).
+
 ## Effort
 
 Step 1: human L / CC M. Step 2: human M / CC S. Step 3: human L / CC M. Step 4: human L / CC M, its polish

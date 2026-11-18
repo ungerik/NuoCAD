@@ -2,20 +2,25 @@
 // the pace set, and every frame the viewport's 3D canvas, the drawn pointer and its drag trail, the recorded dialog card
 // and the step's caption are painted onto a 2D canvas that MediaRecorder records. The file is downloaded when the replay
 // reaches its end; nothing leaves the machine unless the file is shared (a recording holds when and how someone worked).
+// When the replay plays voice notes (src/ui/narration.ts), the video carries them as its sound.
 
 import { addAfterEffect, invalidate } from "@react-three/fiber";
 import { entryCaption } from "./shell/ReplayBar";
 import { create } from "zustand";
-import { pause, play, seek } from "./replay";
+import { pause, play, seek, usePace } from "./replay";
+import { narrationStream } from "./narration";
 import { useStore } from "./store";
 import { overlayFrame } from "./viewport/ReplayOverlay";
 
 /** The container types tried, best first. */
 export const VIDEO_TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
 
-/** The first type the browser records, or null. */
-export function videoType(supported: (type: string) => boolean): string | null {
-  return VIDEO_TYPES.find(supported) ?? null;
+/** The types tried with sound, best first. */
+export const VIDEO_AUDIO_TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+
+/** The first type the browser records (with a sound track: `audio`), or null. */
+export function videoType(supported: (type: string) => boolean, audio = false): string | null {
+  return (audio ? VIDEO_AUDIO_TYPES : VIDEO_TYPES).find(supported) ?? null;
 }
 
 /** Whether an export is recording: the replay bar locks its playback and pace controls meanwhile (End Replay cancels). */
@@ -53,6 +58,8 @@ export interface VideoDeps {
   /** Asks the 3D view to render a frame (it renders on demand otherwise). */
   readonly invalidate: () => void;
   readonly download: (blob: Blob, name: string) => void;
+  /** The replay's voice notes as a stream, or null when it plays none. */
+  readonly audio?: () => MediaStream | null;
 }
 
 function browserDeps(): VideoDeps {
@@ -66,6 +73,7 @@ function browserDeps(): VideoDeps {
     cancelFrame: (id) => cancelAnimationFrame(id),
     afterRender: (f) => addAfterEffect(() => f()),
     invalidate: () => invalidate(),
+    audio: () => (usePace.getState().audio ? narrationStream() : null),
     download: (blob, name) => {
       const url = URL.createObjectURL(blob);
       const a = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -79,7 +87,8 @@ function browserDeps(): VideoDeps {
 export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promise<boolean> {
   const s = useStore.getState();
   if (!s.replay) return false;
-  const type = videoType(deps.supported);
+  const voice = deps.audio?.() ?? null;
+  const type = videoType(deps.supported, voice !== null);
   if (!deps.source || !type) return s.say("Export Video: this browser cannot record the viewport (no MediaRecorder for WebM or MP4)", true), false;
   const src = deps.source;
   const fit = Math.min(1, MAX_VIDEO_WIDTH / Math.max(1, src.width));
@@ -115,6 +124,8 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
   try {
     const chunks: Blob[] = [];
     stream = (out as unknown as { captureStream(fps: number): MediaStream }).captureStream(30);
+    // A copy of the notes' track: stopping the recording's tracks at the end must not end the player's own.
+    voice?.getAudioTracks().forEach((t) => stream!.addTrack(t.clone()));
     const r = (rec = deps.makeRecorder(stream, type));
     r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     const stopped = new Promise<void>((done) => (r.onstop = () => done()));
