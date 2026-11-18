@@ -27,6 +27,7 @@ import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
+import { emptySpaceItems } from "./menus";
 import { setLineResolution } from "./lines";
 import { NavBar, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
@@ -490,18 +491,7 @@ export function Viewport() {
       const name = p.sel.name;
       items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
     } else {
-      items = [
-        { label: "Fit", icon: "fit", key: "F6", run: () => fitView() },
-        { label: "Home View", icon: "home", run: () => camera.animateTo({ ...camera.get(), ...HOME }) },
-        "sep",
-        { label: "Extrude", icon: "extrude", key: "E", run: () => void start("solid.extrude") },
-        { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
-        "sep",
-        { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
-        { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },
-        "sep",
-        { label: s.showOrigin ? "Hide Origin" : "Show Origin", run: () => s.setShowOrigin(!s.showOrigin) },
-      ];
+      items = emptySpaceItems({ fit: fitView, home: () => camera.animateTo({ ...camera.get(), ...HOME }), showOrigin: s.showOrigin, setShowOrigin: s.setShowOrigin });
     }
     // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
     const last = lastCommand();

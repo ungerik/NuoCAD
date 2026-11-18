@@ -1,0 +1,59 @@
+// The app's store over an in-process runtime, for UI tests outside tests/ui.test.ts (the same helpers it keeps for
+// itself): a fresh connection per test, a mutation that must land, and screen positions of sketch points.
+
+import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import type { OpResult } from "../src/ops/cadops.js";
+import { useStore } from "../src/ui/store.js";
+import { activeSketch, endTool, projector } from "../src/ui/sketch/tools.js";
+import { syncCamera, view } from "../src/ui/viewport/view.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import type { Transport } from "../src/runtime/client.js";
+import { kernel, solver } from "./support.js";
+
+/** The worker transport in-process: each request answered by a CadRuntime on a later tick, as a worker would. */
+function inProcess(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(message) {
+      const { id, body } = message as Envelope<Request>;
+      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  return t;
+}
+
+/** A store connected to a fresh runtime, with no tool, dialog or selection left from an earlier test, and an 800 × 600
+ *  view at the default camera 60 mm out. */
+export async function connected(): Promise<CadRuntime> {
+  const rt = new CadRuntime(kernel, solver);
+  endTool();
+  useStore.setState({ dialog: null, selection: [], hover: null, busy: false, messages: [], status: null, replay: null });
+  await useStore.getState().connect(inProcess(rt));
+  view.width = 800;
+  view.height = 600;
+  camera.set({ ...DEFAULT_CAMERA, distance: 60 });
+  syncCamera(camera.get());
+  return rt;
+}
+
+export async function mutated(call: OpCall, intent: string): Promise<OpResult> {
+  const r = await useStore.getState().mutate(call, intent);
+  if (!r.ok) throw new Error(r.error.what);
+  return r.result;
+}
+
+/** A fresh store with a sketch open on XY. */
+export async function sketchOnXY(): Promise<CadRuntime> {
+  const rt = await connected();
+  await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  return rt;
+}
+
+/** Screen position of a sketch point (a point id, or coordinates) of the open sketch. */
+export function screenOf(p: string | readonly [number, number]): { x: number; y: number } {
+  const sk = activeSketch()!;
+  const pos = typeof p === "string" ? sk.points.find((q) => q.id === p)!.pos : p;
+  return projector(sk)(pos)!;
+}
