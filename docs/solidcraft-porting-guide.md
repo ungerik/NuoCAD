@@ -591,9 +591,10 @@ paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose
 `paths` were last triaged; the UI moves on its own clock, since a pin move may leave its UI commits for later),
 `renames` (old id → new id, hand-maintained: upstream keeps no alias table), `pending[]` (unresolved
 compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`, `set-pin`,
-`set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
+`set-ui-baseline`, `reconcile`, `advance`, `port`, `add`, `pending add|clear`), which keeps the formatting,
 appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
-for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
+for rows whose source file has no commit since, and refuses the others; `add` makes the `not_started` row of a
+fixture or skill (the rows `gen-ledger-units.ts` does not generate) for `port` to fill. `reconcile`, `advance`, `port` and `add`
 take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for `reconcile` and
 `advance`, not a descendant of the row's `lastReconciled`). A write is validated and rendered under a lock and
 refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.

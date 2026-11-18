@@ -654,6 +654,15 @@ expect "ledger: a write refuses while another ledger.ts holds the lock" 1 "is wr
 printf '%s' "$(sh -c 'echo $$')" > "$D/docs/.solidcraft-port-ledger.lock"
 expect "ledger: a lock whose process is gone is taken over and released" 0 "ui.baseline set to" -- sh -c "$L set-ui-baseline '$HEAD4' && test ! -e '$D/docs/.solidcraft-port-ledger.lock'"
 expect "ledger: port refuses a row that is already ported" 1 "is ported" -- $L port sketch.finish --head "$HEAD4" --repo "$FAKE" --target docs/cad-api.md --note x
+# Value: protects=add makes a not_started fixture or skill row in gen-ledger-units' order (kind, then id), once, from a
+# source that exists upstream, and nothing for a command or a missing source; fails_when=a guard is dropped or the row
+# lands out of order (gen-ledger-units --check would then report the ledger stale); why_new=new oracle fixtures had no
+# way into the ledger but a hand edit; seam=none; no_claim=none beyond protects.
+expect "ledger: add refuses a command row" 2 "fixture and skill rows only" -- $L add command:solid.box --source crates/engine/src/cmd/features.rs --head "$HEAD4" --repo "$FAKE"
+expect "ledger: add refuses a source missing upstream" 1 "does not exist at" -- $L add fixture:tests/oracle/03-zz --source tests/oracle/03-zz/expected.json --head "$HEAD4" --repo "$FAKE"
+expect "ledger: add refuses a row that exists" 1 "already has a row" -- $L add fixture:tests/oracle/01-box --source crates/engine/src/cmd/features.rs --head "$HEAD4" --repo "$FAKE"
+expect "ledger: add makes a not_started row in sorted order" 0 "added fixture:tests/oracle/03-zz (not_started)" -- $L add fixture:tests/oracle/03-zz --source crates/engine/src/cmd/features.rs --head "$HEAD4" --repo "$FAKE"
+expect "ledger: ...in id order among the fixtures, and port then takes it" 0 "ported fixture:tests/oracle/03-zz" -- sh -c "jq -e '[.units[] | select(.kind == \"fixture\") | .id] | . == sort and index(\"tests/oracle/03-zz\") == index(\"tests/oracle/01-box\") + 1' '$D/docs/solidcraft-port-ledger.json' >/dev/null && $L port tests/oracle/03-zz --head '$HEAD4' --repo '$FAKE' --target docs/cad-api.md --note x"
 expect "ledger: set-ui-baseline" 0 "ui.baseline set to ${HEAD4:0:12}" -- $L set-ui-baseline "$HEAD4"
 printf '[{"unit": "command:solid.extrude", "what": "x", "seenAt": "%s", "since": "not-a-sha"}]\n' "$HEAD4" > "$TMP/bad-events.json"
 cp "$D/docs/solidcraft-port-ledger.json" "$TMP/ledger.before"; cp "$D/docs/solidcraft-port-ledger.md" "$TMP/ledger-md.before"
