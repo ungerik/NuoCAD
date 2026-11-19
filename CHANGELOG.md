@@ -37,6 +37,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   linked geometry moves with it when the link moves all alike, so it keeps its side (upstream's tab on a projected
   face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit Sketch session further down
   the log included: replay defers the projecting sketch's session until then.
+- An extrude's picked region that projected curves cut out of a drawn profile takes the whole drawn profile
+  (16286249, #5302): a tab drawn across the border of the face a sketch is on extrudes whole from either piece. The
+  step records every piece it took.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)

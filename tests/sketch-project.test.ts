@@ -391,6 +391,28 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
   });
 });
 
+describe("picked regions across projected references", () => {
+  // Value: protects=upstream #5302 (16286249): a drawn rectangle the projected outline of the face cuts in two is one
+  // region to pick: a pick of either piece extrudes the whole rectangle (1000 mm³, not 500), and the face's own region
+  // around it is not taken; fails_when=only the piece under the pick is extruded, or the face region joins it;
+  // why_new=port; seam=cadops extrudeDecision → sketch/linkRegions.ts; no_claim=a counterbore's rim inside the profile
+  // (no cut is ported to build one).
+  it("extrudes the whole drawn profile when projected curves cut it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "side:l1" } } }, meta(ops, "on the front")));
+    must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "side:l1" } }] }, meta(ops, "its border")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 30] }, meta(ops, "a tab over the top edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.sketches().at(-1)!.profiles.length).toBe(3);
+    const e = must(ops.solid.extrude({ distance: 5, profiles: [{ point: [15, 15] }], name: "Tab" }, meta(ops, "the tab")));
+    expectClose(must(ops.inspect.measure({ body: "Tab" })).bodies[0]!.measures.volume_mm3, 1000);
+    // The step records both pieces by their curves.
+    const recorded = ops.foldedSteps().find((s) => s.stepId === e.feature)!.picks!;
+    expect(recorded).toHaveLength(2);
+  });
+});
+
 describe("sketch.intersect and sketch.include_3d", () => {
   // Value: protects=a body cut by the sketch plane gives its section (upstream intersect_cuts_a_body_with_the_sketch_plane:
   // a cylinder's circle, one profile); an edge crossing the plane gives a point; fails_when=the section is offset or

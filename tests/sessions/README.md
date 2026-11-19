@@ -52,5 +52,5 @@ reads it without replaying.
 | `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
 | `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
-| `reference-geometry` | calls | a sketch on a face, Project (a face, a corner, an earlier sketch's curve, the origin, an axis, a plane), Intersect, Include 3D Geometry, Break Link, refusals of a second copy and of trimming a projected curve, Redefine Sketch Plane, and an amend every projection follows |
+| `reference-geometry` | calls | a sketch on a face, Project (a face, a corner, an earlier sketch's curve, the origin, an axis, a plane), Intersect, Include 3D Geometry, Break Link, refusals of a second copy and of trimming a projected curve, Redefine Sketch Plane, an amend every projection follows, and a tab across a projected border extruded whole from one piece |
 | `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |

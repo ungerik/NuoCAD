@@ -9,11 +9,12 @@
 
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
-import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve } from "../sketch/model.js";
+import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
-import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { findProfiles, loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { drawnProfileRegions } from "../sketch/linkRegions.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { isLinkCommand, MAX_REFS, parseLinkRef, refJson, type LinkRef } from "./links.js";
@@ -1080,7 +1081,7 @@ export class PilotCadOps implements CadOps {
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
-    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : profileDecision(sketch.model, params["profiles"])) : undefined;
+    const profiles = sketch ? (params["profiles"] === undefined ? NESTED : (acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]))) : undefined;
     return profiles ? { profiles } : undefined;
   }
 
@@ -1806,6 +1807,32 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
 function isCurvesPick(x: unknown): boolean {
   const curves = x !== null && typeof x === "object" ? (x as { curves?: unknown }).curves : undefined;
   return Array.isArray(curves) && curves.every((c) => typeof c === "string");
+}
+
+/**
+ * Picked regions across reference geometry (upstream #5302, sketch/linkRegions.ts): the regions explicit picks take once
+ * each is widened to the drawn profile that projected curves cut it from, as `{curves}` picks (or points where curves do
+ * not name a region alone); undefined when the widening adds nothing (no linked curves, nothing cut) or the picks do not
+ * resolve, so the step records what it would without it.
+ */
+function acrossReferences(model: SketchModel, sel: unknown): ProfilePick[] | undefined {
+  if (!Array.isArray(sel) || !model.curves.some((c) => c.link !== undefined)) return undefined;
+  try {
+    const found = findProfiles(model).profiles;
+    // selectProfiles traces the sketch again: its regions are found among these by their curves and area.
+    const key = (p: Profile) => `${outerCurves(p).join(",")}|${p.area.toFixed(9)}`;
+    const keys = found.map(key);
+    const picked = selectProfiles(model, sel).map((p) => keys.indexOf(key(p)));
+    if (picked.some((i) => i < 0)) return undefined;
+    const wide = drawnProfileRegions(model, found, picked);
+    if (wide.length === new Set(picked).size) return undefined;
+    const names = namingPicks(found);
+    const picks = wide.map((i) => names[i]!);
+    selectProfiles(model, picks);
+    return picks;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A step's recorded sketch decision, when it has the shape the amend paths read (sketchops.ts isSketchDecision). */
