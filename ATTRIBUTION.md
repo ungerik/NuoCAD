@@ -48,4 +48,4 @@ _No source file has been adapted verbatim yet; the pilot's code is a re-implemen
 
 | NuoCAD file | Source | Licence | What was taken |
 |---|---|---|---|
-| _none yet_ | | | |
+| `src/sketch/pattern.ts` (`cosSin`) | fdlibm `k_sin.c`, `k_cos.c` (`__kernel_sin`, `__kernel_cos`), `e_rem_pio2.c` (`pio2_1`, `pio2_1t`) | fdlibm's permission notice ("freely granted, provided that this notice is preserved"; Copyright (C) 1993 Sun Microsystems, Inc.), kept in the file and in `NOTICE` | the twelve polynomial coefficients of the sine and cosine kernels, the cosine kernel's split at 0.3 and 0.78125 (`qx` 0.28125 above it), and the two-part π/2 (`pio2_1`, `pio2_1t`) the reduction subtracts; the code is NuoCAD's |
