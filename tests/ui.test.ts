@@ -12,7 +12,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
-import { newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
+import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyph } from "../src/ui/sketch/patterns.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
@@ -4771,10 +4771,18 @@ describe("the sketch pattern dialogs", () => {
   // why_new=the dialogs are new; seam=an in-process runtime and the dialog's call; no_claim=the dialog's layout.
   it("opens with the selection, takes the centre from a click, applies, and edits from the glyph", async () => {
     await connected();
+    // Extended. Value: protects=the pattern commands wait for an open sketch, drop the origin from the selection they take,
+    // and are what Shift+R repeats; fails_when=disabledReason, start's origin filter or DIALOG_COMMANDS lose the pattern
+    // commands; why_new=no test started them outside the happy path; seam=none; no_claim=the toolbar's greyed look.
+    expect(disabledReason("sketch.pattern.circular")).toBe("no sketch is being edited");
+    expect(disabledReason("sketch.pattern.rectangular")).toBe("no sketch is being edited");
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(disabledReason("sketch.pattern.circular")).toBeNull();
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 0], radius: 2 } }, "a hole");
     useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
+    useStore.getState().select({ kind: "skpoint", id: "origin" } as never, "toggle");
     await start("sketch.pattern.circular");
+    expect(lastCommand()).toBe("sketch.pattern.circular");
     let d = useStore.getState().dialog as PatternDialogState;
     expect(d.kind).toBe("sketchPattern");
     expect(d.entities).toEqual(["c1"]);
@@ -4805,6 +4813,40 @@ describe("the sketch pattern dialogs", () => {
     patternDialogClick(sk, { kind: "skcurve", id: sk.patterns![0]!.instances[0]!.curves[0]! });
     expect((useStore.getState().dialog as PatternDialogState).entities).toEqual(d.entities);
     useStore.getState().openDialog(null);
+  });
+
+  // Value: protects=a rectangular pattern's glyph sits on its seed, and its dialog maps alignment and reversal to Center and
+  // Flip so OK unchanged keeps every copy and id; fails_when=editPatternDialog drops the left-is-flipped rule or the
+  // centre flag, or patternGlyph puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
+  // no_claim=direction lines picked in the dialog.
+  it("opens a rectangular pattern with its Flip and Center, and OK unchanged moves nothing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
+    must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 10, alignment: "left", count2: 3, spacing2: 8, alignment2: "center", reversed2: true }, meta(ops, "a grid")));
+    const sk = ops.sketches().at(-1)!;
+    const p = sk.patterns![0]!;
+    const centres = () => {
+      const v = ops.sketches().at(-1)!;
+      return v.patterns![0]!.instances.map((i) => {
+        const c = v.curves.find((x) => x.id === i.curves[0]) as { center: string };
+        return v.points.find((q) => q.id === c.center)!.pos;
+      });
+    };
+    const before = centres();
+    const first = p.instances[0]!.constraints[0]!;
+    const seedCentre = (sk.curves.find((c) => c.id === "c1") as { center: string }).center;
+    expect(patternGlyph(sk, first)).toEqual({ at: seedCentre, icon: "sketch_rect_pattern" });
+    expect(patternGlyph(sk, p.instances[1]!.constraints[0]!)).toBeNull();
+    const d = editPatternDialog(p);
+    expect([d.editing, d.command, d.count, d.spacing, d.count2, d.spacing2]).toEqual([p.id, "sketch.pattern.rectangular", "3", "10 mm", "3", "8 mm"]);
+    expect([d.flip, d.centered, d.flip2, d.centered2]).toEqual([true, false, true, true]);
+    const call = patternCall(d) as OpCall & { command: string; params: Record<string, unknown> };
+    const r = must(ops.execute(call.command, call.params, meta(ops, "OK unchanged")));
+    expect(r.created!.curves).toEqual([]);
+    const after = centres();
+    expect(after).toHaveLength(8);
+    after.forEach((q, i) => expectClose(q, before[i]!, 1e-9));
   });
 
   it("builds the rectangular call, refuses expressions and too many instances, and steps quantities", () => {

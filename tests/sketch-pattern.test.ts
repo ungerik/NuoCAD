@@ -365,6 +365,10 @@ describe("sketch.pattern.circular, centre and edits", () => {
     for (const bad of [{ count: 2.5 }, { count: 501 }, { count2: 500 }, { dir: [0, 0] }, { spacing: 1e308 }, { count: "n" }, { spacing: "2 * w" }]) {
       refused(ops.sketch.patternRectangular({ pattern: out.pattern!, ...(bad as object) }, meta(ops, "a bad edit")), "BadParams");
     }
+    // Extended. Value: protects=an edit through the other pattern command is refused, not rebuilt as the other type;
+    // fails_when=applyPattern drops its type check and a rectangular pattern becomes circular under its id;
+    // why_new=no test edited a pattern with the other command; seam=none; no_claim=a type change by deleting and redrawing.
+    expect(refused(ops.sketch.patternCircular({ pattern: out.pattern!, center: "origin" }, meta(ops, "turn the row")), "BadParams").what).toContain("existing pattern's type");
     expect(ops.getState().revision).toBe(revision);
     must(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "delete the seed")));
     expect(view(ops).patterns).toBeUndefined();
@@ -801,5 +805,39 @@ describe("sketch patterns, /ship review fixes (pass 3)", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [10, 0], radius: 2 }, meta(ops, "a hole")));
     expect(refused(ops.sketch.patternCircular({ entities: ["c1"], center: "origin", count: 1 }, meta(ops, "one")), "BadParams").what).toContain("2 to 500");
+  });
+});
+
+describe("sketch patterns, coverage audit", () => {
+  // Value: protects=a copy at zero spacing is held on its seed in the solve (planegcs-pattern.ts falls back to coincidence);
+  // fails_when=a relation that moves nothing gives no primitive, so a dimension on the copy leaves the seed behind;
+  // why_new=every pattern tested moved its copies; seam=none; no_claim=the dialog, which refuses zero spacing itself.
+  it("holds a copy at zero spacing on its seed when a dimension on the copy sizes it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a seed")));
+    const out = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 0 }, meta(ops, "a copy in place")));
+    const copy = out.created!.curves[0]!;
+    expectClose(pos(ops, `${copy}.end`), [20, 0]);
+    must(ops.sketch.dimension({ entities: [copy], value: 15 }, meta(ops, "size the copy")));
+    expect(view(ops).report.status).toBe("ok");
+    const length = (id: string) => Math.hypot(pos(ops, `${id}.end`)[0] - pos(ops, `${id}.start`)[0], pos(ops, `${id}.end`)[1] - pos(ops, `${id}.start`)[1]);
+    expect(length(copy)).toBeCloseTo(15, 6);
+    expect(length("l1")).toBeCloseTo(15, 6);
+    expectClose(pos(ops, `${copy}.start`), pos(ops, "l1.start"), 1e-6);
+    checkRelations(ops);
+  });
+
+  // Value: protects=a pattern whose copies would land past the model range is refused and the sketch left as it was;
+  // fails_when=updatePattern stops checking placed copies and a step lands ok with points OCCT cannot hold;
+  // why_new=only the params' own range was tested; seam=none; no_claim=a drag that later pushes copies out of range.
+  it("refuses a pattern whose copies would leave the model range, changing nothing", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [900_000, 0], radius: 2 }, meta(ops, "a hole near the edge")));
+    const revision = ops.getState().revision;
+    // The offset (200 m) is in range; the copy it places (1.1 km out) is not.
+    expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 2, spacing: 200_000 }, meta(ops, "past the edge")), "BadParams").what).toContain("pattern point is out of range");
+    expect(ops.getState().revision).toBe(revision);
+    expect(view(ops).patterns).toBeUndefined();
+    expect(view(ops).curves).toHaveLength(1);
   });
 });
