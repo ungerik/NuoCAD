@@ -8,7 +8,8 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
-import type { SketchEllipse } from "../src/sketch/model.js";
+import { addEllipse, emptySketch, type SketchEllipse } from "../src/sketch/model.js";
+import { findProfiles, loopPolyline } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -217,5 +218,40 @@ describe("sketch.ellipse", () => {
     expectClose(ellipse(ops).r, 12, 1e-6);
     expectClose(ellipse(ops, "e2").r, 4, 1e-9);
     expectClose(pos(ops, "e2.major"), [60, 0], 1e-9);
+  });
+
+  // Value: protects=two ellipses crossing off a sample point cut each other at each exact crossing once; fails_when=the rough
+  // sampled crossing is kept beside the refined one (a false vertex 2.5e-3 mm away: 4 regions, the lens lost); why_new=the
+  // crossings in the tests above fall on samples, where the two coincide; seam=none; no_claim=crossings that only touch
+  it("two ellipses crossing off a sample point make five regions, those in each ellipse summing to its pi*a*b", () => {
+    const m = emptySketch();
+    addEllipse(m, { pos: [0, 0] }, { pos: [10, 0] }, 4);
+    addEllipse(m, { pos: [3, 1.7] }, { pos: [6, 11] }, 3.3);
+    const regions = findProfiles(m).profiles;
+    expect(regions).toHaveLength(5);
+    // Inside an ellipse (its implicit equation, to rounding): every boundary point of the region.
+    const inside = (c: readonly [number, number], mj: readonly [number, number], r: number) => (q: readonly [number, number]) => {
+      const a = Math.hypot(mj[0] - c[0], mj[1] - c[1]), u = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a] as const;
+      const x = (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1], y = -(q[0] - c[0]) * u[1] + (q[1] - c[1]) * u[0];
+      return (x / a) ** 2 + (y / r) ** 2 <= 1 + 1e-6;
+    };
+    const within = (test: (q: readonly [number, number]) => boolean) => regions.filter((p) => loopPolyline(p.outer).every(test)).reduce((s, p) => s + p.area, 0);
+    expectClose(within(inside([0, 0], [10, 0], 4)), Math.PI * 10 * 4, 1e-6);
+    expectClose(within(inside([3, 1.7], [6, 11], 3.3)), Math.PI * Math.hypot(3, 9.3) * 3.3, 1e-6);
+  });
+
+  // Value: protects=a failed solve flips first the ellipse a constraint names, so a ninth ellipse's tangency holds; fails_when=the
+  // retry tries only the first eight ellipses in sketch order; why_new=the two-ellipse test above names the first; seam=none;
+  // no_claim=two ellipses that both need the other layout in one solve
+  it("a tangency on a ninth ellipse that must grow past its axis holds, eight others left as they were", () => {
+    const ops = open();
+    for (let i = 0; i < 8; i++) must(ops.sketch.ellipse({ center: [30 * i + 100, 0], major: [30 * i + 110, 0], minor_radius: 4, axes: false }, meta(ops, `ellipse ${i + 1}`)));
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "the ninth")));
+    must(ops.sketch.constraintFix({ entities: ["e9.center", "e9.major"] }, meta(ops, "held")));
+    must(ops.sketch.line({ points: [[-20, 12], [20, 12]] }, meta(ops, "a line above")));
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "held")));
+    must(ops.sketch.constraintTangent({ a: "l1", b: "e9" }, meta(ops, "tangent")));
+    expectClose(ellipse(ops, "e9").r, 12, 1e-6);
+    for (let i = 1; i <= 8; i++) expectClose(ellipse(ops, `e${i}`).r, 4, 1e-9);
   });
 });

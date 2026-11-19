@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
-import { coincidentGroups, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { coincidentGroups, constraintRefs, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
@@ -51,11 +51,12 @@ export class PlanegcsSolver implements SketchSolver {
     const layouts = preferredLayouts(model, options);
     const first = this.attempt(model, options, layouts);
     // A layout holds an ellipse's axes in their order through a solve (planegcs-ellipse.ts): a target past the other
-    // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, in sketch order, the
-    // others keeping theirs: flipping all would reseed an ellipse the step never touched (and reshape it). A failed
-    // attempt leaves the model as it was.
+    // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, the others keeping
+    // theirs: flipping all would reseed an ellipse the step never touched (and reshape it). Ellipses a constraint or a
+    // drag target names go first, so a ninth ellipse a Tangent names is tried before eight it does not. A failed attempt
+    // leaves the model as it was.
     if (first.status === "ok") return first;
-    for (const id of [...layouts.keys()].slice(0, MAX_LAYOUT_RETRIES)) {
+    for (const id of retryOrder(model, options, layouts).slice(0, MAX_LAYOUT_RETRIES)) {
       const next = this.attempt(model, options, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])));
       if (next.status === "ok") return next;
     }
@@ -154,6 +155,18 @@ export class PlanegcsSolver implements SketchSolver {
     }
     return { gcs, system };
   }
+}
+
+/** The ellipses a failed solve flips one at a time: those a driving constraint or a drag target names first, each group
+ *  in sketch order. */
+function retryOrder(m: SketchModel, options: SolveOptions, layouts: EllipseLayouts): string[] {
+  const named = new Set<string>();
+  for (const k of m.constraints) if (!k.driven) for (const id of constraintRefs(k.kind).curves) named.add(id);
+  for (const [id] of options.toward?.radii ?? []) named.add(id);
+  const targeted = new Set((options.toward?.points ?? []).map(([id]) => id));
+  for (const c of m.curves) if (c.type === "ellipse" && (targeted.has(c.center) || targeted.has(c.major))) named.add(c.id);
+  const ids = [...layouts.keys()];
+  return [...ids.filter((id) => named.has(id)), ...ids.filter((id) => !named.has(id))];
 }
 
 /** Each ellipse's layout for what a solve aims at: a driving radius dimension or a drag's radius target for its radius

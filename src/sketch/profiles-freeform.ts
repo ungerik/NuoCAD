@@ -321,9 +321,10 @@ function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean, budget?: { 
           const pa = freeAt(a, u), pb = freeAt(b, v);
           const ok = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 && (!self || Math.abs(u - v) > 1e-6);
           // A self-crossing Newton leaves at one point (u = v) was no crossing; another keeps its sampled place.
-          if (ok) out.push({ p: pa, u, v });
-          if (out.length > max) return null;
-          else if (!self) out.push({ p: [p[0] + r[0] * t, p[1] + r[1] * t], u: sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v: sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w });
+          if (ok) {
+            out.push({ p: pa, u, v });
+            if (out.length > max) return null;
+          } else if (!self) out.push({ p: [p[0] + r[0] * t, p[1] + r[1] * t], u: sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v: sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w });
         }
       }
     }
