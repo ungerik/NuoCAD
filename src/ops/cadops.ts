@@ -7,7 +7,7 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
-import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, type ExportDxfParams } from "./dxfops.js";
+import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
@@ -451,6 +451,8 @@ export class PilotCadOps implements CadOps {
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
       const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
       if (!opts.ok) return opts;
+      const gate = exportGateError(this.getState().steps);
+      if (gate) return fail(gate);
       const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
       const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
       if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));

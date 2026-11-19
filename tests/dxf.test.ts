@@ -255,4 +255,30 @@ describe("sketch.export_dxf", () => {
     }
     expect(exportDxf(m, {}).ok).toBe(true); // every curve as itself needs no profiles
   });
+
+  // Value: protects=docs/design.md's export gate (failure table; open question 7, "export is gated"): a sketch's DXF
+  // is refused, naming the steps, while any step of the design does not build (failed or skipped behind it), and exports
+  // again once the step is repaired; fails_when=the gate is dropped or misses a skipped dependent; why_new=owner
+  // decision D3 in /ship (2026-11-19); seam=none; no_claim=assertions (not ported; the gate covers steps only).
+  it("refuses a sketch's DXF while any step of the design does not build, naming the steps", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const s = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a plate")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    const extrude = must(ops.solid.extrude({ distance: 20 }, meta(ops, "a block")));
+    const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
+    const corners = must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
+    const all = must(ops.solid.fillet({ edges: { all: corners.feature }, radius: 1 }, meta(ops, "then soften every edge")));
+    expect(must(ops.sketch.exportDxf({ sketch: "Plate" })).entities).toBe(4);
+
+    must(ops.amend(corners.feature, { radius: 50 }, meta(ops, "a radius that cannot fit")));
+    const r = refused(ops.sketch.exportDxf({ sketch: "Plate" }), "Disabled");
+    expect(r.what).toContain(corners.feature);
+    expect(r.what).toContain("failed");
+    expect(r.what).toContain(all.feature); // skipped behind it
+    expect(r.what).toContain("skipped");
+
+    must(ops.amend(corners.feature, { radius: 5 }, meta(ops, "back to a radius that fits")));
+    expect(must(ops.sketch.exportDxf({ sketch: s.feature })).entities).toBe(4);
+  });
 });
