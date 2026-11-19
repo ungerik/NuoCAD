@@ -62,7 +62,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`inspect.measure`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
+Reads (`inspect.measure`, `sketch.inspect`, `sketch.solve`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
 `list_commands`) take no `Meta` and append nothing.
 
 ## 3. Results and errors are values
@@ -229,6 +229,12 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-11-19, solidcraft `578451de` (following upstream 935fe72f8, #18281; the owner's decision of 2026-11-18):
+  `sketch.constraint.coincident` on two lines makes them collinear (a `collinear` constraint; the second line moves
+  onto the first one's line, the first staying) where it joined their closest end points before. Two lines a Collinear
+  constraint already holds, and a line with a circle or arc, are refused (`BadParams`, nothing lands). A step recorded
+  before replays the coincident constraint it recorded.
 
 - 2026-11-18, solidcraft `578451de` (following upstream #17968): `sketch.create` refuses a `name` another sketch on the
   path already has, ASCII case ignored (`PlateSketch` and `platesketch` clash), and so does an `amend` that renames a
