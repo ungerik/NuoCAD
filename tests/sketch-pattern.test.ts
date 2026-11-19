@@ -765,3 +765,41 @@ describe("sketch patterns, /ship review fixes (pass 2)", () => {
     }
   });
 });
+
+describe("sketch patterns, /ship review fixes (pass 3)", () => {
+  // Value: protects=amending a pattern-creating step into an edit of another pattern leaves that pattern's id alone;
+  // fails_when=adoptIds renames whatever pattern the re-run reports to the step's old id (pat1 becomes pat2, later edits
+  // of pat1 fail); why_new=/ship pass 3 (outside voice); seam=none; no_claim=amending an edit back into a creation.
+  it("keeps another pattern's id when a creating step is amended into an edit of it", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[10, 0], [20, 0]] }, meta(ops, "a")));
+    must(ops.sketch.line({ points: [[10, 5], [20, 5]] }, meta(ops, "b")));
+    const first = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 3, spacing: 20 }, meta(ops, "first")));
+    const second = must(ops.sketch.patternRectangular({ entities: ["l2"], count: 2, spacing: 20 }, meta(ops, "second")));
+    must(ops.sketch.patternRectangular({ pattern: first.pattern!, count: 4 }, meta(ops, "first, wider")));
+    must(ops.amend(second.feature, { pattern: first.pattern!, entities: undefined as never }, meta(ops, "the second step edits the first")));
+    expect(view(ops).patterns!.map((p) => p.id)).toEqual([first.pattern]);
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=a step that changes only a pattern's settings reaches the finished sketch (the memo keys hold the
+  // pattern records); fails_when=sketch hashes leave the patterns out and Finish restores the old settings from its memo;
+  // why_new=/ship pass 3 (outside voice); seam=none; no_claim=other display caches (keyed the same way).
+  it("finishes a sketch with the pattern settings an amend changed", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 0], radius: 2 }, meta(ops, "a hole")));
+    const made = must(ops.sketch.patternRectangular({ entities: ["c1"], count: 1, spacing: 10, count2: 2, spacing2: 5 }, meta(ops, "two")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(made.feature, { spacing: 20 }, meta(ops, "a spacing nothing uses yet")));
+    expect(ops.sketches().at(-1)!.patterns![0]!.kind).toMatchObject({ spacing: 20 });
+  });
+
+  // Value: protects=a circular pattern takes 2 to 500 instances, as the catalogue and the dialog say; fails_when=count 1
+  // is accepted (a pattern with no copy, no glyph, that still blocks first-dimension scaling); why_new=/ship pass 3
+  // (outside voice); seam=none; no_claim=a rectangular pattern of one instance (upstream accepts it).
+  it("refuses a circular pattern of one instance", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 0], radius: 2 }, meta(ops, "a hole")));
+    expect(refused(ops.sketch.patternCircular({ entities: ["c1"], center: "origin", count: 1 }, meta(ops, "one")), "BadParams").what).toContain("2 to 500");
+  });
+});

@@ -1308,7 +1308,7 @@
       "status": "ported",
       "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": "578451de9388: ported at 0.45.0-rc.3: center as a point id or [x,y] (a new constrainable point), count 1..500 (the dialog asks 2..500), angle total degrees (full turn angle/count, partial angle/(count-1)), alignment and reversed, edits by pattern id keeping surviving ids; the turn is held exactly through planegcs with linear helper constraints, smooth for seeds on the centre; CIRCULAR PATTERN dialog. Not ported: the Quantity expression (count_expression) and angle expressions, resize_circular_pattern on parameter edits, the browser's pattern rows, the viewport's angle manipulator"
+      "notes": "578451de9388: ported at 0.45.0-rc.3: center as a point id or [x,y] (a new constrainable point), count 2..500 (as its catalogue entry says; upstream's numeric path takes 1), angle total degrees (full turn angle/count, partial angle/(count-1)), alignment and reversed, edits by pattern id keeping surviving ids; the turn is held exactly through planegcs with linear helper constraints, smooth for seeds on the centre; CIRCULAR PATTERN dialog. Not ported: the Quantity expression (count_expression) and angle expressions, resize_circular_pattern on parameter edits, the browser's pattern rows, the viewport's angle manipulator"
     },
     {
       "id": "sketch.pattern.rectangular",

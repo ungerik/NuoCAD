@@ -95,6 +95,8 @@ export interface SketchEdit {
   readonly solved?: SolveReport;
   /** sketch.pattern.*: the pattern made or edited, and a circular pattern's centre point. */
   readonly pattern?: PatternMade;
+  /** sketch.pattern.*: the step made a new pattern (its id is minted, so an amended step takes its earlier one back). */
+  readonly mintedPattern?: boolean;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -443,7 +445,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   // A re-run pattern keeps the id its earlier record gave it, so a later edit by that id still finds it (the re-run minted
   // the next `pat` id; recount puts the counter back).
   const was: unknown = Array.isArray(prior.patterns) ? (prior.patterns[0] as { id?: unknown } | undefined)?.id : undefined;
-  if (edit.pattern && typeof was === "string" && /^pat\d+$/.test(was) && edit.pattern.pattern !== was && !(m.patterns ?? []).some((x) => x.id === was)) {
+  if (edit.pattern && edit.mintedPattern && typeof was === "string" && /^pat\d+$/.test(was) && edit.pattern.pattern !== was && !(m.patterns ?? []).some((x) => x.id === was)) {
     const from = edit.pattern.pattern;
     m.patterns = (m.patterns ?? []).map((x) => (x.id === from ? { ...x, id: was } : x));
     edit = { ...edit, pattern: { ...edit.pattern, pattern: was } };
@@ -974,7 +976,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     case "sketch.pattern.circular": {
       // Upstream edit(…, strict = true): a pattern (or an edit of one) the sketch cannot hold is refused.
       const pattern = applyPattern(command, p, m);
-      return { created: created(), strict: true, pattern };
+      return { created: created(), strict: true, pattern, ...(p["pattern"] === undefined ? { mintedPattern: true } : {}) };
     }
   }
 }

@@ -901,7 +901,9 @@ function asVec3(v: unknown): Vec3 | null {
 }
 
 function serialiseSketch(m: SketchModel): unknown {
-  return { points: m.points, curves: m.curves, constraints: m.constraints };
+  // The pattern records too: a step can change a pattern's settings alone, and a cache keyed without them would restore
+  // the old ones (absent for a sketch with none, so its key is as it always was).
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.patterns?.length ? { patterns: m.patterns } : {}) };
 }
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
