@@ -205,3 +205,19 @@ describe("AutoConstrain from the ribbon", () => {
     expect(rt.ops.sketches().at(-1)!.report.dof).toBe(0);
   });
 });
+
+describe("the Sketch Report's rows", () => {
+  // Value: protects=what the window lists beyond dof: redundant and conflicting ids, the construction count, and the
+  // unmeasured flag that replaces the free list on a sketch too large to measure; fails_when=a row drops or an unmeasured
+  // sketch reads as everything free; why_new=the /ship coverage audit's U2 gap and the design review's finding;
+  // seam=none (reportRows is what the window renders); no_claim=the React layout.
+  it("lists redundancy, conflicts and construction, and flags an unmeasured sketch", () => {
+    const base = { id: "s", name: "Sketch1", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, status: "solved", dof: 2, fully_constrained: false, failing: ["k9"], redundant: ["k3"], solver: "planegcs", determination: "skipped", points: [{ id: "p1", at: [0, 0], world: [0, 0, 0], fixed: false, fully_constrained: false }], constraints: [], profiles: [], open: true, curves: [{ id: "l1", type: "line", start: "p1", end: "p2", start_at: [0, 0], end_at: [1, 0], construction: true, fixed: false, fully_constrained: false }] } as const;
+    const r = reportRows(base as never);
+    expect(r.rows).toContainEqual(["Redundant", "k3"]);
+    expect(r.rows).toContainEqual(["Conflicting", "k9"]);
+    expect(r.rows).toContainEqual(["Curves", "1 (1 construction)"]);
+    expect(r.unmeasured).toBe(true);
+    expect(reportRows({ ...base, determination: "measured" } as never).unmeasured).toBe(false);
+  });
+});

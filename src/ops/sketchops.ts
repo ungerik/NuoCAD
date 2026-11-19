@@ -382,8 +382,9 @@ function countersOf(d: SketchDecision): [string, number][] {
 
 /** A recorded decision placed driven: the dimension a typed value or if_redundant made a reference, scaling nothing. */
 export function drivenDecision(d: SketchDecision): SketchDecision {
-  const { scaled, scaledAbout, ...rest } = d;
-  void scaled, void scaledAbout;
+  // A reference measures where the geometry is: it scales nothing and flips nothing.
+  const { scaled, scaledAbout, flip, ...rest } = d;
+  void scaled, void scaledAbout, void flip;
   return { ...rest, strict: false, constraints: d.constraints.map((c) => (c.id === d.primary ? { ...c, driven: true } : c)) };
 }
 
@@ -1746,19 +1747,18 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
-  let flip = false;
+  let negative = false;
   if (p["value"] !== undefined) {
     const v = p["value"];
     if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
     value = angle ? (v * Math.PI) / 180 : v;
     if (alt && Math.abs(value - alt.value) < Math.abs(value - k.value)) k = alt;
-    // A negative distance flips its free side to the other side of its reference (upstream #17503).
+    // A negative distance flips its free side to the other side of its reference (upstream #17503), after the first
+    // dimension's scaling below: the drawing scales by the magnitude, then the side flips.
     if (!angle && value < 0 && p["driven"] !== true) {
       if (!flipsWhenNegative(k)) throw new RangeError("a negative value flips a distance to the other side; a length, radius, diameter or arc length is never negative");
-      if (!flipForNegative(m, k, -value)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
-      flip = true;
+      negative = true;
       value = -value;
-      k = { ...k, value } as DimensionKind;
     }
   }
   if (p["driven"] === true) {
@@ -1784,6 +1784,13 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       // earlier amend moves the drawing (onto or off the origin, or to a middle at the origin).
       if (!aboutOrigin) scaledAbout = "middle";
     }
+  }
+  let flip = false;
+  if (negative) {
+    flip = flipForNegative(m, k, value);
+    // Neither side can move: with if_redundant: "driven" the dimension stays where it is, and the redundancy check makes
+    // it a reference when the sketch already holds that distance; otherwise it is refused.
+    if (!flip && p["if_redundant"] !== "driven") throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
   return {

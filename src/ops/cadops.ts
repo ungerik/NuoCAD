@@ -1005,12 +1005,13 @@ export class PilotCadOps implements CadOps {
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
-        // A negative distance flips (upstream #17503): the dimension keeps the magnitude and the record says it flipped;
-        // a positive value lets the side stand. A negative value of a kind that does not flip is decided afresh (refused).
+        // A negative distance flips (upstream #17503) from the side the point is on now, as upstream's value edits do: the
+        // dimension keeps the magnitude, a positive value keeps the side, a negative one turns it over (a flipped step
+        // flips back). A negative value of a kind that does not flip is decided afresh (refused).
         if (v < 0 && !(flipsWhenNegative(k.kind) && !isAngle(k.kind))) return undefined;
-        const { flip: _was, ...rest } = d;
-        void _was;
-        return { sketch: { ...rest, ...(v < 0 ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: Math.abs(v) } } : c)) } };
+        const { flip: was, ...rest } = d;
+        const flip = (was === true) !== v < 0;
+        return { sketch: { ...rest, ...(flip ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: Math.abs(v) } } : c)) } };
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.

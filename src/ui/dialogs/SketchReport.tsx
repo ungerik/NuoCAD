@@ -2,7 +2,7 @@
 // read again whenever the design changes, with Copy JSON for the whole result. A window of its own beside the dialogs,
 // so it stays open while the sketch tools edit; Close takes it away and changes nothing in the design.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../ops/errors";
 import type { SketchInspected } from "../../sketch/inspect";
 import { useStore } from "../store";
@@ -16,12 +16,30 @@ export function SketchReportWindow() {
   const revision = useStore((s) => s.snapshot?.state.revision);
   const [r, setR] = useState<Result<SketchInspected> | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  // At most one read in flight: an inspect queues behind the design's edits and can take seconds on a large sketch, so
+  // revisions that arrive meanwhile ask for one more read when it lands, not one each.
+  const reading = useRef<{ busy: boolean; again: boolean; live: boolean; sketch: string | null }>({ busy: false, again: false, live: true, sketch: null });
   useEffect(() => {
+    const st = reading.current;
+    st.live = true;
+    st.sketch = sketch;
     if (!sketch) return setR(null);
-    let live = true;
-    void useStore.getState().inspectSketch(sketch).then((x) => live && setR(x));
+    const read = () => {
+      st.busy = true;
+      st.again = false;
+      const target = st.sketch;
+      if (!target) return void (st.busy = false);
+      void useStore.getState().inspectSketch(target).then((x) => {
+        st.busy = false;
+        if (!st.live) return;
+        if (st.again) return read();
+        setR(x);
+      });
+    };
+    if (st.busy) st.again = true;
+    else read();
     return () => {
-      live = false;
+      st.live = false;
     };
   }, [sketch, revision]);
   if (!sketch) return null;
@@ -59,11 +77,14 @@ function ReportBody({ v }: { v: SketchInspected }) {
           {x}
         </div>
       ))}
-      {loose.length === 0 ? (
+      {unmeasured ? (
+        // Past the probe budget nothing was measured: listing every entity as free would read as a finding.
+        <div>Not measured which curves and points are fully constrained: the sketch is too large to check point by point.</div>
+      ) : loose.length === 0 ? (
         <div>Everything is fully constrained.</div>
       ) : (
         <details open>
-          <summary title={unmeasured ? "not measured: the sketch is too large" : undefined}>Not fully constrained ({loose.length})</summary>
+          <summary>Not fully constrained ({loose.length})</summary>
           <div style={{ maxHeight: LIST_ROWS * 18, overflowY: "auto" }}>
             {loose.map(([k, id]) => (
               <div key={`${k}:${id}`}>

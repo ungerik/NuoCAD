@@ -583,11 +583,13 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
   });
 
   // Value: protects=the flip holds when an earlier step is amended and on a fresh replay (the step records it), and an
-  // amend of the value to positive lets the point stay on its drawn side, to negative flips it; fails_when=a replay
-  // places the point on the drawn side again, or an amend leaves a stale flip; why_new=a new decision field (§10 amend
-  // and replay); seam=SketchDecision.flip, applyDecision, amendDecision; no_claim=upstream's parameter edits, which
-  // flip from wherever the point stands (NuoCAD replays from the steps before).
-  it("keeps the flip on amend and replay, and an amend of the value sets or clears it", () => {
+  // amend of the value works from the side the point is on now, as upstream's value edits do (3f1b48944's
+  // parameters_tests): a positive value keeps a flipped point flipped (what the click-to-edit box sends, showing the
+  // magnitude), a negative one flips it back; fails_when=a replay places the point on the drawn side again, or a positive
+  // edit of a flipped dimension jumps the point back (the /ship review and QA finding); why_new=a new decision field (§10
+  // amend and replay); seam=SketchDecision.flip, applyDecision, amendDecision; no_claim=an amend that also changes the
+  // entities (decided afresh from the drawing).
+  it("keeps the flip on amend and replay, and a value edit flips from the side the point is on", () => {
     const ops = open();
     const made = must(ops.sketch.point({ point: [15, 0] }, meta(ops, "a point")));
     const p = made.created!.points[0]!;
@@ -597,12 +599,47 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-10, 6);
-    must(ops.amend(r.feature, { value: 7 }, meta(ops, "positive: the drawn side")));
-    expect(pos(ops, p)[0]).toBeCloseTo(7, 6);
-    must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative again")));
-    expect(pos(ops, p)[0]).toBeCloseTo(-4, 6);
+    must(ops.amend(r.feature, { value: 7 }, meta(ops, "a new magnitude: stays flipped")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-7, 6);
+    must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative: flips back")));
+    expect(pos(ops, p)[0]).toBeCloseTo(4, 6);
+    must(ops.amend(r.feature, { value: -6 }, meta(ops, "negative again: flipped once more")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-6, 6);
     const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
-    expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-4, 6);
+    expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-6, 6);
+  });
+
+  // Value: protects=a negative first dimension scales the drawing by its magnitude and then flips, like a positive one
+  // scales it, live and on replay; fails_when=the scale factor is taken after the flip (always 1), so only one corner
+  // moves (the /ship Red Team finding); why_new=the other flip tests send no scale_sketch; seam=none.
+  it("scales the drawing by a negative first dimension's magnitude, then flips", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [50, 20] }, meta(ops, "a 50 by 20 rectangle from the origin")));
+    must(ops.sketch.dimension({ entities: ["origin", "l1.end"], type: "horizontal", value: -10, scale_sketch: true }, meta(ops, "first: -10")));
+    const w = (o: PilotCadOps) => Math.abs(pos(o, "l1.end")[0] - pos(o, "l1.start")[0]);
+    const h = (o: PilotCadOps) => Math.abs(pos(o, "l2.end")[1] - pos(o, "l2.start")[1]);
+    expect(pos(ops, "l1.end")[0]).toBeCloseTo(-10, 6);
+    expect(w(ops)).toBeCloseTo(10, 6);
+    expect(h(ops)).toBeCloseTo(4, 6); // scaled by 10/50 like a +10 would, not left at 20
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.sketches().at(-1)!.points).toEqual(view(ops).points);
+  });
+
+  // Value: protects=a negative value with if_redundant: "driven" between two held points becomes a reference as a positive
+  // one does, instead of being refused by the flip; fails_when=the flip throws before the redundancy fallback (the /ship
+  // Red Team finding), or the reference keeps a flip that moves a point on replay; why_new=no test combined the two;
+  // seam=drivenDecision.
+  it("places a negative distance between held points as a reference with if_redundant: driven", () => {
+    const ops = open();
+    const p = must(ops.sketch.point({ point: [15, 0] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintFix({ entity: p, fixed: true }, meta(ops, "hold it")));
+    const r = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -15, if_redundant: "driven" }, meta(ops, "-15, a reference if held")));
+    const c = view(ops).constraints.find((x) => x.id === r.created!.dimensions[0])!;
+    expect(c.driven).toBe(true);
+    expect(pos(ops, p)).toEqual([15, 0]);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos).toEqual([15, 0]);
+    expect(refused(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -15 }, meta(ops, "-15, driving")), "BadParams").what).toContain("neither side can move");
   });
 
   // Value: protects=when the second entity is held, a negative distance moves the first across it instead (plain and

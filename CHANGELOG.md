@@ -14,7 +14,8 @@ the pin-move session moves). Each unit below landed in its own commit.
   (redundant), and per curve and per point whether the constraints determine it, with its constraints and profiles.
   On the SKETCH tab's INSPECT panel (where upstream puts it now; the vendored registry lists it off the toolbar) it
   opens a window of its own that follows every edit, stays open while the sketch tools work and copies the whole
-  report as JSON; NuoCAD's window also lists the redundant and conflicting constraints. An agent calls
+  report as JSON; NuoCAD's window also lists the redundant and conflicting constraints. It reads again after edits
+  with at most one read pending, and says so plainly when a sketch is too large to measure point by point. An agent calls
   `ops.sketch.inspect({sketch?})`. Determination is measured by holding each point (planegcs), up to 500 probes; a
   larger sketch reports `determination: "skipped"`.
 - **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
@@ -53,11 +54,12 @@ the pin-move session moves). Each unit below landed in its own commit.
 - **Negative distance dimensions (upstream #17503, f35909ecb):** a negative distance, horizontal or vertical distance,
   or point-to-line distance puts its free side on the other side of its reference at that distance; the dimension
   keeps the magnitude. A length, radius, diameter or arc length is still never negative. The step records that it
-  flipped (`flip` in its decision), so the flip holds on replay and after an amend of an earlier step; an amend of the
-  value to a positive number lets the point stay on its drawn side, to a negative one flips it. Upstream's parameter
-  edits flip from wherever the point stands, so a second negative edit flips back; NuoCAD replays an amend from the
-  steps before it, so the side follows the sign. The Dimension tool and the click-to-edit box take a minus sign, and
-  zero, for a distance with sides, as upstream's editor does.
+  flipped (`flip` in its decision), so the flip holds on replay and after an amend of an earlier step. A value edit
+  works from the side the point is on now, as upstream's do: a positive value keeps a flipped point flipped (the
+  click-to-edit box shows the magnitude), a negative one turns it over again. A negative first dimension scales the
+  drawing by its magnitude, then flips; with `if_redundant: "driven"` between held points it becomes a reference. The
+  Dimension tool and the click-to-edit box take a minus sign, and zero, for a distance with sides, as upstream's
+  editor does.
 - **First-dimension scaling moves dimension texts too** (the gap left open at `22aa00d0`): when the first length
   dimension scales the sketch, a dimension text placed before it scales about the same point, so it keeps its place
   next to what it measures, as upstream's `scaled_for_first_dimension` does.
