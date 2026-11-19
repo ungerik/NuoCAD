@@ -85,14 +85,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `578451de` triage (CHANGELOG "pin moved to 578451de") recorded a decision for every change to a ported
   unit. The sketch work running in parallel (eight packages, one Conductor workspace each, all reading upstream at
   `578451de`) takes these:
-  - **Constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281; the owner chose to
-    follow upstream on 2026-11-18): `src/ops/sketchops.ts`, the `docs/cad-api.md` and overlay wording,
-    `tests/sketch.test.ts` and the `sketch-constrain` session, then `bun scripts/ledger.ts pending clear
-    command:sketch.constraint.coincident`. Upstream's own solver changed in four places NuoCAD's planegcs may or may
-    not match; pin each with a test: a circle tangent to two lines stays inside the angle when a dimension is added
-    (0f5a5e22d, #18631), a mirror-axis line does not drift when mirrored geometry is dimensioned (2f2cf36d3, #18189), a
-    distance driven to zero and back keeps its side (8265105ba, #18034), a profile that can still move is not shown as
-    fully constrained when a distance is at its longest (91005b0bf, #17842).
+  - **Done 2026-11-19, constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281),
+    pending event cleared; upstream's four solver changes pinned with tests (`tests/solver-behaviour.test.ts`; two
+    fixed, see "What planegcs moves least differs from upstream's solver" below for the one difference left).
   - **Offset package (2):** Trim on a piece of an offset copy made from several curves, and on topology offsets,
     releases the offset first (3873257a0 #17953, b7368420c #19109); Offset of a chain with arcs goes to the side of the
     whole chain the point is on (1d09261a2, #18611).

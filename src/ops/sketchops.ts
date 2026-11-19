@@ -729,18 +729,15 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         const first: Ent[] = [{ curve: ca.id }], second: Ent = { curve: cb.id };
         return { created: created(), strict: true, constraint: ids[0]!, holdFirst: holdWhile(m, first, [second]), holdSecond: holdWhile(m, [second], first) };
       }
-      // Two lines: their closest endpoints.
+      // Two lines lie along one line: Collinear, the first staying (upstream 935fe72f8, #18281/#18232; before, NuoCAD
+      // joined their closest ends). A step recorded before replays the coincidence it recorded.
       if (!pa && !pb && ca?.type === "line" && cb?.type === "line") {
         if (ca.id === cb.id) throw new RangeError("choose two distinct lines");
-        let best: [number, string, string] | null = null;
-        for (const x of [ca.start, ca.end]) for (const y of [cb.start, cb.end]) {
-          const d = dist(pointById(m, x).pos, pointById(m, y).pos);
-          if (!best || d < best[0]) best = [d, x, y];
-        }
-        const groups = coincidentGroups(m), group = (q: string) => groups.get(q) ?? q;
-        if (best![1] === best![2] || group(best![1]) === group(best![2])) throw new RangeError("the lines already share an endpoint");
-        return constrain(m, created, { kind: "coincident", a: best![1], b: best![2] }, [{ curve: ca.id }], { curve: cb.id });
+        const held = m.constraints.find((c) => c.kind.kind === "collinear" && ((c.kind.a === ca.id && c.kind.b === cb.id) || (c.kind.a === cb.id && c.kind.b === ca.id)));
+        if (held) throw new RangeError(`${ca.id} and ${cb.id} are already collinear (${held.id})`);
+        return constrain(m, created, { kind: "collinear", a: ca.id, b: cb.id }, [{ curve: ca.id }], { curve: cb.id });
       }
+      if (!pa && !pb && (ca?.type === "line") !== (cb?.type === "line") && ca && cb) throw new RangeError("two curves must both be straight lines, or both circles or arcs; otherwise choose a point and a curve");
       if (!pa && ca && pb) return constrain(m, created, { kind: "point_on_curve", point: pb, curve: ca.id }, [{ curve: ca.id }], { point: pb });
       if (!pa) throw new RangeError(`unknown sketch point ${aRef}`);
       if (pb) {

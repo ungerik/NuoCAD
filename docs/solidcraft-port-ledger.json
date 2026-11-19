@@ -242,13 +242,7 @@
     "assets/icons/ui/design"
   ],
   "renames": {},
-  "pending": [
-    {
-      "unit": "command:sketch.constraint.coincident",
-      "what": "params doc reworded with the same keys: re-read it for changed units, types or conventions",
-      "seenAt": "578451de9388ba33580966cf0a486fdaa17e9eee"
-    }
-  ],
+  "pending": [],
   "units": [
     {
       "id": "body.rename",

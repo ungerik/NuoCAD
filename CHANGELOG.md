@@ -95,6 +95,12 @@ the pin-move session moves). Each unit below landed in its own commit.
   freedoms, and only what is determined at both poses counts, so the fixed colour and `sketch.inspect` agree). One
   difference stays: driving a horizontal distance between two free points, planegcs moves the two ends unevenly where
   upstream's solver shares the change equally; the sides are kept either way.
+- **Coincident on two lines makes them collinear** (upstream 935fe72f8, #18281; your decision of 2026-11-18, recorded
+  with the pin move): the second line moves onto the first one's line, the first staying; no endpoint is joined. Before,
+  NuoCAD joined the lines' closest ends. A step saved before replays the joint it recorded. Two lines already
+  collinear are refused, and so is a line with a circle. The ledger's pending Coincident event is cleared.
+- **AutoConstrain makes a drawn line and arc tangent** where their ends are tied by a coincident constraint (how NuoCAD
+  joins drawn ends), not only where they share one point; found by /ship's coverage audit.
 - **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
   upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
   fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
