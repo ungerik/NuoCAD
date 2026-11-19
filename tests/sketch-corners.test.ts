@@ -196,6 +196,14 @@ describe("sketch.fillet with a radius that uses up a line it cannot continue fro
     expect(refused(ops.sketch.fillet({ point: "l1.end", radius: 10 }, meta(ops, "round the corner with the bottom's length")), "BadParams").what).toContain("too large");
     expect(JSON.stringify(view(ops))).toBe(before);
 
+    // The same L drawn in two calls: its last side starts on a point of its own, held by a coincident constraint.
+    const two = open();
+    must(two.sketch.line({ points: [[0, 20], [0, 0], [10, 0]], infer: false }, meta(two, "an L")));
+    must(two.sketch.line({ points: [[10, 0], [10, 5]], infer: false }, meta(two, "its short leg, drawn on")));
+    const kept = JSON.stringify(view(two));
+    refused(two.sketch.fillet({ point: "l1.end", radius: 10 }, meta(two, "round the corner with the bottom's length")), "BadParams");
+    expect(JSON.stringify(view(two))).toBe(kept);
+
     const tri = open();
     const t = created(must(tri.sketch.line({ points: [[0, 0], [10, 0], [0, 10]], closed: true, infer: false }, meta(tri, "a right triangle"))));
     const status = view(tri).report.status;

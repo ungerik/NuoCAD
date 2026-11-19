@@ -1141,7 +1141,8 @@ export function filletCorner(m: SketchModel, k: Corner, r: number): string {
     // The arc ends where the line did, tangent to the curve that goes on from there; the line's stub goes.
     const a = curveById(m, arc.id) as SketchArc;
     replaceCurve(m, arc.id, { ...a, start: a.start === t ? far : a.start, end: a.end === t ? far : a.end });
-    const next = m.curves.find((c) => c.id !== line && c.id !== arc.id && !c.construction && endsOf(c).includes(far));
+    const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+    const next = m.curves.find((c) => c.id !== line && c.id !== arc.id && !c.construction && endsOf(c).some((e) => root(e) === root(far)));
     if (next) addConstraint(m, { kind: "tangent", a: next.id, b: arc.id });
     removeCurve(m, line);
   }
@@ -1151,18 +1152,21 @@ export function filletCorner(m: SketchModel, k: Corner, r: number): string {
 /** Whether the drawn curves going on from line `line`'s far end `far` (away from `corner`) leave it along the line's
  *  direction: none, or exactly one whose tangent there is the line's within 1e-6 rad. */
 function continuesFrom(m: SketchModel, line: string, far: string, corner: string): boolean {
-  const next = m.curves.filter((c) => c.id !== line && !c.construction && endsOf(c).includes(far));
+  // Ends held at the far end by a coincident constraint (a line drawn on in a second call) go on from it too.
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  const next = m.curves.filter((c) => c.id !== line && !c.construction && endsOf(c).some((e) => root(e) === root(far)));
   if (!next.length) return true;
   if (next.length > 1) return false;
   const f = pointById(m, far).pos, cp = pointById(m, corner).pos;
   const u = sub(f, cp), lu = Math.hypot(...u);
   const c = next[0]!;
   let t: Vec2;
-  if (c.type === "line") t = sub(pointById(m, c.start === far ? c.end : c.start).pos, f);
+  const atStart = root(c.type === "circle" ? "" : c.start) === root(far);
+  if (c.type === "line") t = sub(pointById(m, atStart ? c.end : c.start).pos, f);
   else if (c.type === "arc") {
     const ctr = pointById(m, c.center).pos, r = sub(f, ctr);
     // Counter-clockwise from its start: leaving its start turns left of the radius, leaving its end right of it.
-    t = c.start === far ? [-r[1], r[0]] : [r[1], -r[0]];
+    t = atStart ? [-r[1], r[0]] : [r[1], -r[0]];
   } else return false;
   const lt = Math.hypot(...t);
   if (!(lu > 0 && lt > 0)) return false;
