@@ -156,15 +156,41 @@ export function freeLeaving(fc: FreeCurve, u: number, forward: boolean): { angle
   return { angle: Math.atan2(v[1], v[0]), bend };
 }
 
-/** The curve parameter nearest `p` and its distance: the nearest sample, then Newton on the exact piece. */
+/** A curve's samples (SAMPLES per piece, segment `i` in piece `floor(i / SAMPLES)`) and each piece's box, the box of
+ *  its control points (the hull holds the piece, its weights positive). Cached per curve object: the profile finder and
+ *  Trim ask one curve many times, and resampling a 500-piece spline on every call took tens of seconds. */
+interface Indexed {
+  readonly s: readonly { p: Vec2; u: number }[];
+  readonly boxes: readonly (readonly [number, number, number, number])[];
+}
+const indexes = new WeakMap<FreeCurve, Indexed>();
+
+function indexed(fc: FreeCurve): Indexed {
+  let x = indexes.get(fc);
+  if (!x) {
+    const boxes = fc.pieces.map((pc) => pc.reduce<[number, number, number, number]>((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]));
+    indexes.set(fc, (x = { s: freeSamples(fc), boxes }));
+  }
+  return x;
+}
+
+const boxDist = (b: readonly [number, number, number, number], p: Vec2) => Math.hypot(Math.max(b[0] - p[0], 0, p[0] - b[2]), Math.max(b[1] - p[1], 0, p[1] - b[3]));
+const boxesMeet = (a: readonly number[], b: readonly number[], pad: number) => !(a[0]! > b[2]! + pad || b[0]! > a[2]! + pad || a[1]! > b[3]! + pad || b[1]! > a[3]! + pad);
+
+/** The curve parameter nearest `p` and its distance: the nearest sample, searched piece by piece nearest box first, then
+ *  Newton on the exact piece. */
 export function freeNearest(fc: FreeCurve, p: Vec2): { u: number; d: number } {
-  const s = freeSamples(fc);
+  const { s, boxes } = indexed(fc);
   let best = 0, bd = Infinity;
-  for (let i = 0; i + 1 < s.length; i++) {
-    const a = s[i]!.p, b = s[i + 1]!.p, d: Vec2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2;
-    const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2)) : 0;
-    const q: Vec2 = [a[0] + d[0] * t, a[1] + d[1] * t], dd = Math.hypot(p[0] - q[0], p[1] - q[1]);
-    if (dd < bd) (bd = dd), (best = s[i]!.u + (s[i + 1]!.u - s[i]!.u) * t);
+  const order = boxes.map((b, k) => [boxDist(b, p), k] as const).sort((x, y) => x[0] - y[0]);
+  for (const [dist, k] of order) {
+    if (dist > bd) break;
+    for (let i = k * SAMPLES; i < (k + 1) * SAMPLES && i + 1 < s.length; i++) {
+      const a = s[i]!.p, b = s[i + 1]!.p, d: Vec2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2)) : 0;
+      const q: Vec2 = [a[0] + d[0] * t, a[1] + d[1] * t], dd = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (dd < bd) (bd = dd), (best = s[i]!.u + (s[i + 1]!.u - s[i]!.u) * t);
+    }
   }
   let u = best;
   const n = fc.pieces.length;
@@ -187,7 +213,7 @@ export function freeNearest(fc: FreeCurve, p: Vec2): { u: number; d: number } {
 /** Where the curve meets the scalar field `f` (a signed distance to a line or a circle) at zero: crossings by a sign
  *  change between samples, and touches (`tol` of zero at a sample's extremum), each refined on the exact curve. */
 function zerosOf(fc: FreeCurve, f: (p: Vec2) => number, tol: number): Vec2[] {
-  const s = freeSamples(fc).map((x) => ({ ...x, f: f(x.p) }));
+  const s = indexed(fc).s.map((x) => ({ ...x, f: f(x.p) }));
   const out: Vec2[] = [];
   const refine = (a: number, b: number, fa: number): Vec2 => {
     // Bisection with a secant step: f changes sign between a and b.
@@ -235,35 +261,64 @@ export function freeMeetsCircle(fc: FreeCurve, c: Vec2, r: number, tol: number):
   return zerosOf(fc, (p) => Math.hypot(p[0] - c[0], p[1] - c[1]) - r, tol);
 }
 
-/** Where two free-form curves cross: their sampled polylines' crossings, refined by Newton on both exact curves. */
+/** Where two free-form curves cross: their sampled polylines' crossings (only in pieces whose boxes meet), refined by
+ *  Newton on both exact curves. */
 export function freeMeetsFree(a: FreeCurve, b: FreeCurve): Vec2[] {
-  const sa = freeSamples(a), sb = freeSamples(b);
-  const out: Vec2[] = [];
-  for (let i = 0; i + 1 < sa.length; i++) {
-    const p = sa[i]!.p, p2 = sa[i + 1]!.p;
-    const minx = Math.min(p[0], p2[0]), maxx = Math.max(p[0], p2[0]), miny = Math.min(p[1], p2[1]), maxy = Math.max(p[1], p2[1]);
-    for (let j = 0; j + 1 < sb.length; j++) {
-      const q = sb[j]!.p, q2 = sb[j + 1]!.p;
-      if (Math.max(q[0], q2[0]) < minx || Math.min(q[0], q2[0]) > maxx || Math.max(q[1], q2[1]) < miny || Math.min(q[1], q2[1]) > maxy) continue;
-      const r: Vec2 = [p2[0] - p[0], p2[1] - p[1]], s: Vec2 = [q2[0] - q[0], q2[1] - q[1]];
-      const den = r[0] * s[1] - r[1] * s[0];
-      if (Math.abs(den) < 1e-300) continue;
-      const t = ((q[0] - p[0]) * s[1] - (q[1] - p[1]) * s[0]) / den, w = ((q[0] - p[0]) * r[1] - (q[1] - p[1]) * r[0]) / den;
-      // Half-open on the far end, so a crossing at a shared sample is found once.
-      if (t < 0 || t >= 1 || w < 0 || w >= 1) continue;
-      let u = sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v = sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w;
-      for (let it = 0; it < 30; it++) {
-        const [ka, ta] = locate(a, u), [kb, tb] = locate(b, v);
-        const A = pieceAt(a, ka, ta), B = pieceAt(b, kb, tb);
-        const F: Vec2 = [A.p[0] - B.p[0], A.p[1] - B.p[1]];
-        const det = -A.d1[0] * B.d1[1] + A.d1[1] * B.d1[0];
-        if (!(Math.abs(det) > 1e-300)) break;
-        const du = (-F[0] * B.d1[1] + F[1] * B.d1[0]) / det, dv = (A.d1[0] * F[1] - A.d1[1] * F[0]) / det;
-        u -= du, v -= dv;
-        if (Math.abs(du) + Math.abs(dv) < 1e-15) break;
+  return segmentCrossings(a, b, false).map((x) => x.p);
+}
+
+/** Where a free-form curve crosses itself: each crossing's point and its two parameters (`u < v`). The profile finder
+ *  cuts the curve there, so a figure-eight is two regions and a bow tie no self-intersecting face. */
+export function freeSelfCrossings(fc: FreeCurve): { p: Vec2; u: number; v: number }[] {
+  const out: { p: Vec2; u: number; v: number }[] = [];
+  for (const x of segmentCrossings(fc, fc, true)) {
+    if (out.some((y) => Math.hypot(y.p[0] - x.p[0], y.p[1] - x.p[1]) < 1e-7)) continue;
+    out.push(x.u < x.v ? x : { p: x.p, u: x.v, v: x.u });
+  }
+  return out;
+}
+
+/** The crossings of two curves' sampled polylines, refined by Newton on both; `self`: one curve with itself, so a pair
+ *  of segments is taken once and neighbours (which share a sample) never. */
+function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean): { p: Vec2; u: number; v: number }[] {
+  const ia = indexed(a), ib = indexed(b);
+  const sa = ia.s, sb = ib.s;
+  const out: { p: Vec2; u: number; v: number }[] = [];
+  const last = sa.length - 2;
+  for (let ka = 0; ka < ia.boxes.length; ka++) {
+    for (let kb = self ? ka : 0; kb < ib.boxes.length; kb++) {
+      if (!boxesMeet(ia.boxes[ka]!, ib.boxes[kb]!, 1e-9)) continue;
+      for (let i = ka * SAMPLES; i < (ka + 1) * SAMPLES && i + 1 < sa.length; i++) {
+        const p = sa[i]!.p, p2 = sa[i + 1]!.p;
+        const minx = Math.min(p[0], p2[0]), maxx = Math.max(p[0], p2[0]), miny = Math.min(p[1], p2[1]), maxy = Math.max(p[1], p2[1]);
+        for (let j = kb * SAMPLES; j < (kb + 1) * SAMPLES && j + 1 < sb.length; j++) {
+          if (self && (j <= i + 1 || (a.closed && i === 0 && j === last))) continue;
+          const q = sb[j]!.p, q2 = sb[j + 1]!.p;
+          if (Math.max(q[0], q2[0]) < minx || Math.min(q[0], q2[0]) > maxx || Math.max(q[1], q2[1]) < miny || Math.min(q[1], q2[1]) > maxy) continue;
+          const r: Vec2 = [p2[0] - p[0], p2[1] - p[1]], sv: Vec2 = [q2[0] - q[0], q2[1] - q[1]];
+          const den = r[0] * sv[1] - r[1] * sv[0];
+          if (Math.abs(den) < 1e-300) continue;
+          const t = ((q[0] - p[0]) * sv[1] - (q[1] - p[1]) * sv[0]) / den, w = ((q[0] - p[0]) * r[1] - (q[1] - p[1]) * r[0]) / den;
+          // Half-open on the far end, so a crossing at a shared sample is found once.
+          if (t < 0 || t >= 1 || w < 0 || w >= 1) continue;
+          let u = sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v = sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w;
+          for (let it = 0; it < 30; it++) {
+            const [ka2, ta] = locate(a, u), [kb2, tb] = locate(b, v);
+            const A = pieceAt(a, ka2, ta), B = pieceAt(b, kb2, tb);
+            const F: Vec2 = [A.p[0] - B.p[0], A.p[1] - B.p[1]];
+            const det = -A.d1[0] * B.d1[1] + A.d1[1] * B.d1[0];
+            if (!(Math.abs(det) > 1e-300)) break;
+            const du = (-F[0] * B.d1[1] + F[1] * B.d1[0]) / det, dv = (A.d1[0] * F[1] - A.d1[1] * F[0]) / det;
+            (u -= du), (v -= dv);
+            if (Math.abs(du) + Math.abs(dv) < 1e-15) break;
+          }
+          const pa = freeAt(a, u), pb = freeAt(b, v);
+          const ok = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 && (!self || Math.abs(u - v) > 1e-6);
+          // A self-crossing Newton leaves at one point (u = v) was no crossing; another keeps its sampled place.
+          if (ok) out.push({ p: pa, u, v });
+          else if (!self) out.push({ p: [p[0] + r[0] * t, p[1] + r[1] * t], u: sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v: sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w });
+        }
       }
-      const pa = freeAt(a, u), pb = freeAt(b, v);
-      out.push(Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 ? pa : [p[0] + r[0] * t, p[1] + r[1] * t]);
     }
   }
   return out;

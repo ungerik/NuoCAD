@@ -402,7 +402,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     const was = prior.curves[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
   });
-  const own = (id: string) => /^(.+)\.(start|end|center)$/.exec(id);
+  // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
+  const own = (id: string) => /^(.+)\.(start|end|center|major|p\d+)$/.exec(id);
   const priorPoints = new Set(prior.points.map((q) => q.id));
   const plain = prior.points.filter((q) => !own(q.id)).map((q) => q.id);
   let next = 0;
@@ -411,7 +412,9 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     if (o) {
       const curve = map.get(o[1]!);
       const to = curve ? `${curve}.${o[2]}` : undefined;
-      if (to && priorPoints.has(to)) adopt(id, to);
+      // A spline's and an ellipse's own points follow its id even where the earlier run had none by that name (an
+      // amend that gave a spline more points), so `s1.p3` never names a point of another spline.
+      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!))) adopt(id, to);
     } else adopt(id, plain[next++]);
   }
   const holds = (kind: SketchConstraint["kind"]) => {
@@ -1030,6 +1033,13 @@ export function conflictsWith(conflicting: readonly string[], added: string | un
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
+/** Why an edit is refused that leaves an ellipse with no major axis (its major end on its centre: addEllipse refuses one
+ *  drawn so, and planegcs cannot orient it); null when every ellipse has one. */
+export function degenerateEllipse(m: SketchModel): string | null {
+  const e = m.curves.find((c) => c.type === "ellipse" && !(dist(pointById(m, c.center).pos, pointById(m, c.major).pos) >= 1e-9));
+  return e ? `that would leave ellipse ${e.id} with no major axis: its major end on its centre` : null;
+}
+
 /** Why a constraint that holds only by shrinking a curve to nothing (collapsed) is refused. */
 export const COLLAPSES = "that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)";
 
@@ -1038,7 +1048,8 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
   const size = (m: SketchModel, id: string): number | null => {
     const c = m.curves.find((x) => x.id === id);
     // A spline has no size of its own to shrink: its points are held as points are.
-    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? c.r : radiusOf(m, c);
+    // An ellipse's size is the smaller of its radius across and its major half-axis: either at zero leaves no ellipse.
+    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? Math.min(c.r, dist(pointById(m, c.center).pos, pointById(m, c.major).pos)) : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);

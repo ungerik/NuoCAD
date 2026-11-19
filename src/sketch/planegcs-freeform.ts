@@ -27,7 +27,9 @@ function nearestStraight(u: Vec2, v: Vec2): number {
 export function splineTangentPrims(m: SketchModel, c: SketchConstraint & { kind: { kind: "tangent" } }, driving: boolean): Primitive[] {
   const a = curveById(m, c.kind.a), b = curveById(m, c.kind.b);
   const shared = sharedEnd(m, a, b);
-  if (!shared) throw new RangeError("a control point spline is held tangent only where it and the other curve share an end");
+  // An end no longer shared (an edit moved it, or let go of the tie) holds nothing: the constraint is inert rather than
+  // failing every later solve of the sketch, as planegcs.ts's line-and-arc tangency falls back to whole-curve tangency.
+  if (!shared) return [];
   const [s, o, sEnd, oEnd] = a.type === "spline" ? [a, b, shared.a, shared.b] : [b as SketchSpline, a, shared.b, shared.a];
   const leg = endLeg(s, sEnd);
   if (o.type === "line") return [{ id: c.id, type: "point_on_line_pl", p_id: leg.next, l_id: o.id, driving }];
@@ -49,7 +51,7 @@ export function splineTangentPrims(m: SketchModel, c: SketchConstraint & { kind:
 export function smoothPrims(m: SketchModel, c: SketchConstraint & { kind: { kind: "smooth" } }, driving: boolean): Primitive[] {
   const a = curveById(m, c.kind.a), b = curveById(m, c.kind.b);
   const shared = sharedEnd(m, a, b);
-  if (!shared) throw new RangeError("curvature continuity needs two curves sharing an end point");
+  if (!shared) return [];
   // Two lines meeting at an end: parallel there is collinear, and neither bends.
   if (a.type === "line" && b.type === "line") return [{ id: c.id, type: "parallel", l1_id: a.id, l2_id: b.id, driving }];
   // Two arcs through one point with one centre: one circle there, tangent with equal curvature (not an S).

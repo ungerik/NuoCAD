@@ -12,7 +12,8 @@ import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { splinePoint } from "../src/sketch/curves.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
-import type { SketchSpline } from "../src/sketch/model.js";
+import { addLine, addPoint, addSpline, emptySketch, type SketchSpline } from "../src/sketch/model.js";
+import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -338,5 +339,74 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
     expect(refused(ops.sketch.constraintTangent({ a: "l2", b: "s2" }, meta(ops, "tangent apart")), "BadParams").what).toContain("share an end");
     expect(refused(ops.sketch.constraintCurvature({ a: "l2", b: "l1" }, meta(ops, "G2 apart")), "BadParams").what).toContain("sharing an end point");
     refused(ops.sketch.constraintCurvature({ a: "l1", b: "l1" }, meta(ops, "itself")), "BadParams");
+  });
+});
+
+describe("splines the pre-landing review found faults in", () => {
+  // Value: protects=a spline at MAX_SPLINE_POINTS crossed hundreds of times finds its profiles in well under a second; fails_when=each
+  // nearest-point call resamples the whole curve again (15 s and 31 s measured before the fix); why_new=no test bounded the cost;
+  // seam=none; no_claim=timing under heavy machine load (bound 5 s against 0.13 s and 0.3 s measured)
+  it("a 500-point spline crossed by a line ~500 times, and by a second such spline, finds its profiles quickly", () => {
+    const m = emptySketch();
+    addSpline(m, Array.from({ length: 500 }, (_, i) => ({ pos: [i, i % 2 ? 1 : -1] as const })), false, 3, false);
+    addLine(m, addPoint(m, [-1, 0.3]).id, addPoint(m, [501, 0.3]).id);
+    let t = performance.now();
+    expect(findProfiles(m).profiles).toHaveLength(498);
+    expect(performance.now() - t).toBeLessThan(5000);
+    addSpline(m, Array.from({ length: 500 }, (_, i) => ({ pos: [i + 0.5, i % 2 ? -1.2 : 1.2] as const })), false, 3, false);
+    t = performance.now();
+    expect(findProfiles(m).error).toBeUndefined();
+    expect(performance.now() - t).toBeLessThan(5000);
+    // Its pieces count against the work cap: a cap a pair of plain curves fits refuses the 500-piece spline, typed.
+    expect(findProfiles(m, { work: 200 }).error).toContain("too large to find its profiles");
+  });
+
+  // Value: protects=a spline that crosses itself is cut there, so each loop is a region and the solid is valid; fails_when=a
+  // figure-eight is one face of near-zero area (8e-14 before) or a bow tie one face of the lobes' difference; why_new=no test
+  // drew a self-crossing curve; seam=none; no_claim=a self-crossing loop that another curve also crosses (traced as a closed curve)
+  it("a figure-eight is two regions and a bow tie closed by a line two more, each extruding to its area", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, -10], [30, 0], [20, 10], [10, -10]], periodic: true }, meta(ops, "a figure-eight")));
+    const eight = areas(ops);
+    expect(eight).toHaveLength(2);
+    expectClose(eight[0]!, eight[1]!, 1e-6); // the two lobes are mirror images
+    expect(eight[0]!).toBeGreaterThan(100);
+    must(ops.sketch.splineFitPoint({ points: [[100, 0], [120, 20], [120, 0], [100, 20]] }, meta(ops, "a bow tie")));
+    must(ops.sketch.line({ points: ["s2.end", "s2.start"] }, meta(ops, "closed by a line")));
+    const all = areas(ops);
+    expect(all).toHaveLength(4);
+    const total = all.reduce((a, b) => a + b, 0);
+    expectClose(extrudeAll(ops), 10 * total, 1e-6 * total);
+  });
+
+  // Value: protects=a Curvature whose curves stop sharing an end is dropped (Break) or holds nothing (a Break of the other
+  // curve), and the sketch keeps solving; fails_when=the solver throws 'needs two curves sharing an end point' on every later
+  // edit; why_new=no test broke a curve under a Curvature; seam=none; no_claim=Tangent of lines and arcs (unchanged)
+  it("Curvature lets go when Break separates its curves, and holds nothing once the line's shared end moves to a piece", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: true }, meta(ops, "a level line")));
+    must(ops.sketch.splineControlPoint({ points: ["l1.end", [5, 2], [10, 6], [15, 15]] }, meta(ops, "a spline on from it")));
+    must(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2")));
+    must(ops.sketch.break({ curve: "s1", at: [0, 0] }, meta(ops, "the spline apart from the line")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "smooth")).toBe(false);
+    must(ops.sketch.dimension({ entities: ["l1"], value: 12 }, meta(ops, "the line 12 long")));
+    // Again, and this time cut the line under the spline: its shared end goes to the new piece.
+    must(ops.sketch.constraintCoincident({ a: "s1.start", b: "l1.end" }, meta(ops, "joined again")));
+    must(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2 again")));
+    must(ops.sketch.break({ curve: "l1", points: [[-6, 0]] }, meta(ops, "the line in two")));
+    const r = must(ops.sketch.dimension({ entities: ["s1.p1", "s1.p2"], type: "horizontal", value: 6 }, meta(ops, "still solves")));
+    expect((r.evaluation.sketch as { status: string }).status).toBe("ok");
+  });
+
+  // Value: protects=after an amend gives a spline more points, its points are named after it and a later spline's names are
+  // its own; fails_when=the new points keep the re-run's id (s2.p2) and a later s2.p2 dimensions the first spline; why_new=the
+  // amend test above keeps the point count; seam=none; no_claim=lines and arcs (their adoption is unchanged)
+  it("an amend that gives a spline more points names them after it, and a later spline's points stay its own", () => {
+    const ops = open();
+    const first = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(ops, "three points")));
+    must(ops.amend(first.feature!, { points: [[0, 0], [5, 8], [10, 10], [15, 8], [20, 0]] }, meta(ops, "five points")));
+    expect(spline(ops, "s1").points).toEqual(["s1.start", "s1.p1", "s1.p2", "s1.p3", "s1.end"]);
+    must(ops.sketch.splineFitPoint({ points: [[0, 30], [10, 40], [20, 30]] }, meta(ops, "a second spline")));
+    expect(spline(ops, "s2").points).toEqual(["s2.start", "s2.p1", "s2.end"]);
   });
 });

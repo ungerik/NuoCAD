@@ -167,4 +167,39 @@ describe("sketch.ellipse", () => {
     const fresh = [...new Replayer(kernel, solver).replay(log.fold()).sketches.values()][0]!;
     expect(fresh.model.curves).toEqual(view(ops).curves);
   });
+
+  // Value: protects=a radius dimension past the other half-axis makes the ellipse taller (or flatter) than drawn, and a drag
+  // of the major end inside the radius across keeps that radius; fails_when=the solver layout chosen before the solve refuses
+  // the dimension as a conflict or shrinks the radius; why_new=the tests above stay on one side of the axis; seam=none;
+  // no_claim=both ellipses of a sketch crossing at once in opposite directions (one retry flips every ellipse)
+  it("a radius dimension takes the radius across past the major half-axis either way, and a drag of the major end keeps it", () => {
+    for (const [r0, a, to] of [[4, 10, 12], [10, 4, 2]] as const) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [0, 0], major: [a, 0], minor_radius: r0, axes: false }, meta(ops, "an ellipse")));
+      must(ops.sketch.constraintFix({ entities: ["e1.center", "e1.major"] }, meta(ops, "held")));
+      must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: to }, meta(ops, "across the other way")));
+      expectClose(ellipse(ops).r, to, 1e-6);
+      expectClose(view(ops).profiles[0]!.area, Math.PI * a * to, 1e-6);
+    }
+    const ops = open();
+    // Off the origin: a centre both fixed and tied to the origin is redundant, and planegcs fails the harder steps of such
+    // a sketch whatever its curves.
+    must(ops.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 6, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.constraintFix({ entities: ["e1.center"] }, meta(ops, "its centre held")));
+    must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 6 }, meta(ops, "6 across")));
+    must(ops.sketch.drag({ entity: "e1.major", to: [23, 20] }, meta(ops, "the major end in")));
+    expectClose(ellipse(ops).r, 6, 1e-6);
+    expectClose(pos(ops, "e1.major"), [23, 20], 1e-6);
+  });
+
+  // Value: protects=an edit that puts an ellipse's major end on its centre is refused, and the sketch keeps solving; fails_when=the
+  // move commits, NaN reaches planegcs and every later solve fails; why_new=only drawing a zero axis was refused; seam=none;
+  // no_claim=a solve that would shrink the axis (collapsed() measures it)
+  it("refuses a move that puts its major end on its centre", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [50, 50], major: [60, 50], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    expect(refused(ops.sketch.move({ entities: ["e1.major"], translate: [-10, 0] }, meta(ops, "onto the centre")), "BadParams").what).toContain("no major axis");
+    must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 3 }, meta(ops, "still solves")));
+    expectClose(ellipse(ops).r, 3, 1e-6);
+  });
 });

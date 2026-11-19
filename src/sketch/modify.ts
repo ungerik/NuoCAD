@@ -269,7 +269,7 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
   const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
   const out: [string, string][] = [];
   for (const k of m.constraints) {
-    if (k.kind.kind !== "tangent" || (k.kind.a !== id && k.kind.b !== id)) continue;
+    if ((k.kind.kind !== "tangent" && k.kind.kind !== "smooth") || (k.kind.a !== id && k.kind.b !== id)) continue;
     const o = curveById(m, k.kind.a === id ? k.kind.b : k.kind.a);
     const oe = endsOf(o).map(root);
     const atStart = oe.includes(root(c.start)), atEnd = oe.includes(root(c.end));
@@ -349,7 +349,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const keep = pieces.filter((x) => x !== gone);
   for (const [kid, end] of tangencies) {
     const owner = keep.find((x) => endsOf(curveById(m, x)).includes(end));
-    m.constraints = m.constraints.map((q) => (q.id === kid && q.kind.kind === "tangent" && owner ? { ...q, kind: { ...q.kind, a: q.kind.a === id ? owner : q.kind.a, b: q.kind.b === id ? owner : q.kind.b } } : q));
+    m.constraints = m.constraints.map((q) => (q.id === kid && (q.kind.kind === "tangent" || q.kind.kind === "smooth") && owner ? { ...q, kind: { ...q.kind, a: q.kind.a === id ? owner : q.kind.a, b: q.kind.b === id ? owner : q.kind.b } } : q));
   }
   tie(m, keep);
   removeCurve(m, gone);
@@ -492,7 +492,7 @@ function meetAtEnds(m: SketchModel, groups: ReadonlyMap<string, string>, a: stri
  *  coupling the curves Break pulled apart and letting the solver shrink an arc onto the line). */
 function separateEnd(m: SketchModel, id: string, end: string): void {
   const tangents = (groups: ReadonlyMap<string, string>) =>
-    new Set(m.constraints.filter((k) => k.kind.kind === "tangent" && (k.kind.a === id || k.kind.b === id) && meetAtEnds(m, groups, k.kind.a, k.kind.b)).map((k) => k.id));
+    new Set(m.constraints.filter((k) => (k.kind.kind === "tangent" || k.kind.kind === "smooth") && (k.kind.a === id || k.kind.b === id) && meetAtEnds(m, groups, k.kind.a, k.kind.b)).map((k) => k.id));
   const atEnds = tangents(coincidentGroups(m));
   const c = curveById(m, id) as Exclude<SketchCurve, { type: "circle" | "ellipse" }>;
   if (m.curves.some((o) => o.id !== id && curvePoints(o).includes(end))) {

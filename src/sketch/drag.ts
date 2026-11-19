@@ -364,7 +364,11 @@ class Geometry {
     for (const c of m.curves) {
       if (c.type === "line") lengths.set(c.id, dist(at(c.start), at(c.end)));
       else if (c.type === "circle") radii.set(c.id, c.r);
-      else if (c.type === "arc") {
+      else if (c.type === "ellipse") {
+        // Its radius across is undone with the step, and its major axis guarded as a line's length is.
+        radii.set(c.id, c.r);
+        lengths.set(`${c.id}#axis`, dist(at(c.center), at(c.major)));
+      } else if (c.type === "arc") {
         radii.set(c.id, dist(at(c.center), at(c.start)));
         const [a0, a1] = arcAnglesAt(at(c.center), at(c.start), at(c.end));
         sweeps.set(c.id, a1 - a0);
@@ -380,7 +384,7 @@ class Geometry {
     }
     for (const c of m.curves) {
       const r = this.radii.get(c.id);
-      if (c.type === "circle" && r !== undefined) c.r = r;
+      if ((c.type === "circle" || c.type === "ellipse") && r !== undefined) c.r = r;
     }
   }
 

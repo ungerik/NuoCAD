@@ -11,9 +11,8 @@
 // 1e-4 mm apart, or up to 1e-3 mm where each lies on the other curve), and the curves are made to meet there.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
-import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
-import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSub, type FreeCurve } from "./profiles-freeform.js";
+import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchModel } from "./model.js";
+import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSelfCrossings, freeSub, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
 
@@ -71,6 +70,9 @@ interface Carrier {
   readonly round?: { readonly c: Vec2; readonly r: number; readonly a0: number; readonly sweep: number };
   /** A free-form curve (profiles-freeform.ts): its parameter runs from 0 to its piece count. */
   readonly free?: FreeCurve;
+  /** The sketch curve it is part of, when that is not `id`: a spline that crosses itself is one carrier per stretch
+   *  between its crossings (`<curve>#<n>`), each a piece of the spline. */
+  readonly curveId?: string;
   readonly ends: readonly [string, string] | null;
   readonly box: Box;
   readonly cuts: { at: number; v: string; by: string }[];
@@ -190,7 +192,28 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       // A spline whose ends are tied is a closed loop, as a whole circle is.
       const closed = !ends || ends[0] === ends[1];
       const free: FreeCurve = { pieces, closed };
-      carriers.push({ id: c.id, free, ends: closed ? null : ends, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+      const selfs = freeSelfCrossings(free);
+      if (!selfs.length) {
+        carriers.push({ id: c.id, free, ends: closed ? null : ends, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+        continue;
+      }
+      // A spline that crosses itself is cut there before anything else: each stretch between crossings is a curve of its
+      // own (a loop when it starts and ends at one crossing), so a figure-eight is two regions, not one face that
+      // crosses itself. Lines and arcs cannot cross themselves.
+      const n = pieces.length;
+      const cutsAt = selfs.flatMap((x) => {
+        const v = crossing(x.p);
+        return [{ at: x.u, v }, { at: x.v, v }];
+      }).sort((a, b) => a.at - b.at);
+      const stops = closed ? [...cutsAt, { at: cutsAt[0]!.at + n, v: cutsAt[0]!.v }] : [{ at: 0, v: ends![0] }, ...cutsAt, { at: n, v: ends![1] }];
+      for (let i = 0; i + 1 < stops.length; i++) {
+        const s0 = stops[i]!, s1 = stops[i + 1]!;
+        if (s1.at - s0.at < 1e-9) continue;
+        const sub = freeSub(free, s0.at, s1.at, true);
+        const loop = s0.v === s1.v;
+        const part: FreeCurve = { pieces: sub.pieces, closed: loop };
+        carriers.push({ id: `${c.id}#${i}`, curveId: c.id, free: part, ends: loop ? null : [s0.v, s1.v], box: grown(freeBox(part)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+      }
     } else if (c.type === "ellipse") {
       // Four exact rational quarters (upstream exact_segs), a closed loop as a whole circle is.
       const free: FreeCurve = { ...ellipseQuarters(m, c), closed: true };
@@ -224,7 +247,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     }
   } catch (e) {
     if (e instanceof TooManyCuts) return { profiles: [], error: tooManyPieces };
-    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} curve pairs to compare)` };
+    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} curve pairs to compare, a spline's pieces counted)` };
     throw e;
   }
   // A whole circle met at fewer than two points stays a loop, and does not cut what it touches. Its cuts dropped, another
@@ -251,15 +274,16 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   if (pieces > MAX_PIECES) return { profiles: [], error: tooManyPieces };
 
   const edges: Edge[] = [];
-  const loops: { curveId: string; poly: Vec2[]; seg: ProfileSegment & { kind: "circle" | "bezier" }; area?: number }[] = [];
+  const loops: { curveId: string; key: string; poly: Vec2[]; seg: ProfileSegment & { kind: "circle" | "bezier" }; area?: number }[] = [];
   const loopOf = (k: Carrier) => {
     if (k.free) {
       const n = k.free.pieces.length, at = freePolyline(k.free, 0, 0)[0]!;
-      loops.push({ curveId: k.id, poly: freePolyline(k.free, 0, n), seg: { kind: "bezier", from: at, to: at, ...freeSub(k.free, 0, n, true), curveId: k.id }, area: freeBulge(k.free, 0, n) });
+      const curveId = k.curveId ?? k.id;
+      loops.push({ curveId, key: k.id, poly: freePolyline(k.free, 0, n), seg: { kind: "bezier", from: at, to: at, ...freeSub(k.free, 0, n, true), curveId }, area: freeBulge(k.free, 0, n) });
       return;
     }
     const { c, r } = k.round!;
-    loops.push({ curveId: k.id, poly: arcPoly(c, r, 0, TAU), seg: { kind: "circle", center: c, r, curveId: k.id }, area: Math.PI * r * r });
+    loops.push({ curveId: k.id, key: k.id, poly: arcPoly(c, r, 0, TAU), seg: { kind: "circle", center: c, r, curveId: k.id }, area: Math.PI * r * r });
   };
   for (const k of carriers) {
     if (lonely.has(k.id)) {
@@ -327,7 +351,7 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     else if (f.area < -1e-12) outlines.push({ loop, poly: f.poly, area: -f.area, comp, probe: interiorPoint(f.poly, []) ?? f.poly[0]! });
   }
   for (const l of loops) {
-    const comp = `#loop:${l.curveId}`;
+    const comp = `#loop:${l.key}`;
     if (l.seg.kind === "bezier") {
       // A closed free-form curve on its own: counter-clockwise as a region, clockwise as a hole.
       const ccw = (l.area ?? 0) >= 0, area = Math.abs(l.area ?? 0);
@@ -360,11 +384,9 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   return { profiles };
 }
 
-/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. It
- *  starts and ends exactly at its vertices' positions (`at`), so pieces meeting at a vertex close a loop exactly, as
- *  upstream's loops close (an arc's end may lie a solver's residual off its circle, a cut's vertex a hair off the curve). */
-function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }, at: ReadonlyMap<string, Vec2>): Edge {
-  const { at: t0, v: u } = from, { at: t1, v } = to, id = k.id;
+/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. */
+function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }): Edge {
+  const { at: t0, v: u } = from, { at: t1, v } = to, id = k.curveId ?? k.id;
   const base = { curveId: id, u, v, carrier: k, t0, t1 };
   if (k.free) {
     const fc = k.free, poly = freePolyline(fc, t0, t1);
@@ -757,7 +779,9 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
     const d = dist(a.round.c, b.round.c);
     if (d > a.round.r + b.round.r + ON || d < Math.abs(a.round.r - b.round.r) - ON) return;
   }
-  if (--work.left < 0) throw new OutOfWork();
+  // A free-form curve costs its pieces (its crossings are searched sample by sample), so a sketch of long splines is
+  // refused as too large rather than holding the worker.
+  if ((work.left -= 1 + (a.free?.pieces.length ?? 0) + (b.free?.pieces.length ?? 0)) < 0) throw new OutOfWork();
   const found = new Set<string>();
   for (const [k, other] of [[a, b], [b, a]] as const) for (const v of k.ends ?? []) if (paramOn(other, at.get(v)!) !== null) found.add(v);
   const ends = [...(a.ends ?? []), ...(b.ends ?? [])];
