@@ -32,6 +32,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - The kernel seam gained `edgeCurve`, `faceGeometry`, `section` and `silhouette` (OCCT's hidden-line removal), and
   topologies list their corners. The viewport's right-click menu now runs the item clicked (the press on the menu
   used to close it first), and in a sketch a curve over a body edge takes the menu.
+- A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the
+  nearest one it had, so what is drawn on it stays, and new curves take ids no later step uses. What a step drew on
+  linked geometry moves with it when the link moves all alike, so it keeps its side (upstream's tab on a projected
+  face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit Sketch session further down
+  the log included: replay defers the projecting sketch's session until then.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)

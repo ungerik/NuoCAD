@@ -55,13 +55,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     any free-form edge, is refused with cause `not_ported`. Port the projection to an exact ellipse and a spline with
     its own knots (upstream tilted_circles_project_to_exact_ellipses_and_splines_stay_splines,
     a_free_form_edge_projects_as_one_spline_with_its_own_knots) once `sketch.ellipse` and the splines land.
-  - **A link whose shape changed** (`link_rebuild.rs`): a face that gains a hole or an edge after an amend fails the
-    step that projected it ("changed shape"); an amend of that step projects it again. Upstream rebuilds the link and
-    moves the sketch's own constraints onto the matching new entities (a_tab_on_a_projected_face_follows_the_face_when_its_projection_is_rebuilt).
-    The rebuild has to record its new ids for later steps, which the decision record cannot do yet.
-  - **An earlier sketch edited later in the log:** a projection of its curve sees the sketch as it stood when the
-    projecting step replays, not after an Edit Sketch session further down the log (an extrude waits for the last
-    finish; a sketch step cannot wait without its whole sketch waiting).
+  - **Rebuilding a link, the rest of upstream's rule** (`link_rebuild.rs`): a link whose source changed shape is rebuilt,
+    each curve keeping the id of the nearest one of its kind (ported 2026-11-19); upstream also reads which loop a curve
+    was on (`link_loops.rs`, the closed-boundary identity) and marks a link `lost` when the boundary is ambiguous.
+    Geometry drawn on a link keeps its side when the link moves all alike; a stretch is left to the solver (upstream's
+    `keeps_orientation` check after the solve is not ported).
   - **Broken links:** geometry a Break Link freed sits where its projecting step put it on the last replay, so an
     earlier amend still moves it; upstream keeps it where it was when the link was broken.
   - **3D curves for Include 3D Geometry:** an edge that leaves the sketch plane is refused (upstream keeps a 3D wire).

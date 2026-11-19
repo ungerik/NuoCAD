@@ -206,6 +206,28 @@ describe("sketch.project: other sketches, the origin, axes and planes, outlines"
     expect(ops.getState().revision).toBe(revision);
   });
 
+  // Value: protects=a projection of an earlier sketch's curve sees the sketch as its last finish leaves it, an Edit Sketch
+  // session further down the log included (the step waits for that finish, and the rest of its sketch with it); fails_when=
+  // the projection keeps the curve where it was before the edit; why_new=port (upstream evaluates the source sketch as one
+  // feature); seam=replay producersOf for link steps; no_claim=none.
+  it("follows an earlier sketch edited later in the log", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const a = must(ops.sketch.create({ plane: "XY", name: "A" }, meta(ops, "sketch A")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 6 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "B" }, meta(ops, "sketch B")));
+    const r = must(ops.sketch.project({ refs: [{ sketch: "A", curve: "c1" }] }, meta(ops, "A's circle")));
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line after it")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.edit({ sketch: a.feature }, meta(ops, "back to A")));
+    must(ops.sketch.move({ entities: ["c1"], translate: [5, 0] }, meta(ops, "move the circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command} ${s.status} ${s.error}`)).toEqual([]);
+    const b = ops.sketches().find((k) => k.stepId !== a.feature)!;
+    expectClose(geom(b, r.created!.curves[0]!).center!, [85, 0]);
+    expect(b.curves.map((c) => c.id)).toContain("l1");
+  });
+
   // Value: protects=the origin projects to a point, an axis to its line (a point seen end on), a plane to its trace on the
   // sketch plane (#17765) and a parallel plane to nothing (refused); fails_when=a trace is offset or a parallel plane lands;
   // why_new=port; seam=links.ts planeTrace; no_claim=construction planes and axes (not ported).
@@ -315,6 +337,41 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(sk.curves.map((c) => c.id)).toEqual(r.created!.curves.slice(1));
     expect(sk.curves.every((c) => c.construction)).toBe(true);
     expect(Math.max(...sk.points.map((p) => p.pos[0]))).toBeCloseTo(50, 9);
+  });
+
+  // Value: protects=upstream a_tab_on_a_projected_face_follows_the_face_when_its_projection_is_rebuilt: a tab drawn from a
+  // corner of a projected face, its side held on the face's edge, follows the face when the face changes shape (a second
+  // hole: the link is rebuilt, keeping the ids of what still has a counterpart) and grows; fails_when=the step fails on
+  // the new shape, or the tab loses its corner or edge and stays behind; why_new=port of link_rebuild.rs; seam=link.ts
+  // rebuildLink under replay; no_claim=the join (NuoCAD's extrude makes a new body).
+  it("rebuilds a link whose face changed shape, keeping what is drawn on it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const outline = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "the plate")));
+    const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [60, 40] }, meta(ops, "60 by 40")));
+    must(ops.sketch.circleCenter({ center: [15, 20], diameter: 6 }, meta(ops, "a hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const plate = must(ops.solid.extrude({ distance: 10, name: "Plate" }, meta(ops, "10 thick")));
+    must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
+    const border = must(ops.sketch.project({ refs: [{ face: { step: plate.feature, role: "top" } }] }, meta(ops, "the top's border")));
+    const v = view(ops);
+    const right = border.created!.curves.find((id) => { const g = geom(v, id); return g.type === "line" && g.ends!.every((p) => Math.abs(p[0] - 60) < 1e-9); })!;
+    const r = v.curves.find((c) => c.id === right)! as { start: string; end: string };
+    const corner = Math.abs(v.points.find((p) => p.id === r.end)!.pos[1] - 40) < 1e-9 ? `${right}.end` : `${right}.start`;
+    const tab = must(ops.sketch.line({ points: [corner, [75, 40], [75, 25], `on:${right}:60,25`], closed: true, infer: true }, meta(ops, "a tab")));
+    must(ops.sketch.dimension({ entities: [tab.created!.curves[0]!], value: 15 }, meta(ops, "15 out")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // The plate gets a second hole (its top face changes shape) and grows to 80 mm.
+    must(ops.sketch.edit({ sketch: outline.feature }, meta(ops, "back to the plate")));
+    must(ops.sketch.circleCenter({ center: [40, 20], diameter: 6 }, meta(ops, "a second hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(rect.feature, { p1: [80, 40] }, meta(ops, "80 wide")));
+    const failed = ops.getState().steps.filter((s) => s.status !== "ok");
+    expect(failed.map((s) => `${s.command} ${s.status} ${s.error}`)).toEqual([]);
+    const sk = ops.sketches().at(-1)!;
+    // The border kept its right edge's id, and the tab reaches 15 mm past the grown edge.
+    expect(sk.curves.some((c) => c.id === right)).toBe(true);
+    expect(Math.max(...sk.points.map((p) => p.pos[0]))).toBeCloseTo(95, 6);
+    expect(sk.curves.filter((c) => c.link !== undefined && c.type === "circle")).toHaveLength(2);
   });
 
   // Value: protects=§10 for a step that records something new: the project step replayed fresh from its log (Open) builds

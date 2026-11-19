@@ -8,7 +8,7 @@
 // one is refused before it gets here.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addPoint, curveById, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
+import { addPoint, constraintRefs, curveById, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
 
 /** Points of one link closer than this are merged into one point (upstream MERGE_TOL). */
 export const MERGE_TOL = 1e-7;
@@ -297,14 +297,16 @@ function savedHalves(m: SketchModel, id: string, geom: readonly LinkGeom[]): Lin
  * (#17751). A shape that changed is refused (RangeError): upstream rebuilds the link then, which NuoCAD does not port
  * yet; the step that made it fails, and an amend of it projects again.
  */
-export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[], what: string): void {
+export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[], what: string, floor?: Readonly<Record<string, number>>): void {
   const link = linksOf(m).find((l) => l.id === id);
   if (!link) throw new RangeError(`no link ${id}`);
   const geom = savedHalves(m, id, read) ?? read;
   const fresh = layout(geom, link.kind);
   const cur = currentLayout(m, id);
-  const changed = () => new RangeError(`the ${what} changed shape since it was projected (${fresh.curves.length} curve${fresh.curves.length === 1 ? "" : "s"} and ${fresh.lone.length} point${fresh.lone.length === 1 ? "" : "s"} where the link has ${cur.curves.length} and ${cur.points.length - new Set(cur.curves.flatMap(pointsOfCurve)).size}): amend this step to project it again, or retract it`);
-  if (fresh.curves.length !== cur.curves.length) throw changed();
+  void what;
+  // Another shape: the link is rebuilt (upstream rebuild_link).
+  const changed = () => rebuildLink(m, id, fresh, floor);
+  if (fresh.curves.length !== cur.curves.length) return changed();
   const pos = new Map(cur.points.map((p) => [p.id, p.pos] as const));
   const cost = (c: SketchCurve, f: LCurve, swap: boolean): number => {
     const qs = curveIndices(f);
@@ -348,19 +350,19 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
   let pairing: readonly number[] = inOrder;
   let map = pointsUnder(inOrder);
   if (!map && nearest) (pairing = nearest), (map = pointsUnder(nearest));
-  if (!map) throw changed();
+  if (!map) return changed();
   const matched = new Map(cur.curves.map((c, k) => [c.id, pairing[k]!] as const));
   // Points on their own: each to the nearest fresh point on its own.
   const curvePts = new Set(cur.curves.flatMap(pointsOfCurve));
   const lone = cur.points.filter((p) => !curvePts.has(p.id));
-  if (lone.length !== fresh.lone.length) throw changed();
+  if (lone.length !== fresh.lone.length) return changed();
   const freeLone = [...fresh.lone];
   for (const p of lone) {
     let best = -1;
     freeLone.forEach((i, k) => {
       if (best < 0 || dist(fresh.pts[i]!, p.pos) < dist(fresh.pts[freeLone[best]!]!, p.pos)) best = k;
     });
-    if (best < 0) throw changed();
+    if (best < 0) return changed();
     map.set(p.id, freeLone[best]!);
     freeLone.splice(best, 1);
   }
@@ -372,8 +374,141 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
   });
 }
 
+/**
+ * Upstream rebuild_link, for a link whose source changed shape (a face that gained a hole or lost an edge, a section
+ * that splits): each fresh curve takes the nearest curve of its kind the link had, and keeps its id, its construction
+ * switch and the ids of its points, so what later steps draw on it and constrain to it stays; a curve with no counterpart
+ * is new, under an id minted past `floor` (every id the sketch's log records, so a later step's ids are never taken), and
+ * one the source lost goes. New curves are construction when all the link's curves were.
+ */
+function rebuildLink(m: SketchModel, id: string, fresh: Layout, floor: Readonly<Record<string, number>> | undefined): void {
+  for (const [prefix, n] of Object.entries(floor ?? {})) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+  const old = currentLayout(m, id);
+  const pos = new Map(old.points.map((p) => [p.id, p.pos] as const));
+  const construction = old.curves.length > 0 && old.curves.every((c) => c.construction);
+  const cost = (c: SketchCurve, f: LCurve, swap: boolean) => {
+    const qs = curveIndices(f);
+    const order = swap && c.type === "line" ? [qs[1]!, qs[0]!] : qs;
+    return pointsOfCurve(c).reduce((s, p, k) => s + dist(pos.get(p)!, fresh.pts[order[k]!]!), 0) + (c.type === "circle" && f.kind === "circle" ? Math.abs(c.r - f.r) : 0);
+  };
+  // Nearest pairs first, each curve once.
+  const pairs: { c: SketchCurve; f: number; d: number; swap: boolean }[] = [];
+  for (const c of old.curves) {
+    fresh.curves.forEach((f, i) => {
+      if (f.kind !== c.type) return;
+      const a = cost(c, f, false), b = cost(c, f, true);
+      pairs.push({ c, f: i, d: Math.min(a, b), swap: b < a });
+    });
+  }
+  pairs.sort((x, y) => x.d - y.d);
+  const byFresh = new Map<number, { c: SketchCurve; swap: boolean }>(), taken = new Set<string>();
+  for (const p of pairs) {
+    if (byFresh.has(p.f) || taken.has(p.c.id)) continue;
+    byFresh.set(p.f, p);
+    taken.add(p.c.id);
+  }
+  // Each fresh point the id of the old point its curve held there, where that is one point; else a new one.
+  const pointOf = new Map<number, string>(), reused = new Set<string>();
+  for (const [i, { c, swap }] of byFresh) {
+    const qs = curveIndices(fresh.curves[i]!);
+    const order = swap && c.type === "line" ? [qs[1]!, qs[0]!] : qs;
+    pointsOfCurve(c).forEach((p, k) => {
+      const q = order[k]!;
+      if (!pointOf.has(q) && !reused.has(p)) (pointOf.set(q, p), reused.add(p));
+    });
+  }
+  const curvePts = new Set(old.curves.flatMap(pointsOfCurve));
+  const lone = old.points.filter((p) => !curvePts.has(p.id));
+  for (const i of fresh.lone) {
+    const near = lone.filter((p) => !reused.has(p.id)).sort((a, b) => dist(a.pos, fresh.pts[i]!) - dist(b.pos, fresh.pts[i]!))[0];
+    if (near && !pointOf.has(i)) (pointOf.set(i, near.id), reused.add(near.id));
+  }
+  const used = new Set([...fresh.curves.flatMap(curveIndices), ...fresh.lone]);
+  // The link's points: the kept ones moved, the rest gone; then the new ones.
+  m.points = m.points.filter((p) => p.link !== id || reused.has(p.id)).map((p) => {
+    if (p.link !== id) return p;
+    const i = [...pointOf].find(([, pid]) => pid === p.id)![0];
+    return { ...p, pos: [fresh.pts[i]![0], fresh.pts[i]![1]] as Vec2 };
+  });
+  const point = (i: number): string => {
+    let pid = pointOf.get(i);
+    if (pid === undefined) {
+      pid = addPoint(m, fresh.pts[i]!, undefined, true).id;
+      m.points[m.points.length - 1] = { ...m.points[m.points.length - 1]!, link: id };
+      pointOf.set(i, pid);
+    }
+    return pid;
+  };
+  const kept = new Map<string, SketchCurve>();
+  const added: SketchCurve[] = [];
+  fresh.curves.forEach((f, i) => {
+    const was = byFresh.get(i)?.c;
+    const base = { construction: was?.construction ?? construction, link: id };
+    const curve: SketchCurve =
+      f.kind === "line" ? { id: was?.id ?? fresh_(m, "l"), type: "line", start: point(f.a), end: point(f.b), ...base }
+      : f.kind === "circle" ? { id: was?.id ?? fresh_(m, "c"), type: "circle", center: point(f.c), r: f.r, ...base }
+      : { id: was?.id ?? fresh_(m, "a"), type: "arc", center: point(f.c), start: point(f.a), end: point(f.b), reversed: false, ...base };
+    if (was) kept.set(was.id, curve);
+    else added.push(curve);
+  });
+  for (const i of used) point(i);
+  m.curves = [...m.curves.flatMap((c) => (c.link !== id ? [c] : kept.has(c.id) ? [kept.get(c.id)!] : [])), ...added];
+  // What held a curve or point the source lost goes with it (none of the sketch's earlier steps refers to the link).
+  const ids = new Set([...m.points.map((p) => p.id), ...m.curves.map((c) => c.id)]);
+  m.constraints = m.constraints.filter((k) => {
+    const r = constraintRefs(k.kind);
+    return [...r.points, ...r.curves].every((x) => ids.has(x));
+  });
+}
+
+const fresh_ = (m: SketchModel, prefix: string) => fresh(m, prefix);
+
 function pointsOfCurve(c: SketchCurve): string[] {
   return c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
+}
+
+/** The linked points a step's new curves and constraints build on, where they are as it lands; none when it builds on
+ *  none. */
+export function anchorsOf(m: SketchModel, made: readonly string[], curves: readonly SketchCurve[], constraints: readonly { readonly kind: Parameters<typeof constraintRefs>[0] }[]): Record<string, Vec2> | null {
+  const linked = new Map(m.points.filter((p) => p.link !== undefined && !made.includes(p.id)).map((p) => [p.id, p.pos] as const));
+  if (!linked.size) return null;
+  const out: Record<string, Vec2> = {};
+  const take = (id: string) => {
+    const at = linked.get(id);
+    if (at) out[id] = [at[0], at[1]];
+  };
+  for (const c of curves) for (const p of pointsOfCurve(c)) take(p);
+  for (const k of constraints) {
+    const r = constraintRefs(k.kind);
+    for (const p of r.points) take(p);
+    for (const id of r.curves) {
+      const c = m.curves.find((x) => x.id === id);
+      if (c?.link !== undefined) for (const p of pointsOfCurve(c)) take(p);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * A step replayed after the linked points it built on moved (`anchors`: where they were when it landed): when they all
+ * moved by one offset, its own new points (`placed`, the free ones) move by it too, so what it drew keeps its side of the
+ * reference geometry and the solve starts from there (upstream refresh: "the rest of the sketch follows it as the
+ * evaluation solves it, keeping the stored sides and turns"). Anchors that moved apart (a face that grew) leave the points
+ * to the solve.
+ */
+export function followAnchors(m: SketchModel, anchors: Readonly<Record<string, Vec2>> | undefined, placed: readonly string[]): void {
+  if (!anchors) return;
+  const shifts: Vec2[] = [];
+  for (const [id, was] of Object.entries(anchors)) {
+    const p = m.points.find((q) => q.id === id);
+    if (p) shifts.push([p.pos[0] - was[0], p.pos[1] - was[1]]);
+  }
+  if (!shifts.length) return;
+  const [d] = shifts;
+  const scale = Math.max(1, ...m.points.map((p) => Math.hypot(p.pos[0], p.pos[1])));
+  if (!shifts.every((s) => dist(s, d!) <= 1e-9 * scale) || Math.hypot(d![0], d![1]) <= 1e-12 * scale) return;
+  const move = new Set(placed);
+  m.points = m.points.map((p) => (move.has(p.id) && !p.fixed && p.link === undefined ? { ...p, pos: [p.pos[0] + d![0], p.pos[1] + d![1]] as Vec2 } : p));
 }
 
 /** The link curve `id`, when it is one. */

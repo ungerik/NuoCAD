@@ -195,7 +195,19 @@ export class Replayer {
     // path and not built yet waits for them: a resolution may rebind a consumer to a producer appended
     // after it. A waiting step runs as soon as its producers have run, so it keeps its place among the
     // steps that build on the same body; what is left at the end (a cycle) runs as is.
-    const waits = (step: FoldedStep) => this.producersOf(step, folded).some((p) => ctx.onPath.has(p) && !results.has(p));
+    // A sketch's steps keep their order: one waits while an earlier step of its sketch waits (a sketch on a face, or a
+    // projection, waiting for what it reads).
+    const sketchOf = (x: FoldedStep): string | null => (x.command === "sketch.create" ? x.stepId : (isSketchEdit(x.command) || x.command === "sketch.finish" || x.command === "sketch.edit") && typeof x.params["sketch"] === "string" ? x.params["sketch"] : null);
+    const waits = (step: FoldedStep) => {
+      if (this.producersOf(step, folded).some((p) => ctx.onPath.has(p) && !results.has(p))) return true;
+      const own = sketchOf(step);
+      if (own === null) return false;
+      for (const w of waiting) {
+        if (w === step) return false;
+        if (sketchOf(w) === own) return true;
+      }
+      return false;
+    };
     let waiting: FoldedStep[] = [];
     const drain = () => {
       for (let ready = waiting.filter((s) => !waits(s)); ready.length; ready = waiting.filter((s) => !waits(s))) {
@@ -222,7 +234,20 @@ export class Replayer {
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
   private producersOf(step: FoldedStep, folded: Folded): string[] {
     const p = step.params;
+    if (isLinkCommand(step.command)) return [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)];
     if (isSketchEdit(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
+    if (step.command === "sketch.create" || step.command === "sketch.edit") {
+      // A session waits, as a whole, for what its projections read: a sketch's steps run in their order and only one sketch
+      // is open at a time, so the step that opens it waits rather than the projection alone. A sketch on a face waits for
+      // the body (after resolutions): an earlier sketch's Edit Sketch may rebuild it later in the log.
+      const out = [...this.sessionReads(step, folded)];
+      const face = step.command === "sketch.create" ? parseFacePlane(p["plane"]) : null;
+      if (face) {
+        const res = folded.resolutions.get(conflictKey(step.stepId, face));
+        out.push(res && "rebind" in res ? res.rebind.step : face.step);
+      }
+      return out;
+    }
     switch (step.command) {
       case "sketch.finish":
       case "sketch.edit":
@@ -243,6 +268,46 @@ export class Replayer {
       default:
         return [];
     }
+  }
+
+  /** What the Project, Intersect and Include 3D steps of the session `opener` opens read (linkProducers), once per fold. */
+  private sessionReads(opener: FoldedStep, folded: Folded): readonly string[] {
+    let byOpener = SESSION_READS.get(folded);
+    if (!byOpener) {
+      byOpener = new Map();
+      for (const s of folded.steps) {
+        if (!isLinkCommand(s.command)) continue;
+        const o = sessionOpener(folded, s);
+        if (o) byOpener.set(o.stepId, [...(byOpener.get(o.stepId) ?? []), ...this.linkProducers(s, folded)]);
+      }
+      SESSION_READS.set(folded, byOpener);
+    }
+    return (byOpener.get(opener.stepId) ?? []).filter((id) => id !== opener.stepId);
+  }
+
+  /** The steps a Project, Intersect or Include 3D step reads (after resolutions): a model reference's step, and an earlier
+   *  sketch with its last finish on the path, so an Edit Sketch of it further down the log is what the projection sees. */
+  private linkProducers(step: FoldedStep, folded: Folded): string[] {
+    const list = step.params["refs"];
+    if (!Array.isArray(list)) return [];
+    const out: string[] = [];
+    for (const v of list) {
+      const r = parseLinkRef(v);
+      if (typeof r === "string") continue;
+      const named = refEntity(r);
+      if (!named) continue;
+      const res = folded.resolutions.get(conflictKey(step.stepId, named));
+      const eff = res && "rebind" in res ? rebound(r, res.rebind) : r;
+      const id = refEntity(eff)!.step;
+      if (eff.kind !== "sketch") out.push(id);
+      else {
+        const create = folded.steps.find((s) => s.command === "sketch.create" && (s.stepId === id || s.params["name"] === id));
+        if (!create) continue;
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === create.stepId && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        out.push(create.stepId, ...(finish ? [finish.stepId] : []));
+      }
+    }
+    return out;
   }
 
   private runStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
@@ -438,7 +503,7 @@ export class Replayer {
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
     const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
-    const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : undefined;
+    const sources = read ? [read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)), read.floor ?? null] : undefined;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash(sources ? [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), sources] : [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -686,7 +751,7 @@ export class Replayer {
         geom.push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    return { read: { refs, geom } };
+    return { read: { refs, geom, floor: this.floorOf(step, folded, ctx, true) } };
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
@@ -861,6 +926,9 @@ export class Replayer {
     return this.memo.size;
   }
 }
+
+/** Per fold, what each sketch session's projections read (Replayer.sessionReads). */
+const SESSION_READS = new WeakMap<Folded, Map<string, string[]>>();
 
 /** Each step's session opener, worked out once per fold (one pass over the log): replay asks for every sketch step and
  *  again while steps wait for their producers. */

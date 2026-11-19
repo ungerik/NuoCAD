@@ -15,7 +15,7 @@ import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { breakLink, followLink, linksOf, pruneLinks } from "../sketch/link.js";
+import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks } from "../sketch/link.js";
 import { describeRef, isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
 import {
   addArc,
@@ -231,6 +231,9 @@ export interface SketchDecision {
   /** The links a Project, Intersect or Include 3D step made (sketch/link.ts): replayed under their ids, their geometry
    *  read again from the design so it follows its source. */
   readonly links?: readonly SketchLink[];
+  /** Where the linked points the step built on were when it landed (link.ts anchorsOf): replayed after its links moved
+   *  all alike, its own new points move with them, so it keeps its side of them (upstream refresh). */
+  readonly anchors?: Readonly<Record<string, Vec2>>;
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -270,6 +273,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const links = structuredClone(linksOf(after).filter((l) => !hadLinks.has(l.id)));
   return {
     ...(links.length ? { links } : {}),
+    ...((anchors) => (anchors ? { anchors } : {}))(anchorsOf(after, made(after.points).map((q) => q.id), made(after.curves), constraints)),
     points: made(after.points),
     curves: made(after.curves),
     constraints,
@@ -307,6 +311,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     if (q.link !== undefined) m.points[m.points.length - 1] = { ...m.points[m.points.length - 1]!, link: q.link };
   }
   for (const c of d.curves) placeCurve(m, c);
+  followAnchors(m, d.anchors, d.points.map((q) => q.id));
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
@@ -314,7 +319,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       const g = read?.geom[l.ref];
       if (!g) throw new RangeError(`the step names no reference ${l.ref} for link ${l.id}`);
       if (g instanceof Error) throw g;
-      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!));
+      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!), read!.floor);
     }
   }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);

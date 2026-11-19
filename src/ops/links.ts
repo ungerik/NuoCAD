@@ -479,6 +479,8 @@ export interface ReadRefs {
   readonly refs: readonly LinkRef[];
   /** Per reference, its geometry or why it cannot be read (thrown when the edit reaches it). */
   readonly geom: readonly (readonly LinkGeom[] | Error)[];
+  /** The id counters past every id the sketch's log records: a link rebuilt on replay mints above them. */
+  readonly floor?: Readonly<Record<string, number>>;
 }
 
 /**
