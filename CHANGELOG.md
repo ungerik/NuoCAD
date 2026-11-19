@@ -20,11 +20,13 @@ quantity field's Up and Down keys of #18585).
   right-click menu, to change it: the copies that keep their place keep their ids. Deleting or trimming away a seed, a
   copy or one of its relations ends the pattern and leaves the geometry.
 - **For agents:** `ops.sketch.patternRectangular` and `ops.sketch.patternCircular` (`count`, `spacing`, `count2`,
-  `spacing2`, `dir`, `dir2`, `direction`, `direction2`, `center`, `angle`, `alignment`, `reversed`, and `pattern` to edit
-  one); the reply names the `pattern` and a circular pattern's `center` point. Counts, spacings and angles are numbers:
-  an expression is refused until parameters are ported.
+  `spacing2`, `dir`, `dir2`, `direction`, `direction2`, `center`, `angle`, `alignment`, `alignment2`, `reversed`,
+  `reversed2`, and `pattern` to edit one); the reply names the `pattern` and a circular pattern's `center` point.
+  Counts, spacings and angles are numbers: an expression is refused until parameters are ported.
 - **Solver:** copies that nothing else refers to are placed from their seeds after each solve rather than solved, so a
-  500-instance grid solves in about half a second within planegcs's fixed memory.
+  500-instance grid solves in about half a second within planegcs's fixed memory. A small solve that holds pattern
+  copies retries with Levenberg–Marquardt when DogLeg does not converge, as FreeCAD's sketcher does. The first dimension
+  of a sketch with a pattern sizes it without scaling the drawing.
 
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
 
