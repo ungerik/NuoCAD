@@ -147,7 +147,9 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
     for (const h of p.holes) loop(h, roles ? "CUT" : base);
   }
   for (const p of profiles) for (const h of p.holes) loop(h, roles ? "CUT" : base);
-  // The curves no profile uses, so nothing drawn is lost.
+  // The curves no profile uses at all, as LINE, ARC and CIRCLE. A curve some piece of which bounds a profile is written
+  // only as those pieces, in the loops: the rest of it (a line running on past a corner) is left out, as upstream's
+  // export_dxf leaves it.
   entities.push(...curveEntities(m, k, (id) => (outlineIds.has(id) || cutIds.has(id) ? null : base)));
   const names = new Set<string>(roles ? ["OUTLINE", "CUT"] : []);
   for (const e of entities) names.add(e.layer);

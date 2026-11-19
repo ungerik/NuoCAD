@@ -1119,6 +1119,11 @@ export function filletCorner(m: SketchModel, k: Corner, r: number): string {
   const lenA = dist(pc, pa), lenB = dist(pc, pb), tol = 1e-7 * (1 + Math.max(lenA, lenB));
   if (d > lenA + tol || d > lenB + tol) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
   const spentA = d >= lenA - tol, spentB = d >= lenB - tol;
+  // The arc ends at a spent line's far end along that line's direction: only a curve going on that way there (or none)
+  // can be held tangent to it; any other is refused as too large, as before #2500, and nothing moves.
+  for (const [spent, line, far] of [[spentA, k.la, k.fa], [spentB, k.lb, k.fb]] as const) {
+    if (spent && !continuesFrom(m, line, far, k.c)) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  }
   // A spent line is cut just short of its far end, and the stub is removed below.
   const short = (len: number) => len - Math.max(len * 1e-6, 1e-6);
   const u = sub(pa, pc), v = sub(pb, pc), lu = Math.hypot(...u), lv = Math.hypot(...v);
@@ -1141,6 +1146,28 @@ export function filletCorner(m: SketchModel, k: Corner, r: number): string {
     removeCurve(m, line);
   }
   return arc.id;
+}
+
+/** Whether the drawn curves going on from line `line`'s far end `far` (away from `corner`) leave it along the line's
+ *  direction: none, or exactly one whose tangent there is the line's within 1e-6 rad. */
+function continuesFrom(m: SketchModel, line: string, far: string, corner: string): boolean {
+  const next = m.curves.filter((c) => c.id !== line && !c.construction && endsOf(c).includes(far));
+  if (!next.length) return true;
+  if (next.length > 1) return false;
+  const f = pointById(m, far).pos, cp = pointById(m, corner).pos;
+  const u = sub(f, cp), lu = Math.hypot(...u);
+  const c = next[0]!;
+  let t: Vec2;
+  if (c.type === "line") t = sub(pointById(m, c.start === far ? c.end : c.start).pos, f);
+  else if (c.type === "arc") {
+    const ctr = pointById(m, c.center).pos, r = sub(f, ctr);
+    // Counter-clockwise from its start: leaving its start turns left of the radius, leaving its end right of it.
+    t = c.start === far ? [-r[1], r[0]] : [r[1], -r[0]];
+  } else return false;
+  const lt = Math.hypot(...t);
+  if (!(lu > 0 && lt > 0)) return false;
+  const cross = (u[0] * t[1] - u[1] * t[0]) / (lu * lt), dot = (u[0] * t[0] + u[1] * t[1]) / (lu * lt);
+  return dot > 0 && Math.abs(cross) <= 1e-6;
 }
 
 /** Upstream chamfer_corner: the corner cut by a line `da` back along line a and `db` along line b (from `dists`, given

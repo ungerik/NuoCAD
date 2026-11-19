@@ -281,4 +281,16 @@ describe("sketch.export_dxf", () => {
     must(ops.amend(corners.feature, { radius: 5 }, meta(ops, "back to a radius that fits")));
     expect(must(ops.sketch.exportDxf({ sketch: s.feature })).entities).toBe(4);
   });
+
+  // Value: protects=a joined export writes a curve partly used by a profile as its loop pieces only, the rest left out
+  // as upstream leaves it (pinned, and said in the comment); fails_when=the joined export starts writing (or
+  // duplicating) the overhang without a decision; why_new=/ship review round 2 (Red Team #2); seam=none; no_claim=none.
+  it("leaves a joined curve's overhang out, as upstream does", () => {
+    const over = open();
+    must(over.sketch.line({ points: [[0, 0], [15, 0]], infer: false }, meta(over, "a bottom running on past the corner")));
+    must(over.sketch.line({ points: [[10, 0], [10, 10], [0, 10], [0, 0]], infer: false }, meta(over, "the other sides")));
+    const es = entities(must(over.sketch.exportDxf({ join: true })).dxf);
+    expect(es.map((e) => e.kind)).toEqual(["LWPOLYLINE"]);
+    expect(Math.abs(lwArea(es[0]!))).toBeCloseTo(100, 6);
+  });
 });

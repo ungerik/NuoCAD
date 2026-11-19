@@ -8,7 +8,7 @@
 // (point on curve, midpoint).
 
 import type { Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, dist, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { arcAngles, coincidentGroups, dist, type SketchCurve, type SketchModel, type SketchPoint } from "./model.js";
 import { joinEnds, TANGENT_JOIN_TOL, type Carrier, type CurveEnd } from "./profile-joins.js";
 import { MAX_PIECES } from "./profiles.js";
 
@@ -39,6 +39,17 @@ export interface EndReport {
 }
 
 const TAU = 2 * Math.PI;
+
+/** A sketch's points by id, built once per model: the checks below look points up many times per end, and model.ts's
+ *  pointById scans the list (a sketch of 10,000 lines took seconds on the UI thread). */
+const byId = new WeakMap<SketchModel, Map<string, SketchPoint>>();
+function pointById(m: SketchModel, id: string): SketchPoint {
+  let map = byId.get(m);
+  if (!map || map.size !== m.points.length) byId.set(m, (map = new Map(m.points.map((p) => [p.id, p]))));
+  const p = map.get(id);
+  if (!p) throw new RangeError(`no sketch point ${id}`);
+  return p;
+}
 
 /** The distance from `p` to a curve between its ends. */
 function curveDistance(m: SketchModel, c: SketchCurve, p: Vec2): number {

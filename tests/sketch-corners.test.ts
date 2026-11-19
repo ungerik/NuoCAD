@@ -183,6 +183,27 @@ describe("sketch.fillet with a radius that uses up a whole line", () => {
   });
 });
 
+describe("sketch.fillet with a radius that uses up a line it cannot continue from", () => {
+  // Value: protects=a radius that uses up a whole line takes the line away only where the curve beyond it leaves along
+  // that line's direction (the arc ends tangent to it there); else it is refused as too large, as before #2500 and
+  // without moving anything; fails_when=the arc is held tangent to a curve that turns away there (an L's last side swung
+  // round, a right triangle left unsolvable); why_new=/ship review round 2 (adversarial, blocking); seam=none;
+  // no_claim=the curve beyond being an arc (the rectangle cases cover it).
+  it("refuses a radius that uses up a line whose next curve turns away", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 20], [0, 0], [10, 0], [10, 5]], infer: false }, meta(ops, "an L with a short leg")));
+    const before = JSON.stringify(view(ops));
+    expect(refused(ops.sketch.fillet({ point: "l1.end", radius: 10 }, meta(ops, "round the corner with the bottom's length")), "BadParams").what).toContain("too large");
+    expect(JSON.stringify(view(ops))).toBe(before);
+
+    const tri = open();
+    const t = created(must(tri.sketch.line({ points: [[0, 0], [10, 0], [0, 10]], closed: true, infer: false }, meta(tri, "a right triangle"))));
+    const status = view(tri).report.status;
+    refused(tri.sketch.fillet({ a: t[2]!, b: t[0]!, radius: 10 }, meta(tri, "a radius the legs' length")), "BadParams");
+    expect(view(tri).report.status).toBe(status);
+  });
+});
+
 describe("sketch.fillet of a corner with an arc", () => {
   // Value: protects=upstream fillet_a_line_and_an_arc: a line into a quarter arc meeting at a sharp corner is rounded by
   // an arc of the radius tangent to the line and outside the arc's circle; fails_when=a corner with an arc is refused

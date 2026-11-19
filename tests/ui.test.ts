@@ -15,6 +15,7 @@ import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
+import { exportSketchDxf } from "../src/ui/dxfExport.js";
 import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
@@ -2789,6 +2790,68 @@ describe("app state and sketch tools", () => {
     sk = activeSketch()!;
     expect(useStore.getState().snapshot!.state.revision).toBeGreaterThan(revision);
     expect([shared("origin"), sk.points.some((p) => p.id === "origin")]).toEqual([[], true]);
+  });
+
+  // Value: protects=the Fillet and Chamfer tools' corner picked by its two curves (#1824): a first curve click asks for
+  // the second, the same curve twice is refused, the second opens the value box, and Enter sends {a, b, radius} and
+  // clears the tool; fails_when=a curve click is ignored (only corner points worked before) or applyCorner still wants a
+  // corner point; why_new=/ship review round 2 (testing specialist); seam=an in-process transport; no_claim=the
+  // drawing of the picked curves.
+  it("fillets a corner picked as its two curves", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]], connect: false, infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, 5], [20, 20]], connect: false, infer: false } }, "a line it does not reach");
+    startTool("sketch.fillet");
+    const sk = activeSketch()!;
+    const m1 = projector(sk)([5, 0])!, m2 = projector(sk)([20, 12])!;
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState().picks).toEqual(["l1"]);
+    await toolClick(m1.x, m1.y, false);
+    expect(useStore.getState().status?.error).toBe(true);
+    await toolClick(m2.x, m2.y, false);
+    expect(useTool.getState().picks).toEqual(["l1", "l2"]);
+    expect(useTool.getState().boxes).toHaveLength(1);
+    setBox(0, "3");
+    await enterBoxes();
+    expect(useTool.getState().picks).toEqual([]);
+    const arcs = activeSketch()!.curves.filter((c) => c.type === "arc");
+    expect(arcs).toHaveLength(1);
+    const step = useStore.getState().snapshot!.steps.at(-1)!;
+    expect(step.command).toBe("sketch.fillet");
+    expect(step.params).toMatchObject({ a: "l1", b: "l2", radius: 3 });
+  });
+
+  // Value: protects=the timeline's Export DXF (exportSketchDxf): it saves the sketch's DXF under the sketch's name with
+  // characters a file name cannot hold replaced, and refuses, naming the step and opening no save dialog, while a step
+  // does not build; fails_when=the gate or the name cleanup goes, or the refusal reads in the error's long form;
+  // why_new=/ship review round 2 (testing specialist); seam=a stub showSaveFilePicker; no_claim=the download fallback
+  // (a browser without the File System Access API).
+  it("exports a sketch as DXF from the timeline, and refuses while a step does not build", async () => {
+    await connected();
+    const s = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.finish", params: {} }, "finish");
+    const w = globalThis as unknown as { showSaveFilePicker?: unknown };
+    const saved: { name?: string | undefined; text?: string } = {};
+    w.showSaveFilePicker = async (o: { suggestedName: string }) => ((saved.name = o.suggestedName), { name: o.suggestedName, createWritable: async () => ({ write: async (d: string) => void (saved.text = d), close: async () => {} }) });
+    try {
+      await exportSketchDxf(s.feature, "Plate: v2");
+      expect(saved.name).toBe("Plate_ v2.dxf");
+      expect(saved.text).toContain("\nENTITIES\n");
+      expect(useStore.getState().status).toMatchObject({ error: false, text: "Exported Plate: v2 to Plate_ v2.dxf" });
+
+      const ex = await mutated({ op: "solid.extrude", params: { distance: 20 } }, "a block");
+      const fi = await mutated({ op: "solid.fillet", params: { edges: { all: ex.feature }, radius: 1 } }, "round it");
+      await useStore.getState().mutate({ op: "amend", stepId: fi.feature, params: { radius: 50 } }, "a radius that cannot fit");
+      saved.name = undefined;
+      await exportSketchDxf(s.feature, "Plate");
+      expect(saved.name).toBeUndefined();
+      expect(useStore.getState().status?.error).toBe(true);
+      expect(useStore.getState().status?.text).toMatch(new RegExp(`^Export DXF: export is refused while steps do not build: solid\\.fillet ${fi.feature}`));
+    } finally {
+      delete w.showSaveFilePicker;
+    }
   });
 });
 
