@@ -6,8 +6,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135`, which
-the pin-move session moves). Each unit below landed in its own commit.
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the pin move
+merged from main). Each unit below landed in its own commit.
 
 - **Inspect Sketch (`sketch.inspect`) and the Sketch Report window.** What the solver says about a sketch: solved or
   failed, the degrees of freedom left, whether it is fully constrained, the constraints that conflict or add nothing
