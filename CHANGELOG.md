@@ -34,7 +34,8 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   does not fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that
   uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
   tools take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers (reconciled at `578451de` by #19)
-  gain a note that these cases are ported. The new session `tests/sessions/sketch-corners` records them.
+  still list meet_lines, a radius that needs a whole line (#2500) and corners with an arc as not ported; a note
+  through `ledger.ts reconcile` corrects them in a follow-up. The new session `tests/sessions/sketch-corners` records them.
 - **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
   `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
   untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).
