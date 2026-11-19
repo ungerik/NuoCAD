@@ -54,7 +54,7 @@ export function exportDxfOptions(params: Record<string, unknown>): Result<DxfOpt
 /** The steps that keep a design from exporting (docs/design.md, the failure table and open question 7: export is refused
  *  while any step is unbuildable, listing them): failed, in conflict, or skipped behind one that is. */
 export function unbuildableSteps(steps: readonly { readonly stepId: string; readonly command: string; readonly status: StepStatus; readonly intent?: string }[]): string[] {
-  return steps.filter((s) => s.status === "failed" || s.status === "conflict" || s.status === "skipped").map((s) => `${s.command} ${s.stepId}${s.intent ? ` ("${s.intent.length > 120 ? `${s.intent.slice(0, 117)}...` : s.intent}")` : ""} ${s.status}`);
+  return steps.filter((s) => s.status === "failed" || s.status === "conflict" || s.status === "skipped").map((s) => `${s.command} ${s.stepId}${s.intent ? ` ("${s.intent}")` : ""} ${s.status}`);
 }
 
 /** The refusal of an export while steps are unbuildable, naming them; null when every step builds. */
@@ -62,7 +62,7 @@ export function exportGateError(steps: Parameters<typeof unbuildableSteps>[0]): 
   const broken = unbuildableSteps(steps);
   if (!broken.length) return null;
   const shown = broken.slice(0, 10).join("; ") + (broken.length > 10 ? `; and ${broken.length - 10} more` : "");
-  return disabled(ID, `export is refused while steps do not build: ${shown}`, "amend, resolve or retract the steps listed");
+  return disabled(ID, `export is refused while steps do not build: ${shown}`, "amend, resolve or delete the steps listed");
 }
 
 /** The DXF of sketch `model` with `opts`; a coordinate a DXF file cannot hold is refused, and so are layer roles or
