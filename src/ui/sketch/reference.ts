@@ -184,7 +184,9 @@ async function run(cmd: string, refs: unknown[], what: string): Promise<boolean>
   if (!r.ok) return false;
   const made = r.result.created;
   const curves = made?.curves.length ?? 0, points = made?.points.length ?? 0;
-  s.say(`${label(cmd)}: ${what}, ${curves ? `${curves} curve${curves === 1 ? "" : "s"}` : `${points} point${points === 1 ? "" : "s"}`} added`);
+  // A result the sketch hides said nothing (upstream link_status): the line says why it does not show.
+  const hidden = s.snapshot?.state.activeSketch && useStore.getState().hiddenProjected.has(s.snapshot.state.activeSketch) ? " (hidden: Projected Geometries is off in the sketch palette)" : "";
+  s.say(`${label(cmd)}: ${what}, ${curves ? `${curves} curve${curves === 1 ? "" : "s"}` : `${points} point${points === 1 ? "" : "s"}`} added${hidden}`);
   return true;
 }
 

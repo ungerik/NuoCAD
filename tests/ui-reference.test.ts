@@ -139,6 +139,30 @@ describe("reference geometry in the UI", () => {
     expect(typeof intersectCall({ ...d, items: [] })).toBe("string");
   });
 
+  // Value: protects=the palette's Projected Geometries (sketch_palette.rs show_projected) is view state per sketch, kept
+  // out of the log, and a projection it hides says so (upstream link_status, dialogs_sketch_tests.rs); fails_when=the
+  // switch appends an entry or the hidden result goes unexplained; why_new=port; seam=store.toggleProjected, reference.ts
+  // run; no_claim=the drawing itself.
+  it("hides projected geometry from the palette and says when a result is hidden", async () => {
+    const rt = await connected();
+    await plate();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const sketch = useStore.getState().snapshot!.state.activeSketch!;
+    const revision = rt.ops.getState().revision;
+    useStore.getState().toggleProjected(sketch);
+    expect(useStore.getState().hiddenProjected.has(sketch)).toBe(true);
+    expect(rt.ops.getState().revision).toBe(revision);
+    startTool("sketch.project");
+    const body = useStore.getState().snapshot!.bodies[0]!;
+    const at = project(body.vertices!.find((v) => v.ref?.role === "side:l1|side:l2|top")!.point);
+    await toolClick(at.x, at.y, false);
+    await useStore.getState().settled();
+    expect(useStore.getState().status?.text).toContain("Projected Geometries is off");
+    useStore.getState().toggleProjected(sketch);
+    expect(useStore.getState().hiddenProjected.has(sketch)).toBe(false);
+    endTool();
+  });
+
   // Value: protects=the Project command starts as a tool inside a sketch and Create Sketch first outside one (the tools'
   // rule); fails_when=it is disabled as not ported; why_new=port; seam=actions.start; no_claim=none.
   it("starts Project as a sketch tool", async () => {

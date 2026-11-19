@@ -143,6 +143,7 @@ export function SketchOverlay() {
     if (edit.id) editor.current?.select();
   }, [edit.id]);
   void theme;
+  const hiddenProjected = useStore((x) => x.hiddenProjected);
   const sk = activeSketch();
   if (!snap) return null;
   const standalone = snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).flatMap((k) => standalonePoints(k).map((pt) => projector(k)(pt.pos)));
@@ -158,6 +159,7 @@ export function SketchOverlay() {
   const lit = (sel: SkSel) => selection.some((x) => sameSel(x, sel)) || (sel.kind !== "skcons" && picks.includes(sel.id));
   const hovered = (sel: SkSel) => (hover ? sameSel(hover, sel) : false) || (hoverHit !== null && sel.kind !== "skcons" && hoverHit.id === sel.id);
   const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
+  const hideLinked = hiddenProjected.has(sk.stepId);
   const determined = new Set(sk.determined?.points ?? []);
   const conflicting = new Set(sk.report.conflicting);
   const redundant = new Set(sk.report.redundant);
@@ -182,6 +184,7 @@ export function SketchOverlay() {
           if (!s) return null;
           const sel = { kind: "skpoint" as const, id: pt.id };
           const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
+          if (pt.link !== undefined && hideLinked) return null;
           if (pt.id === ORIGIN)
             return (
               <g key={pt.id}>

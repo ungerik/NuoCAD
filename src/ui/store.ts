@@ -164,6 +164,9 @@ export interface AppState {
   readonly busy: boolean;
   readonly showOrigin: boolean;
   readonly hiddenBodies: ReadonlySet<string>;
+  /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
+   *  state, kept out of the log as a body's eye is. */
+  readonly hiddenProjected: ReadonlySet<string>;
   readonly sbox: { readonly x: number; readonly y: number } | null;
   /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
   readonly menus: number;
@@ -191,6 +194,7 @@ export interface AppState {
   setDialogError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
+  toggleProjected(sketch: string): void;
   setShowOrigin(v: boolean): void;
   openSBox(at: { x: number; y: number } | null): void;
   /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
@@ -341,6 +345,7 @@ export const useStore = create<AppState>()((set, get) => {
     busy: false,
     showOrigin: true,
     hiddenBodies: new Set(),
+    hiddenProjected: new Set(),
     sbox: null,
     menus: 0,
     recent: [],
@@ -466,6 +471,13 @@ export const useStore = create<AppState>()((set, get) => {
       set({ hiddenBodies: next });
     },
 
+    toggleProjected(sketch) {
+      const next = new Set(get().hiddenProjected);
+      if (next.has(sketch)) next.delete(sketch);
+      else next.add(sketch);
+      set({ hiddenProjected: next });
+    },
+
     setShowOrigin(v) {
       set({ showOrigin: v });
     },
@@ -516,7 +528,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error };
         }
         get().openDialog(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), meshes: new Map() });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map() });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };

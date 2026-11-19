@@ -320,6 +320,7 @@ export interface SketchLit {
  */
 export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
   const t = useTokens();
+  const hiddenProjected = useStore((s) => s.hiddenProjected);
   const built = useMemo(() => {
     const determined = new Set(sketch.determined?.curves ?? []);
     const style = new Map<string, number[]>();
@@ -331,7 +332,9 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       }
       style.set(key, segs);
     };
+    const hideLinked = useStore.getState().hiddenProjected.has(sketch.stepId);
     for (const c of sketch.curves) {
+      if (hideLinked && c.link !== undefined) continue;
       const poly = curvePolyline(sketch, c);
       // Linked reference geometry in sketch_projected (view.rs), dashed when it is construction.
       const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free";
@@ -373,7 +376,7 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       fills.push(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, depthWrite: false })));
     });
     return { lines, fills };
-  }, [sketch, active, t, lit]);
+  }, [sketch, active, t, lit, hiddenProjected]);
   useEffect(
     () => () => {
       built.lines.forEach(disposeLine);

@@ -42,6 +42,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - An extrude's picked region that projected curves cut out of a drawn profile takes the whole drawn profile
   (16286249, #5302): a tab drawn across the border of the face a sketch is on extrudes whole from either piece. The
   step records every piece it took.
+- The sketch palette's **Projected Geometries** switch hides a sketch's linked curves and points while you draw, and
+  a Project or Intersect whose result it hides says so in the status line.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)

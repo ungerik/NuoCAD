@@ -389,6 +389,7 @@ export function SketchPalette() {
   const snapOn = useStore((s) => s.snap);
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
+  const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -399,6 +400,10 @@ export function SketchPalette() {
         <label>
           Snap
           <input type="checkbox" checked={snapOn} onChange={(e) => useStore.getState().setSnap(e.target.checked)} />
+        </label>
+        <label title="linked reference geometry: projected, intersected and included curves and points">
+          Projected Geometries
+          <input type="checkbox" checked={!projectedHidden} onChange={() => useStore.getState().toggleProjected(active)} />
         </label>
         <label title="hiding the grid is ignored upstream too (viewport.rs:750)">
           Sketch Grid
