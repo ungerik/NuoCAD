@@ -57,8 +57,6 @@ export interface OffsetSide {
 
 /** Ends this close are one corner (upstream ENDPOINT_JOIN: profile finding joins ends at the same distance). */
 const ENDPOINT_JOIN = 1e-4;
-/** Upstream TOL * 10 of the offset command: piece ends this close meet without a crossing. */
-const JOINT_TOL = 1e-6;
 /** The most curves one offset takes (upstream). */
 export const MAX_OFFSET_CURVES = 500;
 const TAU = 2 * Math.PI;
@@ -81,32 +79,45 @@ export function offsetOf(m: Pick<SketchModel, "offsets">, output: string): Offse
   return m.offsets?.find((o) => o.outputs.includes(output));
 }
 
-/** A constraint the solver leaves out while its offset holds (upstream follows_its_source, #4464): the offset's dimension
- *  drives the offset itself, and the Parallel between a source line and its copy would only pin the source to the copy's
- *  direction while the copy's points are held. It drives again once the association is released. */
-export function ignoredBySolver(m: SketchModel, c: SketchConstraint): boolean {
-  const k = c.kind;
-  if (k.kind === "offset_distance") return true;
-  if (k.kind !== "parallel" || !m.offsets?.length) return false;
-  return m.offsets.some((o) => {
-    const out = o.roles ? o.roles.map((r) => r.output) : o.outputs;
-    return o.sources.some((s, i) => (s.curve === k.a && out[i] === k.b) || (s.curve === k.b && out[i] === k.a));
-  });
+/** What a solve leaves to the offsets, worked out once per solve (a determination builds a system per point). */
+export interface OffsetSolveTerms {
+  /** Constraints the solver leaves out while their offset holds (upstream follows_its_source, #4464): the offset's
+   *  dimension drives the offset itself, and the Parallel between a source line and its copy would only pin the source to
+   *  the copy's direction while the copy's points are held. It drives again once the association is released. */
+  readonly ignored: ReadonlySet<string>;
+  /** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh
+   *  sets it from the source after the solve. */
+  readonly heldRadii: readonly string[];
 }
 
-/** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh sets
- *  it from the source after the solve. */
-export function offsetHeldRadii(m: SketchModel): string[] {
-  if (!m.offsets?.length) return [];
-  return m.offsets.flatMap((o) => o.outputs).filter((id) => m.curves.find((c) => c.id === id)?.type === "circle");
-}
-
-/** The points and curves of the copies (an offset arc's own centre included). */
-function outputPoints(m: SketchModel): Set<string> {
-  const out = new Set<string>();
+export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
+  const ignored = new Set<string>();
+  const pairs = new Set<string>();
   for (const o of m.offsets ?? []) {
+    const out = o.roles ? o.roles.map((r) => r.output) : o.outputs;
+    o.sources.forEach((s, i) => {
+      const b = out[i];
+      if (b !== undefined) pairs.add(`${s.curve}\u0000${b}`).add(`${b}\u0000${s.curve}`);
+    });
+  }
+  for (const c of m.constraints) {
+    const k = c.kind;
+    if (k.kind === "offset_distance" || (k.kind === "parallel" && pairs.has(`${k.a}\u0000${k.b}`))) ignored.add(c.id);
+  }
+  if (!m.offsets?.length) return { ignored, heldRadii: [] };
+  const circles = new Set(m.curves.flatMap((c) => (c.type === "circle" ? [c.id] : [])));
+  return { ignored, heldRadii: m.offsets.flatMap((o) => o.outputs).filter((id) => circles.has(id)) };
+}
+
+/** The points of the copies (an offset arc's own centre included): the refresh moves them after every solve, whatever
+ *  the solve held. */
+export function outputPoints(m: Pick<SketchModel, "offsets" | "curves">): Set<string> {
+  const out = new Set<string>();
+  if (!m.offsets?.length) return out;
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  for (const o of m.offsets) {
     for (const id of o.outputs) {
-      const c = m.curves.find((x) => x.id === id);
+      const c = byId.get(id);
       if (c?.type === "line") out.add(c.start).add(c.end);
       else if (c?.type === "arc") out.add(c.center).add(c.start).add(c.end);
     }
@@ -118,19 +129,21 @@ function outputPoints(m: SketchModel): Set<string> {
  * A solve of a sketch with offsets: the copies stay where they are while the sketch solves, then follow their sources
  * (refreshOffsets). Geometry attached to a copy (a constraint on its points or curves) is solved again with the copies
  * where they now are, a few rounds, until the copies stop moving. An offset its sources no longer allow (an arc offset
- * to nothing, copies that would cross) fails the solve, naming the offset's dimension, with the positions as they were.
+ * to nothing, copies that would cross) fails the solve, naming the offset's dimension, with the sketch as it was: the
+ * positions, and the corner arcs an earlier round's refresh retired or brought back.
  */
 export function solveFollowingSources(m: SketchModel, options: SolveOptions, once: (m: SketchModel, options: SolveOptions) => SolveReport): SolveReport {
-  const saved = savePositions(m);
+  const saved = saveSolveState(m);
   const outputs = new Set(m.offsets!.flatMap((o) => o.outputs));
   const pts = outputPoints(m);
+  const { ignored } = offsetSolveTerms(m);
   const attached = m.constraints.some((c) => {
-    if (ignoredBySolver(m, c)) return false;
+    if (ignored.has(c.id)) return false;
     const k = c.kind as unknown as Record<string, unknown>;
     return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
   });
   const failed = (solver: string): SolveReport => {
-    restorePositions(m, saved);
+    restoreSolveState(m, saved);
     return { status: "failed", dof: -1, redundant: [], conflicting: m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id), solver };
   };
   let report = once(m, options);
@@ -150,24 +163,49 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
     if (round === MAX_FOLLOW_ROUNDS) return failed(report.solver);
     report = once(m, options);
   }
+  // A solve failed, a later round's included: the sketch goes back to how it was before the first.
+  restoreSolveState(m, saved);
   return report;
 }
 
 /** How often geometry attached to a copy is solved again after the copies moved. */
 const MAX_FOLLOW_ROUNDS = 4;
 
-function savePositions(m: SketchModel): { points: Map<string, Vec2>; radii: Map<string, number>; offsets: number[] } {
+export interface SolveState {
+  readonly pointList: SketchModel["points"];
+  readonly curveList: SketchModel["curves"];
+  readonly counters: SketchModel["counters"];
+  readonly points: ReadonlyMap<string, Vec2>;
+  readonly radii: ReadonlyMap<string, number>;
+  readonly offsets: readonly { readonly o: OffsetChain; readonly distance: number; readonly outputs: readonly string[]; readonly retired: readonly boolean[] | undefined }[];
+}
+
+/** What a solve with offsets changes: the positions and radii the solve and the refresh write, and what a convex copy's
+ *  refresh changes as well (commitConvex: the curves and centre points of corner arcs, the id counters, and each offset's
+ *  outputs and retired roles). The arrays are copied, the objects in them kept. */
+export function saveSolveState(m: SketchModel): SolveState {
   return {
+    pointList: [...m.points],
+    curveList: [...m.curves],
+    counters: { ...m.counters },
     points: new Map(m.points.map((p) => [p.id, p.pos])),
     radii: new Map(m.curves.flatMap((c) => (c.type === "circle" ? [[c.id, c.r] as const] : []))),
-    offsets: (m.offsets ?? []).map((o) => o.distance),
+    offsets: (m.offsets ?? []).map((o) => ({ o, distance: o.distance, outputs: o.outputs, retired: o.roles?.map((r) => r.retired) })),
   };
 }
 
-function restorePositions(m: SketchModel, s: ReturnType<typeof savePositions>): void {
+export function restoreSolveState(m: SketchModel, s: SolveState): void {
+  // Copies again: a drag restores one snapshot more than once.
+  m.points = [...s.pointList];
+  m.curves = [...s.curveList];
+  m.counters = { ...s.counters };
   for (const p of m.points) p.pos = s.points.get(p.id) ?? p.pos;
   for (const c of m.curves) if (c.type === "circle") c.r = s.radii.get(c.id) ?? c.r;
-  m.offsets?.forEach((o, i) => (o.distance = s.offsets[i] ?? o.distance));
+  for (const { o, distance, outputs, retired } of s.offsets) {
+    o.distance = distance;
+    o.outputs = outputs;
+    o.roles?.forEach((r, i) => (r.retired = retired![i]!));
+  }
 }
 
 /** Where the determination of a sketch with offsets puts the copies: a copy is determined when all its sources are (its
@@ -256,18 +294,22 @@ const fail = (why: string): never => {
 /**
  * Rebuilds every offset's copies from their sources as the sketch now stands (upstream refresh_offsets): each offset's
  * distance is first taken from its dimension, then each copy is placed at that distance from its source, its corners
- * where neighbouring copies meet. Returns whether a copy moved. Throws RangeError, changing nothing, when a source is gone
- * or changed kind, an arc or circle would be offset to nothing, the copies no longer meet, or a closed outline's copies
- * would cross where the outline does not.
+ * where neighbouring copies meet. With `only`, that one offset alone (a new offset placed by the rules every later
+ * refresh uses, leaving the others as they are). Returns whether a copy moved. Throws RangeError, changing nothing, when
+ * a source is gone or changed kind, an arc or circle would be offset to nothing, the copies no longer meet, or a closed
+ * outline's copies would cross where the outline does not.
  */
-export function refreshOffsets(m: SketchModel): boolean {
+export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   if (!m.offsets?.length) return false;
-  const distances = m.offsets.map((o) => o.distance);
+  const all = m.offsets;
+  const picked = (o: OffsetChain) => only === undefined || o === only;
+  const distances = all.map((o) => o.distance);
   const driven = new Set<number>();
   for (const c of m.constraints) {
     if (c.kind.kind !== "offset_distance") continue;
     const k = c.kind;
-    const i = m.offsets.findIndex((o) => o.outputs.includes(k.curve));
+    const i = all.findIndex((o) => o.outputs.includes(k.curve));
+    if (only !== undefined && all[i] !== only) continue;
     if (i < 0) fail("missing offset dimension association");
     if (c.driven || driven.has(i)) fail("an offset must have exactly one driving distance");
     driven.add(i);
@@ -275,13 +317,15 @@ export function refreshOffsets(m: SketchModel): boolean {
   }
   const writes: { point: Map<string, Vec2>; radius: Map<string, number> } = { point: new Map(), radius: new Map() };
   const topologies: ConvexPlan[] = [];
-  m.offsets.forEach((o, i) => (o.roles ? topologies.push(planConvex(m, o, distances[i]!, writes)) : planOffset(m, o, distances[i]!, writes)));
+  all.forEach((o, i) => {
+    if (picked(o)) o.roles ? topologies.push(planConvex(m, o, distances[i]!, writes)) : planOffset(m, o, distances[i]!, writes);
+  });
   // A copy a source change or a new distance would take past the modelling range is refused, as making it there is.
   for (const q of writes.point.values()) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
   for (const r of writes.radius.values()) if (!(r <= MODEL_RANGE_MM)) fail("the offset circle leaves the modelling range");
   // Retired arcs leave the sketch and come back under their ids before the points move.
   let moved = topologies.map((t) => commitConvex(m, t)).some(Boolean);
-  m.offsets.forEach((o, i) => {
+  all.forEach((o, i) => {
     if (o.distance !== distances[i]) moved = true;
     o.distance = distances[i]!;
   });
@@ -358,11 +402,13 @@ function planOffset(m: SketchModel, o: OffsetChain, d: number, writes: { point: 
   const joints: Vec2[] = [o.closed ? joint(n - 1, 0) : pieces[0]!.a];
   for (let i = 0; i + 1 < n; i++) joints.push(joint(i, i + 1));
   if (!o.closed) joints.push(pieces[n - 1]!.b);
-  if (o.closed && !crossesItself(outline, true) && crossesItself(cutToJoints(pieces, outline, joints), false)) fail("the offset curves would cross");
+  const crosses = "the offset is larger than the shape allows (the offset curves would cross)";
+  if (o.closed && !crossesItself(outline, true) && crossesItself(cutToJoints(pieces, outline, joints), false)) fail(crosses);
   o.outputs.forEach((id, i) => {
     const a = joints[i]!, b = joints[o.closed ? (i + 1) % n : i + 1]!;
     const sh = pieces[i]!.shape;
-    if (sh.kind === "line" && dot(sub(b, a), sub(sh.b, sh.a)) <= 1e-9) fail("the offset curves would cross");
+    // A straight piece whose joints come out reversed (or meet) was overrun by its neighbours.
+    if (sh.kind === "line" && dot(sub(b, a), sub(sh.b, sh.a)) <= 1e-9) fail(crosses);
     const c = curve(id);
     if (c.type === "line") {
       writes.point.set(c.start, a);
@@ -490,9 +536,30 @@ export function chainOf(m: SketchModel, start: string, pool: readonly string[]):
   };
   const first = ends(start);
   if (!first) return { order: [{ curve: start, forward: true }], closed: true };
-  const same = (a: string, b: string) => a === b || root(a) === root(b) || dist(pointById(m, a).pos, pointById(m, b).pos) <= ENDPOINT_JOIN;
+  const positions = new Map(m.points.map((p) => [p.id, p.pos]));
+  const pos = (id: string) => positions.get(id) ?? pointById(m, id).pos;
+  const same = (a: string, b: string) => a === b || root(a) === root(b) || dist(pos(a), pos(b)) <= ENDPOINT_JOIN;
+  // The pool's curves by the corner group of each end and by the grid cell (ENDPOINT_JOIN wide) each end lies in: the
+  // curves that can meet an end are the ones in its group or the cells round it, not the whole pool.
+  const cell = (q: Vec2): [number, number] => [Math.floor(q[0] / ENDPOINT_JOIN), Math.floor(q[1] / ENDPOINT_JOIN)];
+  const byRoot = new Map<string, number[]>(), byCell = new Map<string, number[]>();
+  const file = (index: Map<string, number[]>, key: string, k: number) => {
+    const list = index.get(key);
+    if (!list) index.set(key, [k]);
+    else if (list.at(-1) !== k) list.push(k);
+  };
+  pool.forEach((c, k) => {
+    for (const p of ends(c) ?? []) {
+      file(byRoot, root(p), k);
+      file(byCell, cell(pos(p)).join(), k);
+    }
+  });
   const next = (from: string, at: string, used: ReadonlySet<string>): string | undefined => {
-    const users = pool.filter((c) => {
+    const near = new Set(byRoot.get(root(at)));
+    const [cx, cy] = cell(pos(at));
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const k of byCell.get(`${cx + dx},${cy + dy}`) ?? []) near.add(k);
+    // In pool order, as a walk of the whole pool would find them.
+    const users = [...near].sort((a, b) => a - b).map((k) => pool[k]!).filter((c) => {
       const e = ends(c);
       return e !== null && (same(e[0], at) || same(e[1], at));
     });
@@ -645,8 +712,6 @@ function newPiece(m: SketchModel, w: Walk, d: number): NewPiece | null {
   return null;
 }
 
-const pieceShape = (p: NewPiece): Shape => (p.kind === "line" ? { kind: "line", a: p.a, b: p.b } : { kind: "round", c: p.c, r: p.r, start: 0, sweep: TAU });
-
 /** The distance from `q` to a piece's carrier. */
 function pieceDist(p: NewPiece, q: Vec2): number {
   if (p.kind === "arc") return Math.abs(dist(q, p.c) - p.r);
@@ -673,27 +738,15 @@ function fixPoint(m: SketchModel, id: string): void {
 }
 
 /** Builds one side of a chain offset at the signed distance `d` (upstream offset_side): its copies, Parallel constraints
- *  from source lines to their copies, and the association. Returns the copies. */
+ *  from source lines to their copies, and the association. The corners start at the ends of the offset pieces; the
+ *  refresh of this offset alone then puts them where the pieces meet, by the same rules as every later refresh, and
+ *  refuses a shape it cannot take. Returns the copies. */
 function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: number): string[] {
   const pieces = order.map((w) => newPiece(m, w, d) ?? fail("the offset collapses an arc"));
   const n = pieces.length;
-  const joint = (x: NewPiece, y: NewPiece): Vec2 => {
-    if (dist(x.b, y.a) < JOINT_TOL) return x.b;
-    const guess = scale(add(x.b, y.a), 0.5);
-    const found = intersections(pieceShape(x), pieceShape(y)).sort((p, q) => dist(p, guess) - dist(q, guess));
-    return found[0] ?? guess;
-  };
-  const joints: Vec2[] = [closed ? joint(pieces[n - 1]!, pieces[0]!) : pieces[0]!.a];
-  for (let k = 0; k + 1 < n; k++) joints.push(joint(pieces[k]!, pieces[k + 1]!));
-  if (!closed) joints.push(pieces[n - 1]!.b);
-  // A straight piece whose joints come out reversed (or meet) was overrun by its neighbours.
-  pieces.forEach((pc, k) => {
-    if (pc.kind !== "line") return;
-    const ja = joints[k]!, jb = joints[closed ? (k + 1) % n : k + 1]!;
-    if (dot(sub(jb, ja), sub(pc.b, pc.a)) <= 1e-7 * dist(pc.a, pc.b)) fail("the offset is larger than the shape allows (the offset curves would cross)");
-  });
-  for (const q of joints) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
-  const pts = joints.map((q) => fixedPoint(m, q));
+  const corners = closed ? pieces.map((pc) => pc.a) : [...pieces.map((pc) => pc.a), pieces[n - 1]!.b];
+  for (const q of corners) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
+  const pts = corners.map((q) => fixedPoint(m, q));
   const made: string[] = [];
   pieces.forEach((pc, k) => {
     const pa = pts[k]!, pb = pts[closed ? (k + 1) % n : k + 1]!;
@@ -703,14 +756,15 @@ function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: 
       addConstraint(m, { kind: "parallel", a: source, b: l.id });
       made.push(l.id);
     } else {
-      const qa = pointById(m, pa).pos, qb = pointById(m, pb).pos;
-      const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: qa, ref: pa }, { pos: qb, ref: pb }) : addArc(m, { pos: pc.c }, { pos: qb, ref: pb }, { pos: qa, ref: pa });
+      // The arc's own ends, on its circle, until the refresh moves them to the corners.
+      const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: pc.a, ref: pa }, { pos: pc.b, ref: pb }) : addArc(m, { pos: pc.c }, { pos: pc.b, ref: pb }, { pos: pc.a, ref: pa });
       fixPoint(m, a.center);
       made.push(a.id);
     }
   });
-  (m.offsets ??= []).push({ sources: order.map((w) => ({ ...w })), outputs: made, distance: d, closed });
-  refreshOffsets(m);
+  const o: OffsetChain = { sources: order.map((w) => ({ ...w })), outputs: made, distance: d, closed };
+  (m.offsets ??= []).push(o);
+  refreshOffsets(m, o);
   return made;
 }
 
@@ -1055,8 +1109,10 @@ export function offsetValueEdit<T extends { readonly constraints: readonly Sketc
   const e0 = was["distance2"] === undefined ? undefined : num(was["distance2"]), e1 = now["distance2"] === undefined ? undefined : num(now["distance2"]);
   if (d0 === undefined || d1 === undefined || Math.sign(d0) !== Math.sign(d1) || (was["distance2"] === undefined) !== (now["distance2"] === undefined)) return undefined;
   if (was["distance2"] !== undefined && (e0 === undefined || e1 === undefined || e0 < 0 || e1 < 0)) return undefined;
-  if (!d.offsets?.length || (e0 !== undefined && Math.abs(Math.abs(d0) - e0) < 1e-12 && Math.abs(Math.abs(d1) - e1!) >= 1e-12)) return undefined;
-  const size = (old: number): number | undefined => (Math.abs(Math.abs(old) - Math.abs(d0)) < 1e-9 ? Math.abs(d1) : e0 !== undefined && Math.abs(Math.abs(old) - e0) < 1e-9 ? e1 : undefined);
+  // One tolerance tells the sides apart here and in size(): sizes within it are one size, its side unknown.
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  if (!d.offsets?.length || (e0 !== undefined && same(Math.abs(d0), e0) && !same(Math.abs(d1), e1!))) return undefined;
+  const size = (old: number): number | undefined => (same(Math.abs(old), Math.abs(d0)) ? Math.abs(d1) : e0 !== undefined && same(Math.abs(old), e0) ? e1 : undefined);
   const offsets: OffsetChain[] = [];
   for (const o of d.offsets) {
     const v = size(o.distance);

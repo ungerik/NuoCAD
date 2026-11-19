@@ -39,7 +39,12 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
   offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
   Toggle Driven Dimension out for it. A source change that would make a rounded copy's corner arc vanish while a
-  constraint or another curve uses that arc or its centre is refused.
+  constraint or another curve uses that arc or its centre is refused. Extend on a source lengthens it in place, its
+  copy following.
+- **A failed solve changes nothing:** a solve, a constraint's held try or a drag step that fails puts back the corner
+  arcs a rounded copy had dropped or brought back on the way, not only the positions. A new offset is placed by the
+  same rules every later solve uses, and leaves the sketch's other offsets as they are.
+- **Replays show the Offset dialog** with its fields, as they show Extrude's and Fillet's.
 - **Saved designs stay sound:** a design file's recorded offset may name only copies its own step made, so a file
   edited by hand cannot make an offset rewrite other curves; a solve whose copies never settle fails rather than
   report copies their sources have left.

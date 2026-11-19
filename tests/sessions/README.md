@@ -52,7 +52,7 @@ reads it without replaying.
 | `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
 | `sketch-offset` | calls | Offset of a rectangle toward a point, its copy following a dimension and an amended distance; a circle both ways; an open chain one side and two; a refused offset; the rings extruded; undo, redo |
-| `sketch-offset-modify` | calls | Extend, Break and Move refused on a copy; a fillet releasing a copy and an amend still moving it; Trim releasing a circle's copy; a dragged source taking its copy along, a dragged copy refused; deleting a source refused, a copy's side releasing the rest |
+| `sketch-offset-modify` | calls | Extend, Break and Move refused on a copy; a fillet releasing a copy and an amend still moving it; Trim releasing a circle's copy; a dragged source taking its copy along, a dragged copy refused; deleting a source refused, a copy's side releasing the rest; Extend lengthening a source in place, its copy following |
 | `sketch-offset-rounded` | calls | A rounded rectangle offset inward past its corners, the arcs retired and back under their ids as the distance is amended; undo, redo; the ring extruded |
 | `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
 | `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |

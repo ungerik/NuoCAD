@@ -6,8 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { pruneOffsets, releaseForTrim } from "./offset.js";
-import { releaseForTrim } from "./offset.js";
+import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
@@ -693,8 +692,9 @@ function requireInRange(q: Vec2): void {
 
 /** Moves free end `end` to `q` in place, held to the point (`stop`) or curve (`cutter`) that stopped it, if the sketch's
  *  constraints let it: upstream's test solve with every other point held, which must leave them all where they are and
- *  `end` at `q` (within upstream's TOL). False, with `m` unchanged, when they do not. Without a solver the move is
- *  taken. The hold goes in before the solve, as upstream grow_line does (grow_arc adds it after; both land the same). */
+ *  `end` at `q` (within upstream's TOL); an offset's copy points are the exception, as they follow their sources after
+ *  the solve. False, with `m` unchanged, when they do not. Without a solver the move is taken. The hold goes in before
+ *  the solve, as upstream grow_line does (grow_arc adds it after; both land the same). */
 function moveEndInPlace(m: SketchModel, end: string, q: Vec2, stop: string | null, cutter: string | null, solve: Solve | undefined): boolean {
   const attempt = structuredClone(m);
   pointById(attempt, end).pos = [q[0], q[1]];
@@ -702,7 +702,8 @@ function moveEndInPlace(m: SketchModel, end: string, q: Vec2, stop: string | nul
     if (stop !== end) addConstraint(attempt, { kind: "coincident", a: end, b: stop });
   } else if (cutter !== null) pin(attempt, end, cutter);
   if (solve) {
-    const before = new Map(m.points.map((p) => [p.id, p.pos] as const));
+    const follows = outputPoints(m);
+    const before = new Map(m.points.filter((p) => !follows.has(p.id)).map((p) => [p.id, p.pos] as const));
     const hold = attempt.points.filter((p) => p.id !== end).map((p) => p.id);
     const holdRadii = attempt.curves.filter((c) => c.type === "circle").map((c) => c.id);
     if (!trySolve(solve, attempt, { hold, holdRadii })) return false;

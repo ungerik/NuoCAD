@@ -4469,6 +4469,19 @@ describe("replay edge cases found in review", () => {
     expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
   });
 
+  // Value: protects=a recorded Offset dialog survives a save and reopen and shows its fields on the replay card;
+  // fails_when=dialogShapeOk has no offset case and parseTrack drops the event; why_new=/code-review of the Offset
+  // branch; seam=parseTrack; no_claim=the dialog's drawing.
+  it("keeps a recorded Offset dialog and names its fields", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { kind: "offset", curves: ["l1", "l2"], mode: "two", distance: "2 mm", distance2: "3 mm", flip: true, chain: false } as const;
+    const ev = { rev: 1, t: 0, kind: "dialog", dialog };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-19T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [ev, { rev: 1, t: 0, kind: "dialog", dialog: { ...dialog, mode: "sideways" } }] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([ev]);
+    expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
+  });
+
   // Value: protects=a growth answered after a pause, a seek or the end is dropped, and ending a replay clears its growth
   // preview and closes a dialog opened on the prefix; fails_when=the growth generation is not bumped (a half-grown
   // feature reappears) or endReplay keeps the preview or Measure over the real design; why_new=/ship review (testing

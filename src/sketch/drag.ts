@@ -22,6 +22,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
+import { restoreSolveState, saveSolveState, type SolveState } from "./offset.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
 const STEP_FRACTION = 0.25;
@@ -364,6 +365,8 @@ class Geometry {
     private readonly lengths: ReadonlyMap<string, number>,
     private readonly radii: ReadonlyMap<string, number>,
     private readonly sweeps: ReadonlyMap<string, number>,
+    /** With a rounded convex outline's offset, whose refresh retires and revives corner arcs: the sketch to go back to. */
+    private readonly topology: SolveState | null,
   ) {}
 
   static take(m: SketchModel): Geometry {
@@ -383,10 +386,11 @@ class Geometry {
         sweeps.set(c.id, a1 - a0);
       }
     }
-    return new Geometry(pos, lengths, radii, sweeps);
+    return new Geometry(pos, lengths, radii, sweeps, m.offsets?.some((o) => o.roles) ? saveSolveState(m) : null);
   }
 
   restore(m: SketchModel): void {
+    if (this.topology) restoreSolveState(m, this.topology);
     for (const p of m.points) {
       const at = this.pos.get(p.id);
       if (at) p.pos = at;

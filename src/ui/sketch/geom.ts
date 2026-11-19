@@ -10,10 +10,11 @@ import { ellipseCurve } from "../../sketch/ellipse";
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;
 
-/** A sketch view read as a model: the core's measuring helpers only read it. */
+/** A sketch view read as a model, sharing its arrays and offsets: the core's measuring helpers only read it (a caller
+ *  that runs a command on it copies what the command changes, as Trim's dry run does). */
 export function asModel(sk: SketchView): SketchModel {
   const m: SketchModel = { points: sk.points as SketchModel["points"], curves: sk.curves as SketchCurve[], constraints: [...sk.constraints], counters: {} };
-  if (sk.offsets) m.offsets = structuredClone(sk.offsets) as NonNullable<SketchModel["offsets"]>;
+  if (sk.offsets) m.offsets = sk.offsets as NonNullable<SketchModel["offsets"]>;
   return m;
 }
 

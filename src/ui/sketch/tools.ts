@@ -429,7 +429,7 @@ function dropTrimDryRun(): void {
  *  the whole path on every move would throw again, and lag. */
 function trimmedAlong(sk: SketchView, path: readonly P2[]): P2[][] {
   if (!dryRun || dryRun.sketch !== sk || dryRun.start !== path[0]) {
-    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves] }, run: trimPathRun(), failed: false };
+    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves], ...(sk.offsets ? { offsets: structuredClone(sk.offsets) as NonNullable<SketchModel["offsets"]> } : {}) }, run: trimPathRun(), failed: false };
   }
   if (!dryRun.failed) {
     try {

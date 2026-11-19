@@ -1030,3 +1030,108 @@ describe("pre-landing review fixes, the granted round", () => {
     if (!r.ok) expect(r.error.what).toContain(`at most ${MAX_OFFSET_CURVES}`);
   });
 });
+
+describe("code-review fixes", () => {
+  // Value: protects=Extend lengthens an offset's source in place and the copy follows; fails_when=the test solve's
+  // every-other-point-stays check counts the copy following its source as a move and Extend draws a new line instead;
+  // why_new=/code-review of the Offset branch; seam=none; no_claim=arcs (the same moveEndInPlace)
+  it("extends an offset's source in place, its copy following", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.line({ points: [[20, -5], [20, 5]] }, meta(ops, "a cutter")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, chain: false }, meta(ops, "2 up")));
+    const curves = view(ops).curves.length;
+    must(ops.sketch.extend({ curve: "l1", at: [10, 0] }, meta(ops, "to the cutter")));
+    const v = view(ops);
+    expect(v.curves).toHaveLength(curves);
+    const l1 = curveOf(v, "l1") as { start: string; end: string };
+    expectClose(at(v, l1.end), [20, 0], 1e-9);
+    const copy = curveOf(v, o.created!.curves[0]!) as { start: string; end: string };
+    expectClose([...at(v, copy.start), ...at(v, copy.end)], [0, 2, 20, 2], 1e-9);
+    expect(v.report.status).toBe("ok");
+  });
+
+  // Value: protects=an amend of a Two Sides offset whose two sizes are within the side-matching tolerance runs the step
+  // again instead of giving both sides the new distance; fails_when=the equal-sizes guard and size() use different
+  // tolerances; why_new=/code-review of the Offset branch; seam=offsetValueEdit; no_claim=the rerun itself
+  it("runs a Two Sides offset again when its two sizes are too close to tell apart", async () => {
+    const { offsetValueEdit } = await import("../src/sketch/offset.js");
+    const d = { constraints: [], offsets: [{ sources: [{ curve: "l1", forward: true }], outputs: ["l2"], distance: 2, closed: false }, { sources: [{ curve: "l1", forward: true }], outputs: ["l3"], distance: -2.0000000005, closed: false }] };
+    expect(offsetValueEdit(d, { distance: 2, distance2: 2.0000000005 }, { distance: 3, distance2: 2.0000000005 })).toBeUndefined();
+    expect(offsetValueEdit(d, { distance: 2, distance2: 2.0000000005 }, { distance: 3, distance2: 3 })?.offsets.map((o) => o.distance)).toEqual([3, -3]);
+  });
+
+  // Value: protects=a solve whose later round fails takes back the corner arcs an earlier round's refresh retired, with the
+  // positions; fails_when=the failure restores positions only and leaves the arcs out of the sketch and their neighbouring
+  // lines apart; why_new=/code-review of the Offset branch; seam=solveFollowingSources given a solve that fails its second
+  // round; no_claim=planegcs itself
+  it("takes back retired corner arcs when a later round of the solve fails", async () => {
+    const { addConstraint, addLine, addPoint } = await import("../src/sketch/model.js");
+    const { solveFollowingSources } = await import("../src/sketch/offset.js");
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-40, -35], p1: [40, 35], radius: 3 }, meta(ops, "rounded")));
+    must(ops.sketch.offset({ curves: ["l1"], distance: 1, side: [0, 0] }, meta(ops, "1 in")));
+    const v = view(ops);
+    const m = structuredClone({ points: v.points, curves: v.curves, constraints: v.constraints, counters: {}, offsets: v.offsets }) as unknown as import("../src/sketch/model.js").SketchModel;
+    const off = m.offsets![0]!;
+    const copyLine = off.roles!.find((r) => r.kind === "line")!.output;
+    // Geometry tied to the copy, so the solve goes another round once the copy has moved.
+    const tail = addLine(m, addPoint(m, [100, 100]).id, addPoint(m, [50, 50]).id);
+    addConstraint(m, { kind: "point_on_curve", point: tail.end, curve: copyLine });
+    const radius = m.constraints.find((c) => c.kind.kind === "radius")!;
+    (radius.kind as { value: number }).value = 0.5; // the corners smaller than the offset: its arcs retire
+    const before = { curves: m.curves.map((c) => c.id), points: m.points.map((p) => [p.id, p.pos]), outputs: [...off.outputs] };
+    let calls = 0;
+    const r = solveFollowingSources(m, {}, (mm) => {
+      if (calls++ > 0) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "fake" };
+      // The first round solves for real, without following (the copies hold where they are).
+      const held = mm.offsets;
+      delete mm.offsets;
+      const report = solver.solve(mm);
+      mm.offsets = held!;
+      return report;
+    });
+    expect(calls).toBe(2);
+    expect(r.status).toBe("failed");
+    expect(m.curves.map((c) => c.id)).toEqual(before.curves);
+    expect(m.points.map((p) => [p.id, p.pos])).toEqual(before.points);
+    expect(off.outputs).toEqual(before.outputs);
+    expect(off.roles!.every((x) => !x.retired)).toBe(true);
+  });
+
+  // Value: protects=a new offset refreshes only itself: an older offset out of date (its last solve failed) is neither
+  // moved nor allowed to fail the new one; fails_when=offsetSide refreshes every offset in the sketch; why_new=/code-review
+  // of the Offset branch; seam=applyOffset on a model; no_claim=the recorded decision (sketchops)
+  it("places a new offset without refreshing the others", async () => {
+    const { addLine, addPoint, emptySketch } = await import("../src/sketch/model.js");
+    const { applyOffset } = await import("../src/sketch/offset.js");
+    const m = emptySketch();
+    const l1 = addLine(m, addPoint(m, [0, 0]).id, addPoint(m, [10, 0]).id);
+    const l2 = addLine(m, addPoint(m, [0, 20]).id, addPoint(m, [10, 20]).id);
+    applyOffset(m, { curves: [l1.id], distance: 2 });
+    const copy = m.curves.find((c) => c.id === m.offsets![0]!.outputs[0]) as { start: string; end: string };
+    const was = [copy.start, copy.end].map((id) => m.points.find((p) => p.id === id)!.pos);
+    // l1 shrunk to a point without a solve: refreshing its offset now throws.
+    m.points.find((p) => p.id === l1.end)!.pos = [0, 0];
+    const made = applyOffset(m, { curves: [l2.id], distance: 2 });
+    expect(made).toHaveLength(1);
+    expect([copy.start, copy.end].map((id) => m.points.find((p) => p.id === id)!.pos)).toEqual(was);
+  });
+
+  // Value: protects=the chain walk's endpoint index still joins ends ENDPOINT_JOIN apart that fall in neighbouring grid
+  // cells, and keeps the walk's order; fails_when=the index looks up only an end's own cell; why_new=/code-review of the
+  // Offset branch (chainOf filtered the whole pool at every step); seam=chainOf; no_claim=time taken
+  it("joins chain ends within the join distance across grid cells", async () => {
+    const { addLine, addPoint, emptySketch } = await import("../src/sketch/model.js");
+    const { chainOf } = await import("../src/sketch/offset.js");
+    const m = emptySketch();
+    // 0.8e-4 apart, either side of x = 1e-4 (a cell edge), then a third line from a separate point near the second's end.
+    const a = addLine(m, addPoint(m, [-10, 0]).id, addPoint(m, [0.7e-4, 0]).id);
+    const b = addLine(m, addPoint(m, [1.5e-4, 0]).id, addPoint(m, [10, 10]).id);
+    const c = addLine(m, addPoint(m, [10, 10 - 0.5e-4]).id, addPoint(m, [20, 0]).id);
+    const noise = Array.from({ length: 50 }, (_, i) => addLine(m, addPoint(m, [100 + i, 50]).id, addPoint(m, [100 + i, 60]).id).id);
+    const { order, closed } = chainOf(m, b.id, [...noise, a.id, b.id, c.id]);
+    expect(closed).toBe(false);
+    expect(order).toEqual([{ curve: a.id, forward: true }, { curve: b.id, forward: true }, { curve: c.id, forward: true }]);
+  });
+});
