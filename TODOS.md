@@ -82,6 +82,47 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands and UI commits are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage. **Priority:** P2. **Depends on:** nothing.
 
+## P2 — Upstream changes found at 578451de, not ported yet
+
+- **What:** The `578451de` triage (CHANGELOG "pin moved to 578451de") recorded a decision for every change to a ported
+  unit. The sketch work running in parallel (eight packages, one Conductor workspace each, all reading upstream at
+  `578451de`) takes these:
+  - **Constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281; the owner chose to
+    follow upstream on 2026-11-18): `src/ops/sketchops.ts`, the `docs/cad-api.md` and overlay wording,
+    `tests/sketch.test.ts` and the `sketch-constrain` session, then `bun scripts/ledger.ts pending clear
+    command:sketch.constraint.coincident`. Upstream's own solver changed in four places NuoCAD's planegcs may or may
+    not match; pin each with a test: a circle tangent to two lines stays inside the angle when a dimension is added
+    (0f5a5e22d, #18631), a mirror-axis line does not drift when mirrored geometry is dimensioned (2f2cf36d3, #18189), a
+    distance driven to zero and back keeps its side (8265105ba, #18034), a profile that can still move is not shown as
+    fully constrained when a distance is at its longest (91005b0bf, #17842).
+  - **Offset package (2):** Trim on a piece of an offset copy made from several curves, and on topology offsets,
+    releases the offset first (3873257a0 #17953, b7368420c #19109); Offset of a chain with arcs goes to the side of the
+    whole chain the point is on (1d09261a2, #18611).
+  - **Profiles package (6):** profile fixes in `crates/sketch/src/profiles.rs` to check against
+    `src/sketch/profiles.ts`, each as a failing test first if NuoCAD has the bug at all: a chorded curve touching
+    another tangentially leaves no sliver region (106d0d2ab, #18755); lines crossing a circle where a spline ends split
+    its inside into sectors (bf19b96d1, #18214); a spline keeps its exact curve up to a crossing (79ad8f039, #18415;
+    with the curves package's splines).
+  - **Reference geometry package (4):** `sketch.redefine` gained `flip?` (89fb5afb5, #12705).
+  - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`.
+- **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
+  when each is ported: `solid.move` (`about?`, `face`), `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
+  (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`flatten?`, `reader?`, `rigid_members?`),
+  `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
+  `construct.plane.at_angle` and `model.faces`.
+- **The UI triage for this pin is not done:** 1,465 commits touched `crates/ui-egui/src` since `ui.baseline`
+  `2741cd9a`, so `ui.baseline` stays there; triage them with the `22aa00d0` and `122f1135` windows', after the shell
+  redesign decision ("Upstream's shell redesign" above). The sketch-tool commits go to package 7.
+- **Upstream's roadmap moved:** `ROADMAP.md` is now the short user page; the milestone status is in
+  `docs/roadmap-detail.md` (#16369). AGENTS.md, guide §13.3 and §13.4 step 1, and the `solidcraft-sync` skill's step 1
+  still say to diff `ROADMAP.md`; point them at both files, or the next sync's roadmap step reads nothing.
+- **Sketch names:** a duplicate name is refused at `sketch.create` from this pin on (ASCII case ignored, as upstream),
+  but `sketch.edit` still finds a sketch by its name matching case exactly, and `solid.extrude` takes a step id only;
+  upstream ignores ASCII case and extrudes by name too.
+- **Why:** Behaviour inside ported commands, UI commits and process drift are easy to lose between pin moves.
+- **Effort:** human S / CC S per bullet, except the UI triage (human M / CC M). **Priority:** P2. **Depends on:** the
+  sketch packages for their bullets; nothing for the rest.
+
 ## P2 — Name a clockwise three-point arc's own points by role
 
 - **What:** `sketch.arc.three_point` builds a clockwise arc with `addArc(m, {pos: o}, s, e, !ccw)` and `[s, e] = [b, a]`,
