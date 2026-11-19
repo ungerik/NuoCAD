@@ -278,6 +278,44 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
   );
 }
 
+// ---- INTERSECT (dialogs.rs SketchIntersect, dialogs_dense.rs): the geometry or bodies cut by the sketch plane ---------
+
+/** The call Intersect makes, or what it still needs (dialogs.rs: "geometry or bodies"). */
+export function intersectCall(d: Extract<Dialog, { kind: "intersect" }>): OpCall | string {
+  if (!d.items.length) return d.bodies ? "pick the bodies to cut with the sketch plane" : "pick the faces, edges or sketch curves to cut with the sketch plane";
+  return { op: "sketch.edit", command: "sketch.intersect", params: { refs: d.items.map((i) => i.ref), projection_link: d.projectionLink } };
+}
+
+function IntersectDialog({ d }: { d: Extract<Dialog, { kind: "intersect" }> }) {
+  const s = useStore.getState();
+  const call = intersectCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, `intersect ${d.items.map((i) => i.label).join(", ")} with the sketch plane`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title="INTERSECT" ok={ok}>
+      <span className="lbl">{d.bodies ? "Bodies" : "Geometry"}</span>
+      <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title={d.bodies ? "click bodies in the viewport (click again to remove)" : "click faces, edges or other sketches' curves in the viewport (click again to remove)"} onClear={() => s.patchDialog({ items: [] })} />
+      <span className="lbl">Selection Filter</span>
+      <select value={d.bodies ? "bodies" : "geometry"} onChange={(e) => s.patchDialog({ bodies: e.target.value === "bodies", items: [] })}>
+        <option value="geometry">Geometry</option>
+        <option value="bodies">Bodies</option>
+      </select>
+      <span className="lbl">Projection Link</span>
+      <input type="checkbox" checked={d.projectionLink} onChange={(e) => s.patchDialog({ projectionLink: e.target.checked })} style={{ justifySelf: "start" }} />
+    </Frame>
+  );
+}
+
 // ---- REDEFINE SKETCH PLANE (sketch_attachment_ui.rs panel): a plane or flat face picked in the view, previewed ----------
 
 /** The call Redefine Sketch Plane makes, or what it still needs. */
@@ -403,5 +441,6 @@ export function DialogDock() {
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
+    case "intersect": return <IntersectDialog key={gen} d={d} />;
   }
 }

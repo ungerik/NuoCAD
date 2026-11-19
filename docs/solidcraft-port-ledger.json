@@ -1256,10 +1256,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:45",
       "target": "src/ops/links.ts#readLink",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": "578451de9388: ported 2026-11-19: refs {body} (kernel section of the body by the sketch plane), {face} (that face's section), {edge} and {sketch, curve} (their crossings, as points), an axis (its crossing); a repeat adds no second copy (link_geometry_or_points_present); pieces on one line with a gap stay apart (#14282); projection_link, construction. Not ported: axial sections of revolved faces (no revolve yet), mesh bodies."
+      "notes": "578451de9388: ported 2026-11-19: refs {body} (kernel section of the body by the sketch plane), {face} (that face's section), {edge} and {sketch, curve} (their crossings, as points), an axis (its crossing); a repeat adds no second copy (link_geometry_or_points_present); pieces on one line with a gap stay apart (#14282); projection_link, construction. Not ported: axial sections of revolved faces (no revolve yet), mesh bodies.; 578451de9388: 2026-11-19: UI is upstream's dialog (dialogs.rs SketchIntersect, dialogs_dense.rs): Geometry or Bodies selection filter, Projection Link, the selection as first items, a live preview; not a click tool."
     },
     {
       "id": "sketch.line",

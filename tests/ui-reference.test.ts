@@ -6,7 +6,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
-import { planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
+import { intersectCall, planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
 import { referencePreselection } from "../src/ui/sketch/reference.js";
 import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
@@ -115,6 +115,28 @@ describe("reference geometry in the UI", () => {
     const b = useStore.getState().snapshot!.state.bodies[0]!.measures.bbox;
     expectClose([b.min[2], b.max[2]], [-30, 0]);
     expect(planeDescription("XZ", "x")).toBe("XZ plane, turned about x");
+  });
+
+  // Value: protects=upstream intersect_dialog_filters_geometry_or_whole_bodies_and_controls_projection_link: Intersect opens
+  // its dialog in Bodies mode with a selected body as its item, Projection Link off sends projection_link false, and OK
+  // cuts the body with the sketch plane; fails_when=Intersect starts a click tool or drops the selection; why_new=port of
+  // dialogs.rs SketchIntersect; seam=actions.start → Dialogs.tsx intersectCall; no_claim=the segmented control's look.
+  it("intersects through its dialog, a selected body first", async () => {
+    await connected();
+    const extrude = await plate();
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "10 up");
+    useStore.getState().select({ kind: "body", body: "Plate" });
+    await start("sketch.intersect");
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "intersect" }>;
+    expect(d).toMatchObject({ kind: "intersect", bodies: true, projectionLink: true });
+    expect(d.items.map((i) => i.ref)).toEqual([{ body: { step: extrude } }]);
+    useStore.getState().patchDialog({ projectionLink: false });
+    const call = intersectCall(useStore.getState().dialog as Extract<Dialog, { kind: "intersect" }>);
+    expect(call).toEqual({ op: "sketch.edit", command: "sketch.intersect", params: { refs: [{ body: { step: extrude } }], projection_link: false } });
+    const r = await mutated(call as OpCall, "the section");
+    expect(r.created!.curves).toHaveLength(4);
+    expect(activeSketch()!.curves.every((c) => c.link === undefined)).toBe(true);
+    expect(typeof intersectCall({ ...d, items: [] })).toBe("string");
   });
 
   // Value: protects=the Project command starts as a tool inside a sketch and Create Sketch first outside one (the tools'

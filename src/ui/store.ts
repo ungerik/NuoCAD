@@ -82,6 +82,9 @@ export type Dialog =
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
   /** Redefine Sketch Plane (sketch_attachment_ui.rs): the sketch, the plane picked for it (null: none yet) and how it
    *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
+  /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
+   *  selection filter (Geometry or Bodies) and Projection Link. */
+  | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
   | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" };
 
 export interface Status {

@@ -21,6 +21,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/Sketch
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
+import { modelRef, referenceAt } from "../sketch/reference";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
@@ -55,6 +56,7 @@ function pickInput(): PickInput | null {
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" ? ["plane", "face"]
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
+    : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog ? []
     : ["edge", "face", "plane"];
   const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine";
@@ -81,6 +83,14 @@ function clickPick(p: Pick | null, toggle: boolean): void {
       if (!face) return s.say("Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true);
       void createSketchOn({ face: face.ref }, face.label);
     }
+    return;
+  }
+  if (d?.kind === "intersect") {
+    if (!p) return;
+    const found = modelRef(p.sel);
+    if (!found) return;
+    if ("refused" in found) return s.say(found.refused, true);
+    toggleIntersectItem(found);
     return;
   }
   if (d?.kind === "redefine") {
@@ -113,6 +123,16 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   if (d) return;
   if (!p) return s.select(null);
   s.select(p.sel, toggle ? "toggle" : "replace");
+}
+
+/** An item picked into the Intersect dialog, or taken out when it is there (dialogs.rs selection inputs toggle). */
+function toggleIntersectItem(found: { ref: unknown; label: string }): void {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind !== "intersect") return;
+  const key = JSON.stringify(found.ref);
+  const has = d.items.some((i) => JSON.stringify(i.ref) === key);
+  s.patchDialog({ items: has ? d.items.filter((i) => JSON.stringify(i.ref) !== key) : [...d.items, { ref: found.ref, label: found.label }] });
 }
 
 /** A body face as a sketch plane takes it: its step and role, and how the dialog names it. */
@@ -428,6 +448,13 @@ export function Viewport() {
           const has = dlg.profiles.some((c) => pickKey(c) === key);
           s.patchDialog({ profiles: has ? dlg.profiles.filter((c) => pickKey(c) !== key) : [...dlg.profiles, pick] });
         }
+        return;
+      }
+      // Intersect's Geometry takes other sketches' curves too (dialogs.rs INTERSECT_GEOMETRY, #10484).
+      if (dlg?.kind === "intersect" && !dlg.bodies) {
+        const found = referenceAt(x, y, "sketch.intersect");
+        if (found && "refused" in found) return s.say(found.refused, true);
+        if (found) toggleIntersectItem(found);
         return;
       }
       const sk = activeSketch();

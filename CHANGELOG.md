@@ -17,7 +17,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   meet there (`side:l1|side:l2|top`). A later sketch's geometry is refused with how to fix it (#17933). A circle at
   an angle (an ellipse) and a free-form edge (a spline) are refused with cause `not_ported` until the sketch's new
   curve kinds land.
-- **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it.
+- **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it,
+  from its dialog: Geometry (faces, edges, other sketches' curves) or Bodies, Projection Link, a live preview, and a
+  selected body or face as its first item.
 - **Include 3D Geometry** (`sketch.include_3d`): edges and curves in the sketch plane as they are; one that leaves the
   plane is refused (3D sketch curves are not ported).
 - **Break Link** (`sketch.break_link`, added to the scope by the owner): linked geometry becomes normal geometry, from

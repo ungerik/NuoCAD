@@ -63,9 +63,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Broken links:** geometry a Break Link freed sits where its projecting step put it on the last replay, so an
     earlier amend still moves it; upstream keeps it where it was when the link was broken.
   - **3D curves for Include 3D Geometry:** an edge that leaves the sketch plane is refused (upstream keeps a 3D wire).
-  - **The Intersect dialog** (dialogs.rs SketchIntersect: a selection box, Projection link, the Bodies mode): NuoCAD's
-    Intersect is the click tool upstream's sketch_tools.rs also has; the dialog, and a Projection link switch for Project,
-    are not ported. Neither is the sketch's Projected Geometries visibility option.
+  - **Project's options dialog** (dialogs.rs SketchProject, behind upstream's `project_options_dialog` preference, off by
+    default) and the sketch's Projected Geometries visibility option are not ported; Intersect's dialog landed 2026-11-19.
   - **Auto-projection on a face sketch** (`sketch.auto_project`, `project_edges`): out of the package's scope; a sketch
     on a face starts empty, and Project takes the face's border in one click.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with

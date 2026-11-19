@@ -41,7 +41,8 @@ const POINT_PX = 8;
 
 /** What a model pick may be for each tool: Intersect cuts bodies, faces and edges; Include takes edges and corners. */
 function accepts(cmd: string): Sel["kind"][] {
-  if (cmd === "sketch.intersect") return ["edge", "face", "body"];
+  // Intersect's bodies come through its dialog's Bodies filter.
+  if (cmd === "sketch.intersect") return ["edge", "face"];
   if (cmd === "sketch.include_3d") return ["vertex", "edge", "face"];
   return ["vertex", "edge", "face", "plane"];
 }

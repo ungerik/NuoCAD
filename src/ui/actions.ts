@@ -8,7 +8,7 @@ import type { Snapshot } from "../runtime/protocol";
 import type { EntityRef } from "../log/document";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
-import { referencePreselection } from "./sketch/reference";
+import { modelRef, referencePreselection } from "./sketch/reference";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
@@ -17,7 +17,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.intersect"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -87,6 +87,8 @@ export function disabledReason(id: string): string | null {
       return state.head >= 0 ? null : "nothing to undo";
     case "sketch.redefine":
       return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
+    case "sketch.intersect":
+      return sketching ? null : "no sketch is being edited";
     default:
       return null;
   }
@@ -172,6 +174,17 @@ export async function start(id: string): Promise<void> {
       const items = s.selection.slice(-2);
       s.select(null);
       s.openDialog({ kind: "measure", items });
+      return;
+    }
+    case "sketch.intersect": {
+      // Upstream start_hook: Intersect opens its dialog, the selection its first items (Bodies when a body is selected).
+      const bodies = s.selection.some((x) => x.kind === "body");
+      const items = s.selection.filter((x) => (bodies ? x.kind === "body" : x.kind === "edge" || x.kind === "face")).flatMap((x) => {
+        const found = modelRef(x);
+        return found && !("refused" in found) ? [{ ref: found.ref, label: found.label }] : [];
+      });
+      s.select(null);
+      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true });
       return;
     }
     case "sketch.redefine": {

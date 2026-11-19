@@ -73,7 +73,6 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.move": { kind: "draw", n: 2 },
   // A click on model geometry, another sketch's curve or point, or an origin plane (sketch_tools.rs Mode::ModelRef).
   "sketch.project": { kind: "reference" },
-  "sketch.intersect": { kind: "reference" },
   "sketch.include_3d": { kind: "reference" },
 };
 
