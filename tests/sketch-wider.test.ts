@@ -493,6 +493,59 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
     must(o.sketch.line({ points: [[10, 10], [20, 10]] }, meta(o, "a line")));
     refused(o.sketch.dimension({ entities: ["l1"], type: "arc_length" }, meta(o, "a line's arc length")), "BadParams");
   });
+
+  // Value: protects=a slot's two caps dimension centre to centre, the slot's length (upstream #7464), and a new value
+  // stretches the slot, while two arcs that are no slot measure between their edges; fails_when=slotCaps stops finding
+  // the two tangent sides through NuoCAD's coincident ties, so the caps read as a 20 mm edge gap; why_new=the slot rule
+  // of edgeDimension runs in no other test; seam=none (sketch.dimension through PilotCadOps); no_claim=an overall slot.
+  it("measures a slot's caps centre to centre (#7464)", () => {
+    const ops = open();
+    must(ops.sketch.slotCenterToCenter({ p0: [0, 20], p1: [30, 20], width: 10 }, meta(ops, "a slot")));
+    const caps = view(ops).curves.filter((c) => c.type === "arc").map((c) => c.id);
+    expect(caps).toHaveLength(2);
+    const r = must(ops.sketch.dimension({ entities: caps }, meta(ops, "its length")));
+    expect(value(r, ops)).toEqual({ kind: "distance", value: 30 });
+    expect(view(ops).constraints.find((k) => k.id === r.created!.dimensions[0])!.kind).toMatchObject({ a: `${caps[0]}.center`, b: `${caps[1]}.center` });
+    must(ops.amend(r.feature, { entities: caps, value: 40 }, meta(ops, "a longer slot")));
+    const a = pos(ops, `${caps[0]}.center`), b = pos(ops, `${caps[1]}.center`);
+    expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(40, 6);
+    // Two arcs with no sides between them: the gap between their edges.
+    const o = open();
+    const a1 = must(o.sketch.arcCenterPoint({ center: [0, 0], start: [5, 0], end: [0, 5] }, meta(o, "an arc"))).created!.curves[0]!;
+    const a2 = must(o.sketch.arcCenterPoint({ center: [30, 0], start: [35, 0], end: [30, 5], connect: false }, meta(o, "another"))).created!.curves[0]!;
+    expect(value(must(o.sketch.dimension({ entities: [a1, a2] }, meta(o, "between them"))), o)).toEqual({ kind: "circle_distance", value: 20 });
+  });
+
+  // Value: protects=a reference (driven) dimension to a circle's edge, between edges, from a line to an edge and along an
+  // arc follows the geometry when an earlier step is amended; fails_when=measureDimension's new cases read the centre
+  // distance, drop the radius, or measure the arc's chord, so the reference shows a stale or wrong value; why_new=every
+  // test above drives these kinds, none reads them back as references (refreshDriven → measureDimension, which the
+  // canvas's dimension text also uses); seam=none; no_claim=a reference whose point crosses the edge after it lands.
+  it("keeps reference dimensions to edges and along arcs measured as the drawing changes", () => {
+    const ops = open();
+    circle(ops, [20, 15], 5, true);
+    const pt = must(ops.sketch.point({ point: [32, 15] }, meta(ops, "a point")));
+    const c2 = must(ops.sketch.circleCenter({ center: [40, 15], radius: 3 }, meta(ops, "a second circle")));
+    must(ops.sketch.line({ points: [[-20, 0], [60, 0]], infer: false, connect: false }, meta(ops, "a rail")));
+    must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold the rail")));
+    const arc = must(ops.sketch.arcCenterPoint({ center: [0, 50], start: [10, 50], end: [0, 60], connect: false }, meta(ops, "a quarter arc")));
+    const ref = (entities: string[], type?: "arc_length") => must(ops.sketch.dimension({ entities, driven: true, ...(type ? { type } : {}) }, meta(ops, "a reference"))).created!.dimensions[0]!;
+    const refs = { point: ref([pt.created!.points[0]!, "c1"]), circles: ref(["c1", "c2"]), line: ref(["l1", "c1"]), arc: ref(["a1"], "arc_length") };
+    const read = () => Object.fromEntries(Object.entries(refs).map(([k, id]) => [k, (view(ops).constraints.find((c) => c.id === id)!.kind as { value: number }).value]));
+    const before = read();
+    expect(before["point"]).toBeCloseTo(7, 9);
+    expect(before["circles"]).toBeCloseTo(12, 9);
+    expect(before["line"]).toBeCloseTo(10, 9);
+    expect(before["arc"]).toBeCloseTo(5 * Math.PI, 9);
+    must(ops.amend(pt.feature, { point: [40, 15] }, meta(ops, "the point further out")));
+    must(ops.amend(c2.feature, { center: [50, 15], radius: 3 }, meta(ops, "the second circle further out")));
+    must(ops.amend(arc.feature, { center: [0, 50], start: [10, 50], end: [-10, 50], connect: false }, meta(ops, "a half arc")));
+    const after = read();
+    expect(after["point"]).toBeCloseTo(15, 6);
+    expect(after["circles"]).toBeCloseTo(22, 6);
+    expect(after["line"]).toBeCloseTo(10, 6);
+    expect(after["arc"]).toBeCloseTo(10 * Math.PI, 6);
+  });
 });
 
 describe("negative distance dimensions flip to the other side (#17503)", () => {
@@ -550,6 +603,42 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-4, 6);
     const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-4, 6);
+  });
+
+  // Value: protects=when the second entity is held, a negative distance moves the first across it instead (plain and
+  // vertical), a held point moves the line across it, and with both sides held the edit is refused and changes nothing;
+  // fails_when=flipForNegative only ever moves `b` (the held point is moved or the edit is refused), the line stays on
+  // the point's side, or the both-held case lands; why_new=the tests above always flip a free second point from the
+  // origin, so the `a`, line-shift and both-held branches of flipForNegative run in no test; seam=none (sketch.dimension
+  // through PilotCadOps); no_claim=which side the solve would pick without the flip.
+  it("moves the side that is free: the first point, or the line, and refuses when both are held", () => {
+    for (const c of [
+      { type: "distance" as const, p: [15, 0] as [number, number], q: [5, 0] as [number, number], value: -10, want: [-5, 0] as [number, number] },
+      { type: "vertical" as const, p: [0, 15] as [number, number], q: [0, 5] as [number, number], value: -12, want: [0, -7] as [number, number] },
+    ]) {
+      const ops = open();
+      const p = must(ops.sketch.point({ point: c.p }, meta(ops, "a free point"))).created!.points[0]!;
+      const q = must(ops.sketch.point({ point: c.q }, meta(ops, "a held point"))).created!.points[0]!;
+      must(ops.sketch.constraintFix({ entity: q }, meta(ops, "hold it")));
+      must(ops.sketch.dimension({ entities: [p, q], type: c.type, value: c.value }, meta(ops, "the free point across the held one")));
+      expect(near(pos(ops, p), c.want, 1e-6), c.type).toBe(true);
+      expect(near(pos(ops, q), c.q, 1e-12), `${c.type}: the held point moved`).toBe(true);
+    }
+    // A held point and a free line: the line moves across the point, square to itself.
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]], infer: false, connect: false }, meta(ops, "a vertical line")));
+    const p = must(ops.sketch.point({ point: [15, 5] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintFix({ entity: p }, meta(ops, "hold the point")));
+    must(ops.sketch.dimension({ entities: ["l1", p], value: -8 }, meta(ops, "the line 8 past the point")));
+    expect(near(pos(ops, "l1.start"), [23, -20], 1e-6) && near(pos(ops, "l1.end"), [23, 20], 1e-6)).toBe(true);
+    expect(near(pos(ops, p), [15, 5], 1e-12)).toBe(true);
+    // Both held: nothing can flip.
+    const o = open();
+    const h = must(o.sketch.point({ point: [15, 0] }, meta(o, "a point"))).created!.points[0]!;
+    must(o.sketch.constraintFix({ entity: h }, meta(o, "hold it")));
+    const rev = o.getState().revision;
+    expect(refused(o.sketch.dimension({ entities: ["origin", h], value: -10 }, meta(o, "flip a held point")), "BadParams").what).toContain("neither side can move");
+    expect(o.getState().revision).toBe(rev);
   });
 });
 

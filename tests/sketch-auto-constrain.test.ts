@@ -80,6 +80,31 @@ describe("sketch.auto_constrain", () => {
     expect(fresh.sketches().at(-1)!.constraints).toEqual(constrained.constraints);
   });
 
+  // Value: protects=the two inference passes before the levels: a free point within `tolerance` of a line's end is tied
+  // to it, and a line leaving an arc's end nearly along the arc becomes tangent there, the line then square to the
+  // radius; fails_when=the coincident pass or the tangent-joint pass stops adding (or adds at a gap past the tolerance);
+  // why_new=the other tests draw closed chains and circles, so neither pass runs in them; seam=none (sketch.auto_constrain
+  // through PilotCadOps); no_claim=ends tied by a coincident constraint rather than shared (see the audit's bug report).
+  it("ties points within the tolerance and makes a line tangent where it leaves an arc's end", () => {
+    const ops = open();
+    const s = Math.SQRT1_2 * 10;
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [s, s] }, meta(ops, "an eighth of a circle")));
+    // From the arc's end, 0.2° off its tangent there (within the 1° default).
+    must(ops.sketch.line({ points: ["a1.end", [0.05, 2 * s]], infer: false }, meta(ops, "a line leaving it")));
+    must(ops.sketch.line({ points: [[40, 0], [50, 10]], infer: false, connect: false }, meta(ops, "a slanted line")));
+    const near = must(ops.sketch.point({ point: [50.006, 10.006], connect: false }, meta(ops, "a point 0.0085 from its end"))).created!.points[0]!;
+    const far = must(ops.sketch.point({ point: [40.02, 0], connect: false }, meta(ops, "a point 0.02 from its start"))).created!.points[0]!;
+    const r = must(ops.sketch.autoConstrain({ dimensions: false }, meta(ops, "infer")));
+    const kinds = ops.sketches().at(-1)!.constraints.filter((c) => r.created!.constraints.includes(c.id)).map((c) => c.kind);
+    expect(kinds).toContainEqual({ kind: "tangent", a: "a1", b: "l1" });
+    expect(kinds).toContainEqual({ kind: "coincident", a: "l2.end", b: near });
+    expect(kinds.some((k) => JSON.stringify(k).includes(far)), "a point 0.02 away is tied").toBe(false);
+    const at = (id: string) => ops.sketches().at(-1)!.points.find((p) => p.id === id)!.pos;
+    const e = at("a1.end"), c = at("a1.center"), f = at("l1.end");
+    const d = [f[0] - e[0], f[1] - e[1]], rad = [e[0] - c[0], e[1] - c[1]];
+    expect((d[0]! * rad[0]! + d[1]! * rad[1]!) / (Math.hypot(d[0]!, d[1]!) * Math.hypot(rad[0]!, rad[1]!))).toBeCloseTo(0, 9);
+  });
+
   // Value: protects=bad params are typed refusals that change nothing, and a tolerance of 0 or less reads as the
   // default as upstream; fails_when=one lands or throws; why_new=the command is new; seam=paramsError and autoConstrain.
   it("refuses bad params, and reads a non-positive tolerance as the default", () => {

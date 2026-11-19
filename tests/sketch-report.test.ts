@@ -89,6 +89,29 @@ describe("sketch.inspect", () => {
     refused(ops.execute("sketch.inspect", {}, meta(ops, "a read through execute")), "BadParams");
   });
 
+  // Value: protects=an agent reads a clockwise arc's start and end as drawn (stored reversed, model.ts SketchArc), an
+  // angle in degrees as every command takes it, and a dimension's placed text; fails_when=inspectSketch drops the
+  // reversed swap (start_at reads the drawn end), reports the angle in radians, or loses text_at; why_new=the other
+  // inspect tests have lines and circles only and no angle; seam=none (ops.sketch.inspect); no_claim=a three-point arc.
+  it("reads a clockwise arc as drawn, an angle in degrees and a dimension's text place", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 5], clockwise: true }, meta(ops, "clockwise, three quarters")));
+    must(ops.sketch.line({ points: [[30, 0], [50, 0], [30, 20]], infer: false, connect: false }, meta(ops, "two lines from a corner")));
+    must(ops.sketch.dimension({ entities: ["l1", "l2"], type: "angle", text_at: [45, 3] }, meta(ops, "their angle")));
+    const si = must(ops.sketch.inspect({}));
+    const arc = si.curves.find((c) => c.id === "a1")!;
+    expect(arc).toMatchObject({ type: "arc", start: "a1.start", end: "a1.end", start_at: [10, 0] });
+    if (arc.type !== "arc") throw new Error("not an arc");
+    expect(arc.end_at[0]).toBeCloseTo(0, 9);
+    expect(arc.end_at[1]).toBeCloseTo(10, 9);
+    expect(arc.radius).toBeCloseTo(10, 9);
+    const angle = si.constraints.find((c) => c.name === "Angle")!;
+    // The text inside the 45° wedge picks that reading (radians would read 0.785).
+    expect(angle["value"] as number).toBeCloseTo(45, 9);
+    expect(angle["text_at"]).toEqual([45, 3]);
+  });
+
   // Value: protects=a failed solve reads failed with the constraints named and no degrees of freedom; fails_when=a failed
   // solve reports dof -1 or a number, or hides the culprit; why_new=the command is new; seam=inspectSketch over a
   // SolveReport; no_claim=how a sketch on the path comes to fail (each edit refuses a conflict before it lands).
