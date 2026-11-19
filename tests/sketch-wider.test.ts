@@ -613,6 +613,25 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-6, 6);
   });
 
+  // Value: protects=the side a value edit left survives a later amend of another key, which decides the step afresh from
+  // its params; fails_when=the params keep the typed sign while the decision keeps the side (a flipped step amended to 6
+  // holds +6), so an amend of text_at alone puts the point back on the other side (the /ship pass-2 Red Team finding);
+  // why_new=the test above amends only the value; seam=PilotCadOps.amend's recorded params; no_claim=an amend of the
+  // entities (a new measurement, decided from the drawing).
+  it("keeps the side a value edit left when a later amend changes another key", () => {
+    const ops = open();
+    const p = must(ops.sketch.point({ point: [15, 0] }, meta(ops, "a point"))).created!.points[0]!;
+    const r = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -10 }, meta(ops, "flip it")));
+    must(ops.amend(r.feature, { value: 7 }, meta(ops, "a new magnitude: the side stays")));
+    must(ops.amend(r.feature, { text_at: [3, 5] }, meta(ops, "move the text")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-7, 6);
+    must(ops.amend(r.feature, { value: -10 }, meta(ops, "back to the drawn side")));
+    must(ops.amend(r.feature, { text_at: [4, 6] }, meta(ops, "move the text again")));
+    expect(pos(ops, p)[0]).toBeCloseTo(10, 6);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(10, 6);
+  });
+
   // Value: protects=a negative first dimension scales the drawing by its magnitude and then flips, like a positive one
   // scales it, live and on replay; fails_when=the scale factor is taken after the flip (always 1), so only one corner
   // moves (the /ship Red Team finding); why_new=the other flip tests send no scale_sketch; seam=none.

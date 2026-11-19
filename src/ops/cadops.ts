@@ -634,7 +634,12 @@ export class PilotCadOps implements CadOps {
       if (reference) return fail(reference);
       const kept = this.amendDecision(step, params);
       // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
-      const sent = step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } } : params;
+      // A dimension's value edit records the value signed as the side it kept (negative when flipped), so a later amend of
+      // another key, decided afresh from the params, puts the point where the value edit left it.
+      const sent =
+        step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
+        : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
+        : params;
       const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
       // records what the re-run decided (keeping the ids it gave).
