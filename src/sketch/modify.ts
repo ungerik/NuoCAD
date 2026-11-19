@@ -278,6 +278,15 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
   return out;
 }
 
+/** A Tangent or Curvature held at an end of curve `id` (endpointTangencies) names the piece of `pieces` that has that
+ *  end now, so it keeps holding where the curves meet after a Trim or a Break. */
+function followEnds(m: SketchModel, id: string, tangencies: readonly [string, string][], pieces: readonly string[]): void {
+  for (const [kid, end] of tangencies) {
+    const owner = pieces.find((x) => endsOf(curveById(m, x)).includes(end));
+    m.constraints = m.constraints.map((q) => (q.id === kid && (q.kind.kind === "tangent" || q.kind.kind === "smooth") && owner ? { ...q, kind: { ...q.kind, a: q.kind.a === id ? owner : q.kind.a, b: q.kind.b === id ? owner : q.kind.b } } : q));
+  }
+}
+
 /** Removes curve `id`, its own points nothing else uses, and the constraints on them (upstream remove_curves). */
 export function removeCurve(m: SketchModel, id: string): void {
   const own = curvePoints(curveById(m, id));
@@ -347,10 +356,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
     gone = other;
   }
   const keep = pieces.filter((x) => x !== gone);
-  for (const [kid, end] of tangencies) {
-    const owner = keep.find((x) => endsOf(curveById(m, x)).includes(end));
-    m.constraints = m.constraints.map((q) => (q.id === kid && (q.kind.kind === "tangent" || q.kind.kind === "smooth") && owner ? { ...q, kind: { ...q.kind, a: q.kind.a === id ? owner : q.kind.a, b: q.kind.b === id ? owner : q.kind.b } } : q));
-  }
+  followEnds(m, id, tangencies, keep);
   tie(m, keep);
   removeCurve(m, gone);
   renameStrayOwnPoints(m, id);
@@ -549,7 +555,9 @@ export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: 
   if (!kept.length) throw new RangeError("the curve is already broken there");
   if (isFull(sh) && kept.length < 2) throw new RangeError("a circle needs two points to break at");
   releaseExtent(m, id);
+  const tangencies = endpointTangencies(m, id);
   const { pieces, points: made } = splitAt(m, id, kept.map((k) => k.t));
+  followEnds(m, id, tangencies, pieces);
   made.forEach((p, i) => {
     const by = kept[i]!.by;
     if (by) pin(m, p, by);

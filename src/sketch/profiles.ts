@@ -95,6 +95,10 @@ export interface ProfileResult {
  *  rings), cost nothing. */
 export const PROFILE_WORK = 4_000_000;
 
+/** The most times one spline may cross itself before the sketch is too large to find its profiles: each crossing splits
+ *  it in two more curves, compared pairwise. */
+export const MAX_SELF_CROSSINGS = 1000;
+
 /** The most pieces the cut curves may make (upstream profiles.rs MAX_EDGES): crossings, not pairs, set the cost of
  *  tracing, so a grid of crossing lines well inside PROFILE_WORK is refused here rather than holding the worker. */
 export const MAX_PIECES = 50_000;
@@ -171,14 +175,11 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   let crossings = 0;
   const crossing = (pos: Vec2) => vertexAt(pos, `#x${++crossings}`);
 
-  // Ends of lines and arcs that lie close together are one corner (profile-joins.ts): each joined vertex is its corner's
-  // root, at the corner, and the curves ending there are made to meet at it.
-  const joins = joinedEnds(m, curves, vertex, at, grid, cell);
-  const corner = (pid: string): { v: string; pos: Vec2 } => {
-    const v = joins.root(vertex(pid));
-    return { v, pos: joins.corners.get(v) ?? pointById(m, pid).pos };
-  };
-
+  // `left`: the crossing work (a spline's self-crossing search spends from it too). `cuts`: a bound on the places curves
+  // are cut at (each starts a piece; twice the cap, for circles a lonely partner leaves whole), so a grid far past
+  // MAX_PIECES stops comparing early. Curves that only share ends, or meet one another at one place, count once per
+  // curve and place, and cuts on or by a whole circle count once it is cut at two places.
+  const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   const carriers: Carrier[] = [];
   for (const c of curves) {
     if (c.type === "line") {
@@ -192,7 +193,8 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       // A spline whose ends are tied is a closed loop, as a whole circle is.
       const closed = !ends || ends[0] === ends[1];
       const free: FreeCurve = { pieces, closed };
-      const selfs = freeSelfCrossings(free);
+      const selfs = freeSelfCrossings(free, work, MAX_SELF_CROSSINGS);
+      if (!selfs) return { profiles: [], error: `the sketch is too large to find its profiles (spline ${c.id} crosses itself more than ${MAX_SELF_CROSSINGS} times, or its search passes the work cap)` };
       if (!selfs.length) {
         carriers.push({ id: c.id, free, ends: closed ? null : ends, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
         continue;
@@ -201,10 +203,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
       // own (a loop when it starts and ends at one crossing), so a figure-eight is two regions, not one face that
       // crosses itself. Lines and arcs cannot cross themselves.
       const n = pieces.length;
-      const cutsAt = selfs.flatMap((x) => {
-        const v = crossing(x.p);
-        return [{ at: x.u, v }, { at: x.v, v }];
-      }).sort((a, b) => a.at - b.at);
+      const cutsAt = selfs
+        .flatMap((x) => {
+          const v = crossing(x.p);
+          return [{ at: x.u, v }, { at: x.v, v }];
+        })
+        .sort((a, b) => a.at - b.at)
+        .filter((x, i, all) => i === 0 || x.at - all[i - 1]!.at > 1e-9);
       const stops = closed ? [...cutsAt, { at: cutsAt[0]!.at + n, v: cutsAt[0]!.v }] : [{ at: 0, v: ends![0] }, ...cutsAt, { at: n, v: ends![1] }];
       for (let i = 0; i + 1 < stops.length; i++) {
         const s0 = stops[i]!, s1 = stops[i + 1]!;
@@ -212,7 +217,8 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
         const sub = freeSub(free, s0.at, s1.at, true);
         const loop = s0.v === s1.v;
         const part: FreeCurve = { pieces: sub.pieces, closed: loop };
-        carriers.push({ id: `${c.id}#${i}`, curveId: c.id, free: part, ends: loop ? null : [s0.v, s1.v], box: grown(freeBox(part)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+        // A loop keeps its crossing as a cut, so a curve that also crosses it joins the graph at that vertex.
+        carriers.push({ id: `${c.id}#${i}`, curveId: c.id, free: part, ends: loop ? null : [s0.v, s1.v], box: grown(freeBox(part)), cuts: loop ? [{ at: 0, v: s0.v, by: c.id }] : [], cutAt: new Set(loop ? [s0.v] : []), pending: 0, sure: false });
       }
     } else if (c.type === "ellipse") {
       // Four exact rational quarters (upstream exact_segs), a closed loop as a whole circle is.
@@ -237,17 +243,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   }
 
   // Cut every pair of curves where they meet.
-  // `cuts`: a bound on the places curves are cut at (each starts a piece; twice the cap, for circles a lonely partner
-  // leaves whole), so a grid far past MAX_PIECES stops comparing early. Curves that only share ends, or meet one another
-  // at one place, count once per curve and place, and cuts on or by a whole circle count once it is cut at two places.
-  const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   try {
     for (let i = 0; i < carriers.length; i++) {
       for (let j = i + 1; j < carriers.length; j++) cutPair(carriers[i]!, carriers[j]!, at, crossing, work);
     }
   } catch (e) {
     if (e instanceof TooManyCuts) return { profiles: [], error: tooManyPieces };
-    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} curve pairs to compare, a spline's pieces counted)` };
+    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} units of crossing work: a curve pair, and each spline or ellipse piece, one)` };
     throw e;
   }
   // A whole circle met at fewer than two points stays a loop, and does not cut what it touches. Its cuts dropped, another

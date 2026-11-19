@@ -12,7 +12,7 @@ import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { splinePoint } from "../src/sketch/curves.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
-import { addLine, addPoint, addSpline, emptySketch, type SketchSpline } from "../src/sketch/model.js";
+import { addCircle, addLine, addPoint, addSpline, emptySketch, type SketchSpline } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -382,7 +382,7 @@ describe("splines the pre-landing review found faults in", () => {
   // Value: protects=a Curvature whose curves stop sharing an end is dropped (Break) or holds nothing (a Break of the other
   // curve), and the sketch keeps solving; fails_when=the solver throws 'needs two curves sharing an end point' on every later
   // edit; why_new=no test broke a curve under a Curvature; seam=none; no_claim=Tangent of lines and arcs (unchanged)
-  it("Curvature lets go when Break separates its curves, and holds nothing once the line's shared end moves to a piece", () => {
+  it("Curvature lets go when Break separates its curves, and follows the line's shared end to the piece Break gives it", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: true }, meta(ops, "a level line")));
     must(ops.sketch.splineControlPoint({ points: ["l1.end", [5, 2], [10, 6], [15, 15]] }, meta(ops, "a spline on from it")));
@@ -394,8 +394,16 @@ describe("splines the pre-landing review found faults in", () => {
     must(ops.sketch.constraintCoincident({ a: "s1.start", b: "l1.end" }, meta(ops, "joined again")));
     must(ops.sketch.constraintCurvature({ a: "l1", b: "s1" }, meta(ops, "G2 again")));
     must(ops.sketch.break({ curve: "l1", points: [[-6, 0]] }, meta(ops, "the line in two")));
+    const smooth = view(ops).constraints.find((c) => c.kind.kind === "smooth")!;
+    // The piece that ends where the spline starts (Break renames the line's own end point, so it is found by the point).
+    const joint = spline(ops, "s1").points[0]!;
+    const piece = view(ops).curves.find((c) => c.type === "line" && (c.start === joint || c.end === joint || view(ops).constraints.some((k) => k.kind.kind === "coincident" && [k.kind.a, k.kind.b].includes(joint) && [k.kind.a, k.kind.b].includes(c.end))))!;
+    expect(smooth.kind).toMatchObject({ a: piece.id, b: "s1" });
     const r = must(ops.sketch.dimension({ entities: ["s1.p1", "s1.p2"], type: "horizontal", value: 6 }, meta(ops, "still solves")));
     expect((r.evaluation.sketch as { status: string }).status).toBe("ok");
+    // Still curvature continuous: the spline's next two control points stay on the line.
+    expect(Math.abs(pos(ops, "s1.p1")[1])).toBeLessThan(1e-9);
+    expect(Math.abs(pos(ops, "s1.p2")[1])).toBeLessThan(1e-9);
   });
 
   // Value: protects=after an amend gives a spline more points, its points are named after it and a later spline's names are
@@ -408,5 +416,38 @@ describe("splines the pre-landing review found faults in", () => {
     expect(spline(ops, "s1").points).toEqual(["s1.start", "s1.p1", "s1.p2", "s1.p3", "s1.end"]);
     must(ops.sketch.splineFitPoint({ points: [[0, 30], [10, 40], [20, 30]] }, meta(ops, "a second spline")));
     expect(spline(ops, "s2").points).toEqual(["s2.start", "s2.p1", "s2.end"]);
+  });
+});
+
+describe("splines the second review pass found faults in", () => {
+  // Value: protects=a spline at MAX_SPLINE_POINTS crossing itself thousands of times is refused, typed, at once; fails_when=the
+  // self-crossing search runs before any work cap (55-100 s measured, then refused anyway); why_new=the timing test above
+  // has no self-crossing; seam=none; no_claim=timing under heavy load (bound 5 s against 69 ms measured)
+  it("a 500-point scribble that crosses itself thousands of times is refused at once as too large", () => {
+    let x = 1;
+    const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648) * 10;
+    const m = emptySketch();
+    addSpline(m, Array.from({ length: 500 }, () => ({ pos: [rnd(), rnd()] as const })), false, 3, false);
+    const t = performance.now();
+    const r = findProfiles(m);
+    expect(performance.now() - t).toBeLessThan(5000);
+    expect(r.profiles).toEqual([]);
+    expect(r.error).toContain("crosses itself more than 1000 times");
+  });
+
+  // Value: protects=a loop of a self-crossing spline keeps its crossing as a vertex, so a curve crossing there makes the
+  // planar regions; fails_when=the loop is a closed carrier with no cut at its crossing (a face through it twice, 5 regions);
+  // why_new=the figure-eight test above has nothing else crossing it; seam=none; no_claim=a triple point (pairs deduplicated by
+  // parameter, not tested)
+  it("a circle at a figure-eight's crossing makes six regions: the lobes keep their area and the circle's sectors its", () => {
+    const m = emptySketch();
+    addSpline(m, [[0, 0], [10, 10], [20, -10], [30, 0], [20, 10], [10, -10]].map((p) => ({ pos: p as [number, number] })), false, 3, true);
+    const lobes = findProfiles(m).profiles.reduce((a, p) => a + p.area, 0);
+    addCircle(m, { pos: [15, 0] }, 2);
+    const regions = findProfiles(m).profiles.map((p) => p.area).sort((a, b) => b - a);
+    expect(regions).toHaveLength(6);
+    // Two lobes less their sectors inside the circle, those two sectors, and the two sectors above and below the crossing.
+    expectClose(regions[0]! + regions[1]! + regions[2]! + regions[3]!, lobes, 1e-6);
+    expectClose(regions[2]! + regions[3]! + regions[4]! + regions[5]!, Math.PI * 4, 1e-6);
   });
 });

@@ -41,6 +41,9 @@ interface System {
   system: { dof: () => number };
 }
 
+/** The most ellipses a failed solve tries the other layout of, one each (a sketch of many ellipses fails at this cost). */
+const MAX_LAYOUT_RETRIES = 8;
+
 export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
 
@@ -48,10 +51,15 @@ export class PlanegcsSolver implements SketchSolver {
     const layouts = preferredLayouts(model, options);
     const first = this.attempt(model, options, layouts);
     // A layout holds an ellipse's axes in their order through a solve (planegcs-ellipse.ts): a target past the other
-    // half-axis fails in the one chosen, and may hold in the other. The failed attempt left the model as it was.
-    if (first.status === "ok" || !layouts.size) return first;
-    const second = this.attempt(model, options, new Map([...layouts].map(([id, major]) => [id, !major])));
-    return second.status === "ok" ? second : first;
+    // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, in sketch order, the
+    // others keeping theirs: flipping all would reseed an ellipse the step never touched (and reshape it). A failed
+    // attempt leaves the model as it was.
+    if (first.status === "ok") return first;
+    for (const id of [...layouts.keys()].slice(0, MAX_LAYOUT_RETRIES)) {
+      const next = this.attempt(model, options, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])));
+      if (next.status === "ok") return next;
+    }
+    return first;
   }
 
   private attempt(model: SketchModel, options: SolveOptions, L: EllipseLayouts): SolveReport {

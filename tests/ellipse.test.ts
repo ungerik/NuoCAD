@@ -202,4 +202,20 @@ describe("sketch.ellipse", () => {
     must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 3 }, meta(ops, "still solves")));
     expectClose(ellipse(ops).r, 3, 1e-6);
   });
+
+  // Value: protects=the other layout is tried for one ellipse at a time, so an ellipse the step never touches keeps its shape;
+  // fails_when=the retry flips every ellipse and reseeds an untouched one (its radius 4 became 20); why_new=the tests above
+  // have one ellipse; seam=none; no_claim=two ellipses that both need the other layout in one solve
+  it("a tangency that needs one ellipse to grow past its axis leaves another ellipse as it was", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.ellipse({ center: [50, 0], major: [60, 0], minor_radius: 4, axes: false }, meta(ops, "another apart")));
+    must(ops.sketch.constraintFix({ entities: ["e1.center", "e1.major"] }, meta(ops, "the first held")));
+    must(ops.sketch.line({ points: [[-20, 12], [20, 12]] }, meta(ops, "a line above")));
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "held")));
+    must(ops.sketch.constraintTangent({ a: "l1", b: "e1" }, meta(ops, "tangent")));
+    expectClose(ellipse(ops).r, 12, 1e-6);
+    expectClose(ellipse(ops, "e2").r, 4, 1e-9);
+    expectClose(pos(ops, "e2.major"), [60, 0], 1e-9);
+  });
 });

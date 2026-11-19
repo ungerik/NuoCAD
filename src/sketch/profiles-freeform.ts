@@ -264,23 +264,28 @@ export function freeMeetsCircle(fc: FreeCurve, c: Vec2, r: number, tol: number):
 /** Where two free-form curves cross: their sampled polylines' crossings (only in pieces whose boxes meet), refined by
  *  Newton on both exact curves. */
 export function freeMeetsFree(a: FreeCurve, b: FreeCurve): Vec2[] {
-  return segmentCrossings(a, b, false).map((x) => x.p);
+  return segmentCrossings(a, b, false)!.map((x) => x.p);
 }
 
 /** Where a free-form curve crosses itself: each crossing's point and its two parameters (`u < v`). The profile finder
- *  cuts the curve there, so a figure-eight is two regions and a bow tie no self-intersecting face. */
-export function freeSelfCrossings(fc: FreeCurve): { p: Vec2; u: number; v: number }[] {
-  const out: { p: Vec2; u: number; v: number }[] = [];
-  for (const x of segmentCrossings(fc, fc, true)) {
-    if (out.some((y) => Math.hypot(y.p[0] - x.p[0], y.p[1] - x.p[1]) < 1e-7)) continue;
-    out.push(x.u < x.v ? x : { p: x.p, u: x.v, v: x.u });
+ *  cuts the curve there, so a figure-eight is two regions and a bow tie no self-intersecting face. The search spends
+ *  `budget` (SAMPLES per pair of pieces whose boxes meet) and stops at `max` crossings: null when either runs out. */
+export function freeSelfCrossings(fc: FreeCurve, budget: { left: number }, max: number): { p: Vec2; u: number; v: number }[] | null {
+  const found = segmentCrossings(fc, fc, true, budget, max);
+  if (!found) return null;
+  // One crossing is one parameter pair: a point the curve passes three times is three pairs, each kept.
+  const seen = new Set<string>(), out: { p: Vec2; u: number; v: number }[] = [];
+  for (const x of found) {
+    const [u, v] = x.u < x.v ? [x.u, x.v] : [x.v, x.u];
+    const key = `${Math.round(u * 1e7)},${Math.round(v * 1e7)}`;
+    if (!seen.has(key)) seen.add(key), out.push({ p: x.p, u, v });
   }
   return out;
 }
 
 /** The crossings of two curves' sampled polylines, refined by Newton on both; `self`: one curve with itself, so a pair
  *  of segments is taken once and neighbours (which share a sample) never. */
-function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean): { p: Vec2; u: number; v: number }[] {
+function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean, budget?: { left: number }, max = Infinity): { p: Vec2; u: number; v: number }[] | null {
   const ia = indexed(a), ib = indexed(b);
   const sa = ia.s, sb = ib.s;
   const out: { p: Vec2; u: number; v: number }[] = [];
@@ -288,6 +293,7 @@ function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean): { p: Vec2;
   for (let ka = 0; ka < ia.boxes.length; ka++) {
     for (let kb = self ? ka : 0; kb < ib.boxes.length; kb++) {
       if (!boxesMeet(ia.boxes[ka]!, ib.boxes[kb]!, 1e-9)) continue;
+      if (budget && (budget.left -= SAMPLES) < 0) return null;
       for (let i = ka * SAMPLES; i < (ka + 1) * SAMPLES && i + 1 < sa.length; i++) {
         const p = sa[i]!.p, p2 = sa[i + 1]!.p;
         const minx = Math.min(p[0], p2[0]), maxx = Math.max(p[0], p2[0]), miny = Math.min(p[1], p2[1]), maxy = Math.max(p[1], p2[1]);
@@ -316,6 +322,7 @@ function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean): { p: Vec2;
           const ok = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 && (!self || Math.abs(u - v) > 1e-6);
           // A self-crossing Newton leaves at one point (u = v) was no crossing; another keeps its sampled place.
           if (ok) out.push({ p: pa, u, v });
+          if (out.length > max) return null;
           else if (!self) out.push({ p: [p[0] + r[0] * t, p[1] + r[1] * t], u: sa[i]!.u + (sa[i + 1]!.u - sa[i]!.u) * t, v: sb[j]!.u + (sb[j + 1]!.u - sb[j]!.u) * w });
         }
       }
