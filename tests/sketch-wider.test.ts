@@ -171,6 +171,18 @@ describe("sketch.constraint.polygon", () => {
     expect(ops.getState().revision).toBe(rev);
   });
 
+  // Value: protects=only one closed loop of lines is made regular; fails_when=a triangle with a line hanging off a corner
+  // (as many corners as lines) lands and collapses the drawing (the /ship adversarial finding); why_new=the refusals above
+  // have fewer corners than lines or more; seam=constrainPolygon's chain check.
+  it("refuses lines that are not one loop, though they have as many corners as lines", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0], [5, 8]], closed: true }, meta(ops, "a triangle")));
+    must(ops.sketch.line({ points: [[10, 0], [20, 3]], infer: true }, meta(ops, "a line off its corner")));
+    const rev = ops.getState().revision;
+    expect(refused(ops.sketch.constraintPolygon({ lines: ["l1", "l2", "l3", "l4"] }, meta(ops, "triangle and tail")), "BadParams").what).toContain("closed chain");
+    expect(ops.getState().revision).toBe(rev);
+  });
+
   // Value: protects=the step records its circle and constraints, so an amend of the drawing keeps their ids and the
   // polygon stays regular, and a fresh replay agrees; fails_when=the amend renumbers the circle or drops the holds;
   // why_new=a new step kind (§10 amend and replay); seam=SketchDecision; no_claim=an amend that removes a side.
@@ -699,6 +711,28 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     const rev = o.getState().revision;
     expect(refused(o.sketch.dimension({ entities: ["origin", h], value: -10 }, meta(o, "flip a held point")), "BadParams").what).toContain("neither side can move");
     expect(o.getState().revision).toBe(rev);
+  });
+
+  // Value: protects=a point tied to a held one by a coincident constraint counts as held when a negative distance picks
+  // the side to move (NuoCAD ties drawn ends to the origin where upstream shares the point); fails_when=flipForNegative
+  // moves the tied end, the solve pulls it back and the line it measures to rotates instead of moving across (the /ship
+  // adversarial finding); why_new=the tests above hold points with Fix only; seam=flipForNegative's movable check.
+  it("treats a point tied to the origin as held, and moves the free side", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[5, -10], [5, 10]], infer: false, connect: false }, meta(ops, "a vertical line")));
+    must(ops.sketch.line({ points: [[0, 0], [-3, 3]], infer: true }, meta(ops, "a line from the origin")));
+    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(true);
+    must(ops.sketch.dimension({ entities: ["l1", "l2.start"], value: -5 }, meta(ops, "the vertical line 5 past the origin")));
+    expect(near(pos(ops, "l2.start"), [0, 0], 1e-9)).toBe(true);
+    expect(near(pos(ops, "l1.start"), [-5, -10], 1e-6) && near(pos(ops, "l1.end"), [-5, 10], 1e-6), `${pos(ops, "l1.start")} ${pos(ops, "l1.end")}`).toBe(true);
+    // A free point measured to a line end tied to the origin moves across it, straight through.
+    const o = open();
+    must(o.sketch.line({ points: [[0, 0], [0, 10]], infer: true }, meta(o, "a line up from the origin")));
+    const p = must(o.sketch.point({ point: [10, 5] }, meta(o, "a point"))).created!.points[0]!;
+    must(o.sketch.dimension({ entities: ["l1.start", p], value: -10 }, meta(o, "10 the other way")));
+    const want: [number, number] = [-10 * 10 / Math.sqrt(125), -10 * 5 / Math.sqrt(125)];
+    expect(near(pos(o, p), want, 1e-6), `${pos(o, p)}`).toBe(true);
+    expect(near(pos(o, "l1.start"), [0, 0], 1e-9)).toBe(true);
   });
 });
 

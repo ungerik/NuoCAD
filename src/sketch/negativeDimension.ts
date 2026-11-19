@@ -5,7 +5,7 @@
 // a replay flips again from the sketch as it then stands, and an amend to a positive value lets the point stay.
 
 import type { Vec2 } from "../kernel/types.js";
-import { curveById, pointById, type DimensionKind, type SketchModel } from "./model.js";
+import { coincidentGroups, curveById, pointById, type DimensionKind, type SketchModel } from "./model.js";
 
 /** The dimension kinds a negative value flips. */
 export function flipsWhenNegative(k: DimensionKind): boolean {
@@ -15,10 +15,16 @@ export function flipsWhenNegative(k: DimensionKind): boolean {
 /** Moves the free side of `k` to the opposite side of its reference at `mag`; false when neither side can move (both
  *  fixed) or the kind does not flip. */
 export function flipForNegative(m: SketchModel, k: DimensionKind, mag: number): boolean {
-  const held = new Set(m.constraints.flatMap((c) => (!c.driven && c.kind.kind === "fix" ? [c.kind.point] : [])));
-  const movable = (id: string) => !pointById(m, id).fixed && !held.has(id);
+  // Points tied by coincident constraints move together and are held together: NuoCAD ties a drawn end to the origin
+  // where upstream shares the one point, so an end tied to a fixed point is as held as the point itself.
+  const groups = coincidentGroups(m), root = (id: string) => groups.get(id) ?? id;
+  const held = new Set(m.constraints.flatMap((c) => (!c.driven && c.kind.kind === "fix" ? [root(c.kind.point)] : [])));
+  for (const p of m.points) if (p.fixed) held.add(root(p.id));
+  const movable = (id: string) => !held.has(root(id));
   const at = (id: string) => pointById(m, id).pos;
-  const put = (id: string, pos: Vec2) => (pointById(m, id).pos = [pos[0], pos[1]]);
+  const put = (id: string, pos: Vec2) => {
+    for (const p of m.points) if (p.id === id || root(p.id) === root(id)) p.pos = [pos[0], pos[1]];
+  };
   const side = (d: number, none: number) => (Math.abs(d) > 1e-9 ? -Math.sign(d) : none);
   switch (k.kind) {
     case "distance_x":

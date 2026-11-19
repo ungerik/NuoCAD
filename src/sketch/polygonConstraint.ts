@@ -24,7 +24,21 @@ export function constrainPolygon(m: SketchModel, lines: readonly string[]): { ci
       if (!corners.has(root)) corners.set(root, q);
     }
   }
-  if (corners.size !== lines.length) throw new RangeError("the lines must form one closed chain");
+  // One loop: every corner joins exactly two of the lines, and walking from line to line through the corners reaches
+  // them all (as many corners as lines alone lets a triangle with a line hanging off a corner through).
+  const at = new Map<string, string[]>();
+  for (const id of lines) {
+    const l = curveById(m, id);
+    if (l.type !== "line") continue;
+    for (const q of [l.start, l.end]) at.set(group.get(q) ?? q, [...(at.get(group.get(q) ?? q) ?? []), id]);
+  }
+  const reached = new Set<string>([lines[0]!]);
+  for (const todo = [lines[0]!]; todo.length > 0; ) {
+    const l = curveById(m, todo.pop()!);
+    if (l.type !== "line") continue;
+    for (const q of [l.start, l.end]) for (const next of at.get(group.get(q) ?? q)!) if (!reached.has(next)) reached.add(next), todo.push(next);
+  }
+  if (corners.size !== lines.length || [...at.values()].some((ls) => ls.length !== 2) || reached.size !== lines.length) throw new RangeError("the lines must form one closed chain");
   const pts = [...corners.values()].map((q) => pointById(m, q).pos);
   const c: [number, number] = [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length];
   // sqrt, not Math.hypot: the radius is recorded in the step, and hypot's last bit differs between JavaScript engines
