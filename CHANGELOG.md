@@ -34,7 +34,15 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   a source moved or dragged takes its copy along.
 - **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
   nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
-  above 1, and free-form curves (they wait for the sketch's splines and ellipses).
+  above 1, free-form curves (they wait for the sketch's splines and ellipses), a chain of more than 500 curves, and a
+  distance or source change that would take a copy past the 1 km modelling range. A trim that would take a whole
+  offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
+  offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
+  Toggle Driven Dimension out for it. A source change that would make a rounded copy's corner arc vanish while a
+  constraint or another curve uses that arc or its centre is refused.
+- **Saved designs stay sound:** a design file's recorded offset may name only copies its own step made, so a file
+  edited by hand cannot make an offset rewrite other curves; a solve whose copies never settle fails rather than
+  report copies their sources have left.
 
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
