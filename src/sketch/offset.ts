@@ -14,7 +14,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -129,24 +129,32 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
     const k = c.kind as unknown as Record<string, unknown>;
     return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
   });
+  const failed = (solver: string): SolveReport => {
+    restorePositions(m, saved);
+    return { status: "failed", dof: -1, redundant: [], conflicting: m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id), solver };
+  };
   let report = once(m, options);
-  for (let round = 0; round < 4 && report.status === "ok"; round++) {
+  // Every round ends with the copies rebuilt from where the solve left their sources; geometry attached to a copy is
+  // solved again until the copies stop moving. Copies still moving after the last round did not settle: the solve fails
+  // rather than report copies its sources have left.
+  for (let round = 0; report.status === "ok"; round++) {
     let moved: boolean;
     try {
       moved = refreshOffsets(m);
       // An offset of another offset's copy follows that copy only once the copy has moved: refresh until nothing moves.
       for (let k = 0; moved && k < m.offsets!.length && refreshOffsets(m); k++);
-    } catch (e) {
-      restorePositions(m, saved);
-      const dims = m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id);
-      void e;
-      return { status: "failed", dof: -1, redundant: [], conflicting: dims, solver: report.solver };
+    } catch {
+      return failed(report.solver);
     }
-    if (!moved || !attached) break;
+    if (!moved || !attached) return report;
+    if (round === MAX_FOLLOW_ROUNDS) return failed(report.solver);
     report = once(m, options);
   }
   return report;
 }
+
+/** How often geometry attached to a copy is solved again after the copies moved. */
+const MAX_FOLLOW_ROUNDS = 4;
 
 function savePositions(m: SketchModel): { points: Map<string, Vec2>; radii: Map<string, number>; offsets: number[] } {
   return {
@@ -268,6 +276,9 @@ export function refreshOffsets(m: SketchModel): boolean {
   const writes: { point: Map<string, Vec2>; radius: Map<string, number> } = { point: new Map(), radius: new Map() };
   const topologies: ConvexPlan[] = [];
   m.offsets.forEach((o, i) => (o.roles ? topologies.push(planConvex(m, o, distances[i]!, writes)) : planOffset(m, o, distances[i]!, writes)));
+  // A copy a source change or a new distance would take past the modelling range is refused, as making it there is.
+  for (const q of writes.point.values()) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
+  for (const r of writes.radius.values()) if (!(r <= MODEL_RANGE_MM)) fail("the offset circle leaves the modelling range");
   // Retired arcs leave the sketch and come back under their ids before the points move.
   let moved = topologies.map((t) => commitConvex(m, t)).some(Boolean);
   m.offsets.forEach((o, i) => {
@@ -491,7 +502,8 @@ export function chainOf(m: SketchModel, start: string, pool: readonly string[]):
   let order: Walk[] = [{ curve: start, forward: true }];
   const used = new Set([start]);
   let cur = start, at = first[1];
-  for (let n = next(cur, at, used); n !== undefined && used.size <= 10_000; n = next(cur, at, used)) {
+  for (let n = next(cur, at, used); n !== undefined; n = next(cur, at, used)) {
+    if (used.size >= MAX_OFFSET_CURVES) fail(`an offset chain holds at most ${MAX_OFFSET_CURVES} curves`);
     const [a, b] = ends(n)!;
     const forward = same(a, at);
     order.push({ curve: n, forward });
@@ -503,7 +515,8 @@ export function chainOf(m: SketchModel, start: string, pool: readonly string[]):
   const back: Walk[] = [];
   cur = start;
   at = first[0];
-  for (let n = next(cur, at, used); n !== undefined && used.size <= 10_000; n = next(cur, at, used)) {
+  for (let n = next(cur, at, used); n !== undefined; n = next(cur, at, used)) {
+    if (used.size >= MAX_OFFSET_CURVES) fail(`an offset chain holds at most ${MAX_OFFSET_CURVES} curves`);
     const [a, b] = ends(n)!;
     const forward = same(b, at);
     back.push({ curve: n, forward });
@@ -847,7 +860,7 @@ export function offsetSides(m: Pick<SketchModel, "offsets" | "constraints">, cur
 
 /** Offset associations as a step recorded them (sketchops.ts SketchDecision), checked as a log written by hand may carry
  *  anything: each names curves the sketch has, copies no other offset owns, and a finite distance. Throws RangeError. */
-export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): void {
+export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[], owned: ReadonlySet<string>): void {
   const curve = (id: unknown) => (typeof id === "string" && m.curves.some((c) => c.id === id) ? id : fail(`the recorded offset names no curve ${JSON.stringify(id)}`));
   for (const o of recorded) {
     if (o === null || typeof o !== "object") fail("the recorded offset is not an offset association");
@@ -859,9 +872,20 @@ export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[]): 
     const ok = o !== null && typeof o === "object" && Array.isArray(o.sources) && Array.isArray(o.outputs) && o.sources.length > 0 && typeof o.distance === "number" && Number.isFinite(o.distance) && typeof o.closed === "boolean"
       && (roles === undefined ? o.sources.length === o.outputs.length : Array.isArray(roles) && roles.length === o.sources.length && roles.every(roleOk) && o.outputs.length === roles.filter((r) => !(r as OffsetRole).retired).length);
     if (!ok) fail("the recorded offset is not an offset association");
-    const sources = o.sources.map((s) => ({ curve: curve(s?.curve), forward: s?.forward === true }));
+    if (!o.sources.every((s) => s !== null && typeof s === "object" && typeof s.forward === "boolean")) fail("the recorded offset is not an offset association");
+    const sources = o.sources.map((s) => ({ curve: curve(s.curve), forward: s.forward }));
     const outputs = o.outputs.map(curve);
+    // The copies are curves this step made, never a source and never another offset's: a log written by hand cannot make
+    // an offset rewrite a curve it does not own.
+    if (outputs.some((id) => !owned.has(id))) fail("a recorded offset copy is not a curve its step made");
+    if (new Set(outputs).size !== outputs.length || outputs.some((id) => sources.some((s) => s.curve === id))) fail("a recorded offset copies a curve onto itself");
     if (outputs.some((id) => offsetOf(m, id))) fail("a recorded offset copy belongs to another offset");
+    if (roles !== undefined) {
+      const rs = roles as OffsetRole[];
+      const live = rs.filter((r) => !r.retired);
+      if (live.some((r, i) => r.output !== outputs[i] || curveById(m, r.output).type !== r.kind)) fail("the recorded offset's roles do not match its copies");
+      if (rs.some((r) => r.retired && m.curves.some((c) => c.id === r.output))) fail("the recorded offset's retired corner is in the sketch");
+    }
     (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}) });
   }
 }
@@ -1274,6 +1298,7 @@ function planConvex(m: SketchModel, o: OffsetChain, d: number, writes: { point: 
       return refs.curves.includes(r.output) || (centre !== undefined && refs.points.includes(centre.center));
     };
     if (m.constraints.some((c) => c.kind.kind !== "offset_distance" && holds(c))) fail(`the offset's corner arc ${r.output} would vanish, and a constraint holds it or its centre`);
+    if (centre && m.curves.some((c) => c.id !== r.output && curvePoints(c).includes(centre.center))) fail(`the offset's corner arc ${r.output} would vanish, and another curve is drawn on its centre`);
     if (m.offsets!.some((x) => x.sources.some((s) => s.curve === r.output))) fail(`the offset's corner arc ${r.output} would vanish, and another offset follows it`);
   }
   for (const r of reviving) if (!r.retired || m.points.some((p) => p.id === r.output) || m.constraints.some((c) => c.id === r.output)) fail(`the offset's corner ${r.output} is missing from the sketch`);

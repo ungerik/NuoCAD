@@ -286,7 +286,12 @@ describe("sketch.offset", () => {
       [(o) => ({ ...o, outputs: ["l99", ...(o["outputs"] as string[]).slice(1)] }), "names no curve \"l99\""],
       [(o) => ({ ...o, sources: [], outputs: [] }), "is not an offset association"],
       [(o) => ({ ...o, distance: Infinity }), "is not an offset association"],
-      [(o) => ({ ...o, outputs: [firstCopy, ...(o["outputs"] as string[]).slice(1)] }), "belongs to another offset"],
+      // Another step's copy is no curve of this step: refused before it could be claimed twice.
+      [(o) => ({ ...o, outputs: [firstCopy, ...(o["outputs"] as string[]).slice(1)] }), "is not a curve its step made"],
+      // A copy that is its own source, or a source curve passed off as a copy (codex review: a log written by hand must not
+      // make refreshOffsets rewrite a curve the step does not own).
+      [(o) => ({ ...o, outputs: [(o["sources"] as { curve: string }[])[0]!.curve, ...(o["outputs"] as string[]).slice(1)] }), "is not a curve its step made"],
+      [(o) => ({ ...o, sources: (o["sources"] as { curve: string; forward: unknown }[]).map((x) => ({ ...x, forward: "yes" })) }), "is not an offset association"],
       // A null record is refused as the others are, not with a raw TypeError (placeOffsets reads `roles` before its null check).
       [() => null, "is not an offset association"],
     ];
@@ -932,5 +937,96 @@ describe("pre-landing review fixes, pass 2", () => {
     expect(r.skipped!.some((w) => w.includes("would remove"))).toBe(true);
     expect(view(ops).curves.some((c) => c.id === line)).toBe(true);
     expect(view(ops).report.status).toBe("ok");
+  });
+});
+
+describe("pre-landing review fixes, the granted round", () => {
+  // Value: protects=an amended distance cannot take a copy past the 1 km modelling range; fails_when=refresh writes the
+  // copy wherever the distance puts it; why_new=codex adversarial; seam=none; no_claim=none beyond protects
+  it("refuses an amended distance that takes a copy out of the modelling range", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+    const o = must(ops.sketch.offset({ curves: ["c1"], distance: 2, side: [20, 0] }, meta(ops, "2 out")));
+    const r = ops.amend(o.feature, { distance: 999_995 }, meta(ops, "far out"));
+    const c = view(ops).curves.find((x) => x.id === o.created!.curves[0]);
+    expect(!r.ok || r.value.evaluation.status === "failed" || c === undefined || (c.type === "circle" && c.r <= 1e6)).toBe(true);
+    if (c?.type === "circle") expect(c.r).toBeLessThanOrEqual(1e6);
+  });
+
+  // Value: protects=a solve whose copies keep moving after the last round fails instead of reporting stale copies;
+  // fails_when=the loop returns ok after its last re-solve without rebuilding the copies; why_new=codex adversarial;
+  // seam=none (solveFollowingSources is the solver's own entry, given a solve that never settles); no_claim=planegcs itself
+  it("fails a solve whose copies never settle rather than report copies their source has left", async () => {
+    const { addConstraint, addLine, addPoint, emptySketch } = await import("../src/sketch/model.js");
+    const { applyOffset, solveFollowingSources } = await import("../src/sketch/offset.js");
+    const m = emptySketch();
+    const l = addLine(m, addPoint(m, [0, 0]).id, addPoint(m, [10, 0]).id);
+    applyOffset(m, { curves: [l.id], distance: 2 });
+    const copy = m.offsets![0]!.outputs[0]!;
+    const tail = addLine(m, addPoint(m, [0, 2]).id, addPoint(m, [-5, 2]).id);
+    addConstraint(m, { kind: "coincident", a: (m.curves.find((c) => c.id === copy) as { start: string }).start, b: tail.start });
+    // A solve that always nudges the source: the copy moves after every round.
+    let calls = 0;
+    const r = solveFollowingSources(m, {}, (mm) => {
+      calls++;
+      const p = mm.points.find((q) => q.id === l.start)!;
+      p.pos = [p.pos[0] + 1, p.pos[1]];
+      return { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "fake" };
+    });
+    expect(r.status).toBe("failed");
+    expect(calls).toBeGreaterThan(1);
+    expect(m.points.find((q) => q.id === l.start)!.pos).toEqual([0, 0]); // positions restored
+  });
+
+  // Value: protects=an amend that runs a step again keeps a plain chain's copies' ids when a rounded outline in the same
+  // step loses corner arcs; fails_when=plain copies are matched by position among all curves; why_new=native adversarial
+  // probe; seam=none; no_claim=none beyond protects
+  it("keeps a plain chain's copy ids when a rounded outline offset in the same step loses its corners", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-38, -33], p1: [38, 33], radius: 1 }, meta(ops, "rounded")));
+    must(ops.sketch.line({ points: [[100, 0], [110, 5], [120, 0], [130, 5]] }, meta(ops, "a zigzag")));
+    const zig = view(ops).curves.filter((c) => c.type === "line" && c.id >= "l5").map((c) => c.id).filter((id) => (curveOf(view(ops), id) as { start: string }).start.length > 0);
+    const o = must(ops.sketch.offset({ curves: ["l1", zig.at(-1)!], distance: 0.5, side: [0, 0] }, meta(ops, "both")));
+    const pairs = () => {
+      const v = view(ops);
+      return Object.fromEntries((v.offsets ?? []).filter((x) => !x.roles).flatMap((x) => x.sources.map((s, i) => [s.curve, x.outputs[i]])));
+    };
+    const before = pairs();
+    expect(Object.keys(before).length).toBe(3);
+    must(ops.amend(o.feature, { side: [1, 1], distance: 1.4 }, meta(ops, "deeper, runs again")));
+    expect(pairs()).toEqual(before);
+  });
+
+  // Value: protects=a later change that would retire a corner arc another curve is drawn on is refused, the arc and the
+  // curve kept; fails_when=the retire check reads constraints only and leaves the curve on a fixed orphan point;
+  // why_new=native adversarial probe; seam=none; no_claim=an amend of an earlier step replays before the curve exists
+  // (the curve's step is then reported unbuildable)
+  it("refuses a later change that would retire a corner arc another curve is drawn on", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-38, -33], p1: [38, 33], radius: 3 }, meta(ops, "rounded")));
+    must(ops.sketch.offset({ curves: ["l1"], distance: 1, side: [0, 0] }, meta(ops, "1 in")));
+    const off = view(ops).offsets![0]!;
+    const k = off.roles!.findIndex((r) => r.kind === "arc");
+    const copyArc = off.roles![k]!.output, source = off.sources[k]!.curve;
+    must(ops.sketch.line({ points: [`${copyArc}.center`, [80, 80]] }, meta(ops, "a line from the corner's centre")));
+    const radiusDim = view(ops).constraints.find((c) => c.kind.kind === "radius")!.id;
+    must(ops.sketch.delete({ entities: [radiusDim] }, meta(ops, "free the corner radius")));
+    const r = ops.sketch.dimension({ entities: [source], type: "radius", value: 0.5 }, meta(ops, "a corner smaller than the offset"));
+    expect(r.ok).toBe(false);
+    const v = view(ops);
+    expect(v.curves.some((c) => c.id === copyArc)).toBe(true);
+    expect(v.points.find((p) => p.id === `${copyArc}.center`)?.fixed).toBe(true);
+  });
+
+  // Value: protects=an offset chain is bounded by MAX_OFFSET_CURVES however few curves are named; fails_when=one picked
+  // curve walks thousands; why_new=codex adversarial; seam=none; no_claim=time taken
+  it("refuses a chain longer than the offset bound", async () => {
+    const { MAX_OFFSET_CURVES } = await import("../src/sketch/offset.js");
+    const ops = open();
+    const pts = Array.from({ length: MAX_OFFSET_CURVES + 2 }, (_, i) => [i, i % 2] as [number, number]);
+    must(ops.sketch.line({ points: pts }, meta(ops, "a long zigzag")));
+    const r = ops.sketch.offset({ curves: ["l1"], distance: 0.1 }, meta(ops, "the whole chain"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain(`at most ${MAX_OFFSET_CURVES}`);
   });
 });

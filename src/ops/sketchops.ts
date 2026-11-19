@@ -333,7 +333,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
-  if (d.offsets?.length) placeOffsets(m, d.offsets);
+  if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
@@ -417,8 +417,10 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   }));
   const reserved = roleSets.flat().map((r) => r.output);
   const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
-  edit.created.curves.forEach((id, i) => {
-    const was = prior.curves[i];
+  // The other curves by position among the other curves: corner arcs that retire or revive change how many there are.
+  const priorPlain = prior.curves.filter((c) => !priorReserved.has(c.id));
+  edit.created.curves.filter((id) => !reserved.includes(id)).forEach((id, i) => {
+    const was = priorPlain[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
   });
   // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
@@ -830,7 +832,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const c = m.constraints[i]!;
       if (!isDimension(c.kind)) throw new RangeError(`${id} is not a dimension`);
       // An offset's distance always drives its copies (upstream refresh_offsets: exactly one driving distance).
-      if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the copies where they are`);
+      if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the offset at this distance without a dimension`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
       if (want === c.driven) return { created: created(), strict: false };
       const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
