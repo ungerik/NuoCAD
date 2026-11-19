@@ -1564,7 +1564,9 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
