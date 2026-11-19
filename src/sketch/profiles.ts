@@ -335,9 +335,12 @@ function contractHairlines(edges: readonly Edge[], at: Map<string, Vec2>): Edge[
     return false;
   });
   if (!into.size) return [...edges];
-  return kept.map((e) => {
+  return kept.flatMap((e) => {
     const u = find(e.u), v = find(e.v);
-    return u === e.u && v === e.v ? e : piece(e.carrier, { at: e.t0, v: u }, { at: e.t1, v }, at);
+    if (u === e.u && v === e.v) return [e];
+    // A line piece whose ends became one vertex bounds nothing.
+    if (u === v && e.carrier.line) return [];
+    return [piece(e.carrier, { at: e.t0, v: u }, { at: e.t1, v }, at)];
   });
 }
 
@@ -370,7 +373,8 @@ function rejoined(edges: readonly Edge[], pos: ReadonlyMap<string, Vec2>): { edg
     if (!first || !second) continue;
     unlink(first), unlink(second);
     if (first.u === second.v) {
-      closed.push(first.carrier);
+      // Pieces closing round a whole circle are the circle; a line's pieces back at their start bound nothing.
+      if (first.carrier.round) closed.push(first.carrier);
       queue.push(first.u);
       continue;
     }

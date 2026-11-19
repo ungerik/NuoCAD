@@ -356,6 +356,22 @@ describe("profiles whose curve ends nearly meet", () => {
     const { body } = kernel.extrude(ps, frame, { type: "distance", distance: 5, direction: "positive" });
     expect(Math.abs(kernel.measure(body).volume_mm3 - 2000)).toBeLessThan(5e-3);
   });
+
+  // Value: protects=profile finding never throws on a fan of lines whose inner ends are spread under the join distance
+  // (they join, hairline pieces contract, and a line's pieces can come back to one vertex); fails_when=a contracted line
+  // reaches rejoined as a closed loop (TypeError on its missing circle, found by the /ship adversarial bind pass, 12 of
+  // 299 fans; the first five of them here); why_new=the joins are new on this branch and main never crashed here; seam=none; no_claim=the fans' regions.
+  it("finds the profiles of fans whose inner ends are spread under the join distance without throwing", () => {
+    // The fans that threw before the fix (of 2 to 300 lines), and a few that never did.
+    for (const n of [2, 3, 12, 107, 111, 157, 191, 194]) {
+      const m = emptySketch();
+      for (let i = 0; i < n; i++) {
+        const t = (2 * Math.PI * i) / n, j = (5e-5 * ((i * 7919) % 97)) / 97;
+        line(m, [100 + j * Math.cos(t * 3), 100 + j * Math.sin(t * 3)], [100 + 50 * Math.cos(t), 100 + 50 * Math.sin(t)]);
+      }
+      expect(() => findProfiles(m), `n ${n}`).not.toThrow();
+    }
+  });
 });
 
 /** A 10 mm square whose left side runs 3e-5 mm past the top side's end, drawn downward or upward. */
