@@ -9,15 +9,14 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { arcAngles, coincidentGroups, dist, pointById, type SketchCurve, type SketchModel } from "./model.js";
-import { JOIN_TOL } from "./profile-joins.js";
+import { joinEnds, TANGENT_JOIN_TOL, type Carrier, type CurveEnd } from "./profile-joins.js";
+import { MAX_PIECES } from "./profiles.js";
 
-/** How close (mm) an end has to be to another curve's span to touch it: the distance at which profile finding cuts
- *  curves. */
+/** How close (mm) an end has to be to another curve to touch it: the distance at which profile finding cuts curves.
+ *  Ends farther apart touch only where profile finding joins them into one corner (profile-joins.ts: up to 1e-4 mm as
+ *  each other's unique nearest end, up to 1e-3 mm on each other's curves), so the markers say what the profile does.
+ *  Upstream's ends.rs uses END_TOL alone. */
 export const END_TOL = 1e-5;
-/** How close (mm) an end has to be to another curve's end to touch it: the distance at which profile finding joins
- *  ends into one corner (profile-joins.ts), so an end the profile runs through is never marked open. Upstream's
- *  ends.rs uses END_TOL for both. */
-const END_JOIN_TOL = JOIN_TOL;
 
 /** Ends looked at, at most: a larger sketch reports nothing rather than taking long. */
 export const MAX_ENDS = 100_000;
@@ -84,18 +83,19 @@ export function looseEnds(m: SketchModel): EndReport {
   const free = ends.filter((e) => (endsAt.get(group(e.point)) ?? 0) < 2 && !held.has(group(e.point))).map((e) => ({ ...e, at: pointById(m, e.point).pos }));
   if (!free.length) return { open: [], untied: [] };
   free.sort((a, b) => a.at[0] - b.at[0]);
+  const corner = joinedCorners(m, profile, group);
   // What each free end touches: another curve's end first, else another curve's span.
   const touch: (EndTouch | null)[] = free.map(() => null);
   for (const c of profile) {
     const ce = endsOf(c);
     const box = curveBox(m, c);
-    let k = lowerBound(free, box[0] - END_JOIN_TOL);
-    for (; k < free.length && free[k]!.at[0] <= box[2] + END_JOIN_TOL; k++) {
+    let k = lowerBound(free, box[0] - TANGENT_JOIN_TOL);
+    for (; k < free.length && free[k]!.at[0] <= box[2] + TANGENT_JOIN_TOL; k++) {
       const f = free[k]!;
-      if (f.at[1] < box[1] - END_JOIN_TOL || f.at[1] > box[3] + END_JOIN_TOL || (touch[k] && "point" in touch[k]!)) continue;
-      // Another end of a curve (its own other end too: a loop drawn as one curve).
-      // A curve's own two ends never join each other in profile finding: they touch only at the span tolerance.
-      const atEnd = ce.find((q) => q !== f.point && dist(pointById(m, q).pos, f.at) <= (c.id === f.curve ? END_TOL : END_JOIN_TOL));
+      if (f.at[1] < box[1] - TANGENT_JOIN_TOL || f.at[1] > box[3] + TANGENT_JOIN_TOL || (touch[k] && "point" in touch[k]!)) continue;
+      // Another end of a curve (its own other end too: a loop drawn as one curve), at one place or joined into one
+      // corner with it (a curve's own two ends never join each other).
+      const atEnd = ce.find((q) => q !== f.point && (dist(pointById(m, q).pos, f.at) <= END_TOL || (c.id !== f.curve && corner(q) === corner(f.point))));
       const found: EndTouch | null = atEnd !== undefined ? { point: atEnd } : c.id !== f.curve && curveDistance(m, c, f.at) <= END_TOL ? { curve: c.id } : null;
       if (found && (!touch[k] || "point" in found)) touch[k] = found;
     }
@@ -128,6 +128,29 @@ export function looseEnds(m: SketchModel): EndReport {
   const byOrder = (a: { point: string }, b: { point: string }) => order.get(a.point)! - order.get(b.point)!;
   const once = <T extends { point: string }>(xs: T[]) => xs.sort(byOrder).filter((x, i) => !i || xs[i - 1]!.point !== x.point);
   return { open: once(open), untied: once(untied) };
+}
+
+/** The corner each curve end is joined into by profile finding (joinEnds over the same lines and arcs, their ends at
+ *  their coincidence groups): ends with the same corner are one corner of a profile. Each end is its own corner when
+ *  the joiner gives up (too many ends close together), as profile finding then joins none. */
+function joinedCorners(m: SketchModel, profile: readonly SketchCurve[], group: (p: string) => string): (p: string) => string {
+  const ends: CurveEnd[] = [];
+  for (const c of profile) {
+    if (c.type === "circle") continue;
+    const u = group(c.start), v = group(c.end);
+    if (u === v) continue;
+    let carrier: Carrier | null;
+    if (c.type === "line") {
+      const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
+      carrier = dist(a, b) > 1e-6 ? { kind: "line", a, b } : null;
+    } else {
+      const ctr = pointById(m, c.center).pos;
+      carrier = { kind: "circle", c: ctr, r: dist(pointById(m, c.start).pos, ctr) };
+    }
+    ends.push({ vertex: u, curve: c.id, carrier, other: v }, { vertex: v, curve: c.id, carrier, other: u });
+  }
+  const joins = joinEnds(ends, (v) => pointById(m, v).pos, 16 * MAX_PIECES);
+  return joins ? (p) => joins.root(group(p)) : group;
 }
 
 function curveBox(m: SketchModel, c: SketchCurve): [number, number, number, number] {

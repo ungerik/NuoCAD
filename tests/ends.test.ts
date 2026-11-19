@@ -139,4 +139,37 @@ describe("loose ends", () => {
     const h = addLineAt(hair, at([0, 0]), at([5e-5, 0]));
     expect(looseEnds(hair).open.map((e) => e.point)).toEqual([h.start, h.end]);
   });
+
+  // Value: protects=loose ends follow profile finding's own joins: a square whose closing end stops 5e-5 mm above its
+  // first corner with a stray end 5e-5 mm below it is a tie, so profile finding joins neither and finds no profile; both
+  // ends are marked open (rings), not untied (diamonds that say the loop closes); and a line meeting an arc's end on its
+  // tangent 4e-4 mm off, each end on the other's carrier, is joined by profile finding and so untied, not open;
+  // fails_when=loose ends judge end-to-end touches by a distance of their own; why_new=/ship review pass 2 (Codex outside
+  // voice, native adversarial #1); seam=none; no_claim=none beyond protects.
+  it("marks ends open or untied as profile finding joins them, ties and tangent joins included", () => {
+    const m = emptySketch();
+    const a = addPoint(m, [0, 0]).id, b = addPoint(m, [10, 0]).id, c = addPoint(m, [10, 10]).id, d = addPoint(m, [0, 10]).id;
+    addLine(m, a, b);
+    addLine(m, b, c);
+    addLine(m, c, d);
+    const closing = addLineAt(m, at([0, 10]), at([0, 5e-5]));
+    addConstraint(m, { kind: "coincident", a: d, b: closing.start });
+    const stray = addLineAt(m, at([-5, -5]), at([0, -5e-5]));
+    expect(findProfiles(m).profiles).toHaveLength(0);
+    const r = looseEnds(m);
+    expect(r.open.map((e) => e.point)).toEqual(expect.arrayContaining([closing.end, stray.end]));
+    expect(r.untied.map((u) => u.point)).not.toContain(closing.end);
+
+    // A tangent join: a line along y = 0 into a quarter arc about (10, 5), the arc starting 4e-4 mm round its circle.
+    const t = emptySketch();
+    const line = addLineAt(t, at([0, 0]), at([10, 0]));
+    const phi = 4e-4 / 5;
+    const s = addPoint(t, [10 + 5 * Math.sin(phi), 5 - 5 * Math.cos(phi)]).id, e = addPoint(t, [15, 5]).id;
+    addArc(t, at([10, 5]), { pos: [10 + 5 * Math.sin(phi), 5 - 5 * Math.cos(phi)], ref: s }, { pos: [15, 5], ref: e });
+    const u = looseEnds(t);
+    expect(u.open.map((x) => x.point)).not.toContain(line.end);
+    expect(u.open.map((x) => x.point)).not.toContain(s);
+    // One untied place, reported once: the arc's start tied to the line's end.
+    expect(u.untied.find((x) => x.point === s)?.touches).toEqual({ point: line.end });
+  });
 });
