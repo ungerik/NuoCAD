@@ -221,6 +221,8 @@ describe("pre-landing review fixes", () => {
     }
     const twoBodies = refused(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|side:l2" }, { step: other.feature, role: "side:l1|side:l2" }], radius: 1 }, meta(ops, "edges of two bodies")), "BadParams");
     expect(twoBodies.what).toContain("one body");
+    // Upstream's per-edge radii (edge_radii, #18732 at 578451de) are not ported: one radius rounds every picked edge.
+    refused(ops.execute("solid.fillet", { edges: [corner], radius: 1, edge_radii: [{ edge: 0, radius: 3 }] }, meta(ops, "a radius per edge")), "BadParams");
     expect(ops.getState().revision).toBe(revision);
   });
 
