@@ -233,9 +233,11 @@ function zerosOf(fc: FreeCurve, f: (p: Vec2) => number, tol: number): Vec2[] {
   }
   const last = s.at(-1)!;
   if (last.f === 0 && !fc.closed) out.push(last.p);
-  // Touches: |f| at a local minimum within tol without a sign change around it (golden-section on the exact curve).
-  for (let i = 1; i + 1 < s.length; i++) {
-    const a = s[i - 1]!, b = s[i]!, c = s[i + 1]!;
+  // Touches: |f| at a local minimum within tol without a sign change around it (golden-section on the exact curve). A
+  // closed curve's first sample is also its last: its neighbours are the samples either side of where it wraps round.
+  const n = fc.pieces.length;
+  for (let i = fc.closed ? 0 : 1; i + 1 < s.length; i++) {
+    const a = i > 0 ? s[i - 1]! : { ...s[s.length - 2]!, u: s[s.length - 2]!.u - n }, b = s[i]!, c = s[i + 1]!;
     if (!(Math.abs(b.f) <= Math.abs(a.f) && Math.abs(b.f) <= Math.abs(c.f)) || Math.sign(a.f) !== Math.sign(c.f) || Math.sign(a.f) !== Math.sign(b.f)) continue;
     let lo = a.u, hi = c.u;
     const g = (u: number) => Math.abs(f(freeAt(fc, u)));
@@ -267,17 +269,22 @@ export function freeMeetsFree(a: FreeCurve, b: FreeCurve): Vec2[] {
   return segmentCrossings(a, b, false)!.map((x) => x.p);
 }
 
-/** Where a free-form curve crosses itself: each crossing's point and its two parameters (`u < v`). The profile finder
- *  cuts the curve there, so a figure-eight is two regions and a bow tie no self-intersecting face. The search spends
- *  `budget` (SAMPLES per pair of pieces whose boxes meet) and stops at `max` crossings: null when either runs out. */
+/** Where a free-form curve crosses itself: each crossing's point and its two parameters (`u < v`, each in `[0, n)` on a
+ *  closed curve of `n` pieces). The profile finder cuts the curve there, so a figure-eight is two regions and a bow tie
+ *  no self-intersecting face. The search spends `budget` (SAMPLES per pair of pieces whose boxes meet) and stops at `max`
+ *  crossings: null when either runs out. */
 export function freeSelfCrossings(fc: FreeCurve, budget: { left: number }, max: number): { p: Vec2; u: number; v: number }[] | null {
   const found = segmentCrossings(fc, fc, true, budget, max);
   if (!found) return null;
-  // One crossing is one parameter pair: a point the curve passes three times is three pairs, each kept.
+  // One crossing is one parameter pair: a point the curve passes three times is three pairs, each kept. On a closed
+  // curve a parameter just short of its end is one just past its start.
+  const turn = Math.round(fc.pieces.length * 1e7);
+  const step = (u: number) => (fc.closed ? Math.round(u * 1e7) % turn : Math.round(u * 1e7));
   const seen = new Set<string>(), out: { p: Vec2; u: number; v: number }[] = [];
   for (const x of found) {
     const [u, v] = x.u < x.v ? [x.u, x.v] : [x.v, x.u];
-    const key = `${Math.round(u * 1e7)},${Math.round(v * 1e7)}`;
+    const [ku, kv] = [step(u), step(v)].sort((a, b) => a - b);
+    const key = `${ku},${kv}`;
     if (!seen.has(key)) seen.add(key), out.push({ p: x.p, u, v });
   }
   return out;
@@ -318,8 +325,12 @@ function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean, budget?: { 
             (u -= du), (v -= dv);
             if (Math.abs(du) + Math.abs(dv) < 1e-15) break;
           }
+          // Newton may step a closed curve's parameter past its end or before its start: back into [0, n).
+          if (a.closed) u = wrap(u, a.pieces.length);
+          if (b.closed) v = wrap(v, b.pieces.length);
           const pa = freeAt(a, u), pb = freeAt(b, v);
-          const ok = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 && (!self || Math.abs(u - v) > 1e-6);
+          const apart = Math.abs(u - v), n = a.pieces.length;
+          const ok = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-9 && (!self || (a.closed ? Math.min(apart, n - apart) : apart) > 1e-6);
           // A self-crossing Newton leaves at one point (u = v) was no crossing; another keeps its sampled place.
           if (ok) {
             out.push({ p: pa, u, v });
@@ -330,6 +341,12 @@ function segmentCrossings(a: FreeCurve, b: FreeCurve, self: boolean, budget?: { 
     }
   }
   return out;
+}
+
+/** `u` taken round into `[0, n)`. */
+function wrap(u: number, n: number): number {
+  const w = ((u % n) + n) % n;
+  return w < n ? w : 0;
 }
 
 /** Gauss–Legendre nodes and weights on [-1, 1]: ten nodes are exact for polynomials up to degree 19. */

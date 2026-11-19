@@ -209,7 +209,9 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
           return [{ at: x.u, v }, { at: x.v, v }];
         })
         .sort((a, b) => a.at - b.at)
-        .filter((x, i, all) => i === 0 || x.at - all[i - 1]!.at > 1e-9);
+        .filter((x, i, all) => i === 0 || x.at - all[i - 1]!.at > 1e-9)
+        // On a closed curve, a cut just short of its end is the first cut, round again.
+        .filter((x, _, all) => !closed || x === all[0] || all[0]!.at + n - x.at > 1e-9);
       const stops = closed ? [...cutsAt, { at: cutsAt[0]!.at + n, v: cutsAt[0]!.v }] : [{ at: 0, v: ends![0] }, ...cutsAt, { at: n, v: ends![1] }];
       for (let i = 0; i + 1 < stops.length; i++) {
         const s0 = stops[i]!, s1 = stops[i + 1]!;

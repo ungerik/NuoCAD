@@ -1,5 +1,5 @@
 {
-  "description": "Splines on one XY sketch: a fit point arch closed by a line, a closed (periodic) spline, a hump a line cuts, a fit point dragged and a spline mirrored, a control point spline closed by its chord, a control spline curvature continuous with a line and tangent to an arc; the refused constraints and edits on a spline's curve; then an extrude of every region.",
+  "description": "Splines on one XY sketch: a fit point arch closed by a line, a closed (periodic) spline, a hump a line cuts, a fit point dragged and a spline mirrored, a control point spline closed by its chord, a control spline curvature continuous with a line and tangent to an arc; the refused constraints and edits on a spline's curve, and a coincident that would leave the closed spline unable to close; then an extrude of every region.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "an arch through three points", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[0, 0], [10, 10], [20, 0]] } } },
@@ -23,6 +23,7 @@
     { "intent": "an arc on from the spline's end", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [95, 52], "start": "s6.end", "sweep": -60 } } },
     { "intent": "the spline tangent to the arc", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "$19.created.curves.0", "b": "$17.created.curves.0" } } },
     { "intent": "the lead-in and the arc curvature continuous", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.curvature", "params": { "a": "$16.created.curves.0", "b": "$19.created.curves.0" } } },
+    { "intent": "two of the closed spline's points together", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "s2.p1", "b": "s2.p2" } } },
     { "intent": "the finished splines", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "every region 4 mm", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }
   ]

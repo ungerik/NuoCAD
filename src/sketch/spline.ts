@@ -38,10 +38,12 @@ export function nearestOnSpline(m: SketchModel, s: SketchSpline, q: Vec2): Vec2 
   return nearestOnPolyline(splineCurve(m, s), q).point;
 }
 
-/** Upstream add_curve's checks of a spline: 2 to 500 points, degree 1 to 9, a periodic one a cubic fit spline that
- *  closes on its first point through three distinct points with chords of length; consecutive points differ. */
+/** Upstream add_curve's checks of a spline: 2 to 500 points (a periodic one's closing point among them), degree 1 to 9,
+ *  a periodic one a cubic fit spline that closes on its first point through three distinct points with chords of
+ *  length; consecutive points differ. */
 export function checkSpline(m: SketchModel, s: SketchSpline): void {
-  if (s.points.length < 2 || s.points.length > MAX_SPLINE_POINTS + (s.periodic ? 1 : 0) || !(Number.isInteger(s.degree) && s.degree >= 1 && s.degree <= MAX_BEZIER_DEGREE)) {
+  if (s.periodic && s.points.length > MAX_SPLINE_POINTS) throw new RangeError(`a periodic spline takes up to ${MAX_SPLINE_POINTS - 1} points: its closing point on the first is its ${MAX_SPLINE_POINTS}th`);
+  if (s.points.length < 2 || s.points.length > MAX_SPLINE_POINTS || !(Number.isInteger(s.degree) && s.degree >= 1 && s.degree <= MAX_BEZIER_DEGREE)) {
     throw new RangeError(`a spline needs 2 to ${MAX_SPLINE_POINTS} points and degree 1 to ${MAX_BEZIER_DEGREE}`);
   }
   const pos = splinePositions(m, s);
@@ -52,6 +54,23 @@ export function checkSpline(m: SketchModel, s: SketchSpline): void {
     if (s.control || s.degree !== SPLINE_DEGREE) throw new RangeError("periodic mode requires a cubic fit spline");
     if (s.points[0] !== s.points[s.points.length - 1]) throw new RangeError("a periodic spline ends on its first point");
     validatePeriodicPoints(pos);
+  }
+}
+
+/** Why spline `s` no longer makes a curve where an edit left its points (two consecutive ones on one another, or a
+ *  periodic one unable to close: checkSpline refuses either when it is drawn), or null. Every spline is drawn to its
+ *  profile from its points, so one such spline would leave the sketch without profiles. */
+export function splineDefect(m: SketchModel, s: SketchSpline): string | null {
+  const pos = splinePositions(m, s);
+  for (let i = 1; i < pos.length; i++) {
+    if (Math.hypot(pos[i]![0] - pos[i - 1]![0], pos[i]![1] - pos[i - 1]![1]) < 1e-9) return `that would put two consecutive points of spline ${s.id} on one another`;
+  }
+  if (!s.periodic) return null;
+  try {
+    validatePeriodicPoints(pos);
+    return null;
+  } catch (e) {
+    return `that would leave periodic spline ${s.id} unable to close: ${(e as Error).message}`;
   }
 }
 

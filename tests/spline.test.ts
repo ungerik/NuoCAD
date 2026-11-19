@@ -14,6 +14,8 @@ import { splinePoint } from "../src/sketch/curves.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
 import { addCircle, addLine, addPoint, addSpline, emptySketch, type SketchSpline } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
+import { freeSelfCrossings } from "../src/sketch/profiles-freeform.js";
+import { splinePieces } from "../src/sketch/spline.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -449,5 +451,67 @@ describe("splines the second review pass found faults in", () => {
     // Two lobes less their sectors inside the circle, those two sectors, and the two sectors above and below the crossing.
     expectClose(regions[0]! + regions[1]! + regions[2]! + regions[3]!, lobes, 1e-6);
     expectClose(regions[2]! + regions[3]! + regions[4]! + regions[5]!, Math.PI * 4, 1e-6);
+  });
+});
+
+describe("splines the third review pass found faults in", () => {
+  // Value: protects=an edit that leaves a periodic spline unable to close (or two consecutive points on one another) is
+  // refused, and the sketch keeps its profiles; fails_when=the coincident lands and every later findProfiles throws (0
+  // profiles, Extrude fails); why_new=only drawing such a spline was refused; seam=none; no_claim=a drag that passes
+  // through such a state on its way
+  it("refuses an edit that puts two of its points on one another, and keeps its region", () => {
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 0], [10, 10], [0, 10]], periodic: true }, meta(ops, "a closed spline")));
+    expect(refused(ops.sketch.constraintCoincident({ a: "s1.p1", b: "s1.p2" }, meta(ops, "two points together")), "BadParams").what).toContain("spline s1");
+    expect(refused(ops.sketch.move({ entities: ["s1.p1"], translate: [0, 10] }, meta(ops, "onto the next")), "BadParams").what).toContain("spline s1");
+    expectClose(areas(ops)[0]!, 152.49999999999997, 1e-9);
+    const open2 = open();
+    must(open2.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0]] }, meta(open2, "an open spline")));
+    expect(refused(open2.sketch.constraintCoincident({ a: "s1.start", b: "s1.p1" }, meta(open2, "together")), "BadParams").what).toContain("two consecutive points of spline s1");
+  });
+
+  // Value: protects=a periodic spline's closing argument makes nothing when it lands on the first point; fails_when="mid:" or
+  // "on:" makes its point and constraint before the closing check drops it, leaving a stray held point; why_new=the closing
+  // test above closes on a point id; seam=none; no_claim=a closing argument a hair past CONNECT_TOL
+  it("closed with the same \"mid:\" point it starts on, it leaves no stray point or constraint", () => {
+    const ops = open();
+    // Off the origin, which would hold the midpoint too.
+    must(ops.sketch.line({ points: [[-10, 50], [10, 50]] }, meta(ops, "a line")));
+    const before = { points: view(ops).points.length, constraints: view(ops).constraints.length };
+    const r = must(ops.sketch.splineFitPoint({ points: ["mid:l1", [10, 60], [0, 70], [-10, 60], "mid:l1"], periodic: true }, meta(ops, "closed on the midpoint")));
+    // One point at the midpoint and three fit points; one midpoint constraint.
+    expect(view(ops).points.length - before.points).toBe(4);
+    expect(view(ops).constraints.length - before.constraints).toBe(1);
+    expect(r.created!.points).toHaveLength(4);
+    const s = spline(ops, "s1");
+    expect(s.points[0]).toBe(s.points.at(-1));
+  });
+
+  // Value: protects=a periodic spline counts its closing point among its 500, and says so; fails_when=500 distinct points pass
+  // the params check and fail inside with the cyclic-samples message; why_new=only open splines were tried at the limit;
+  // seam=none; no_claim=a document holding a 501-point periodic spline from an older build
+  it("takes 499 distinct points closed, and refuses 500 with why", () => {
+    const ring = (n: number) => Array.from({ length: n }, (_, i) => [50 * Math.cos((2 * Math.PI * i) / n), 50 * Math.sin((2 * Math.PI * i) / n)] as [number, number]);
+    const ops = open();
+    must(ops.sketch.splineFitPoint({ points: ring(499), periodic: true }, meta(ops, "499 round")));
+    expect(spline(ops, "s1").points).toHaveLength(500);
+    expect(refused(ops.sketch.splineFitPoint({ points: ring(500).map(([x, y]) => [x + 200, y] as [number, number]), periodic: true }, meta(ops, "500 round")), "BadParams").what).toContain("takes up to 499 points");
+  });
+
+  // Value: protects=a closed curve's self-crossings come back with both parameters in [0, n), however near its seam;
+  // fails_when=Newton's step past the seam is kept, and the profile finder's stops overlap; why_new=the figure-eights above
+  // cross far from the seam; seam=none; no_claim=a crossing exactly on a sample (found once, at 0)
+  it("a figure-eight crossing itself at its first point gives its crossing parameters within one turn", () => {
+    for (const dx of [-1e-4, -1e-8, 1e-8, 1e-4]) {
+      for (const dy of [0, 1e-3, -1e-3]) {
+        const m = emptySketch();
+        const s = addSpline(m, [[15 + dx, dy], [20, -10], [30, 0], [20, 10], [10, -10], [0, 0], [10, 10]].map((p) => ({ pos: p as [number, number] })), false, 3, true);
+        const pieces = splinePieces(m, s);
+        const x = freeSelfCrossings({ pieces, closed: true }, { left: 1e9 }, 100)!;
+        expect(x).toHaveLength(1);
+        for (const c of x) for (const u of [c.u, c.v]) expect(u >= 0 && u < pieces.length).toBe(true);
+        expect(findProfiles(m).profiles).toHaveLength(2);
+      }
+    }
   });
 });

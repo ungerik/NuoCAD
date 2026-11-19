@@ -67,8 +67,9 @@ export function nearestOnEllipse(m: SketchModel, e: SketchEllipse, q: Vec2): Vec
 }
 
 /** Why a constraint naming an ellipse's curve is refused, or null. planegcs solves its own ellipse: a point on it, a
- *  line tangent to it and its minor radius (a radius dimension, as upstream) are held; Equal, Concentric, a diameter
- *  and tangency to anything but a line are not ported. */
+ *  line tangent to it and its minor radius (a radius dimension, as upstream) are held, and Equal holds two ellipses'
+ *  minor radii equal (NuoCAD's own: upstream refuses it, and its Mirror leaves a copied ellipse's radius free);
+ *  Concentric, a diameter, Equal to a circle or an arc and tangency to anything but a line are not ported. */
 export function ellipseRefusal(m: SketchModel, k: ConstraintKind): string | null {
   const ellipse = (id: string) => m.curves.find((c) => c.id === id)?.type === "ellipse";
   const type = (id: string) => m.curves.find((c) => c.id === id)?.type;
@@ -78,8 +79,8 @@ export function ellipseRefusal(m: SketchModel, k: ConstraintKind): string | null
       const other = ellipse(k.a) ? k.b : k.a;
       return type(other) === "line" ? null : `${ellipse(k.a) ? k.a : k.b} is an ellipse: it is held tangent to a line only`;
     }
-    case "equal":
-    case "concentric": return ellipse(k.a) || ellipse(k.b) ? `${ellipse(k.a) ? k.a : k.b} is an ellipse: ${k.kind === "equal" ? "Equal" : "Concentric"} is not ported for ellipses` : null;
+    case "equal": return ellipse(k.a) !== ellipse(k.b) ? `${ellipse(k.a) ? k.a : k.b} is an ellipse: Equal holds it to another ellipse only` : null;
+    case "concentric": return ellipse(k.a) || ellipse(k.b) ? `${ellipse(k.a) ? k.a : k.b} is an ellipse: Concentric is not ported for ellipses` : null;
     case "diameter": return ellipse(k.curve) ? `${k.curve} is an ellipse: dimension its minor radius (a radius dimension) instead` : null;
     default: return null;
   }

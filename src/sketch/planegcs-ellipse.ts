@@ -11,7 +11,7 @@ import { pointById, type SketchEllipse, type SketchModel } from "./model.js";
 
 /** The length of (x, y) as `Math.sqrt` rounds it: `Math.hypot` may differ by an ulp between JavaScript engines, and
  *  these values seed the solver, whose result a recorded step keeps to the last bit. */
-const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+export const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -22,13 +22,20 @@ const hidden = (e: SketchEllipse, role: string) => `#${e.id}.${role}`;
  *  chooses it from what the solve aims at and tries the other one when a solve fails (planegcs.ts). */
 export type EllipseLayouts = ReadonlyMap<string, boolean>;
 
-/** An ellipse's layout for a radius across `r` and a major half-axis `a` (by default, what the model has now). */
-export function layoutFor(m: SketchModel, e: SketchEllipse, r = e.r, a?: number): boolean {
-  const c = pointById(m, e.center).pos, mj = pointById(m, e.major).pos;
-  return r <= (a ?? len(mj[0] - c[0], mj[1] - c[1]));
+/** What a solve aims ellipse `e` at: its radius across `r` (a driving radius dimension's, a drag target's; else what it
+ *  has now) and its major half-axis `a` (where drag targets put its centre and major end; else what it has now). Its
+ *  layout and its seeds follow from it. */
+export interface EllipseAim {
+  readonly r: number;
+  readonly a: number;
 }
 
-/** The major half-axis's unit direction and length; +x for an axis of no length (degenerateEllipse refuses that state,
+/** An ellipse's layout for what a solve aims it at. */
+export function layoutFor(aim: EllipseAim): boolean {
+  return aim.r <= aim.a;
+}
+
+/** The major half-axis's unit direction and length; +x for an axis of no length (degenerateCurve refuses that state,
  *  but no NaN reaches planegcs on the way). */
 function axisOf(m: SketchModel, e: SketchEllipse): { c: Vec2; ux: Vec2; a: number } {
   const c = pointById(m, e.center).pos, mj = pointById(m, e.major).pos;
@@ -36,23 +43,21 @@ function axisOf(m: SketchModel, e: SketchEllipse): { c: Vec2; ux: Vec2; a: numbe
   return { c, a, ux: a > 1e-12 ? [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a] : [1, 0] };
 }
 
-/** The radius across as the minor layout seeds it: planegcs's major radius, so past the half-axis `a` (twice it when the
- *  ellipse has the other order now). */
-function across(e: SketchEllipse, a: number): number {
-  return e.r > a * (1 + 1e-6) ? e.r : Math.max(2 * a, 1e-9);
-}
-
-/** The primitives of ellipse `e` in layout `major`: its focus (and the second one when the drawn major end is planegcs's
- *  minor vertex), the ellipse, and what holds the major end. */
-export function ellipsePrims(m: SketchModel, e: SketchEllipse, major: boolean): Primitive[] {
-  const { c, ux, a } = axisOf(m, e);
+/** The primitives of ellipse `e` in layout `major`, seeded at the shape `aim` asks for: its focus (and the second one when
+ *  the drawn major end is planegcs's minor vertex), the ellipse, and what holds the major end. Seeded at its shape now, a
+ *  solve across a circle (its radius across its half-axis) stalled at the circle or collapsed its major axis onto the
+ *  centre. */
+export function ellipsePrims(m: SketchModel, e: SketchEllipse, major: boolean, aim: EllipseAim): Primitive[] {
+  const { c, ux } = axisOf(m, e), a = Math.max(aim.a, 1e-9), r = aim.r;
   const on = { id: hidden(e, "on"), type: "point_on_ellipse", p_id: e.major, e_id: e.id };
-  // Seeds consistent with the layout, whatever order the axes have now (the solve moves them to the target): a circle's
-  // focus is its centre, so it is kept a hair off it and the axis through them has a direction.
   if (major) {
-    // Now the other order: half the axis, so the focus starts well off the centre (a near-circle seed failed to solve).
-    const minor = e.r < a * (1 - 1e-6) ? e.r : a / 2;
-    const f = Math.sqrt(a * a - minor * minor);
+    // Aimed at a circle (to a millionth): seeded as one, its focus a hair off the centre so the axis through them has a
+    // direction; nothing else holds planegcs's minor radius, so a circle nothing pulls keeps what it is seeded with. Aimed
+    // the other way: a tenth inside the axis, so the focus starts well off the centre (near it, it barely moves the
+    // curve, and a solve out of a near-circle stalls) and points held on the curve start near it.
+    const circle = Math.abs(r - a) <= a * 1e-6;
+    const minor = circle || r < a * (1 - 1e-6) ? r : a / 1.1;
+    const f = circle ? a * 1e-4 : Math.sqrt(a * a - minor * minor);
     return [
       { id: hidden(e, "f"), type: "point", x: c[0] + ux[0] * f, y: c[1] + ux[1] * f, fixed: false },
       { id: e.id, type: "ellipse", c_id: e.center, focus1_id: hidden(e, "f"), radmin: minor },
@@ -60,7 +65,8 @@ export function ellipsePrims(m: SketchModel, e: SketchEllipse, major: boolean): 
       { id: hidden(e, "axis"), type: "point_on_line_ppp", p_id: e.major, lp1_id: e.center, lp2_id: hidden(e, "f") },
     ];
   }
-  const big = across(e, a);
+  // The radius across is planegcs's major radius: past the half-axis (a tenth past it when aimed no further).
+  const big = r > a * (1 + 1e-6) ? r : 1.1 * a;
   const f = Math.sqrt(big * big - a * a), vy: Vec2 = [-ux[1], ux[0]];
   return [
     { id: hidden(e, "f"), type: "point", x: c[0] + vy[0] * f, y: c[1] + vy[1] * f, fixed: false },
@@ -73,17 +79,30 @@ export function ellipsePrims(m: SketchModel, e: SketchEllipse, major: boolean): 
 }
 
 /** Holds the ellipse's radius across at `r` (a radius dimension, a hold, a drag target): planegcs's minor radius in the
- *  major layout, else the distance from the centre to a hidden major vertex. `tag` names the constraint; extra
- *  primitives take `<tag>#<n>`. */
-export function ellipseRadiusPrims(m: SketchModel, e: SketchEllipse, major: boolean, tag: string, r: number, flags: { driving?: boolean; temporary?: boolean }): Primitive[] {
+ *  major layout, else the distance from the major end to a focus (`tag` names the constraint). The drawn major end is
+ *  then planegcs's minor vertex, as far from each focus as planegcs's major radius: a distance that stays one as the
+ *  focus nears the centre, where a hidden vertex held on the line through them let a solve collapse the ellipse into a
+ *  circle. */
+export function ellipseRadiusPrims(e: SketchEllipse, major: boolean, tag: string, r: number, flags: { driving?: boolean; temporary?: boolean }): Primitive[] {
   if (major) return [{ id: tag, type: "equal", param1: { o_id: e.id, prop: "radmin" }, param2: r, ...flags }];
-  const { c, ux, a } = axisOf(m, e), vy: Vec2 = [-ux[1], ux[0]], big = across(e, a);
-  const v = `${tag}#v`;
+  return [{ id: tag, type: "p2p_distance", p1_id: e.major, p2_id: hidden(e, "f"), distance: r, ...flags }];
+}
+
+/** Holds the radii across ellipses `a` and `b` equal (Equal; Mirror ties a copied ellipse to its original so), whatever
+ *  layout each is in (ellipseRadiusPrims): two planegcs minor radii are one equal; a minor radius is the other's
+ *  distance from its major end to its focus; two such distances are two hidden lines of equal length. `tag` names the
+ *  constraint. */
+export function ellipseEqualPrims(a: SketchEllipse, aMajor: boolean, b: SketchEllipse, bMajor: boolean, tag: string, driving: boolean): Primitive[] {
+  const radmin = (e: SketchEllipse) => ({ o_id: e.id, prop: "radmin" });
+  if (aMajor && bMajor) return [{ id: tag, type: "equal", param1: radmin(a), param2: radmin(b), driving }];
+  if (aMajor !== bMajor) {
+    const [held, free] = aMajor ? [a, b] : [b, a];
+    return [{ id: tag, type: "p2p_distance", p1_id: free.major, p2_id: hidden(free, "f"), distance: radmin(held), driving }];
+  }
   return [
-    { id: v, type: "point", x: c[0] + vy[0] * big, y: c[1] + vy[1] * big, fixed: false },
-    { id: `${tag}#1`, type: "point_on_ellipse", p_id: v, e_id: e.id },
-    { id: `${tag}#2`, type: "point_on_line_ppp", p_id: v, lp1_id: e.center, lp2_id: hidden(e, "f") },
-    { id: tag, type: "p2p_distance", p1_id: e.center, p2_id: v, distance: r, ...flags },
+    { id: `${tag}#a`, type: "line", p1_id: a.major, p2_id: hidden(a, "f") },
+    { id: `${tag}#b`, type: "line", p1_id: b.major, p2_id: hidden(b, "f") },
+    { id: tag, type: "equal_length", l1_id: `${tag}#a`, l2_id: `${tag}#b`, driving },
   ];
 }
 

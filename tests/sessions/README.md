@@ -52,6 +52,9 @@ reads it without replaying.
 | `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
 | `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
+| `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |
+| `splines` | calls | fit and control point splines, Curvature and a spline Tangent: closed by a line, periodic, cut by a line and trimmed under, a fit point dragged, mirrored; refused constraints and Trim on a spline's curve, and a coincident that would leave a closed spline unable to close; an extrude of every region |
+| `ellipses` | calls | ellipses with and without axes, a minor radius dimension, a line tangent to one, a point onto one, a mirrored one (its copy equal to it), Equal of two and a major end dragged in past the radius across; refused Break, Concentric and Equal to a line; an extrude of every region |
 | `splines` | calls | fit and control point splines, Curvature and a spline Tangent: closed by a line, periodic, cut by a line and trimmed under, a fit point dragged, mirrored; refused constraints and Trim on a spline's curve; an extrude of every region |
 | `ellipses` | calls | ellipses with and without axes, a minor radius dimension, a line tangent to one, a point onto one, a mirrored one; refused Break and Concentric; an extrude of every region |
 | `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |

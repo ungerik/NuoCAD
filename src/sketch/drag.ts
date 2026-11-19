@@ -20,7 +20,7 @@
 // than MAX_STEPS quarter-lengths (16 times the smallest moved length or radius) takes longer steps than that.
 
 import type { Vec2 } from "../kernel/types.js";
-import { along, arcAnglesAt, centerOf, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
@@ -50,7 +50,7 @@ export interface DragTarget {
    *  when absent. Ignored for a point, which moves from where it is. */
   readonly from?: Vec2;
   readonly to: Vec2;
-  /** The rest of a selection, moved with the entity by the cursor's move as one; circles keep their radii. */
+  /** The rest of a selection, moved with the entity by the cursor's move as one; circles and ellipses keep their radii. */
   readonly with?: readonly string[];
 }
 
@@ -250,6 +250,7 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
       for (const q of curvePoints(x)) pts.add(q);
       if (x.type === "circle") radii.set(x.id, x.r);
     }
+    for (const [id, r] of ellipseRadii(m, pts)) radii.set(id, r);
     const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : e.type === "spline" ? follow(e.points[0]!) : follow(e.center);
     return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii: [...radii] }, grab, start };
   }
@@ -257,8 +258,7 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     // A spline or an ellipse slides whole, every one of its points by the cursor's move (an ellipse keeps its size).
     const pts = typeof e === "string" ? [e] : curvePoints(e);
     const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : e.type === "ellipse" ? follow(e.center) : lineGrab(m, e, start);
-    if (typeof e !== "string" && e.type === "ellipse") return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [[e.id, e.r]] }, grab, start };
-    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [] }, grab, start };
+    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: ellipseRadii(m, new Set(pts)) }, grab, start };
   }
   // A cursor on the centre leaves the radius as it is.
   const o = pos(e.center), r = radiusOf(m, e);
@@ -270,6 +270,15 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     return u ? [[q, u] as const] : [];
   });
   return { path: { kind: "arc", center: [e.center, o], ends, from: r, to: r1 }, grab, start };
+}
+
+/** The radius across of each ellipse whose centre or major end is among the moved points `pts` (or coincident with one),
+ *  held where it is: planegcs solves it as a free radius or from a focus (planegcs-ellipse.ts), so a drag that moves the
+ *  ellipse's axis would reshape it otherwise. A circle's radius needs no hold: moving its centre leaves it. */
+function ellipseRadii(m: SketchModel, pts: ReadonlySet<string>): [string, number][] {
+  const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
+  const moved = new Set([...pts].map(root));
+  return m.curves.flatMap((c) => (c.type === "ellipse" && (moved.has(root(c.center)) || moved.has(root(c.major))) ? [[c.id, c.r] as [string, number]] : []));
 }
 
 /** The spot `at` grabbed on line `l`, in the line's own frame (upstream LineGrab::new); a line with no length has no

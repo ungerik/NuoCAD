@@ -8,7 +8,7 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
-import { addEllipse, emptySketch, type SketchEllipse } from "../src/sketch/model.js";
+import { addEllipse, addLine, addPoint, emptySketch, type SketchEllipse } from "../src/sketch/model.js";
 import { findProfiles, loopPolyline } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -253,5 +253,118 @@ describe("sketch.ellipse", () => {
     must(ops.sketch.constraintTangent({ a: "l1", b: "e9" }, meta(ops, "tangent")));
     expectClose(ellipse(ops, "e9").r, 12, 1e-6);
     for (let i = 1; i <= 8; i++) expectClose(ellipse(ops, `e${i}`).r, 4, 1e-9);
+  });
+});
+
+describe("ellipses the third review pass found faults in", () => {
+  // Value: protects=a drag of an ellipse's major end (or centre) keeps its radius across, past it either way, with axes
+  // or without; fails_when=nothing holds planegcs's free minor radius in the drag and the layout reseeds it (r went 4 -> 0.8,
+  // and 15 -> 22.9); why_new=the drag test above holds r with a radius dimension; seam=none; no_claim=a drag of a minor
+  // axis end, which is meant to change r
+  it("a drag of its major end keeps its radius across, with or without axes, inside it or past it", () => {
+    // The centre on the origin, which holds it.
+    for (const axes of [false, true]) {
+      for (const [r, to] of [[4, [2, 0]], [4, [4, 0]], [15, [20, 0]], [4, [7, 5]]] as const) {
+        const ops = open();
+        must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: r, axes }, meta(ops, "an ellipse")));
+        must(ops.sketch.drag({ entity: "e1.major", to: [...to] }, meta(ops, "the major end")));
+        expectClose(pos(ops, "e1.major"), [...to], 1e-6);
+        expectClose(ellipse(ops).r, r, 1e-6);
+      }
+    }
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.drag({ entity: "e1.center", to: [28, 20] }, meta(ops, "its centre")));
+    expectClose(pos(ops, "e1.center"), [28, 20], 1e-6);
+    expectClose(ellipse(ops).r, 4, 1e-6);
+  });
+
+  // Value: protects=a selection dragged together holds an ellipse's radius across as dragging it alone does; fails_when=the
+  // group path holds circles' radii only (r went 4 -> 0.94 with the major end dragged in, a line along) or a tangency
+  // reseeds it; why_new=only single-entity drags of an ellipse were tested; seam=none; no_claim=a selection that moves a
+  // point only coincident with its major end
+  it("dragged with other geometry, by its major end or whole with a line tangent to it, it keeps its radius across", () => {
+    const by = open();
+    must(by.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 4, axes: false }, meta(by, "an ellipse")));
+    must(by.sketch.line({ points: [[60, 0], [70, 0]] }, meta(by, "a line apart")));
+    must(by.sketch.drag({ entity: "e1.major", to: [22, 20], with: ["l1"] }, meta(by, "its major end in, the line along")));
+    expectClose(pos(by, "e1.major"), [22, 20], 1e-6);
+    expectClose(ellipse(by).r, 4, 1e-6);
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.line({ points: [[0, 26], [40, 26]] }, meta(ops, "a line above")));
+    must(ops.sketch.constraintTangent({ a: "l1", b: "e1" }, meta(ops, "tangent")));
+    const r = ellipse(ops).r;
+    must(ops.sketch.drag({ entity: "e1", to: [25, 25], with: ["l1"] }, meta(ops, "both")));
+    expectClose(pos(ops, "e1.center"), [25, 25], 1e-6);
+    expectClose(ellipse(ops).r, r, 1e-6);
+  });
+
+  // Value: protects=a mirrored ellipse's radius across follows its original's; fails_when=Mirror ties circles only and the
+  // copy keeps its old radius (e2.r stayed 4 when e1.r went to 6); why_new=the mirror test above changes nothing after;
+  // seam=none; no_claim=Equal between an ellipse and a circle (refused)
+  it("a mirrored ellipse follows its original's radius across, past its major half-axis too; Equal holds two ellipses", () => {
+    const mirrored = () => {
+      const ops = open();
+      must(ops.sketch.line({ points: [[-20, -10], [20, -10]] }, meta(ops, "a mirror line")));
+      must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "held")));
+      must(ops.sketch.ellipse({ center: [0, 5], major: [10, 5], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+      must(ops.sketch.mirror({ entities: ["e1"], line: "l1" }, meta(ops, "mirrored")));
+      return ops;
+    };
+    // 12 is past the major half-axis 10: the original solves in the other layout while its copy starts in its own.
+    for (const r of [6, 12]) {
+      const ops = mirrored();
+      must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: r }, meta(ops, `${r} across`)));
+      expectClose(ellipse(ops).r, r, 1e-6);
+      expectClose(ellipse(ops, "e2").r, r, 1e-6);
+    }
+    const ops = mirrored();
+    must(ops.sketch.ellipse({ center: [60, 0], major: [70, 0], minor_radius: 3, axes: false }, meta(ops, "a third")));
+    must(ops.sketch.constraintEqual({ a: "e3", b: "e1" }, meta(ops, "equal")));
+    expectClose(ellipse(ops, "e3").r, ellipse(ops).r, 1e-6);
+    // Two ellipses both wider across than along their axes: planegcs holds each one's radius across as a distance.
+    must(ops.sketch.ellipse({ center: [0, 80], major: [4, 80], minor_radius: 6, axes: false }, meta(ops, "wide")));
+    must(ops.sketch.ellipse({ center: [30, 80], major: [33, 80], minor_radius: 8, axes: false }, meta(ops, "wider")));
+    must(ops.sketch.constraintFix({ entities: ["e4.center", "e4.major", "e5.center", "e5.major"] }, meta(ops, "axes held")));
+    must(ops.sketch.dimension({ entities: ["e4"], type: "radius", value: 7 }, meta(ops, "7 across")));
+    must(ops.sketch.constraintEqual({ a: "e5", b: "e4" }, meta(ops, "equal")));
+    expectClose([ellipse(ops, "e4").r, ellipse(ops, "e5").r], [7, 7], 1e-6);
+    must(ops.sketch.circleCenter({ center: [0, 60], radius: 3 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.constraintEqual({ a: "e1", b: "c1" }, meta(ops, "to a circle")), "BadParams").what).toContain("another ellipse only");
+  });
+
+  // Value: protects=a side touching an ellipse at its major end, where its parameter wraps round, is found as a touch as it is
+  // at the other end of its axis; fails_when=the touch search starts at the second sample and the two corners either side of
+  // the touch merge into one region (6.23 for two of 3.12); why_new=touch tests sit off the seam; seam=none; no_claim=a
+  // touch more than the profile tolerance off
+  it("a side touching it at its major end cuts it as a side touching the other end, or crossing it a hair, does", () => {
+    const regions = (side: 1 | -1, eps: number) => {
+      const m = emptySketch();
+      addEllipse(m, { pos: [0, 0] }, { pos: [10, 0] }, 4);
+      const x = (10 + eps) * side;
+      const q = [[0, -3], [x, -3], [x, 3], [0, 3]].map((p) => addPoint(m, p as [number, number]).id);
+      q.forEach((id, i) => addLine(m, id, q[(i + 1) % 4]!));
+      return findProfiles(m).profiles.map((p) => p.area).sort((a, b) => a - b);
+    };
+    const crossing = regions(1, -1e-10);
+    expect(crossing).toHaveLength(4);
+    for (const side of [1, -1] as const) {
+      for (const eps of [1e-10, 1e-12, -1e-10]) expectClose(regions(side, eps), crossing, 1e-6);
+    }
+  });
+
+  // Value: protects=an ellipse drawn as a circle keeps its radius through later solves; fails_when=its seed of half the axis
+  // is all that holds planegcs's minor radius, and the next edit halves it (10 -> 5; with axes it jumped to 8.18);
+  // why_new=found while fixing the drags above, every test drew r apart from a; seam=none; no_claim=dragging it out of a
+  // circle (the drag tests above)
+  it("drawn as a circle, it stays one through the next edit, with axes or without", () => {
+    for (const axes of [false, true]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [20, 20], major: [30, 20], minor_radius: 10, axes }, meta(ops, "a round ellipse")));
+      must(ops.sketch.line({ points: [[0, 0], [5, 5]] }, meta(ops, "a line apart")));
+      expectClose(ellipse(ops).r, 10, 1e-6);
+      expectClose(pos(ops, "e1.major"), [30, 20], 1e-6);
+    }
   });
 });

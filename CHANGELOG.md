@@ -39,6 +39,17 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   when no end is shared; an edit that puts an ellipse's major end on its centre is refused; an amended spline's new
   points are named after it; an ellipse may be dimensioned or made tangent past its other half-axis, and Tangent
   slides a free ellipse whole instead of stretching its axis.
+- **Third review pass:** dragging an ellipse's major end or centre (alone, or in a selection) keeps its minor radius,
+  past the radius too and with its axes (it became 0.8 or 1.83 for 4); an ellipse drawn as a circle keeps its radius
+  through the next edit (it was halved); a radius dimension changes only the radius, no longer nudging the axis.
+  Mirror ties a copied ellipse's minor radius to its original's with Equal, which now holds two ellipses (NuoCAD's own:
+  upstream refuses Equal on ellipses and its Mirror leaves the copy's radius free); Equal of an ellipse and another kind
+  is refused. An edit that puts two consecutive spline points on one another, or leaves a periodic spline unable to
+  close, is refused (the sketch lost every profile); a periodic spline closed with `mid:` or `on:` leaves no stray
+  point; a periodic spline takes 499 points plus its closing one, refused with why past that. A tangent touch at a
+  closed curve's seam (an ellipse's major end) cuts as anywhere else; self-crossing parameters stay within one turn.
+  A failed solve retries ellipse layouts only for ellipses its conflict reaches (a conflict between lines cost eight
+  more solves).
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 - **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)

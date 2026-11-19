@@ -376,9 +376,13 @@ line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`
 supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. Since 2026-11-18: an ellipse → planegcs's
 `ellipse {c_id, focus1_id, radmin}` with a hidden focus, its major end held by `point_on_ellipse` and
 `point_on_line_ppp` on the focal axis (or, when the radius across is the larger, `point_on_perp_bisector_ppp` of two
-hidden foci; a failed solve tries up to eight ellipses in the other layout; `src/sketch/planegcs-ellipse.ts`); point on
-an ellipse → `point_on_ellipse`; a line tangent to it → `tangent_le`; its radius (the minor radius, upstream's) →
-`equal` on `radmin`, or `p2p_distance` to a hidden vertex. A spline's curve has no primitive (planegcs has no natural
+hidden foci; seeded at the shape the solve aims at, so a drag or a dimension across a circle neither stalls there nor
+collapses the axis; a failed solve tries the other layout of up to eight ellipses the conflict reaches;
+`src/sketch/planegcs-ellipse.ts`); point on an ellipse → `point_on_ellipse`; a line tangent to it → `tangent_le`; its
+radius (the minor radius, upstream's) → `equal` on `radmin`, or `p2p_distance` from the major end to a focus (the drawn
+major end is then planegcs's minor vertex, as far from each focus as the major radius); Equal of two ellipses (NuoCAD's:
+upstream refuses it, and Mirror ties a copied ellipse with it) → those two terms equal, as `equal`, a `p2p_distance` to
+`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius. A spline's curve has no primitive (planegcs has no natural
 cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
 spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
 on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Curvature

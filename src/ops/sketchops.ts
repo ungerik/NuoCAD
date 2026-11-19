@@ -17,7 +17,7 @@ import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { SPLINE_DEGREE } from "../sketch/spline.js";
+import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
@@ -1033,11 +1033,17 @@ export function conflictsWith(conflicting: readonly string[], added: string | un
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
-/** Why an edit is refused that leaves an ellipse with no major axis (its major end on its centre: addEllipse refuses one
- *  drawn so, and planegcs cannot orient it); null when every ellipse has one. */
-export function degenerateEllipse(m: SketchModel): string | null {
+/** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
+ *  end on its centre: addEllipse refuses one drawn so, and planegcs cannot orient it), or a spline whose points no longer
+ *  make a curve (spline.ts splineDefect); null when every curve is still one. */
+export function degenerateCurve(m: SketchModel): string | null {
   const e = m.curves.find((c) => c.type === "ellipse" && !(dist(pointById(m, c.center).pos, pointById(m, c.major).pos) >= 1e-9));
-  return e ? `that would leave ellipse ${e.id} with no major axis: its major end on its centre` : null;
+  if (e) return `that would leave ellipse ${e.id} with no major axis: its major end on its centre`;
+  for (const c of m.curves) {
+    const why = c.type === "spline" ? splineDefect(m, c) : null;
+    if (why) return why;
+  }
+  return null;
 }
 
 /** Why a constraint that holds only by shrinking a curve to nothing (collapsed) is refused. */
@@ -1793,9 +1799,16 @@ function drawSpline(m: SketchModel, p: Record<string, unknown>, control: boolean
   if (!Array.isArray(list) || list.length < 2 || list.length > MAX_SPLINE_POINTS) throw new RangeError(`a spline needs 2 to ${MAX_SPLINE_POINTS} points`);
   const periodic = p["periodic"] === true;
   if (periodic && control) throw new RangeError("periodic mode requires a cubic fit spline");
-  const args = list.map((v, i) => pointArg(m, v, `points/${i}`));
-  const first = args[0]!, last = args.at(-1)!;
-  if (periodic && args.length > 1 && ((first.ref !== undefined && first.ref === last.ref) || dist(first.pos, last.pos) < CONNECT_TOL)) args.pop();
+  const args = list.slice(0, -1).map((v, i) => pointArg(m, v, `points/${i}`));
+  // A periodic spline's last point on its first is that point: what its argument made ("mid:", "on:") is taken back.
+  const made = { points: m.points.length, constraints: m.constraints.length, counters: { ...m.counters } };
+  const last = pointArg(m, list.at(-1), `points/${list.length - 1}`), first = args[0]!;
+  if (periodic && ((first.ref !== undefined && first.ref === last.ref) || dist(first.pos, last.pos) < CONNECT_TOL)) {
+    m.points.length = made.points;
+    m.constraints.length = made.constraints;
+    for (const k of Object.keys(m.counters)) if (!(k in made.counters)) delete m.counters[k];
+    Object.assign(m.counters, made.counters);
+  } else args.push(last);
   return addSpline(m, args, control, SPLINE_DEGREE, periodic).id;
 }
 

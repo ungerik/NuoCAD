@@ -61,8 +61,8 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
 
 /**
  * Upstream mirror: copies of the entities reflected about line `l`, each copied point held symmetric to its original
- * about the line, a point on the line kept on it, and each copied circle equal to its original. The line itself is not
- * copied. Returns the copies.
+ * about the line, a point on the line kept on it, and each copied circle or ellipse equal to its original. The line
+ * itself is not copied. Returns the copies.
  */
 export function mirror(m: SketchModel, ids: readonly string[], l: string): string[] {
   const line = curveById(m, l);
@@ -83,7 +83,9 @@ export function mirror(m: SketchModel, ids: readonly string[], l: string): strin
     else if (!curvePoints(line).includes(o) && o !== ORIGIN && !m.constraints.some((k) => k.kind.kind === "point_on_curve" && k.kind.point === o && k.kind.curve === l)) addConstraint(m, { kind: "point_on_curve", point: o, curve: l });
   }
   own.forEach((o, i) => {
-    if (curveById(m, o).type === "circle") addConstraint(m, { kind: "equal", a: o, b: made[i]! });
+    // An ellipse too (upstream ties circles only): its symmetric centre and major end leave its radius across free.
+    const t = curveById(m, o).type;
+    if (t === "circle" || t === "ellipse") addConstraint(m, { kind: "equal", a: o, b: made[i]! });
   });
   return made;
 }
