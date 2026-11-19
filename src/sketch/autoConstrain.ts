@@ -7,7 +7,7 @@
 // replay after an earlier change applies the same constraints instead of inferring again.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addConstraint, centerOf, curveById, pointById, radiusOf, resolvePoint, ORIGIN, type ConstraintKind, type SketchModel } from "./model.js";
+import { addConstraint, centerOf, coincidentGroups, curveById, pointById, radiusOf, resolvePoint, ORIGIN, type ConstraintKind, type SketchModel } from "./model.js";
 import type { Solve } from "./solver.js";
 
 /** The most candidates one run tries (upstream MAX_TRIALS): each costs a solve. */
@@ -82,26 +82,30 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
     if (Math.asin(Math.abs(Math.sin(ang))) <= atol) attempt({ kind: "horizontal", curve: id });
     else if (Math.asin(Math.abs(Math.cos(ang))) <= atol) attempt({ kind: "vertical", curve: id });
   }
-  // Tangent joints: a line or an arc and an arc sharing an end, their directions there parallel.
+  // Tangent joints: a line or an arc and an arc meeting at an end, their directions there parallel. NuoCAD joins drawn
+  // ends with a coincident tie where upstream shares one point, so an end meets another when the two are one point or
+  // tied (the ties the coincident pass just added included).
+  const groups = coincidentGroups(m), group = (q: string) => groups.get(q) ?? q;
   for (let i = 0; i < curveIds.length; i++) {
     for (let j = i + 1; j < curveIds.length; j++) {
       const ci = curveById(m, curveIds[i]!), cj = curveById(m, curveIds[j]!);
       if (ci.type === "circle" || cj.type === "circle" || (ci.type !== "arc" && cj.type !== "arc")) continue;
-      const shared = [ci.start, ci.end].find((x) => x === cj.start || x === cj.end);
-      if (!shared) continue;
-      const dir = (c: typeof ci): Vec2 | null => {
+      let ends: [string, string] | undefined;
+      for (const p of [ci.start, ci.end]) for (const q of [cj.start, cj.end]) if (!ends && group(p) === group(q)) ends = [p, q];
+      if (!ends) continue;
+      const dir = (c: typeof ci, end: string): Vec2 | null => {
         let d: Vec2;
         if (c.type === "line") {
           const a = at(c.start), b = at(c.end);
           d = [b[0] - a[0], b[1] - a[1]];
         } else {
-          const q = at(shared), o = centerOf(m, c);
+          const q = at(end), o = centerOf(m, c);
           d = [-(q[1] - o[1]), q[0] - o[0]];
         }
         const l = Math.hypot(d[0], d[1]);
         return l > 0 ? [d[0] / l, d[1] / l] : null;
       };
-      const u = dir(ci), v = dir(cj);
+      const u = dir(ci, ends[0]), v = dir(cj, ends[1]);
       if (u && v && Math.abs(u[0] * v[1] - u[1] * v[0]) <= Math.sin(atol)) attempt({ kind: "tangent", a: ci.id, b: cj.id });
     }
   }

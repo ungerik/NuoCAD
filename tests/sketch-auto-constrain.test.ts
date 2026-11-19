@@ -84,7 +84,7 @@ describe("sketch.auto_constrain", () => {
   // to it, and a line leaving an arc's end nearly along the arc becomes tangent there, the line then square to the
   // radius; fails_when=the coincident pass or the tangent-joint pass stops adding (or adds at a gap past the tolerance);
   // why_new=the other tests draw closed chains and circles, so neither pass runs in them; seam=none (sketch.auto_constrain
-  // through PilotCadOps); no_claim=ends tied by a coincident constraint rather than shared (see the audit's bug report).
+  // through PilotCadOps); no_claim=ends tied by a coincident constraint (the next test).
   it("ties points within the tolerance and makes a line tangent where it leaves an arc's end", () => {
     const ops = open();
     const s = Math.SQRT1_2 * 10;
@@ -103,6 +103,22 @@ describe("sketch.auto_constrain", () => {
     const e = at("a1.end"), c = at("a1.center"), f = at("l1.end");
     const d = [f[0] - e[0], f[1] - e[1]], rad = [e[0] - c[0], e[1] - c[1]];
     expect((d[0]! * rad[0]! + d[1]! * rad[1]!) / (Math.hypot(d[0]!, d[1]!) * Math.hypot(rad[0]!, rad[1]!))).toBeCloseTo(0, 9);
+  });
+
+  // Value: protects=a line drawn and then an arc drawn from its end (NuoCAD ties the two ends with a coincident, upstream
+  // shares one point) are made tangent where they meet; fails_when=the tangent pass matches only shared point ids (the
+  // /ship coverage audit's bug: horizontal was added, tangent never); why_new=the test above shares the point;
+  // seam=none; no_claim=which way round the pair is recorded.
+  it("makes ends tied by a coincident tangent too, as a drawn line and arc are", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]], infer: false }, meta(ops, "a level line")));
+    // An arc about (10, 5) from the line's end: its tangent there runs along +x, so it leaves the line tangentially.
+    must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [10, 0], sweep: 90 }, meta(ops, "an arc from its end, tied there")));
+    const sk = ops.sketches().at(-1)!;
+    expect(sk.constraints.some((c) => c.kind.kind === "coincident")).toBe(true); // tied, not shared
+    const r = must(ops.sketch.autoConstrain({ dimensions: false }, meta(ops, "infer")));
+    const kinds = ops.sketches().at(-1)!.constraints.filter((c) => r.created!.constraints.includes(c.id)).map((c) => c.kind.kind);
+    expect(kinds).toContain("tangent");
   });
 
   // Value: protects=bad params are typed refusals that change nothing, and a tolerance of 0 or less reads as the
