@@ -32,6 +32,13 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   control points on the line). Tangent now also holds a control point spline at an end it shares with a line, an arc or
   another control spline, through its end leg. A line and an arc, fit point splines, ellipses and a control spline with
   an arc or another spline are refused with why.
+- **Hardened before landing** (the pre-landing review's findings): long splines find their profiles at once (a
+  500-point spline crossed 500 times: 0.13 s; a scribble that crosses itself thousands of times is refused, typed,
+  in 0.07 s); a spline that crosses itself is cut there (a figure-eight is two regions); Curvature and a spline's
+  Tangent follow Trim and Break to the piece that keeps their end, and hold nothing rather than fail the sketch
+  when no end is shared; an edit that puts an ellipse's major end on its centre is refused; an amended spline's new
+  points are named after it; an ellipse may be dimensioned or made tangent past its other half-axis, and Tangent
+  slides a free ellipse whole instead of stretching its axis.
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 - **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
