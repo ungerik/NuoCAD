@@ -23,9 +23,9 @@ import { camera } from "../src/ui/viewport/camera.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 import { expectClose } from "./support.js";
-import { lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
+import { inferenceConstraint, lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
 import { chooseLineType, drawingLineType } from "../src/ui/sketch/lineType.js";
-import type { P2, SnapCurve } from "../src/ui/sketch/snap.js";
+import { snapPoint, type P2, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 
 /** The params of a call, or undefined for none. */
 function paramsOf(call: unknown): unknown {
@@ -388,6 +388,55 @@ describe("the Line tool's inferences", () => {
     expect(Math.abs((b[0] - a[0]) * a[1] - (b[1] - a[1]) * a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(1e-6); // through (0, 0)
     expect(Math.abs(Math.hypot(b[0], b[1]) - 10)).toBeLessThan(1e-6);
   });
+
+  // Value: protects=refine_snap gives the inferences to the Line tool alone (SnapInput.lineTool): another tool's point
+  // near a rim stays "On" the circle and one in empty space stays on the grid, while the Line tool's goes through the
+  // centre ("Ctr") or perpendicular ("⊥"); fails_when=the lineTool guard is dropped or inverted, so a Circle or Arc
+  // tool's click lands on an inferred place (and a placed Line inference loses its constraint); why_new=the integration
+  // tests above drive the Line tool only; seam=none (snapPoint); no_claim=the store's lineTool wiring in sketchPointAt.
+  it("are the Line tool's alone", () => {
+    const slant: SnapCurve = { id: "l1", type: "line", a: [0, 0], b: [20, 10] };
+    const base: SnapInput = { cursor: [10.05, 0.2], prev: [-20, 0], px: 0.1, points: [], curves: [circle, slant], minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
+    expect(snapPoint({ ...base, lineTool: true })).toMatchObject({ label: "Ctr", ref: "on:c1:10,0", pos: [10, 0] });
+    expect(snapPoint(base)).toMatchObject({ label: "On" });
+    expect(snapPoint(base).inference).toBeUndefined();
+    const perp = { ...base, cursor: [25, 10.1] as P2, prev: [30, 0] as P2 };
+    expect(snapPoint({ ...perp, lineTool: true }).label).toBe("⊥");
+    expect(snapPoint(perp)).toEqual({ pos: [25, 10.1], label: null }); // the grid at minor/10
+  });
+
+  // Value: protects=inference.rs commit: a line ended on a slanted line's extension gets its end held on that line, and
+  // each inference names the constraint core takes (tangent and parallel as two curves, through the centre as the
+  // centre on the line, none when the end is the centre point itself); fails_when=the extension holds the line's start
+  // (or nothing), or an inference sends the wrong command or operands; why_new=the tests above land only the centre
+  // and the perpendicular; seam=toolMove/toolClick and inferenceConstraint; no_claim=the dry run's refusal of an inferred
+  // constraint the sketch already implies.
+  it("hold a line's end on the extension it snapped to", async () => {
+    const i = (kind: "tangent" | "parallel" | "center", curve: string, arg?: string) => ({ kind, curve, at: [0, 0] as P2, dist: 0, guide: [[0, 0], [1, 0]] as [P2, P2], ...(arg ? { arg } : {}) });
+    expect(inferenceConstraint(i("tangent", "c1"), "l2")).toEqual({ op: "sketch.edit", command: "sketch.constraint.tangent", params: { a: "c1", b: "l2" } });
+    expect(inferenceConstraint(i("parallel", "l1"), "l2")).toEqual({ op: "sketch.edit", command: "sketch.constraint.parallel", params: { a: "l1", b: "l2" } });
+    expect(inferenceConstraint(i("center", "c1", "on:c1:10,0"), "l2")).toEqual({ op: "sketch.edit", command: "sketch.constraint.coincident", params: { a: "c1.center", b: "l2" } });
+    expect(inferenceConstraint(i("center", "c1", "c1.center"), "l2")).toBeNull();
+
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    startTool("sketch.line");
+    const mods = { ctrl: false, alt: false, shift: false };
+    for (const q of [[0, 30], [40, 20.1]] as const) {
+      const s = screenOf(q);
+      toolMove(s.x, s.y, mods);
+      if (q[0] === 40) expect(useTool.getState().hover?.label).toBe("Ext");
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    }
+    const sk = activeSketch()!;
+    const drawn = sk.curves.find((c) => c.id !== "l1") as { id: string; start: string; end: string };
+    const end = sk.points.find((p) => p.id === drawn.end)!.pos;
+    expect(Math.abs(end[0] - 2 * end[1])).toBeLessThan(1e-6); // on the line through (0, 0) and (20, 10)
+    const held = sk.constraints.filter((c) => JSON.stringify(c.kind).includes(`"l1"`) && JSON.stringify(c.kind).includes(drawn.end));
+    expect(held).toHaveLength(1);
+    expect(JSON.stringify(sk.constraints)).not.toContain(drawn.start);
+  });
 });
 
 describe("the construction drawing mode", () => {
@@ -499,6 +548,10 @@ describe("Horizontal/Vertical with a point and a line", () => {
     const [a, b] = [sk.points.find((p) => p.id === l.start)!.pos, sk.points.find((p) => p.id === l.end)!.pos];
     expect(Math.abs(sk.points.find((p) => p.id === point)!.pos[1] - (a[1] + b[1]) / 2)).toBeLessThan(1e-6);
     expect(useTool.getState().picks).toEqual([]);
+    // A line closer to Y lines the point up vertically (the mode is not always horizontal).
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[60, 0], [63, 20]], infer: false } }, "a steep line");
+    const steep = activeSketch()!.curves.at(-1)!.id;
+    expect(paramsOf(preselectionCall("sketch.constraint.horizontal_vertical", [{ kind: "skpoint", id: point }, { kind: "skcurve", id: steep }]))).toEqual({ points: [point, { midpoint: steep }], mode: "vertical" });
   });
 });
 
@@ -645,6 +698,38 @@ describe("a Line chain and Undo", () => {
     sk = activeSketch()!;
     const line = sk.curves[0] as { start: string };
     expectClose(sk.points.find((p) => p.id === line.start)!.pos, [3, 3], 1e-9);
+  });
+
+  // Value: protects=upstream #10016's Redo half (actions.ts keeps a Line chain for edit.redo as for edit.undo): Redo
+  // during a chain brings the segment back and the chain goes on from where it stood, joined to the sketch;
+  // fails_when=Redo drops the tool's pending points (the next click starts an unconnected line); why_new=the test above
+  // drives Undo only; seam=start("edit.redo") and the Line tool; no_claim=a Redo whose restored segment moves the point
+  // the chain stands on.
+  it("keeps the chain through Redo", async () => {
+    await sketchOnXY();
+    startTool("sketch.line");
+    const mods = { ctrl: false, alt: false, shift: false };
+    const click = async (p: P2) => {
+      const s = screenOf(p);
+      toolMove(s.x, s.y, mods);
+      await toolClick(s.x, s.y, false);
+      await useStore.getState().settled();
+    };
+    await click([3, 3]);
+    await click([23, 7]);
+    await click([28, 19]);
+    await start("edit.undo");
+    await useStore.getState().settled();
+    expect(useTool.getState().pts.map((p) => p.ref)).toEqual(["l1.end"]);
+    await start("edit.redo");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves).toHaveLength(2);
+    expect(useTool.getState().pts.map((p) => p.ref)).toEqual(["l1.end"]);
+    await click([12, 22]);
+    const sk = activeSketch()!;
+    expect(sk.curves).toHaveLength(3);
+    const l1 = sk.curves.find((c) => c.id === "l1") as { end: string };
+    expect((sk.curves.at(-1) as { start: string }).start).toBe(l1.end);
   });
 });
 

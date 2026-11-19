@@ -4477,11 +4477,14 @@ describe("replay edge cases found in review", () => {
 
   // Value: protects=a track read from a file hands the player only events of a shape it can draw: a camera without
   // numbers, a dialog of an unknown kind or without its fields, a click without a point are skipped, and the card never
-  // throws; fails_when=parseTrack keeps any of them (the camera turns to NaN or the overlay throws and unmounts the app);
+  // throws, while a selected line midpoint is kept; fails_when=parseTrack keeps any of them, or drops a recorded "skmid"
+  // selection (SEL_KINDS without it) (the camera turns to NaN or the overlay throws and unmounts the app);
   // why_new=/ship review (security specialist and core checklist); seam=parseTrack; no_claim=none beyond protects.
   it("skips track events of a shape the player cannot draw", async () => {
     const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
     const good = { rev: 1, t: 0, kind: "click", at: [1, 2, 3] };
+    // A selected line midpoint (Sel "skmid", upstream #5159) is a selection the player draws, so it is kept.
+    const mid = { rev: 1, t: 0, kind: "selection", selection: [{ kind: "skmid", id: "l1" }] };
     const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [
       good,
       { rev: 1, t: 0, kind: "click" },
@@ -4490,9 +4493,10 @@ describe("replay edge cases found in review", () => {
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "chamfer" } },
       { rev: 1, t: 0, kind: "selection", selection: [{ kind: "nonsense" }] },
       { rev: 1, t: 0, kind: "teleport" },
+      mid,
     ] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
-    expect(r.ok && r.events).toEqual([good]);
+    expect(r.ok && r.events).toEqual([good, mid]);
     expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
   });
 
