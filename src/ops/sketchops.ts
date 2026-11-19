@@ -437,7 +437,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   }
   const recount = (ids: readonly string[]) => {
     m.counters = { ...counters };
-    for (const x of ids) {
+    // The pattern ids too: one minted afresh (no earlier one to take back) is never minted again.
+    for (const x of [...ids, ...(m.patterns ?? []).map((p) => p.id)]) {
       const n = /^([a-z]+)(\d+)$/.exec(x);
       if (n) m.counters[n[1]!] = Math.max(m.counters[n[1]!] ?? 0, Number(n[2]));
     }

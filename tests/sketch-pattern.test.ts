@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
-import { addArc, addConstraint, addLineAt, addPoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
+import { addArc, addConstraint, addLineAt, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
 import { placePattern, type SketchPattern } from "../src/sketch/pattern.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
 
@@ -839,5 +839,108 @@ describe("sketch patterns, coverage audit", () => {
     expect(ops.getState().revision).toBe(revision);
     expect(view(ops).patterns).toBeUndefined();
     expect(view(ops).curves).toHaveLength(1);
+  });
+});
+
+describe("sketch patterns, /ship run 2 review fixes", () => {
+  // Value: protects=a constraint on a pattern's copies brings only those copies into the solve, a sketch past the
+  // solver's size is refused saying so, and no solve leaves the solver broken for the next sketch; fails_when=whole
+  // instances join the solve again (out of memory on a mirror of a 12-copy pattern) or an abort poisons later solves;
+  // why_new=/ship run 2 (native adversarial, outside voice); seam=none; no_claim=sizes between the measured bounds.
+  it("mirrors a 12-copy circular pattern without running the solver out of memory, and solves after it", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [30, -2], p1: [40, 2] }, meta(ops, "a tab")));
+    const out = must(ops.sketch.patternCircular({ entities: ["l1", "l2", "l3", "l4"], center: "origin", count: 12 }, meta(ops, "twelve tabs")));
+    must(ops.sketch.line({ points: [[-100, 60], [100, 60]] }, meta(ops, "a mirror line")));
+    const mirrored = ops.sketch.mirror({ entities: [...out.created!.curves], line: "l49" }, meta(ops, "mirror the copies"));
+    if (!mirrored.ok) expect(mirrored.error.what).not.toMatch(/Aborted/);
+    else {
+      expect(view(ops).report.status).toBe("ok");
+      // A drag brings every mirrored copy into the solve with its seeds.
+      const r = ops.sketch.drag({ entity: "l1.start", from: [30, -2], to: [31, -3] }, meta(ops, "move a seed corner"));
+      if (!r.ok) expect(r.error.what).not.toMatch(/Aborted/);
+      else expect(view(ops).report.status).toBe("ok");
+    }
+    const next = open();
+    must(next.sketch.circleCenter({ center: [10, 0], radius: 1 }, meta(next, "a hole")));
+    must(next.sketch.patternCircular({ entities: ["c1"], center: "origin", count: 6 }, meta(next, "six")));
+    must(next.sketch.drag({ entity: "c1.center", from: [10, 0], to: [12, 1] }, meta(next, "move it")));
+    expect(view(next).report.status).toBe("ok");
+  });
+
+  // Value: protects=a solve never places a copy outside the modelling range; fails_when=followPatternSeeds puts copies
+  // where the seeds' new place sends them with no range check (a copy at 1.1 km reported ok); why_new=/ship run 2
+  // (outside voice); seam=none; no_claim=geometry the solver itself moves (the caller judges it).
+  it("keeps every copy in the modelling range when its seed moves", () => {
+    const ops = open();
+    must(ops.sketch.point({ point: [0, 0], connect: false }, meta(ops, "a seed")));
+    must(ops.sketch.patternRectangular({ entities: ["p1"], count: 2, spacing: 900_000 }, meta(ops, "a far copy")));
+    ops.sketch.drag({ entity: "p1", to: [200_000, 0] }, meta(ops, "move the seed"));
+    for (const p of view(ops).points) expect(Math.abs(p.pos[0]) <= 1e6 && Math.abs(p.pos[1]) <= 1e6).toBe(true);
+  });
+
+  // Value: protects=a copied reversed arc keeps `reversed`, so `<copy>.start` names the image of the seed's start;
+  // fails_when=copyThrough makes every copied arc counter-clockwise (the roles swap); why_new=/ship run 2 (outside
+  // voice); seam=none; no_claim=a mirrored arc (a reflection swaps the ends on purpose).
+  it("keeps a reversed arc's start and end names on its copies", () => {
+    const m = emptySketch();
+    addArc(m, { pos: [20, 0] }, { pos: [25, 0] }, { pos: [20, 5] }, true);
+    applyPattern("sketch.pattern.rectangular", { entities: ["a1"], count: 2, spacing: 30 }, m);
+    const copy = m.curves.find((c) => c.id !== "a1" && c.type === "arc")!;
+    expect((copy as { reversed: boolean }).reversed).toBe(true);
+    // By role (a literal point id `a1.start` would win over the role in resolvePoint).
+    const seed = m.curves.find((c) => c.id === "a1")!;
+    const at = (c: typeof seed, role: string) => m.points.find((q) => q.id === curveRolePoint(c, role))!.pos;
+    for (const role of ["start", "end"]) expectClose(at(copy, role), [at(seed, role)[0] + 30, at(seed, role)[1]]);
+  });
+
+  // Value: protects=a constraint on a copy of a closed loop of concentric arcs (a broken circle) solves; fails_when=each
+  // copied arc relaxes one end of its own, so a two-arc loop holds both ends by angle and the rules collapse (a false
+  // conflict); why_new=/ship run 2 (specialist, outside voice); seam=none; no_claim=other solvers.
+  it("ties to a copy of a broken circle", () => {
+    for (const circular of [false, true]) {
+      const ops = open();
+      must(ops.sketch.circleCenter({ center: [20, 0], radius: 5 }, meta(ops, "a circle")));
+      must(ops.sketch.line({ points: [[10, 0], [30, 0]], construction: true }, meta(ops, "a cutter")));
+      must(ops.sketch.break({ curve: "c1", at: [25, 0] }, meta(ops, "break the circle")));
+      const arcs = view(ops).curves.filter((c) => c.type === "arc").map((c) => c.id);
+      const out = must(circular
+        ? ops.sketch.patternCircular({ entities: arcs, center: "origin", count: 3 }, meta(ops, "around"))
+        : ops.sketch.patternRectangular({ entities: arcs, count: 2, spacing: 30, dir: [0, 1] }, meta(ops, "a row")));
+      // A reference dimension on the copied arc brings both copied arcs into the solve without moving them (moving a broken
+      // circle far fails on main too, with no pattern: planegcs's duplicate arc rules).
+      must(ops.sketch.dimension({ entities: [out.created!.curves[0]!], type: "radius", driven: true }, meta(ops, "the copy's radius, as a reference")));
+      must(ops.sketch.drag({ entity: "l1.end", from: [30, 0], to: [32, 0] }, meta(ops, "solve the sketch again")));
+      expect([view(ops).report.status, view(ops).report.conflicting]).toEqual(["ok", []]);
+    }
+  });
+
+  // Value: protects=a recorded pattern's instances sit in distinct slots of its settings, and its centre or directions
+  // exist as a point or lines; fails_when=placePattern accepts a repeated or missing slot (an edit leaves relations owned by
+  // no pattern) or a direction that is not there; why_new=/ship run 2 (native adversarial, outside voice); seam=none;
+  // no_claim=whether recorded relations agree with recorded settings.
+  it("refuses recorded instances outside their slots and steering that is not there", () => {
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });
+    addLineAt(m, { pos: [0, -20] }, { pos: [10, -20] });
+    applyPattern("sketch.pattern.rectangular", { entities: ["l1"], count: 3, spacing: 20, direction: "l2" }, m);
+    const record = m.patterns![0]!;
+    const replay = (edit: (p: SketchPattern & { instances: { index: number[] }[]; kind: { direction: string | null } }) => void) => () => {
+      const r = structuredClone(m);
+      delete r.patterns;
+      const p = structuredClone(record) as never;
+      edit(p);
+      placePattern(r, p);
+    };
+    expect(replay(() => {})).not.toThrow();
+    expect(replay((p) => (p.instances[1]!.index = p.instances[0]!.index))).toThrow(/slot/);
+    expect(replay((p) => (p.instances[0]!.index = [7, 0]))).toThrow(/slot/);
+    expect(replay((p) => (p.kind.direction = "origin"))).toThrow(/steered by what is not/);
+  });
+
+  it("says a new pattern needs its count", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [10, 0], radius: 1 }, meta(ops, "a hole")));
+    expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], spacing: 5 } as never, meta(ops, "no count")), "BadParams").what).toContain("count");
   });
 });

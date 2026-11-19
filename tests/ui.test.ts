@@ -4870,6 +4870,9 @@ describe("the sketch pattern dialogs", () => {
     expect(pickIntoPattern({ ...d, input: 0 }, sk, { kind: "skcurve", id: "c1" })).toEqual({ entities: ["l1", "c1"] });
     // A rectangular pattern of one instance is the original alone (it would leave no glyph to reopen it by).
     expect(patternCall({ ...d, count: "1", count2: "1" })).toContain("at least 2");
+    // An edit opens with the exact values (OK sends every field: a rounded one would change the pattern).
+    const exact = editPatternDialog({ id: "pat1", entities: ["c1"], kind: { type: "circular", center: "origin", count: 7, angle: 360 / 7, alignment: "right", reversed: false }, instances: [] });
+    expect((patternCall(exact) as { params: { angle: number } }).params.angle).toBe(360 / 7);
   });
 
   // Value: protects=a recorded session track keeps the pattern dialog's events and the replay card names its values;

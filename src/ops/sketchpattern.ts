@@ -47,7 +47,7 @@ export function patternParamsError(command: PatternCommand, p: Record<string, un
   const vec = (k: string, nullable: boolean) => {
     const v = p[k];
     if (!has(k) || (nullable && v === null)) return null;
-    const ok = Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) && Math.hypot(v[0], v[1]) > 1e-12;
+    const ok = Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) && Math.sqrt(v[0] * v[0] + v[1] * v[1]) > 1e-12;
     return ok ? null : { path: `/${k}`, expected: `a finite nonzero [x, y] vector${nullable ? " or null" : ""}` };
   };
   const ref = (k: string, nullable: boolean) => (has(k) && !((nullable && p[k] === null) || (typeof p[k] === "string" && (p[k] as string).length > 0)) ? { path: `/${k}`, expected: nullable ? "a sketch line id or null" : "a sketch id" } : null);
@@ -91,7 +91,8 @@ function withDefaults(old: SketchPattern, p: Record<string, unknown>): Record<st
 
 const unit = (v: unknown, what: string): Vec2 => {
   if (!(Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x)))) throw new RangeError(`\`${what}\` must be a finite nonzero vector`);
-  const len = Math.hypot(v[0], v[1]);
+  // Math.sqrt, not Math.hypot: the result is recorded, and hypot differs in the last bit between JavaScript engines.
+  const len = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
   if (!(len > 1e-12) || !Number.isFinite(len)) throw new RangeError(`\`${what}\` must be a finite nonzero vector`);
   return [v[0] / len, v[1] / len];
 };
@@ -153,6 +154,7 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
     const stale = old.instances.some((i) => i.curves.some((id) => !m.curves.some((c) => c.id === id)) || i.points.some(([a, b]) => !resolvePoint(m, a) || !resolvePoint(m, b)) || i.constraints.some((id) => !m.constraints.some((c) => c.id === id)));
     if (same && stale) throw new RangeError("the pattern has deleted geometry or relations; undo the deletion before editing it");
   }
+  if (p["count"] === undefined) throw new RangeError("`count` is required: the number of instances, the original included");
   const n = count(p["count"], "count");
   if (circular && n < 2) throw new RangeError("`count` must be a whole number from 2 to 500");
   let kind: SketchPatternKind;

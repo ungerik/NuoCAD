@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
-import { coincidentGroups, curveById, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { coincidentGroups, curveById, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
@@ -27,13 +27,28 @@ function pinRadius(tag: string, c: SketchCurve, radius: number, temporary = fals
 }
 
 let modulePromise: Promise<unknown> | null = null;
+let moduleOptions: { locateFile?: (file: string) => string } | undefined;
+
+function loadModule(): Promise<unknown> {
+  return moduleOptions ? init_planegcs_module(moduleOptions as never) : init_planegcs_module();
+}
 
 /** A browser bundle passes `locateFile` with the wasm URL its bundler emitted. */
 export async function initPlanegcsSolver(options?: { locateFile?: (file: string) => string }): Promise<PlanegcsSolver> {
-  if (!modulePromise) modulePromise = options ? init_planegcs_module(options as never) : init_planegcs_module();
+  if (!modulePromise) {
+    moduleOptions = options;
+    modulePromise = loadModule();
+  }
   const mod = (await modulePromise) as { GcsSystem: new () => unknown };
   return new PlanegcsSolver(mod);
 }
+
+/** The most unknowns (point coordinates, radii, arc angles) planegcs takes in one connected group, and in one solve: its
+ *  WebAssembly heap is fixed (about 22 MB), and past these it aborts out of memory (measured: a chain of 330 points
+ *  solves and 340 do not; 500 separate lines solve and 600 do not). Past them a solve is refused saying so, as upstream
+ *  refuses a group past its own solver's MAX_COMPONENT_VARS. */
+export const MAX_GROUP_UNKNOWNS = 600;
+export const MAX_SOLVE_UNKNOWNS = 2000;
 
 interface System {
   gcs: GcsWrapper;
@@ -48,9 +63,35 @@ interface System {
 const LM_FALLBACK_POINTS = 150;
 
 export class PlanegcsSolver implements SketchSolver {
-  constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
+  /** A module that aborted (out of memory) keeps what the aborted solve allocated: it is replaced, and solves wait for the
+   *  new one (they throw meanwhile, which a replay reports as an abort and never caches). */
+  private restarting: Promise<void> | null = null;
+
+  constructor(private mod: { GcsSystem: new () => unknown }) {}
+
+  /** Runs `f` on the module; an abort replaces the module and rethrows. */
+  private guarded<T>(f: () => T): T {
+    if (this.restarting) throw new Error("the sketch solver ran out of memory and is restarting; try the step again");
+    try {
+      return f();
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError || /Aborted\(/.test(String(e))) {
+        modulePromise = loadModule();
+        this.restarting = modulePromise.then((m) => {
+          this.mod = m as { GcsSystem: new () => unknown };
+          this.restarting = null;
+        });
+        throw new Error("the sketch solver ran out of memory and is restarting; make the sketch smaller or split it over several sketches");
+      }
+      throw e;
+    }
+  }
 
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    return this.guarded(() => this.solveNow(model, options));
+  }
+
+  private solveNow(model: SketchModel, options: SolveOptions): SolveReport {
     prunePatterns(model);
     const extra: Primitive[] = [];
     for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
@@ -80,6 +121,10 @@ export class PlanegcsSolver implements SketchSolver {
       const redundant = tags(s.gcs.get_gcs_redundant_constraints());
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
       const ok = (status === 0 || status === 1) && conflicting.length === 0;
+      // Copies placed after the solve must stay in the modelling range (pattern.ts updatePattern checks a new pattern's): a
+      // solve that would put one out of it fails and leaves the model as it was. What the solver itself moves is the
+      // caller's to judge (a drag refuses geometry it carries out of range).
+      const before = ok ? structuredClone({ points: model.points.map((p) => p.pos), radii: model.curves.map((c) => (c.type === "circle" ? c.r : 0)) }) : null;
       if (ok) {
         s.gcs.apply_solution();
         const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
@@ -95,6 +140,14 @@ export class PlanegcsSolver implements SketchSolver {
           }
         }
         followPatternSeeds(model);
+        const copies = new Set((model.patterns ?? []).flatMap((p) => p.instances.flatMap((i) => i.points.map(([, q]) => q))));
+        if (before && copies.size && !model.points.every((p) => !copies.has(p.id) || p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM))) {
+          model.points.forEach((p, i) => (p.pos = before.points[i]!));
+          model.curves.forEach((c, i) => {
+            if (c.type === "circle") c.r = before.radii[i]!;
+          });
+          return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "planegcs" };
+        }
         refreshDriven(model);
       }
       return { status: ok ? "ok" : "failed", dof: ok ? s.system.dof() : -1, redundant: ok ? redundant : [], conflicting, solver: "planegcs" };
@@ -105,6 +158,10 @@ export class PlanegcsSolver implements SketchSolver {
 
   /** A point is determined when holding it removes no degree of freedom; a circle's radius likewise. */
   determined(model: SketchModel): Determination {
+    return this.guarded(() => this.determinedNow(model));
+  }
+
+  private determinedNow(model: SketchModel): Determination {
     prunePatterns(model);
     const dofWith = (extra: Primitive[]): number => {
       const s = this.system(model, extra);
@@ -144,6 +201,7 @@ export class PlanegcsSolver implements SketchSolver {
     for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c));
     for (const c of model.constraints) if (!out.has(c.id)) prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : constraintPrims(model, c)));
     prims.push(...plan.extra);
+    checkSize(prims);
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
     gcs.debug_mode = DebugMode.NoDebug; // FreeCAD's solver prints to stdout otherwise, which a stdio host cannot afford
@@ -310,4 +368,45 @@ function tangentAt(m: SketchModel, c: SketchCurve, p: string): [number, number] 
 /** planegcs tags back to constraint ids: `<id>#<n>` is part of `<id>`; temporary holds and probes are dropped. */
 function tags(ids: readonly unknown[]): string[] {
   return [...new Set(ids.map(String).filter((i) => !i.startsWith("#")).map((i) => i.replace(/#.*$/, "")))];
+}
+
+/** Refuses a system past MAX_GROUP_UNKNOWNS in one connected group or MAX_SOLVE_UNKNOWNS in all (fixed points are
+ *  constants and join nothing). */
+function checkSize(prims: readonly Primitive[]): void {
+  const unknowns = new Map<string, number>();
+  const fixed = new Set<string>();
+  for (const x of prims) {
+    if (x.type === "point") (x["fixed"] ? fixed.add(x.id) : unknowns.set(x.id, 2));
+    else if (x.type === "circle") unknowns.set(x.id, 1);
+    else if (x.type === "arc") unknowns.set(x.id, 3);
+  }
+  let total = 0;
+  for (const n of unknowns.values()) total += n;
+  const parent = new Map<string, string>();
+  const find = (a: string): string => {
+    let r = a;
+    while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+    if (r !== a) parent.set(a, r);
+    return r;
+  };
+  const refsOf = (x: Primitive): string[] => {
+    const out: string[] = [];
+    for (const [key, v] of Object.entries(x)) {
+      if (key.endsWith("_id") && typeof v === "string") out.push(v);
+      else if (v !== null && typeof v === "object" && typeof (v as { o_id?: unknown }).o_id === "string") out.push((v as { o_id: string }).o_id);
+    }
+    return out;
+  };
+  for (const x of prims) {
+    const ids = [...(unknowns.has(x.id) ? [x.id] : []), ...refsOf(x)].filter((id) => unknowns.has(id) && !fixed.has(id));
+    for (let i = 1; i < ids.length; i++) {
+      const a = find(ids[0]!), b = find(ids[i]!);
+      if (a !== b) parent.set(a, b);
+    }
+  }
+  const groups = new Map<string, number>();
+  for (const [id, n] of unknowns) groups.set(find(id), (groups.get(find(id)) ?? 0) + n);
+  const largest = Math.max(0, ...groups.values());
+  if (largest > MAX_GROUP_UNKNOWNS) throw new RangeError(`the sketch joins ${largest} unknowns (point coordinates and radii) in one connected group, more than the ${MAX_GROUP_UNKNOWNS} the solver takes at once; a pattern's copies held by other constraints join their seeds: make fewer copies, or split them over several patterns or sketches`);
+  if (total > MAX_SOLVE_UNKNOWNS) throw new RangeError(`the sketch has ${total} unknowns (point coordinates and radii), more than the ${MAX_SOLVE_UNKNOWNS} the solver takes at once: split it over several sketches`);
 }

@@ -89,7 +89,7 @@ export function checkPatternKind(kind: SketchPatternKind): void {
   count(kind.count2);
   if (kind.count * kind.count2 > MAX_PATTERN_INSTANCES) throw new RangeError(`pattern counts must make at most ${MAX_PATTERN_INSTANCES} instances total`);
   if (![kind.spacing, kind.spacing2].every((v) => Number.isFinite(v) && Math.abs(v) <= MODEL_RANGE_MM)) throw new RangeError("pattern spacing must be finite and in range");
-  const unit = (d: Vec2) => d.every((x) => Number.isFinite(x)) && Math.abs(Math.hypot(d[0], d[1]) - 1) < 1e-6;
+  const unit = (d: Vec2) => d.every((x) => Number.isFinite(x)) && Math.abs(Math.sqrt(d[0] * d[0] + d[1] * d[1]) - 1) < 1e-6;
   if (!unit(kind.dir) || (kind.dir2 !== null && !unit(kind.dir2))) throw new RangeError("pattern directions must be unit vectors");
 }
 
@@ -163,7 +163,8 @@ export function cosSin(x: number): [number, number] {
 /** A line's unit direction from its start to its end; null for one of no length. */
 export function lineUnit(m: SketchModel, id: string): Vec2 | null {
   const [a, b] = lineEnds(m, curveById(m, id));
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  // Math.sqrt, not Math.hypot: copies placed from it are recorded, and hypot differs between JavaScript engines.
+  const len = Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
   return len > 1e-12 ? [(b[0] - a[0]) / len, (b[1] - a[1]) / len] : null;
 }
 
@@ -362,6 +363,19 @@ export function placePattern(m: SketchModel, p: SketchPattern): void {
       claimed.add(id);
       own.add(id);
     }
+  }
+  // Each instance holds one slot of the settings, once (an edit keeps or removes instances by slot).
+  const wanted = new Set(slots(p.kind).map((s) => `${s.index[0]},${s.index[1]}`));
+  const seen = new Set<string>();
+  for (const i of p.instances) {
+    const at = Array.isArray(i.index) && i.index.length === 2 && i.index.every((x: unknown) => Number.isInteger(x)) ? `${i.index[0]},${i.index[1]}` : null;
+    if (at === null || !wanted.has(at) || seen.has(at)) throw new RangeError(`the recorded sketch pattern ${p.id} has an instance in no slot of its settings, or two in one`);
+    seen.add(at);
+  }
+  // Its centre is a point and its directions are lines of the sketch, as the command checks.
+  const k = p.kind;
+  if (k.type === "circular" ? !m.points.some((q) => q.id === k.center) : [k.direction, k.direction2].some((d) => d !== null && !m.curves.some((c) => c.id === d && c.type === "line"))) {
+    throw new RangeError(`the recorded sketch pattern ${p.id} is steered by what is not a point or line of the sketch`);
   }
   // As the command refuses (sketchpattern.ts applyPattern): a copy cannot steer its own pattern.
   if (steering(p).some((x) => own.has(x))) throw new RangeError(`the recorded sketch pattern ${p.id} is steered by one of its own copies`);

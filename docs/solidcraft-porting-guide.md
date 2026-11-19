@@ -372,10 +372,13 @@ else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; 
 `p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
 supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`; pattern radius → `equal_radius_cc`; pattern point →
-helper points and linear constraints (`src/sketch/planegcs-pattern.ts`: a turn about the centre through `point_on_line_ppp`
-and `difference`, an offset as `difference`, a step along a live line as `p2p_distance` and `l2l_angle_pppp`). Pattern
-copies nothing else refers to stay out of the solve and are placed from their seeds after it (planegcs's heap is fixed),
-and a solve holding pattern copies that DogLeg fails tries Levenberg–Marquardt when it has at most 150 points. A driven dimension is left out: planegcs
+constraints spelled in planegcs's terms (`src/sketch/planegcs-pattern.ts`: a turn about the centre as `equal_length` of two
+helper lines and `l2l_angle_pppp`, or near the centre as helper points with `point_on_line_ppp` and `difference`; an offset
+as `difference`; a step along a live line as `p2p_distance` and `l2l_angle_pppp`). A copy enters the solve only as far as
+something outside its pattern refers to it; the rest is placed from the seeds after it, and a copy that would leave the
+modelling range fails the solve. planegcs's heap is fixed: a solve past 600 unknowns in one connected group or 2,000 in
+all is refused saying so, and an out-of-memory abort replaces the solver module. A solve holding pattern copies that
+DogLeg fails tries Levenberg–Marquardt when it has at most 150 points. A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
 point is measured by holding the point and comparing degrees of freedom. A drag (`src/sketch/drag.ts`) passes its
 targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem

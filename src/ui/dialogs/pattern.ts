@@ -64,9 +64,10 @@ export function newPatternDialog(command: PatternCommand, entities: readonly str
 export function editPatternDialog(p: SketchPattern): PatternDialogState {
   const k = p.kind;
   const base = newPatternDialog(k.type === "circular" ? "sketch.pattern.circular" : "sketch.pattern.rectangular", p.entities);
-  const len = (v: number) => `${Number(v.toFixed(6))} mm`;
+  // Exact values: OK sends every field, so a rounded one would change a pattern nobody edited.
+  const len = (v: number) => `${v} mm`;
   if (k.type === "circular") {
-    return { ...base, editing: p.id, center: k.center, count: String(k.count), angle: `${Number(k.angle.toFixed(6))} deg`, centered: k.alignment === "center", flip: k.reversed !== (k.alignment === "left") };
+    return { ...base, editing: p.id, center: k.center, count: String(k.count), angle: `${k.angle} deg`, centered: k.alignment === "center", flip: k.reversed !== (k.alignment === "left") };
   }
   return {
     ...base,
