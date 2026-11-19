@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "122f1135701134e609d6a87ed8f47fd69d85ec53",
+  "pin": "578451de9388ba33580966cf0a486fdaa17e9eee",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -1389,7 +1389,7 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
-        "name"
+        "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
         "plane: {face, body, index, path, fixed} (face attachment: a later unit)",
@@ -2486,7 +2486,8 @@
         "tangent_chain: false (only the picked edges; OCCT rounds each picked edge's tangent chain, upstream's default true)",
         "setbacks (corner setbacks)",
         "turn: mitre|swept",
-        "body (a pick's body; picks are references here)"
+        "body (a pick's body; picks are references here)",
+        "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)"
       ],
       "dependencies": [
         "solid.extrude"

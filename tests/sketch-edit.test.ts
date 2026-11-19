@@ -169,3 +169,68 @@ describe("sketch.edit of a sketch with a hole", () => {
     expectClose(volume(ops), (1200 - (1 - Math.PI / 4) * 16 - Math.PI * 25) * 10, 1e-6);
   });
 });
+
+// Upstream 4ad812eac (#17968, ported at 578451de): a second sketch may not take a name another sketch on the path has,
+// ASCII case ignored, so a name an extrude or Edit Sketch is given always means one sketch. Checked when the step lands
+// (sketch.create and an amend of its name), never on replay: a log written before keeps its duplicates.
+describe("sketch names", () => {
+  it("refuses a sketch name already in use, ignoring ASCII case, at create and amend", () => {
+    const { ops, sketch } = plate();
+    const rev = ops.getState().revision;
+    const clash = refused(ops.sketch.create({ plane: "XZ", name: "platesketch" }, meta(ops, "the same name, other case")), "BadParams");
+    expect(clash.what).toContain(`sketch ${sketch} is called PlateSketch`); // the stored spelling, not the one asked for
+    expect(ops.getState().revision).toBe(rev);
+    const other = must(ops.sketch.create({ plane: "XZ", name: "Side" }, meta(ops, "another name")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(refused(ops.amend(other.feature!, { name: "PLATESKETCH" }, meta(ops, "rename it onto the first")), "BadParams").what).toContain(`sketch ${sketch} is called PlateSketch`);
+    must(ops.amend(other.feature!, { name: "Side" }, meta(ops, "its own name again")));
+    must(ops.sketch.edit({ sketch: "PlateSketch" }, meta(ops, "by name: still one sketch")));
+  });
+
+  // Value: protects=a name comes free when its sketch leaves the path by undo, Cancel Sketch or a retract (Delete);
+  // fails_when=the check matches a retracted sketch.create still in the folded steps (the path filter dropped);
+  // why_new=undone steps leave the folded steps, so undo alone passes without the filter; seam=none; no_claim=none.
+  it("frees a name when its sketch leaves the path: undo, Cancel Sketch, Delete", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "a sketch")));
+    must(ops.edit.undo(meta(ops, "not that one")));
+    must(ops.sketch.create({ plane: "XY", name: "Gone" }, meta(ops, "the name again")));
+    must(ops.sketch.cancel({}, meta(ops, "never mind")));
+    must(ops.sketch.create({ plane: "XY", name: "gone" }, meta(ops, "after Cancel Sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "something in it")));
+    const finished = must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(finished.feature).toBeTruthy();
+    const created = ops.getState().steps.find((s) => s.command === "sketch.create" && s.status !== "retracted")!.stepId;
+    must(ops.retract(created, meta(ops, "delete the sketch")));
+    must(ops.sketch.create({ plane: "XY", name: "GONE" }, meta(ops, "after Delete")));
+  });
+
+  // Value: protects=only a sketch's name is checked against sketch names: a body may share one, as upstream allows a
+  // sketch and its extrude to; fails_when=the amend check runs for any step with a name; why_new=no test renames a body
+  // onto a sketch's name; seam=none; no_claim=body-name uniqueness (replay.test.ts covers it).
+  it("lets a body take a sketch's name", () => {
+    const { ops } = plate();
+    const extrude = ops.getState().steps.find((s) => s.command === "solid.extrude")!.stepId;
+    must(ops.amend(extrude, { name: "platesketch" }, meta(ops, "the body named like its sketch")));
+  });
+
+  // Value: protects=a design saved before the check, with two sketches by one name, still opens and replays, and a new
+  // sketch by that name is refused; fails_when=the check moves into replay or loading; why_new=the check is new and no test
+  // loads such a log; seam=none (PilotCadOps.fromEntries is the loader's own entry); no_claim=which sketch Edit Sketch opens.
+  it("opens a log written before the check with two sketches by one name", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const name of ["Twin", "Other"]) {
+      must(ops.sketch.create({ plane: "XY", name }, meta(ops, `sketch ${name}`)));
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "an outline")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+    }
+    const entries = ops.entries().map((r) => r.entry.kind === "op" && r.entry.params["name"] === "Other" ? { ...r.entry, params: { ...r.entry.params, name: "twin" } } : r.entry);
+    const loaded = PilotCadOps.fromEntries(kernel, solver, entries);
+    const sketches = loaded.getState().steps.filter((s) => s.command === "sketch.create");
+    expect(sketches.map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(loaded.sketches()).toHaveLength(2);
+    refused(loaded.sketch.create({ plane: "YZ", name: "TWIN" }, meta(loaded, "a third twin")), "BadParams");
+    // A twin keeps its own name through an amend that sends it back unchanged (as an edit dialog sends every param).
+    must(loaded.amend(sketches[1]!.stepId, { plane: "XZ", name: "twin" }, meta(loaded, "move the second twin, same name")));
+  });
+});
