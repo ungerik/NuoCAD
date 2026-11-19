@@ -124,6 +124,25 @@ describe("sketch.inspect", () => {
   });
 });
 
+describe("sketch.inspect on a large sketch", () => {
+  // Value: protects=a sketch past the display's probe budget reports determination "skipped" and the solver keeps working
+  // afterwards; fails_when=the inspect measures past the budget (one solve per point at two poses ran planegcs out of
+  // WebAssembly memory near 480 points, and every later solve then failed: the /ship adversarial finding) or a skipped
+  // sketch claims entities determined; why_new=only the unit path with determined: null ran; seam=none;
+  // no_claim=the exact memory ceiling (161 points stay under it either way).
+  it("skips the per-entity measure past the probe budget and the next edit still solves", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    for (let i = 0; i < 40; i++) must(ops.sketch.rectangleTwoPoint({ p0: [i * 30, 0], p1: [i * 30 + 20, 10], connect: false }, meta(ops, `rectangle ${i}`)));
+    const si = must(ops.sketch.inspect({}));
+    expect(si.points.length).toBeGreaterThan(150);
+    expect(si.determination).toBe("skipped");
+    expect(si.points.every((p) => p.fully_constrained === p.fixed)).toBe(true);
+    const r = must(ops.sketch.dimension({ entities: ["l1"], value: 25 }, meta(ops, "a width after the inspect")));
+    expect(r.evaluation.sketch!.status).toBe("ok");
+  });
+});
+
 describe("sketch.solve", () => {
   // Value: protects=the agent-only read of the last solve; fails_when=status, dof or the profile count drift from
   // sketch.inspect's; why_new=the command is new; seam=solvedReport; no_claim=re-solving (the sketch solves on every edit).

@@ -828,7 +828,12 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
     // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
-    case "sketch.constraint.concentric": return ids.length === 2 && curve(0) !== curve(1) ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    case "sketch.constraint.concentric": {
+      if (ids.length !== 2 || curve(0) === curve(1)) return null;
+      // The curve must be a circle or an arc; a line and a point is not a Concentric.
+      const c = activeSketch()?.curves.find((x) => x.id === (curve(0) ? a : b));
+      return c && c.type !== "line" ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    }
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
     case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: symmetryOperands(ids as string[]) } : null;
     // The selected lines of a closed chain (sketch_selection.rs polygon).

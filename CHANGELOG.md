@@ -16,8 +16,9 @@ the pin-move session moves). Each unit below landed in its own commit.
   opens a window of its own that follows every edit, stays open while the sketch tools work and copies the whole
   report as JSON; NuoCAD's window also lists the redundant and conflicting constraints. It reads again after edits
   with at most one read pending, and says so plainly when a sketch is too large to measure point by point. An agent calls
-  `ops.sketch.inspect({sketch?})`. Determination is measured by holding each point (planegcs), up to 500 probes; a
-  larger sketch reports `determination: "skipped"`.
+  `ops.sketch.inspect({sketch?})`. Determination is measured by holding each point (planegcs) within the live
+  display's 150-probe budget (more ran planegcs out of memory near 480 points); a larger sketch reports
+  `determination: "skipped"`, its fixed points still determined.
 - **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
   and redundant constraints, profile count). Not offered in the UI, as upstream.
 - **A point at the crossing of two curves, `"x:<a>+<b>:x,y"` (upstream #15387, 53941c82e):** every drawing command that

@@ -1229,10 +1229,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/inspect.rs:84",
       "target": "src/ops/cadops.ts#sketch.inspect",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": "578451de9388: sketch? (sketch.create step id or name; default the open sketch, refused Disabled when none): id, name, plane, status solved|failed, dof (null when failed), fully_constrained, failing, redundant (NuoCAD adds it; upstream reports redundancy on the edit), solver, curves/points with fully_constrained (planegcs: a point is determined when holding it removes no degree of freedom, measured up to INSPECT_PROBES=500 probes, else determination: skipped), constraints (name, type, fields, driven; angles in degrees), profiles (area, centroid, curves, holes). A read: ops.sketch.inspect, not in the log. UI: the Sketch Report window (sketch_report.rs) on SKETCH > INSPECT. Not ported: world_plane, wires, wires_solve, wire_constraints, profiles_3d, links, a point's link/fixed_by, a constraint's param/expression (no 3D sketches, links or parameters)"
+      "notes": "578451de9388: sketch? (sketch.create step id or name; default the open sketch, refused Disabled when none): id, name, plane, status solved|failed, dof (null when failed), fully_constrained, failing, redundant (NuoCAD adds it; upstream reports redundancy on the edit), solver, curves/points with fully_constrained (planegcs: a point is determined when holding it removes no degree of freedom, measured up to INSPECT_PROBES=500 probes, else determination: skipped), constraints (name, type, fields, driven; angles in degrees), profiles (area, centroid, curves, holes). A read: ops.sketch.inspect, not in the log. UI: the Sketch Report window (sketch_report.rs) on SKETCH > INSPECT. Not ported: world_plane, wires, wires_solve, wire_constraints, profiles_3d, links, a point's link/fixed_by, a constraint's param/expression (no 3D sketches, links or parameters); 578451de9388: /ship review: determination is measured within the display budget of 150 probes (DETERMINED_PROBES), not 500: more ran planegcs out of WebAssembly memory near 480 points; past it determination: skipped, fixed points still determined"
     },
     {
       "id": "sketch.intersect",

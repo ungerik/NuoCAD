@@ -350,9 +350,6 @@ export { MAX_ID_CHARS, MAX_INTENT_CHARS };
 /** Committed results kept for retries and get_operation. An older operationId still answers committed (without
  *  its result), and any resend of it is BadParams: the log keeps every operationId, so nothing is applied twice. */
 export const COMMITTED_LIMIT = 1000;
-/** The most probes sketch.inspect spends measuring what the constraints determine (one solve per point and circle): it is
- *  asked for on demand, so it measures larger sketches than the live display does (replay.ts DETERMINED_PROBES). */
-export const INSPECT_PROBES = 500;
 /** Warnings one result carries; the rest are counted. */
 export const WARNINGS_LIMIT = 20;
 /** References one fillet may name (each edge once). */
@@ -892,7 +889,10 @@ export class PilotCadOps implements CadOps {
       model: sk.model,
       report: sk.report,
       profiles: this.replayer.profiles(sk).profiles,
-      determined: this.replayer.determined(sk.model, INSPECT_PROBES),
+      // The display's probe budget (replay.ts DETERMINED_PROBES): measuring past it, one solve per point at two poses,
+      // ran planegcs out of WebAssembly memory near 480 points (/ship adversarial review), and the module does not
+      // recover from that. A larger sketch reports determination: "skipped".
+      determined: this.replayer.determined(sk.model),
       open: !sk.closed,
     });
   }
@@ -1004,6 +1004,8 @@ export class PilotCadOps implements CadOps {
         const value = params["value"];
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
+        // The value sent back unchanged changes nothing: the flip below is relative to the side the point is on now.
+        if (!changed("value")) return step.decided;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         // A negative distance flips (upstream #17503) from the side the point is on now, as upstream's value edits do: the
         // dimension keeps the magnitude, a positive value keeps the side, a negative one turns it over (a flipped step

@@ -127,9 +127,10 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     const p = pos.get(id)!;
     return [p[0], p[1]];
   };
-  const pointDetermined = (id: string) => whole || (s.determined?.points.has(id) ?? false);
   const fixedPoints = new Set(m.points.filter((p) => p.fixed).map((p) => p.id));
   for (const c of m.constraints) if (c.kind.kind === "fix" && !c.driven) fixedPoints.add(c.kind.point);
+  // A fixed point is determined whether or not the rest was measured.
+  const pointDetermined = (id: string) => whole || fixedPoints.has(id) || (s.determined?.points.has(id) ?? false);
   const curves = m.curves.map((c): InspectedCurve => {
     const own = c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
     const held = {

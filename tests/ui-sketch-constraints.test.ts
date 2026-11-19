@@ -99,6 +99,10 @@ describe("the Polygon tool", () => {
     const sel = ["l1", "l2", "l3", "l4"].map((id) => ({ kind: "skcurve", id }));
     expect(preselectionCall("sketch.constraint.polygon", sel)).toEqual({ op: "sketch.edit", command: "sketch.constraint.polygon", params: { lines: ["l1", "l2", "l3", "l4"] } });
     expect(preselectionCall("sketch.constraint.polygon", sel.slice(0, 2))).toBeNull();
+    // Concentric takes a circle or arc and a point, never a line and a point (the /ship adversarial finding).
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [30, 30], radius: 3 } }, "a circle");
+    expect(preselectionCall("sketch.constraint.concentric", [{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: "origin" }])).toBeNull();
+    expect(preselectionCall("sketch.constraint.concentric", [{ kind: "skcurve", id: "c1" }, { kind: "skpoint", id: "origin" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.concentric", params: { a: "c1", b: "origin" } });
     expect(preselectionCall("sketch.constraint.polygon", [...sel.slice(0, 3), { kind: "skpoint", id: "p1" }])).toBeNull();
     startTool("sketch.constraint.polygon");
     useTool.setState({ picks: ["l1", "l2", "l3", "l4"] });

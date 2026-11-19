@@ -21,20 +21,24 @@ export function SketchReportWindow() {
   const reading = useRef<{ busy: boolean; again: boolean; live: boolean; sketch: string | null }>({ busy: false, again: false, live: true, sketch: null });
   useEffect(() => {
     const st = reading.current;
-    st.live = true;
     st.sketch = sketch;
+    // Closed: a read still in flight is dropped, never shown when the window opens again.
+    st.live = sketch !== null;
     if (!sketch) return setR(null);
     const read = () => {
       st.busy = true;
       st.again = false;
       const target = st.sketch;
       if (!target) return void (st.busy = false);
-      void useStore.getState().inspectSketch(target).then((x) => {
+      const landed = (x: Result<SketchInspected> | null) => {
         st.busy = false;
-        if (!st.live) return;
+        // The answer is for the sketch it asked about: one for a sketch the window has left is dropped.
+        if (!st.live || st.sketch !== target) return st.live && st.sketch ? read() : undefined;
         if (st.again) return read();
-        setR(x);
-      });
+        if (x) setR(x);
+      };
+      // A failed request (the runtime gone) frees the guard, so the next revision reads again.
+      useStore.getState().inspectSketch(target).then(landed, () => landed(null));
     };
     if (st.busy) st.again = true;
     else read();

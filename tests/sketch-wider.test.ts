@@ -599,6 +599,8 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-10, 6);
+    must(ops.amend(r.feature, { value: -10 }, meta(ops, "the same value sent back: nothing changes")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
     must(ops.amend(r.feature, { value: 7 }, meta(ops, "a new magnitude: stays flipped")));
     expect(pos(ops, p)[0]).toBeCloseTo(-7, 6);
     must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative: flips back")));
