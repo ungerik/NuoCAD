@@ -76,7 +76,8 @@ export interface SketchInspected {
   readonly redundant: readonly string[];
   readonly solver: string;
   /** Whether `fully_constrained` of each curve and point was measured. Measuring holds each point in turn and solves
-   *  again, so a sketch past the probe budget reports "skipped" and every entity's flag false unless dof is 0. */
+   *  again, so a sketch past the probe budget reports "skipped": then only fixed points (and every entity when dof is 0)
+   *  read fully_constrained, and the curves' flags are false. */
   readonly determination: "measured" | "skipped";
   readonly curves: readonly InspectedCurve[];
   readonly points: readonly InspectedPoint[];

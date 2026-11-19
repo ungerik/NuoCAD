@@ -1004,8 +1004,6 @@ export class PilotCadOps implements CadOps {
         const value = params["value"];
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
-        // The value sent back unchanged changes nothing: the flip below is relative to the side the point is on now.
-        if (!changed("value")) return step.decided;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         // A negative distance flips (upstream #17503) from the side the point is on now, as upstream's value edits do: the
         // dimension keeps the magnitude, a positive value keeps the side, a negative one turns it over (a flipped step

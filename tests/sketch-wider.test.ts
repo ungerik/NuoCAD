@@ -599,13 +599,15 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-10, 6);
-    must(ops.amend(r.feature, { value: -10 }, meta(ops, "the same value sent back: nothing changes")));
-    expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
-    must(ops.amend(r.feature, { value: 7 }, meta(ops, "a new magnitude: stays flipped")));
-    expect(pos(ops, p)[0]).toBeCloseTo(-7, 6);
-    must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative: flips back")));
-    expect(pos(ops, p)[0]).toBeCloseTo(4, 6);
-    must(ops.amend(r.feature, { value: -6 }, meta(ops, "negative again: flipped once more")));
+    // -10 typed again turns it over, back to the drawn side: the dimension holds the magnitude, as upstream's parameter
+    // does ("10 mm" after the flip), so a negative value always flips from where the point is.
+    must(ops.amend(r.feature, { value: -10 }, meta(ops, "-10 again: back to the drawn side")));
+    expect(pos(ops, p)[0]).toBeCloseTo(10, 6);
+    must(ops.amend(r.feature, { value: 7 }, meta(ops, "a new magnitude: the side stays")));
+    expect(pos(ops, p)[0]).toBeCloseTo(7, 6);
+    must(ops.amend(r.feature, { value: -4 }, meta(ops, "negative: flips")));
+    expect(pos(ops, p)[0]).toBeCloseTo(-4, 6);
+    must(ops.amend(r.feature, { value: 6 }, meta(ops, "positive: stays flipped")));
     expect(pos(ops, p)[0]).toBeCloseTo(-6, 6);
     const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(again.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(-6, 6);

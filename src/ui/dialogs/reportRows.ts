@@ -9,7 +9,8 @@ export interface ReportRows {
   readonly rows: readonly (readonly [label: string, value: string])[];
   /** Not fully constrained: "Curve"/"Point" rows, a curve with its kind ("l1 (line)"). */
   readonly loose: readonly (readonly [label: "Curve" | "Point", id: string])[];
-  /** The determination was not measured (a sketch past the probe budget): `loose` is then everything. */
+  /** The determination was not measured (a sketch past the probe budget): `loose` then lists everything but the fixed
+   *  points, and the window shows a "not measured" line instead of it. */
   readonly unmeasured: boolean;
 }
 
