@@ -55,8 +55,8 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 814
-command ids at `578451de` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 184 of upstream's 814
+command ids at `578451de` (sketch 67 incl. `sketch.break_link`, added 2026-11-19, solid 34 incl. `face.delete` and `body.rename`, construction 23,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 80 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
@@ -272,6 +272,15 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `side:l1|top`. Upstream's cap rule (`start|top|bottom` chosen by cap height,
   `crates/doc/src/lineage.rs:414-425`) is **not** adopted yet: the pilot has two cap roles. Decide
   when the extent variants (to-object, two-sided) are ported.
+- **Corners** (2026-11-19, owner decision): an extrude names a vertex by the roles of the faces that meet there,
+  sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
+  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`.
+- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
+  source is `{edge|face|vertex: {step, role}}` or `{body: {step}}`, an earlier sketch's `{sketch, curve}` or
+  `{sketch, point}`; the origin, its axes and planes need no step. Upstream's point-in-space lookup is not ported. A
+  source whose step left the path or whose role is gone makes the projecting step a `conflict` keyed
+  `owner:producer:role` (a sketch curve's role is its curve id), answered by a rebind or a retract as a fillet's is. A
+  sketch on a face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict.
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
   `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
   roles are the next unit to port.
@@ -344,7 +353,7 @@ and what happens to each:
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); not ported: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256), free-form curves, loose-end warnings |
-| `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
+| `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | **partly ported** (2026-11-19): `src/sketch/link.ts` has `layout`, `add_link`, `break_link`, `prune_links`, `link_geometry_present`, `saved_halves` and `update_link` for a link whose shape is the same (it moves, ids kept); not ported: rebuilding a link whose shape changed (`link_rebuild.rs`; the step fails and an amend projects again), the closed-boundary identity analysis (`link_loops.rs`), conics, ellipses, splines, 3D wires and text |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
 | `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | deferred: patterns, dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |

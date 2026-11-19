@@ -45,6 +45,8 @@ export interface Tokens {
   sketch_fixed: string;
   sketch_point: string;
   sketch_locked: string;
+  /** Linked reference geometry (palettes.rs sketch_projected). */
+  sketch_projected: string;
   construction: string;
   profile_fill: string;
   rubber_band: string;
@@ -120,6 +122,7 @@ const LIGHT: Tokens = {
   sketch_fixed: "#141414",
   sketch_point: "#000000",
   sketch_locked: "#008c3c",
+  sketch_projected: "#963cbe",
   construction: "#e68228",
   profile_fill: "rgba(255,196,120,0.275)",
   rubber_band: "#1e78e6",
@@ -171,6 +174,7 @@ const DARK: Tokens = {
   sketch_fixed: "#e8eaee",
   sketch_point: "#e8eaee",
   sketch_locked: "#60cc74",
+  sketch_projected: "#cd78d7",
   profile_fill: "rgba(120,150,200,0.157)",
   rubber_band: "#5ca0ff",
   dimension: "#e0e4ea",

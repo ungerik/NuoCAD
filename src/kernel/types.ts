@@ -52,6 +52,8 @@ export interface FaceInfo {
   readonly role: string;
   readonly center: Vec3;
   readonly normal: Vec3;
+  /** A point on the face itself (its centre may lie in a hole), by which faceGeometry and section find it again. */
+  readonly inside?: Vec3;
 }
 
 export interface EdgeInfo {
@@ -60,9 +62,36 @@ export interface EdgeInfo {
   readonly midpoint: Vec3;
 }
 
+/** A corner of a body. An extrude names it by the faces that meet there, sorted and joined with `|` (owner decision
+ *  2026-11-19, following the edge rule): the corner of `side:l1`, `side:l2` and `top` is `side:l1|side:l2|top`. */
+export interface VertexInfo {
+  readonly index: number;
+  readonly role: string;
+  readonly point: Vec3;
+}
+
 export interface Topology {
   readonly faces: readonly FaceInfo[];
   readonly edges: readonly EdgeInfo[];
+  /** Absent in topologies recorded before vertices were named. */
+  readonly vertices?: readonly VertexInfo[];
+}
+
+/** A body edge (or a section or outline curve) in world coordinates: exact for lines, circles and arcs, any other curve as
+ *  points along it with the kernel's name for its type. */
+export type EdgeCurve =
+  | { readonly kind: "line"; readonly a: Vec3; readonly b: Vec3 }
+  /** `normal` follows the edge's own direction (counter-clockwise about it). */
+  | { readonly kind: "circle"; readonly center: Vec3; readonly normal: Vec3; readonly r: number }
+  /** Counter-clockwise about `normal` from `a` to `b`; `mid` lies on it halfway. */
+  | { readonly kind: "arc"; readonly center: Vec3; readonly normal: Vec3; readonly a: Vec3; readonly b: Vec3; readonly mid: Vec3 }
+  | { readonly kind: "other"; readonly type: string; readonly points: readonly Vec3[] };
+
+/** A face of a body: its plane when it is flat (a point on it and its outward normal), and its boundary loops, the outer
+ *  one first. */
+export interface FaceGeometry {
+  readonly plane: { readonly origin: Vec3; readonly normal: Vec3 } | null;
+  readonly loops: readonly (readonly EdgeCurve[])[];
 }
 
 export interface Measures {
@@ -113,4 +142,13 @@ export interface GeometryKernel {
   topology(body: Body): Topology;
   /** Triangles and edge polylines for display, within `tolerance` mm of the exact surface. */
   tessellate(body: Body, tolerance?: number): BodyMesh;
+  /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
+  edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
+  /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
+  faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
+  /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
+  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
+  /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
+   *  frame's plane. */
+  silhouette(body: Body, frame: Frame): EdgeCurve[];
 }

@@ -58,3 +58,8 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
   const extrude = must(ops.solid.extrude({ distance: o.distance ?? 20, ...(o.extent ? { extent: o.extent } : {}), ...(o.direction ? { direction: o.direction } : {}), name: o.name ?? "Box" }, meta(ops, "thickness")));
   return { sketch, rect, extrude };
 }
+
+/** The kernel's reads a fake kernel built around the real one passes through: what a projection or a section asks. */
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceGeometry" | "section" | "silhouette"> {
+  return { edgeCurve: k.edgeCurve.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k) };
+}

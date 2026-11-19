@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 814 commands at the pin)
-filtered by the ledger's `scope` block (183 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (184 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -140,8 +140,8 @@ Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-18 with `--dry-run`
-at the `578451de` pin (no API key was available in the implementation session): 189 tools (183 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (203
+at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
++ 6 non-catalogue), 7 authored params schemas, 177 of 184 fell back to a draft from the params doc (205
 params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
 serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run

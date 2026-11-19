@@ -5,8 +5,10 @@ import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
+import type { EntityRef } from "../log/document";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
+import { referencePreselection } from "./sketch/reference";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
@@ -83,6 +85,8 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to measure yet";
     case "edit.undo":
       return state.head >= 0 ? null : "nothing to undo";
+    case "sketch.redefine":
+      return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
     default:
       return null;
   }
@@ -108,7 +112,7 @@ export async function start(id: string): Promise<void> {
     }
     if (s.dialog) s.openDialog(null);
     // A complete preselection applies at once (tools.rs constraint_preselection).
-    const pre = preselectionCall(id, s.selection);
+    const pre = preselectionCall(id, s.selection) ?? referencePreselection(id, s.selection);
     if (pre) {
       s.select(null);
       await s.mutate(pre, `${label(id)} on the selection`);
@@ -170,6 +174,15 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "measure", items });
       return;
     }
+    case "sketch.redefine": {
+      // The selected sketch (its browser row or timeline item), else the open one, else the last (sketch_attachment_ui.rs).
+      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      const sketches = s.snapshot!.sketches;
+      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : (state.activeSketch ?? sketches.at(-1)?.stepId);
+      if (!target) return s.say("Redefine Sketch Plane: there is no sketch to redefine", true);
+      openRedefine(target);
+      return;
+    }
     case "edit.undo":
       await s.mutate({ op: "undo" }, "undo");
       return;
@@ -191,17 +204,33 @@ function preselectedEdges(): EdgePick[] {
   return out;
 }
 
-/** Create Sketch on an origin plane: runs at once and turns the camera to face it (dialogs.rs:3245-3258, 3611-3625). */
-export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
+/** Create Sketch on an origin plane or a flat face: runs at once and turns the camera to face it (dialogs.rs:3245-3258,
+ *  3611-3625; a face is named by its step and role, sketch_face.rs). */
+export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face: EntityRef }, what?: string): Promise<void> {
   const s = useStore.getState();
   const gen = s.dialogGen;
-  const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
+  const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
   if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
   const tool = toolAfterSketch;
   s.openDialog(null);
   s.requestLookAtSketch();
   if (tool) startTool(tool);
+}
+
+/** Opens Redefine Sketch Plane for a sketch (sketch_attachment_ui.rs panel): the Plane field takes an origin plane or a
+ *  flat face picked in the view; the sketch's present plane is described until one is picked. */
+export function openRedefine(sketch: string): void {
+  const s = useStore.getState();
+  s.select(null);
+  s.openDialog({ kind: "redefine", sketch, plane: null, planeLabel: null, flip: "keep" });
+}
+
+/** Upstream Break Link from the sketch's right-click menu (context_menu.rs:1321): the links of the selected linked curves
+ *  and points become normal geometry. */
+export async function breakLinks(entities: readonly string[]): Promise<void> {
+  if (!entities.length) return;
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.break_link", params: { entities: [...entities] } }, `break the link of ${entities.join(", ")}`);
 }
 
 /** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one

@@ -9,7 +9,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { Menu, type MenuItem } from "../shell/Menu";
@@ -20,6 +20,7 @@ import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
+import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
@@ -51,19 +52,20 @@ function pickInput(): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
-    s.dialog?.kind === "createSketch" ? ["plane"]
+    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" ? ["plane", "face"]
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
-  const showPlanes = s.showOrigin || s.dialog?.kind === "createSketch";
+  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine";
+  const showPlanes = s.showOrigin || choosesPlane;
   return {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
     hidden: s.hiddenBodies,
     planeSize: showPlanes ? 0.15 * 0.4 * camera.get().distance : 0,
     accept: new Set(kinds),
-    planesXray: s.dialog?.kind === "createSketch",
+    planesXray: choosesPlane,
   };
 }
 
@@ -73,6 +75,22 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   const d = s.dialog;
   if (d?.kind === "createSketch") {
     if (p?.sel.kind === "plane") void createSketchOn(p.sel.name);
+    // A flat face, named by its step and role (sketch_face.rs).
+    if (p?.sel.kind === "face") {
+      const face = faceRef(p.sel.body, p.sel.index);
+      if (!face) return s.say("Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true);
+      void createSketchOn({ face: face.ref }, face.label);
+    }
+    return;
+  }
+  if (d?.kind === "redefine") {
+    // The Plane field takes a plane or face picked in the view (#12540).
+    if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
+    if (p?.sel.kind === "face") {
+      const face = faceRef(p.sel.body, p.sel.index);
+      if (!face) return s.say("Redefine Sketch Plane: this face has no stable reference yet (it was not made by an extrude)", true);
+      s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
+    }
     return;
   }
   if (d?.kind === "fillet") {
@@ -95,6 +113,12 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   if (d) return;
   if (!p) return s.select(null);
   s.select(p.sel, toggle ? "toggle" : "replace");
+}
+
+/** A body face as a sketch plane takes it: its step and role, and how the dialog names it. */
+function faceRef(body: string, index: number): { ref: { step: string; role: string }; label: string } | null {
+  const f = useStore.getState().snapshot?.bodies.find((b) => b.name === body)?.faces[index];
+  return f?.ref?.role !== undefined ? { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } : null;
 }
 
 /** The sketch the Extrude dialog takes its profiles from. */
@@ -312,6 +336,8 @@ export function Viewport() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // A press on the open menu is the menu's: closing it here would unmount the row before its click lands.
+    if ((e.target as Element).closest?.(".menu")) return;
     if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
     const { x, y } = local(e);
@@ -423,8 +449,11 @@ export function Viewport() {
     const s = useStore.getState();
     const input = pickInput();
     const p = input ? pickAt(x, y, input) : null;
-    if (p && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
     const sketching = s.snapshot?.state.activeSketch != null;
+    // In a sketch its own geometry is picked first (viewport.rs): a body edge under a sketch curve does not take the menu.
+    const own = sketching ? activeSketch() : null;
+    const ownHit = own ? sketchSelAt(own, x, y) : null;
+    if (p && !ownHit && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
     let items: MenuItem[];
     if (sketching) {
       const sk = activeSketch();
@@ -433,12 +462,15 @@ export function Viewport() {
       const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
       const ids = chosen.flatMap((q) => ("id" in q && q.id !== ORIGIN ? [q.id] : []));
       const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
+      // Linked curves and points among them: Break Link makes them normal geometry (context_menu.rs:1321).
+      const linkedIds = chosen.flatMap((q) => (q.kind === "skcurve" && sk?.curves.find((c) => c.id === q.id)?.link !== undefined) || (q.kind === "skpoint" && sk?.points.find((x) => x.id === q.id)?.link !== undefined) ? [(q as { id: string }).id] : []);
       const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
       items = [
         ...(ids.length
           ? ([
               ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }, { label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
+              ...(linkedIds.length ? [{ label: "Break Link", icon: "sketch_break", run: () => void breakLinks(linkedIds) }] : []),
               { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
               "sep",
             ] as MenuItem[])
@@ -467,7 +499,7 @@ export function Viewport() {
       ];
     } else if (p?.sel.kind === "face") {
       items = [
-        { label: "Create Sketch", icon: "sketch", disabled: "sketching on a face is not ported to NuoCAD yet" },
+        { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say("Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
         { label: "Extrude", icon: "extrude", key: "E", disabled: "extruding a face is not ported to NuoCAD yet" },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
@@ -537,7 +569,7 @@ export function Viewport() {
         <Sync />
         <CameraAnimator />
         <Grid frame={activeFrame} />
-        {(showOrigin || dialog?.kind === "createSketch") && <Origin xray={dialog?.kind === "createSketch"} hover={hover} />}
+        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine") && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine"} hover={hover} />}
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hover} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
@@ -560,6 +592,7 @@ export function Viewport() {
       <ToolOverlay />
       <ReplayOverlay />
       <DragSnapOverlay />
+      <ReferenceOverlay />
       <SketchPalette />
       <DialogDock />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

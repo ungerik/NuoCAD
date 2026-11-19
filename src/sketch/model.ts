@@ -19,6 +19,8 @@ export interface SketchPoint {
   readonly id: string;
   pos: Vec2;
   readonly fixed: boolean;
+  /** The link (link.ts) whose reference geometry the point is: fixed, it follows its source. */
+  readonly link?: string;
 }
 
 export interface SketchLine {
@@ -27,6 +29,8 @@ export interface SketchLine {
   readonly start: string; // point id
   readonly end: string; // point id
   construction: boolean;
+  /** The link whose reference geometry the curve is (link.ts). */
+  readonly link?: string;
 }
 
 export interface SketchCircle {
@@ -36,6 +40,8 @@ export interface SketchCircle {
   /** Solved like a point position. */
   r: number;
   construction: boolean;
+  /** The link whose reference geometry the circle is (link.ts): its radius is held. */
+  readonly link?: string;
 }
 
 /** Counter-clockwise from `start` to `end` about `center` (upstream CurveKind::Arc); the solver keeps both ends
@@ -48,6 +54,8 @@ export interface SketchArc {
   readonly end: string;
   readonly reversed: boolean;
   construction: boolean;
+  /** The link whose reference geometry the arc is (link.ts). */
+  readonly link?: string;
 }
 
 export type SketchCurve = SketchLine | SketchCircle | SketchArc;
@@ -94,11 +102,23 @@ export interface SketchConstraint {
   readonly textAt?: Vec2;
 }
 
+/** Linked reference geometry's record (upstream Link): what made it, from which reference of the step's params. Its curves
+ *  and points carry its id (`link`). `source` is the reference as the step resolved it (sketch/link.ts, ops/links.ts). */
+export interface SketchLink {
+  readonly id: string;
+  readonly kind: "project" | "include" | "intersect";
+  readonly source: unknown;
+  /** The index of the reference in the step's `refs` that made the link. */
+  readonly ref: number;
+}
+
 export interface SketchModel {
   points: SketchPoint[];
   curves: SketchCurve[];
   constraints: SketchConstraint[];
   counters: Record<string, number>;
+  /** Absent in a sketch that never held linked geometry. */
+  links?: SketchLink[];
 }
 
 export interface Created {

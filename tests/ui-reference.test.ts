@@ -1,0 +1,129 @@
+// The reference-geometry UI (src/ui/sketch/reference.ts, the Redefine Sketch Plane dialog, Break Link, Create Sketch on a
+// face), driven through the store over an in-process CadRuntime as tests/ui.test.ts drives the other sketch tools.
+
+import { describe, expect, it } from "vitest";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import type { OpResult } from "../src/ops/cadops.js";
+import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
+import { planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
+import { referencePreselection } from "../src/ui/sketch/reference.js";
+import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
+import { useStore, type Dialog } from "../src/ui/store.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { project, syncCamera, view } from "../src/ui/viewport/view.js";
+import type { Transport } from "../src/runtime/client.js";
+import { expectClose, kernel, solver } from "./support.js";
+
+function inProcess(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(message) {
+      const { id, body } = message as Envelope<Request>;
+      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  return t;
+}
+
+async function connected(): Promise<CadRuntime> {
+  const rt = new CadRuntime(kernel, solver);
+  endTool();
+  useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null });
+  await useStore.getState().connect(inProcess(rt));
+  view.width = 800;
+  view.height = 600;
+  camera.set({ ...DEFAULT_CAMERA, distance: 120 });
+  syncCamera(camera.get());
+  return rt;
+}
+
+async function mutated(call: OpCall, intent: string): Promise<OpResult> {
+  const r = await useStore.getState().mutate(call, intent);
+  if (!r.ok) throw new Error(r.error.what);
+  return r.result;
+}
+
+/** A 40 × 30 × 20 plate; the extrude's step. */
+async function plate(): Promise<string> {
+  await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "outline");
+  await mutated({ op: "sketch.finish", params: {} }, "done");
+  return (await mutated({ op: "solid.extrude", params: { distance: 20, name: "Plate" } }, "plate")).feature;
+}
+
+describe("reference geometry in the UI", () => {
+  // Value: protects=Create Sketch on a picked face (the face's role, never a point), and the Project tool: a click on a
+  // model corner projects it as a linked point and the tool stays on (sketch_tools.rs ModelRef); Break Link from the menu
+  // frees it; fails_when=the pick sends an index beside the role (the core refuses it) or the click projects nothing;
+  // why_new=port; seam=store → in-process runtime; no_claim=hover drawing.
+  it("sketches on a face, projects a clicked corner and breaks its link", async () => {
+    await connected();
+    const extrude = await plate();
+    useStore.getState().openDialog({ kind: "createSketch" });
+    await createSketchOn({ face: { step: extrude, role: "top" } }, "the top");
+    const sk = activeSketch()!;
+    expectClose([...sk.frame.origin], [0, 0, 20]);
+    startTool("sketch.project");
+    const body = useStore.getState().snapshot!.bodies[0]!;
+    const corner = body.vertices!.find((v) => v.ref?.role === "side:l2|side:l3|top")!;
+    const at = project(corner.point);
+    toolMove(at.x, at.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(at.x, at.y, false);
+    await useStore.getState().settled();
+    expect(useStore.getState().tool).toBe("sketch.project");
+    const linked = activeSketch()!.points.filter((p) => p.link !== undefined);
+    expect(linked).toHaveLength(1);
+    expectClose([...linked[0]!.pos], [40, 30], 1e-9);
+    await breakLinks([linked[0]!.id]);
+    expect(activeSketch()!.points.filter((p) => p.link !== undefined)).toEqual([]);
+  });
+
+  // Value: protects=upstream projection_preselection: a selection of references runs the command at once, a selection
+  // with anything else does not; a face carries its role alone; fails_when=a partial selection is taken; why_new=port;
+  // seam=reference.ts referencePreselection; no_claim=none.
+  it("takes a selection of references at once", async () => {
+    await connected();
+    await plate();
+    const call = referencePreselection("sketch.project", [{ kind: "axis", name: "Y" }, { kind: "plane", name: "XZ" }, { kind: "origin" }, { kind: "face", body: "Plate", index: 0 }]);
+    expect(call).toMatchObject({ op: "sketch.edit", command: "sketch.project" });
+    const refs = (call as { params: { refs: unknown[] } }).params.refs;
+    expect(refs.slice(0, 3)).toEqual([{ axis: "Y" }, { plane: "XZ" }, "origin"]);
+    expect(Object.keys((refs[3] as { face: object }).face).sort()).toEqual(["role", "step"]);
+    expect(referencePreselection("sketch.project", [{ kind: "axis", name: "Y" }, { kind: "skcurve", id: "l1" }])).toBeNull();
+    expect(referencePreselection("sketch.line", [{ kind: "axis", name: "Y" }])).toBeNull();
+  });
+
+  // Value: protects=the Redefine Sketch Plane dialog's call: nothing until a plane is picked, a face takes no flip, Keep
+  // facing sends none (the core keeps the facing, #12705), Plane's own side sends false; and applied, the sketch's
+  // extrude moves; fails_when=the dialog sends a flip with a face or redefines without a plane; why_new=port of
+  // sketch_attachment_ui.rs; seam=Dialogs.tsx redefineCall → execute sketch.redefine; no_claim=the panel's layout.
+  it("redefines a sketch's plane from its dialog", async () => {
+    await connected();
+    await plate();
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    openRedefine(sketch);
+    const d = useStore.getState().dialog as Extract<Dialog, { kind: "redefine" }>;
+    expect(typeof redefineCall(d)).toBe("string");
+    expect(redefineCall({ ...d, plane: { face: { step: "s", role: "top" } }, flip: "x" })).toEqual({ op: "execute", id: "sketch.redefine", params: { sketch, plane: { face: { step: "s", role: "top" } } } });
+    expect(redefineCall({ ...d, plane: "XZ", flip: "plane" })).toMatchObject({ params: { flip: false } });
+    useStore.getState().patchDialog({ plane: "XZ", planeLabel: "XZ plane" });
+    const call = redefineCall(useStore.getState().dialog as Extract<Dialog, { kind: "redefine" }>);
+    expect(call).toEqual({ op: "execute", id: "sketch.redefine", params: { sketch, plane: "XZ" } });
+    await mutated(call as OpCall, "onto XZ");
+    const b = useStore.getState().snapshot!.state.bodies[0]!.measures.bbox;
+    expectClose([b.min[2], b.max[2]], [-30, 0]);
+    expect(planeDescription("XZ", "x")).toBe("XZ plane, turned about x");
+  });
+
+  // Value: protects=the Project command starts as a tool inside a sketch and Create Sketch first outside one (the tools'
+  // rule); fails_when=it is disabled as not ported; why_new=port; seam=actions.start; no_claim=none.
+  it("starts Project as a sketch tool", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await start("sketch.project");
+    expect(useStore.getState().tool).toBe("sketch.project");
+    endTool();
+  });
+});

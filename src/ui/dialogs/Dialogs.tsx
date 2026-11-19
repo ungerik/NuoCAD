@@ -11,6 +11,7 @@ import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall } from "./calls";
+import { featureList } from "../shell/features";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
  *  these fields on this design has answered with an error; `current` once that preview has answered. */
@@ -125,9 +126,9 @@ function CreateSketchDialog() {
   return (
     <Frame title="CREATE SKETCH">
       <span className="lbl">Plane</span>
-      <Chip text="Select" filled={false} active title="click an origin plane in the viewport or the browser (planar faces are not ported yet)" />
+      <Chip text="Select" filled={false} active title="click an origin plane or a flat face in the viewport, or a plane in the browser" />
       <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
-        Pick an origin plane to sketch on.
+        Pick an origin plane or a flat face to sketch on.
       </span>
       <PlaneButtons />
     </Frame>
@@ -277,6 +278,72 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
   );
 }
 
+// ---- REDEFINE SKETCH PLANE (sketch_attachment_ui.rs panel): a plane or flat face picked in the view, previewed ----------
+
+/** The call Redefine Sketch Plane makes, or what it still needs. */
+export function redefineCall(d: Extract<Dialog, { kind: "redefine" }>): OpCall | string {
+  if (d.plane === null) return "pick an origin plane or a flat face for the sketch";
+  const face = typeof d.plane === "object" && d.plane !== null && "face" in d.plane;
+  const flip = face || d.flip === "keep" ? {} : { flip: d.flip === "plane" ? false : d.flip };
+  return { op: "execute", id: "sketch.redefine", params: { sketch: d.sketch, plane: d.plane, ...flip } };
+}
+
+/** What a sketch's plane is, for the panel: an origin plane, a face, or a plane given by its frame (plane_description). */
+export function planeDescription(plane: unknown, flip: unknown): string {
+  const turned = flip === "x" || flip === "y" ? `, turned about ${flip}` : "";
+  if (typeof plane === "string") return `${plane} plane${turned}`;
+  if (plane && typeof plane === "object" && "face" in plane) {
+    const f = (plane as { face: { step: string; role?: string } }).face;
+    return `face ${f.role ?? "?"} of step ${f.step.slice(-6)}`;
+  }
+  return `a fixed plane${turned}`;
+}
+
+function RedefineDialog({ d }: { d: Extract<Dialog, { kind: "redefine" }> }) {
+  const s = useStore.getState();
+  const call = redefineCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  const step = useStore((x) => x.snapshot?.steps.find((k) => k.stepId === d.sketch));
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, `move ${name} onto ${d.planeLabel ?? "another plane"}`);
+    if (r.ok && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  const face = typeof d.plane === "object" && d.plane !== null && "face" in d.plane;
+  const snap = useStore((x) => x.snapshot);
+  const name = typeof step?.params["name"] === "string" ? step.params["name"] : ((snap && featureList(snap).find((f) => f.step === d.sketch)?.name) ?? "Sketch");
+  return (
+    <Frame title="REDEFINE SKETCH PLANE" ok={ok}>
+      <span className="lbl">Sketch</span>
+      <span>{name}</span>
+      <span className="lbl">Now on</span>
+      <span style={{ color: "var(--text_dim)" }}>{planeDescription(step?.params["plane"], step?.params["flip"])}</span>
+      <span className="lbl">Plane</span>
+      <Chip text={d.planeLabel ?? "Select"} filled={d.plane !== null} active title="click an origin plane or a flat face in the viewport" onClear={() => s.patchDialog({ plane: null, planeLabel: null })} />
+      <span className="lbl">Facing</span>
+      <select value={face ? "keep" : d.flip} disabled={face} title={face ? "a face already faces outward" : "which side of the new plane the sketch faces"} onChange={(e) => s.patchDialog({ flip: e.target.value as "keep" })}>
+        <option value="keep">Keep facing</option>
+        <option value="plane">Plane's own side</option>
+        <option value="x">Turned about X</option>
+        <option value="y">Turned about Y</option>
+      </select>
+      <div className="full" style={{ display: "flex", gap: 6 }}>
+        {(["XY", "XZ", "YZ"] as const).map((p) => (
+          <button key={p} className="btn" style={{ minWidth: 40 }} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
+            {p}
+          </button>
+        ))}
+      </div>
+    </Frame>
+  );
+}
+
 // ---- sketch palette (sketch_palette.rs): options, status and Finish Sketch while a sketch is open ----------------------
 
 export function SketchPalette() {
@@ -335,5 +402,6 @@ export function DialogDock() {
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
+    case "redefine": return <RedefineDialog key={gen} d={d} />;
   }
 }

@@ -1085,6 +1085,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.break_link": {
+      "canonicalId": "sketch.break_link",
+      "toolName": "sketch_break_link",
+      "method": "ops.sketch.breakLink",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.cancel": {
       "canonicalId": "sketch.cancel",
       "toolName": "sketch_cancel",

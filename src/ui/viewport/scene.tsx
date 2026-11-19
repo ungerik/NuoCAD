@@ -333,7 +333,8 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
     };
     for (const c of sketch.curves) {
       const poly = curvePolyline(sketch, c);
-      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free";
+      // Linked reference geometry in sketch_projected (view.rs), dashed when it is construction.
+      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free";
       add(key, poly);
     }
     const minor = gridStep(halfHeight(camera.get())).minor;
@@ -342,6 +343,8 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       free: { color: t.sketch, width: 2 },
       fixed: { color: t.sketch_fixed, width: 2 },
       construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      projected: { color: t.sketch_projected, width: 2 },
+      projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       hover: { color: FIXED.hover_profile_edge, width: 3 },
       selected: { color: FIXED.sel_edge, width: 3.5 },
     };

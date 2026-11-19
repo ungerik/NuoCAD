@@ -47,6 +47,38 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev <the pin then>` (2741cd9a8b0b now), then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
 
+## P2 — Reference geometry: what the 2026-11-19 port left
+
+- **What:** `sketch.project`, `sketch.intersect`, `sketch.include_3d`, `sketch.break_link`, `sketch.redefine` and a
+  sketch on a face landed 2026-11-19 (CHANGELOG). Left, each for when it is next in line or what it waits for:
+  - **Ellipses and splines** (waits for the curves package's curve kinds): a circle or arc projected at an angle, and
+    any free-form edge, is refused with cause `not_ported`. Port the projection to an exact ellipse and a spline with
+    its own knots (upstream tilted_circles_project_to_exact_ellipses_and_splines_stay_splines,
+    a_free_form_edge_projects_as_one_spline_with_its_own_knots) once `sketch.ellipse` and the splines land.
+  - **A link whose shape changed** (`link_rebuild.rs`): a face that gains a hole or an edge after an amend fails the
+    step that projected it ("changed shape"); an amend of that step projects it again. Upstream rebuilds the link and
+    moves the sketch's own constraints onto the matching new entities (a_tab_on_a_projected_face_follows_the_face_when_its_projection_is_rebuilt).
+    The rebuild has to record its new ids for later steps, which the decision record cannot do yet.
+  - **An earlier sketch edited later in the log:** a projection of its curve sees the sketch as it stood when the
+    projecting step replays, not after an Edit Sketch session further down the log (an extrude waits for the last
+    finish; a sketch step cannot wait without its whole sketch waiting).
+  - **Broken links:** geometry a Break Link freed sits where its projecting step put it on the last replay, so an
+    earlier amend still moves it; upstream keeps it where it was when the link was broken.
+  - **3D curves for Include 3D Geometry:** an edge that leaves the sketch plane is refused (upstream keeps a 3D wire).
+  - **The Intersect dialog** (dialogs.rs SketchIntersect: a selection box, Projection link, the Bodies mode): NuoCAD's
+    Intersect is the click tool upstream's sketch_tools.rs also has; the dialog, and a Projection link switch for Project,
+    are not ported. Neither is the sketch's Projected Geometries visibility option.
+  - **Auto-projection on a face sketch** (`sketch.auto_project`, `project_edges`): out of the package's scope; a sketch
+    on a face starts empty, and Project takes the face's border in one click.
+  - **Older upstream changes that waited for this port:** picked regions expanding across projected references
+    (16286249, #5302: an extrude's region bounded partly by projected curves takes the drawn region around it) and
+    projected curves pickable for Measure (0b91ff8a, #4337, with Measure between items).
+  - **Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811:
+    construction planes); Coincident to a model edge's midpoint lands on the midpoint (3bab870ae, #17976: the
+    constraints package, which widens the constraint commands' inputs; a projected line's `mid:` snap already works).
+- **Why:** Reference geometry is how a sketch builds on a body; each gap shows where a design breaks or refuses.
+- **Effort:** human M / CC M in all. **Priority:** P2. **Depends on:** as named per item.
+
 ## P2 — Upstream changes found at 2741cd9a, not ported yet
 
 - **What:** The `2741cd9a` triage (CHANGELOG "pin moved to 2741cd9a" and "UI changes ported from 2741cd9a") ported what changed in the commands and UI NuoCAD has. These remain, each for when it is next in line or the feature it waits for lands:
@@ -103,7 +135,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     another tangentially leaves no sliver region (106d0d2ab, #18755); lines crossing a circle where a spline ends split
     its inside into sectors (bf19b96d1, #18214); a spline keeps its exact curve up to a crossing (79ad8f039, #18415;
     with the curves package's splines).
-  - **Reference geometry package (4):** `sketch.redefine` gained `flip?` (89fb5afb5, #12705).
+  - **Reference geometry package (4):** `sketch.redefine` gained `flip?` (89fb5afb5, #12705). Done 2026-11-19 with the
+    port of `sketch.redefine` (see "Reference geometry: what the 2026-11-19 port left").
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
   when each is ported: `solid.move` (`about?`, `face`), `solid.rib` and `solid.web` (`extend?`), `solid.split_body`

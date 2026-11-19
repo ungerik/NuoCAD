@@ -26,6 +26,11 @@ export type Sel =
   | { readonly kind: "edge"; readonly body: string; readonly index: number }
   | { readonly kind: "feature"; readonly step: string }
   | { readonly kind: "plane"; readonly name: PlaneName }
+  /** A body's corner (Project's model vertices). */
+  | { readonly kind: "vertex"; readonly body: string; readonly index: number }
+  /** The origin point and its axes (browser rows), which Project takes. */
+  | { readonly kind: "origin" }
+  | { readonly kind: "axis"; readonly name: "X" | "Y" | "Z" }
   | { readonly kind: "sketch"; readonly step: string }
   /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
   | { readonly kind: "skpoint"; readonly id: string }
@@ -74,7 +79,10 @@ export type Dialog =
       readonly defaults?: readonly ProfilePick[];
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
-  | { readonly kind: "measure"; readonly items: readonly Sel[] };
+  | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Redefine Sketch Plane (sketch_attachment_ui.rs): the sketch, the plane picked for it (null: none yet) and how it
+   *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
+  | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" };
 
 export interface Status {
   readonly text: string;

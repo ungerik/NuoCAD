@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: reference geometry in the sketcher, ported from 578451de (2026-11-19)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), with 4e6c69e0d (#17751), 64444c14a
+(#18297), 5c64b2e84 (#17933), 1818f1a63 (#17765), 76eb8bfc9 (#18414) and 89fb5afb5 (#12705).
+
+- **Project** (`sketch.project`, P): a sketch takes model edges, faces (their loops), corners and a body's outline,
+  curves and points of an earlier sketch, and the origin, its axes and planes (a plane lands on its trace, #17765),
+  as fixed, linked reference geometry drawn in purple. A pick names its source by step and role, as a fillet's does:
+  when an earlier step is amended the projection follows it, keeping its ids and its construction switch (#17751);
+  when the source is gone the step is a conflict a rebind or a retract answers. A corner is named by the faces that
+  meet there (`side:l1|side:l2|top`). A later sketch's geometry is refused with how to fix it (#17933). A circle at
+  an angle (an ellipse) and a free-form edge (a spline) are refused with cause `not_ported` until the sketch's new
+  curve kinds land.
+- **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it.
+- **Include 3D Geometry** (`sketch.include_3d`): edges and curves in the sketch plane as they are; one that leaves the
+  plane is refused (3D sketch curves are not ported).
+- **Break Link** (`sketch.break_link`, added to the scope by the owner): linked geometry becomes normal geometry, from
+  the sketch's right-click menu. Trim, Extend, Break, fillets, chamfers, Move and Mirror refuse linked curves until
+  then, naming Break Link.
+- **A sketch on a face**: Create Sketch takes a flat face (`plane: {face: {step, role}}`), and the sketch moves with
+  the face. `sketch.create` gained `flip`.
+- **Redefine Sketch Plane** (`sketch.redefine`): moves a sketch, and what is built from it, to another plane or a flat
+  face, from the timeline's sketch menu, with a live preview. It is recorded as an amend of the sketch's
+  `sketch.create`, so Undo takes it back and the timeline gets no new item. A plane facing the other way is turned so
+  the sketch keeps facing the way it did (#12705); one where the sketch would not build is refused.
+- The kernel seam gained `edgeCurve`, `faceGeometry`, `section` and `silhouette` (OCCT's hidden-line removal), and
+  topologies list their corners. The viewport's right-click menu now runs the item clicked (the press on the menu
+  used to close it first), and in a sketch a curve over a body edge takes the menu.
+- What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
+
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).

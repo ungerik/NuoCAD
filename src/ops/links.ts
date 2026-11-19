@@ -1,0 +1,523 @@
+// Project, Intersect and Include 3D Geometry: what a reference of `sketch.project`, `sketch.intersect` and
+// `sketch.include_3d` names, read against the design as replay has built it so far, and laid onto the sketch plane as
+// link geometry (sketch/link.ts). Ported from solidcraft's crates/engine/src/cmd/sketch_project.rs (ref_form, source,
+// run_links) and crates/doc/src/project.rs (resolve_uncached, plane_trace, section_of_polyline, AXIS_HALF), with NuoCAD's
+// reference rule (porting guide §6): model geometry is named by a step and a role, never found again by where a point
+// was, and a role that is gone is a conflict on replay (§7), answered by a resolution entry. The kernel reads edges, faces,
+// sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
+
+import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
+import type { EntityRef } from "../log/document.js";
+import { addLink, breakLink, geometryPresent, linkParts, type LinkGeom, type LinkKind } from "../sketch/link.js";
+import { createdBetween, curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
+
+/** Half length of the line an axis or a plane's trace projects to (upstream AXIS_HALF). */
+export const AXIS_HALF = 100;
+/** Most references one call may name (upstream run_links takes 1000). */
+export const MAX_REFS = 1000;
+
+/** The commands that bring reference geometry into a sketch, and the link kind each makes. */
+export const LINK_KINDS = { "sketch.project": "project", "sketch.intersect": "intersect", "sketch.include_3d": "include" } as const satisfies Record<string, LinkKind>;
+export type LinkCommand = keyof typeof LINK_KINDS;
+
+export function isLinkCommand(c: string): c is LinkCommand {
+  return Object.hasOwn(LINK_KINDS, c);
+}
+
+/** A reference as a step's `refs` names it (upstream RefForm, with NuoCAD's step references for model geometry). */
+export type LinkRef =
+  | { readonly kind: "origin" }
+  | { readonly kind: "axis"; readonly axis: "X" | "Y" | "Z" }
+  | { readonly kind: "plane"; readonly plane: "XY" | "XZ" | "YZ" }
+  | { readonly kind: "edge" | "face" | "vertex"; readonly ref: EntityRef }
+  | { readonly kind: "body"; readonly ref: EntityRef }
+  | { readonly kind: "sketch"; readonly sketch: string; readonly curve?: string; readonly point?: string };
+
+const AXES = ["X", "Y", "Z"] as const;
+const PLANES = ["XY", "XZ", "YZ"] as const;
+
+function isStepRef(v: unknown, wholeBody = false): v is EntityRef {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o["step"] !== "string" || !o["step"]) return false;
+  if (wholeBody) return Object.keys(o).length === 1;
+  if (Object.keys(o).some((k) => k !== "step" && k !== "role" && k !== "index")) return false;
+  if (o["role"] !== undefined) return typeof o["role"] === "string" && o["role"].length > 0 && o["index"] === undefined;
+  return Number.isInteger(o["index"]) && (o["index"] as number) >= 0;
+}
+
+/** One reference, or what is wrong with it (the expected form). The forms are upstream's keys: `"origin"`, `"X"`… or
+ *  `{axis}`, `{plane}`, `{edge}`, `{face}`, `{vertex}`, `{body}`, `{sketch, curve}`, `{sketch, point}`. */
+export function parseLinkRef(v: unknown): LinkRef | string {
+  if (typeof v === "string") {
+    const up = v.toUpperCase();
+    if (v.toLowerCase() === "origin") return { kind: "origin" };
+    if ((AXES as readonly string[]).includes(up)) return { kind: "axis", axis: up as "X" };
+    return `"origin", "X", "Y" or "Z" (a body is {body: {step}}), not ${JSON.stringify(v)}`;
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return "a reference: \"origin\", {axis}, {plane}, {edge}, {face}, {vertex}, {body}, {sketch, curve} or {sketch, point}";
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  const only = (...ks: string[]) => keys.every((k) => ks.includes(k));
+  for (const kind of ["edge", "face", "vertex"] as const) {
+    if (kind in o) {
+      if (!only(kind)) return `{${kind}: {step, role}} and nothing else`;
+      return isStepRef(o[kind]) ? { kind, ref: o[kind] as EntityRef } : `{${kind}: {step, role}}: the step that built the body and the ${kind}'s role (or index)`;
+    }
+  }
+  if ("sketch" in o) {
+    if (!only("sketch", "curve", "point")) return "{sketch, curve} or {sketch, point}";
+    if (typeof o["sketch"] !== "string" || !o["sketch"]) return "`sketch`: a sketch's sketch.create step id or its name";
+    const curve = o["curve"], point = o["point"];
+    if ((curve === undefined) === (point === undefined)) return "a sketch reference needs `curve` or `point`";
+    if (curve !== undefined && (typeof curve !== "string" || !curve)) return "`curve`: a curve id of that sketch";
+    if (point !== undefined && (typeof point !== "string" || !point)) return "`point`: a point id of that sketch";
+    return { kind: "sketch", sketch: o["sketch"], ...(curve !== undefined ? { curve: curve as string } : { point: point as string }) };
+  }
+  if ("body" in o) {
+    if (!only("body")) return "{body: {step}} and nothing else";
+    return isStepRef(o["body"], true) ? { kind: "body", ref: o["body"] as EntityRef } : "{body: {step}}: a step that built the body";
+  }
+  if ("axis" in o) {
+    const a = typeof o["axis"] === "string" ? o["axis"].toUpperCase() : "";
+    if (!only("axis") || !(AXES as readonly string[]).includes(a)) return "{axis: \"X\" | \"Y\" | \"Z\"} (construction axes are not ported yet)";
+    return { kind: "axis", axis: a as "X" };
+  }
+  if ("plane" in o) {
+    const p = typeof o["plane"] === "string" ? o["plane"].toUpperCase() : "";
+    if (!only("plane") || !(PLANES as readonly string[]).includes(p)) return "{plane: \"XY\" | \"XZ\" | \"YZ\"} (construction planes are not ported yet)";
+    return { kind: "plane", plane: p as "XY" };
+  }
+  if ("origin" in o && only("origin")) return { kind: "origin" };
+  return `cannot project ${JSON.stringify(v).slice(0, 80)}`;
+}
+
+/** The step reference a resolution answers for `r`, when it names a step at all (a sketch's curve or point counts as
+ *  role `curve` or `point` of its sketch.create step). */
+export function refEntity(r: LinkRef): EntityRef | null {
+  switch (r.kind) {
+    case "edge":
+    case "face":
+    case "vertex":
+    case "body": return r.ref;
+    case "sketch": return { step: r.sketch, role: r.curve ?? r.point! };
+    default: return null;
+  }
+}
+
+/** `r` with its step reference replaced (a rebind answering a conflict). */
+export function rebound(r: LinkRef, to: EntityRef): LinkRef {
+  switch (r.kind) {
+    case "edge":
+    case "face":
+    case "vertex": return { kind: r.kind, ref: to };
+    case "body": return { kind: "body", ref: { step: to.step } };
+    case "sketch": return r.curve !== undefined ? { kind: "sketch", sketch: to.step, curve: to.role ?? r.curve } : { kind: "sketch", sketch: to.step, point: to.role ?? r.point! };
+    default: return r;
+  }
+}
+
+/** A reference as the params and the link record store it. */
+export function refJson(r: LinkRef): unknown {
+  switch (r.kind) {
+    case "origin": return "origin";
+    case "axis": return { axis: r.axis };
+    case "plane": return { plane: r.plane };
+    case "edge": return { edge: { ...r.ref } };
+    case "face": return { face: { ...r.ref } };
+    case "vertex": return { vertex: { ...r.ref } };
+    case "body": return { body: { step: r.ref.step } };
+    case "sketch": return r.curve !== undefined ? { sketch: r.sketch, curve: r.curve } : { sketch: r.sketch, point: r.point };
+  }
+}
+
+/** Short description for messages (upstream LinkSource::describe). */
+export function describeRef(r: LinkRef): string {
+  const named = (ref: EntityRef) => `${ref.role ?? `#${ref.index}`} of step ${ref.step}`;
+  switch (r.kind) {
+    case "origin": return "origin";
+    case "axis": return `${r.axis} axis`;
+    case "plane": return `${r.plane} plane`;
+    case "edge": return `edge ${named(r.ref)}`;
+    case "face": return `face ${named(r.ref)}`;
+    case "vertex": return `vertex ${named(r.ref)}`;
+    case "body": return `body of step ${r.ref.step}`;
+    case "sketch": return r.curve !== undefined ? `sketch curve ${r.curve}` : `sketch point ${r.point}`;
+  }
+}
+
+/** A reference whose source is gone on replay: the step becomes a conflict (guide §7), answered by a resolution. */
+export class LinkConflict extends Error {
+  constructor(
+    readonly ref: EntityRef,
+    readonly candidates: readonly string[],
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** A reference whose producer is on the path but did not build: the step is skipped until it does. */
+export class LinkSkipped extends Error {}
+
+/** A source the sketch cannot hold yet: an ellipse, a spline, a 3D curve. The step is refused with cause `not_ported`. */
+export class NotPorted extends RangeError {}
+
+/** What a reference reads from the design as replay has built it up to the step. */
+export interface LinkWorld {
+  readonly kernel: GeometryKernel;
+  /** The plane of the sketch the geometry goes into. */
+  readonly frame: Frame;
+  /** The sketch.create step of that sketch. */
+  readonly sketch: string;
+  /** Whether a step is on the path (and not retracted). */
+  onPath(step: string): boolean;
+  /** The body a step built, its topology and the name it is under, when it built one. */
+  built(step: string): { readonly body: Body; readonly topology: Topology; readonly name: string } | undefined;
+  /** A body as it stands now (later steps on it, a fillet, included), by name. */
+  current(name: string): Body | undefined;
+  /** A sketch by its sketch.create step id or its name, on the path. */
+  sketchOf(key: string): { readonly stepId: string; readonly name: string; readonly frame: Frame; readonly model: SketchModel } | null;
+  /** The position of a step on the path (its order in the log). */
+  order(step: string): number;
+}
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const subv = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const crossv = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** A world point in the sketch's coordinates (its projection along the normal). */
+export function toLocal(f: Frame, p: Vec3): Vec2 {
+  const d = subv(p, f.origin);
+  return [dot(d, f.xDir), dot(d, f.yDir)];
+}
+
+/** A sketch point in world coordinates. */
+export function toWorld(f: Frame, p: Vec2): Vec3 {
+  return [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
+}
+
+/** Height of `p` above the sketch plane. */
+function height(f: Frame, p: Vec3): number {
+  return dot(subv(p, f.origin), f.normal);
+}
+
+/** How near a curve's normal must be to the sketch normal (or square to it) to count as parallel (or seen edge-on). */
+const ALIGNED = 1e-9;
+
+/**
+ * A 3D curve along the sketch normal onto the plane (upstream edge_geom and fit_world, exact for what a sketch holds): a
+ * line as its ends (a point when it stands square to the plane), a circle or arc in a plane parallel to the sketch's as
+ * itself, one seen edge-on as the line it covers. A circle or arc at any other angle is an ellipse, and any other curve
+ * a spline, which the sketch cannot hold yet.
+ */
+export function projectCurve(f: Frame, c: EdgeCurve, what: string): LinkGeom[] {
+  switch (c.kind) {
+    case "line": {
+      const a = toLocal(f, c.a), b = toLocal(f, c.b);
+      return Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-7 ? [{ kind: "line", a, b }] : [{ kind: "point", p: a }];
+    }
+    case "circle":
+    case "arc": {
+      const cos = dot(c.normal, f.normal);
+      if (Math.abs(cos) >= 1 - ALIGNED) {
+        const center = toLocal(f, c.center);
+        if (c.kind === "circle") return [{ kind: "circle", c: center, r: c.r }];
+        // Counter-clockwise about the sketch normal: about a normal facing the other way the arc runs back.
+        const a = toLocal(f, c.a), b = toLocal(f, c.b);
+        return [cos > 0 ? { kind: "arc", c: center, a, b } : { kind: "arc", c: center, a: b, b: a }];
+      }
+      if (Math.abs(cos) <= ALIGNED) {
+        // Seen edge-on: the line the circle's plane cuts out of the sketch's, as far as the curve reaches along it.
+        const along = crossv(f.normal, c.normal);
+        const u2 = toLocal({ ...f, origin: [0, 0, 0] }, along);
+        const len = Math.hypot(u2[0], u2[1]);
+        const u: Vec2 = [u2[0] / len, u2[1] / len];
+        const center = toLocal(f, c.center);
+        const r = c.kind === "circle" ? c.r : Math.hypot(...subv(c.a, c.center));
+        let lo = -r, hi = r;
+        if (c.kind === "arc") {
+          const t = (p: Vec3) => { const q = toLocal(f, p); return (q[0] - center[0]) * u[0] + (q[1] - center[1]) * u[1]; };
+          // The arc reaches an end of the diameter only when it passes through it.
+          const samples = Array.from({ length: 65 }, (_, i) => i / 64).map((s) => arcPoint(c, s)).map(t);
+          lo = Math.min(...samples), hi = Math.max(...samples);
+          const ends = [t(c.a), t(c.b)];
+          if (Math.abs(r - hi) < 1e-3 * r) hi = r;
+          if (Math.abs(r + lo) < 1e-3 * r) lo = -r;
+          lo = Math.min(lo, ...ends), hi = Math.max(hi, ...ends);
+        }
+        return [{ kind: "line", a: [center[0] + u[0] * lo, center[1] + u[1] * lo], b: [center[0] + u[0] * hi, center[1] + u[1] * hi] }];
+      }
+      throw new NotPorted(`the ${what} projects to an ellipse on this sketch plane: ellipses in a sketch are not ported yet (they come with the sketch's new curve kinds)`);
+    }
+    case "other":
+      throw new NotPorted(`the ${what} is a ${c.type.toLowerCase().replace(/_/g, " ")}, which projects to a spline: splines in a sketch are not ported yet (they come with the sketch's new curve kinds)`);
+  }
+}
+
+/** A point of an arc at fraction `s` of its sweep. */
+function arcPoint(c: Extract<EdgeCurve, { kind: "arc" }>, s: number): Vec3 {
+  const x = subv(c.a, c.center), r = Math.hypot(...x);
+  const ux: Vec3 = [x[0] / r, x[1] / r, x[2] / r];
+  const uy = crossv(c.normal, ux);
+  const toB = subv(c.b, c.center);
+  let sweep = Math.atan2(dot(toB, uy), dot(toB, ux));
+  if (sweep <= 1e-12) sweep += 2 * Math.PI;
+  const t = s * sweep;
+  return [c.center[0] + r * (Math.cos(t) * ux[0] + Math.sin(t) * uy[0]), c.center[1] + r * (Math.cos(t) * ux[1] + Math.sin(t) * uy[1]), c.center[2] + r * (Math.cos(t) * ux[2] + Math.sin(t) * uy[2])];
+}
+
+/** Whether a curve lies in the sketch plane (upstream off_plane, negated). */
+function inPlane(f: Frame, c: EdgeCurve): boolean {
+  const pts = c.kind === "line" ? [c.a, c.b] : c.kind === "circle" ? [c.center] : c.kind === "arc" ? [c.a, c.b, c.mid] : c.points;
+  const size = pts.reduce((m, p) => Math.max(m, Math.hypot(...p)), 1);
+  const flat = pts.every((p) => Math.abs(height(f, p)) <= size * 1e-7);
+  return flat && (c.kind === "line" || c.kind === "other" || Math.abs(dot(c.normal, f.normal)) >= 1 - ALIGNED);
+}
+
+/** Where a curve crosses the sketch plane, as points (upstream plane_crossings and section_of_polyline). */
+function crossings(f: Frame, c: EdgeCurve): LinkGeom[] {
+  const out: Vec2[] = [];
+  const add = (p: Vec3) => {
+    const q = toLocal(f, p);
+    if (!out.some((o) => Math.hypot(o[0] - q[0], o[1] - q[1]) < 1e-7)) out.push(q);
+  };
+  const polyline = (pts: readonly Vec3[]) => {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i]!, b = pts[i + 1]!;
+      const ha = height(f, a), hb = height(f, b);
+      if (ha > 0 !== hb > 0 || ha === 0) {
+        const t = Math.abs(ha - hb) < 1e-15 ? 0 : ha / (ha - hb);
+        add([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+      }
+    }
+    const last = pts.at(-1);
+    if (last && height(f, last) === 0) add(last);
+  };
+  switch (c.kind) {
+    case "line": polyline([c.a, c.b]); break;
+    case "other": polyline(c.points); break;
+    case "circle":
+    case "arc": {
+      // The circle's points at height 0: on the line where the two planes meet, at distance r from the centre.
+      const cos = dot(c.normal, f.normal);
+      if (Math.abs(cos) >= 1 - ALIGNED) {
+        if (Math.abs(height(f, c.center)) < 1e-9) throw new RangeError("the curve lies in the sketch plane: it has no crossings to intersect (project it instead)");
+        break;
+      }
+      const r = c.kind === "circle" ? c.r : Math.hypot(...subv(c.a, c.center));
+      // Parametrise the circle: centre + r(cos t · e1 + sin t · e2); its height is h0 + r(cos t · a + sin t · b).
+      const e1 = c.kind === "arc" ? unitv(subv(c.a, c.center)) : unitv(perpendicular(c.normal));
+      const e2 = crossv(c.normal, e1);
+      const h0 = height(f, c.center), A = r * dot(e1, f.normal), B = r * dot(e2, f.normal);
+      const R = Math.hypot(A, B);
+      if (R < Math.abs(h0) - 1e-12) break;
+      const phi = Math.atan2(B, A), acos = Math.acos(Math.max(-1, Math.min(1, -h0 / R)));
+      const sweep = c.kind === "circle" ? 2 * Math.PI : (() => { const toB = subv(c.b, c.center); let s = Math.atan2(dot(toB, e2), dot(toB, e1)); if (s <= 1e-12) s += 2 * Math.PI; return s; })();
+      for (const t0 of [phi + acos, phi - acos]) {
+        const t = ((t0 % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (t > sweep + 1e-12) continue;
+        add([c.center[0] + r * (Math.cos(t) * e1[0] + Math.sin(t) * e2[0]), c.center[1] + r * (Math.cos(t) * e1[1] + Math.sin(t) * e2[1]), c.center[2] + r * (Math.cos(t) * e1[2] + Math.sin(t) * e2[2])]);
+      }
+      break;
+    }
+  }
+  return out.map((p) => ({ kind: "point", p }));
+}
+
+function unitv(a: Vec3): Vec3 {
+  const l = Math.hypot(...a);
+  return [a[0] / l, a[1] / l, a[2] / l];
+}
+
+/** Any unit vector square to `n`. */
+function perpendicular(n: Vec3): Vec3 {
+  const t: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  return unitv(crossv(n, t));
+}
+
+/** Upstream plane_trace (#17765): the line where another plane meets the sketch plane, AXIS_HALF either way of the point
+ *  of it nearest the sketch origin; none when the planes are parallel. */
+export function planeTrace(sk: Frame, other: Frame): LinkGeom[] {
+  const m = other.normal;
+  const a = dot(sk.xDir, m), b = dot(sk.yDir, m);
+  const n2 = a * a + b * b;
+  if (n2 < 1e-12) return [];
+  const c = dot(subv(other.origin, sk.origin), m);
+  const p0: Vec2 = [(a * c) / n2, (b * c) / n2];
+  const l = Math.hypot(a, b);
+  const u: Vec2 = [-b / l, a / l];
+  return [{ kind: "line", a: [p0[0] - u[0] * AXIS_HALF, p0[1] - u[1] * AXIS_HALF], b: [p0[0] + u[0] * AXIS_HALF, p0[1] + u[1] * AXIS_HALF] }];
+}
+
+const ORIGIN_FRAMES: Record<"XY" | "XZ" | "YZ", Frame> = {
+  XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
+  XZ: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, -1], normal: [0, 1, 0] },
+  YZ: { origin: [0, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] },
+};
+
+/** A sketch curve in world coordinates, as an EdgeCurve. */
+function sketchCurveWorld(model: SketchModel, frame: Frame, id: string): EdgeCurve {
+  const c = curveById(model, id);
+  const at = (p: string) => toWorld(frame, pointById(model, p).pos);
+  switch (c.type) {
+    case "line": return { kind: "line", a: at(c.start), b: at(c.end) };
+    case "circle": return { kind: "circle", center: at(c.center), normal: frame.normal, r: c.r };
+    case "arc": {
+      const center = pointById(model, c.center).pos, s = pointById(model, c.start).pos, e = pointById(model, c.end).pos;
+      const r = Math.hypot(s[0] - center[0], s[1] - center[1]);
+      const a0 = Math.atan2(s[1] - center[1], s[0] - center[0]);
+      let a1 = Math.atan2(e[1] - center[1], e[0] - center[0]);
+      while (a1 <= a0 + 1e-12) a1 += 2 * Math.PI;
+      const m = (a0 + a1) / 2;
+      return { kind: "arc", center: at(c.center), normal: frame.normal, a: at(c.start), b: at(c.end), mid: toWorld(frame, [center[0] + r * Math.cos(m), center[1] + r * Math.sin(m)]) };
+    }
+  }
+}
+
+/** The producer step's body and what it names, or the conflict or skip of a reference to it. */
+function producer(w: LinkWorld, ref: EntityRef, what: string): { body: Body; topology: Topology; name: string } {
+  if (!w.onPath(ref.step)) throw new LinkConflict(ref, [], `the ${what} of step ${ref.step} is not on the path`);
+  if (w.order(ref.step) > w.order(w.sketch)) throw new RangeError(`step ${ref.step} comes after this sketch in the timeline, so its geometry cannot be used here: use a sketch after it`);
+  const b = w.built(ref.step);
+  if (!b) throw new LinkSkipped(`step ${ref.step} did not build`);
+  return b;
+}
+
+/** A role (or index) among a topology's items, or the conflict that it is gone. */
+function role<T extends { readonly index: number; readonly role: string }>(items: readonly T[], ref: EntityRef, what: string): T {
+  const hit = items.find((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index));
+  if (!hit) throw new LinkConflict(ref, items.map((x) => x.role), `${what} ${ref.role ?? `#${ref.index}`} does not exist on step ${ref.step}`);
+  return hit;
+}
+
+/**
+ * What reference `r` gives the sketch as link geometry of `kind` (upstream resolve_uncached), read against the design as
+ * replay has built it up to the step. Throws LinkConflict for a source that is gone (its step off the path, its role
+ * gone), LinkSkipped for a producer that did not build, NotPorted for a curve the sketch cannot hold yet, and RangeError
+ * for anything else the step is refused for.
+ */
+export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
+  const f = w.frame;
+  const what = describeRef(r);
+  const geom = ((): LinkGeom[] => {
+    switch (r.kind) {
+      case "origin": return [{ kind: "point", p: toLocal(f, [0, 0, 0]) }];
+      case "axis": {
+        const d: Vec3 = r.axis === "X" ? [1, 0, 0] : r.axis === "Y" ? [0, 1, 0] : [0, 0, 1];
+        const o = toLocal(f, [0, 0, 0]);
+        const d2: Vec2 = [dot(d, f.xDir), dot(d, f.yDir)];
+        const l = Math.hypot(d2[0], d2[1]);
+        if (kind === "intersect") return l < 1 - 1e-9 ? crossings(f, { kind: "line", a: [-d[0] * 1e6, -d[1] * 1e6, -d[2] * 1e6], b: [d[0] * 1e6, d[1] * 1e6, d[2] * 1e6] }) : [];
+        if (l <= 1e-9) return [{ kind: "point", p: o }];
+        const u: Vec2 = [d2[0] / l, d2[1] / l];
+        return [{ kind: "line", a: [o[0] - u[0] * AXIS_HALF, o[1] - u[1] * AXIS_HALF], b: [o[0] + u[0] * AXIS_HALF, o[1] + u[1] * AXIS_HALF] }];
+      }
+      case "plane": return planeTrace(f, ORIGIN_FRAMES[r.plane]);
+      case "vertex": {
+        const b = producer(w, r.ref, "vertex");
+        const v = role(b.topology.vertices ?? [], r.ref, "vertex");
+        return [{ kind: "point", p: toLocal(f, v.point) }];
+      }
+      case "edge": {
+        const b = producer(w, r.ref, "edge");
+        const e = role(b.topology.edges, r.ref, "edge");
+        const now = w.current(b.name) ?? b.body;
+        const curve = w.kernel.edgeCurve(now, e.midpoint) ?? (now !== b.body ? w.kernel.edgeCurve(b.body, e.midpoint) : null);
+        if (!curve) throw new RangeError(`edge ${e.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
+        if (kind === "intersect") return crossings(f, curve);
+        if (kind === "include" && !inPlane(f, curve)) throw new NotPorted(`the ${what} leaves the sketch plane: 3D curves in a sketch are not ported yet (project it onto the plane instead)`);
+        return projectCurve(f, curve, what);
+      }
+      case "face": {
+        const b = producer(w, r.ref, "face");
+        const face = role(b.topology.faces, r.ref, "face");
+        const now = w.current(b.name) ?? b.body;
+        const inside = face.inside ?? face.center;
+        if (kind === "intersect") {
+          const section = w.kernel.section(now, f, inside);
+          return section.flatMap((c) => projectCurve(f, c, what));
+        }
+        const g = w.kernel.faceGeometry(now, inside) ?? (now !== b.body ? w.kernel.faceGeometry(b.body, inside) : null);
+        if (!g) throw new RangeError(`face ${face.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
+        return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
+      }
+      case "body": {
+        const b = producer(w, r.ref, "body");
+        const now = w.current(b.name) ?? b.body;
+        const curves = kind === "intersect" ? w.kernel.section(now, f) : w.kernel.silhouette(now, f);
+        return curves.flatMap((c) => projectCurve(f, c, `outline of ${b.name}`));
+      }
+      case "sketch": {
+        const src = w.sketchOf(r.sketch);
+        if (!src) throw new LinkConflict({ step: r.sketch, role: r.curve ?? r.point! }, [], `no sketch \`${r.sketch}\` on the path`);
+        if (src.stepId === w.sketch) throw new RangeError("a sketch cannot project its own geometry");
+        // Upstream #17933: why a later sketch's geometry is unavailable.
+        if (w.order(src.stepId) > w.order(w.sketch)) {
+          throw new RangeError(`sketch \`${src.name}\` comes after this sketch in the timeline, so its geometry cannot be used here. Use a sketch after it, or project into this one from a sketch made before it.`);
+        }
+        if (r.point !== undefined) {
+          const id = resolvePoint(src.model, r.point);
+          if (!id) throw new LinkConflict({ step: src.stepId, role: r.point }, src.model.points.map((p) => p.id), `sketch point ${r.point} does not exist in sketch ${src.stepId}`);
+          const p = toWorld(src.frame, pointById(src.model, id).pos);
+          return kind === "intersect" ? (Math.abs(height(f, p)) < 1e-9 ? [{ kind: "point", p: toLocal(f, p) }] : []) : [{ kind: "point", p: toLocal(f, p) }];
+        }
+        if (!src.model.curves.some((c) => c.id === r.curve)) throw new LinkConflict({ step: src.stepId, role: r.curve! }, src.model.curves.map((c) => c.id), `sketch curve ${r.curve} does not exist in sketch ${src.stepId}`);
+        const curve = sketchCurveWorld(src.model, src.frame, r.curve!);
+        if (kind === "intersect") return crossings(f, curve);
+        if (kind === "include" && !inPlane(f, curve)) throw new NotPorted(`the ${what} leaves the sketch plane: 3D curves in a sketch are not ported yet (project it onto the plane instead)`);
+        return projectCurve(f, curve, what);
+      }
+    }
+  })();
+  if (!geom.length) throw new RangeError(`the ${what} ${kind === "intersect" ? "does not meet" : "projects to nothing on"} this sketch plane`);
+  return geom;
+}
+
+/** The references a step reads, with resolutions applied: each index's effective reference, or a retract of the step. */
+export interface ReadRefs {
+  readonly refs: readonly LinkRef[];
+  /** Per reference, its geometry or why it cannot be read (thrown when the edit reaches it). */
+  readonly geom: readonly (readonly LinkGeom[] | Error)[];
+}
+
+/**
+ * Upstream run_links: each reference's geometry linked into the sketch, in order. A reference whose geometry the sketch
+ * already shows (the border of the face it is on, an edge projected before) is skipped for Project and Intersect; when
+ * nothing is new the call is refused. `construction` makes the new curves construction geometry; `projection_link:
+ * false` keeps them as normal geometry (the link broken at once).
+ */
+export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: SketchModel, read: ReadRefs): { present: string[] } {
+  const kind = LINK_KINDS[command];
+  const present: string[] = [];
+  let added = 0;
+  read.refs.forEach((r, i) => {
+    const g = read.geom[i]!;
+    if (g instanceof Error) throw g;
+    if ((kind === "project" || kind === "intersect") && geometryPresent(m, g, kind, kind === "intersect")) {
+      present.push(describeRef(r));
+      return;
+    }
+    let made;
+    try {
+      made = addLink(m, kind, refJson(r), g, i);
+    } catch (e) {
+      throw new RangeError(`${describeRef(r)}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    added++;
+    if (p["construction"] === true) for (const id of made.curves) curveById(m, id).construction = true;
+    if (p["projection_link"] === false) breakLink(m, made.link);
+  });
+  if (!added) throw new RangeError(`already ${kind === "intersect" ? "intersected" : "projected"} into this sketch: ${present.join(", ")}`);
+  return { present };
+}
+
+/** The ids a link step made, for its reply: what `before` lacked. */
+export function linkCreated(before: SketchModel, after: SketchModel): ReturnType<typeof createdBetween> {
+  return createdBetween(before, after);
+}
+
+/** Upstream link_parts for each link a step made, for a reply that names them. */
+export function linksMade(m: SketchModel, ids: readonly string[]): ReturnType<typeof linkParts>[] {
+  return ids.map((id) => linkParts(m, id));
+}

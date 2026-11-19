@@ -15,6 +15,8 @@ import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
+import { breakLink, followLink, linksOf, pruneLinks } from "../sketch/link.js";
+import { describeRef, isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
 import {
   addArc,
   addCircle,
@@ -57,6 +59,7 @@ import {
   type SketchArc,
   type SketchConstraint,
   type SketchCurve,
+  type SketchLink,
   type SketchModel,
   type SketchPoint,
 } from "../sketch/model.js";
@@ -149,6 +152,10 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.project": ["refs", "projection_link", "construction", "sketch"],
+  "sketch.intersect": ["refs", "projection_link", "construction", "sketch"],
+  "sketch.include_3d": ["refs", "construction", "sketch"],
+  "sketch.break_link": ["link", "entities", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -221,6 +228,9 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The links a Project, Intersect or Include 3D step made (sketch/link.ts): replayed under their ids, their geometry
+   *  read again from the design so it follows its source. */
+  readonly links?: readonly SketchLink[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -232,7 +242,7 @@ export function mints(command: SketchEditCommand, p: Record<string, unknown>): b
   if (command === "sketch.move") return p["copy"] === true;
   // A drag mints only the constraint of the snap it let go on.
   if (command === "sketch.drag") return p["constraint"] !== undefined && p["constraint"] !== null;
-  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.break_link" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
@@ -256,7 +266,10 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  const hadLinks = new Set(linksOf(before).map((l) => l.id));
+  const links = structuredClone(linksOf(after).filter((l) => !hadLinks.has(l.id)));
   return {
+    ...(links.length ? { links } : {}),
     points: made(after.points),
     curves: made(after.curves),
     constraints,
@@ -280,7 +293,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
  * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
  * it.
  */
-export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision): SketchEdit {
+export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision, read?: ReadRefs): SketchEdit {
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const aboutOrigin = scalesAboutOrigin(d);
@@ -289,8 +302,21 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     m.points = big.points;
     m.curves = big.curves;
   }
-  for (const q of d.points) addPoint(m, q.pos, q.id, q.fixed);
+  for (const q of d.points) {
+    addPoint(m, q.pos, q.id, q.fixed);
+    if (q.link !== undefined) m.points[m.points.length - 1] = { ...m.points[m.points.length - 1]!, link: q.link };
+  }
   for (const c of d.curves) placeCurve(m, c);
+  if (d.links?.length) {
+    m.links = [...linksOf(m), ...structuredClone(d.links)];
+    // Linked geometry follows its source: each link's reference read again from the design as it is now.
+    for (const l of d.links) {
+      const g = read?.geom[l.ref];
+      if (!g) throw new RangeError(`the step names no reference ${l.ref} for link ${l.id}`);
+      if (g instanceof Error) throw g;
+      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!));
+    }
+  }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
   const incidental = d.incidental ? new Set(d.incidental) : null;
   if (command === "sketch.constraint.fix") {
@@ -447,9 +473,33 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   };
 }
 
+/** The edits that may not change linked reference geometry, with the word upstream's refusal names them by. */
+const KEEPS_LINKS: Readonly<Record<string, string>> = { "sketch.trim": "Trim", "sketch.trim.path": "Trim", "sketch.extend": "Extend", "sketch.break": "Break", "sketch.fillet": "Fillet", "sketch.chamfer.equal_distance": "Chamfer", "sketch.chamfer.two_distance": "Chamfer", "sketch.chamfer.distance_angle": "Chamfer", "sketch.move": "Move", "sketch.mirror": "Mirror" };
+
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
- *  not fit the sketch; the caller restores the model then. */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve): SketchEdit {
+ *  not fit the sketch; the caller restores the model then. Linked reference geometry (sketch/link.ts) is fixed: an edit
+ *  that would change it is refused as upstream's curve_by_id does ("projected from the model — use Break Link"), and a
+ *  copy of it (Mirror, Move with copy) is normal geometry. `read`: the references a Project, Intersect or Include 3D step
+ *  reads, as replay read them. */
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs): SketchEdit {
+  const linked = linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
+  const had = linked ? new Set([...m.points, ...m.curves].map((x) => x.id)) : null;
+  const edit = applyEdit(command, p, m, solve, read);
+  const action = KEEPS_LINKS[command];
+  if (linked && action) {
+    const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
+    const changed = [...linked].find(([id, was]) => now.get(id) !== was);
+    if (changed) throw new RangeError(`\`${changed[0]}\` is projected from the model — use Break Link on it, then ${action} again`);
+  }
+  if (had && !isLinkCommand(command)) {
+    // What an edit copies from linked geometry is the user's own: free, and in no link.
+    m.points = m.points.map((q) => (q.link !== undefined && !had.has(q.id) ? { id: q.id, pos: q.pos, fixed: false } : q));
+    m.curves = m.curves.map((c) => (c.link !== undefined && !had.has(c.id) ? (({ link, ...rest }) => (void link, rest as SketchCurve))(c) : c));
+  }
+  return edit;
+}
+
+function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -794,6 +844,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      pruneLinks(m);
       return { created: created(), strict: false };
     }
     case "sketch.trim": {
@@ -923,6 +974,31 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         return { created: created(), strict: false };
       }
       moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      return { created: created(), strict: false };
+    }
+    case "sketch.project":
+    case "sketch.intersect":
+    case "sketch.include_3d": {
+      if (!read) throw new RangeError(`${command} reads the design: it runs in replay`);
+      linkEdit(command, p, m, read);
+      return { created: created(), strict: false };
+    }
+    case "sketch.break_link": {
+      // Upstream break_link: the link named, or the links of the curves and points named.
+      const ids = new Set<string>();
+      if (p["link"] !== undefined) ids.add(str(p["link"], "link"));
+      const es = p["entities"];
+      if (es !== undefined) {
+        if (!Array.isArray(es) || !es.length) throw new RangeError("entities must list linked curves or points");
+        for (const [i, v] of es.entries()) {
+          const id = str(v, `entities[${i}]`);
+          const owner = m.curves.find((c) => c.id === id)?.link ?? m.points.find((q) => q.id === id)?.link;
+          if (owner === undefined) throw new RangeError(m.curves.some((c) => c.id === id) || m.points.some((q) => q.id === id) ? `${id} is not linked geometry` : `unknown sketch entity ${id}`);
+          ids.add(owner);
+        }
+      }
+      if (!ids.size) throw new RangeError("give link (a link id) or entities (linked curves or points)");
+      for (const id of ids) breakLink(m, id);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {

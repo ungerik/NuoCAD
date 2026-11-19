@@ -1,0 +1,29 @@
+{
+  "description": "Reference geometry: a sketch on a plate's top face with the face's border projected and a hole dimensioned to it, a projected corner made free by Break Link, a section of the plate and a corner included on a plane through it with an earlier sketch's edge, the origin, the Z axis and XY's trace projected, Redefine Sketch Plane, and the plate widened by an amend that every projection follows.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done with the outline", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 20 thick", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "a sketch on the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } } } } },
+    { "intent": "the top's border", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$3", "role": "top" } }] } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 10], "radius": 3 } } },
+    { "intent": "8 mm from the border", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$6.created.points.0", "$5.created.curves.0"], "value": 8 } } },
+    { "intent": "the far corner as a point", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "vertex": { "step": "$3", "role": "side:l2|side:l3|top" } }] } } },
+    { "intent": "the border again adds nothing", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$3", "role": "top" } }] } } },
+    { "intent": "free the corner point", "call": { "op": "sketch.edit", "command": "sketch.break_link", "params": { "entities": ["$8.created.points.0"] } } },
+    { "intent": "trim the border is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.1", "at": [40, 15] } } },
+    { "intent": "done on the top", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a plane through the plate, 10 mm in", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 10, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, -1] }, "name": "Section" } } },
+    { "intent": "the plate's section", "call": { "op": "sketch.edit", "command": "sketch.intersect", "params": { "refs": [{ "body": { "step": "$3" } }], "construction": true } } },
+    { "intent": "a top corner, included", "call": { "op": "sketch.edit", "command": "sketch.include_3d", "params": { "refs": [{ "vertex": { "step": "$3", "role": "side:l1|side:l2|top" } }] } } },
+    { "intent": "the outline's side edge, seen end on", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "sketch": "Outline", "curve": "l2" }] } } },
+    { "intent": "the origin, the Z axis and XY's trace", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": ["origin", { "axis": "Z" }, { "plane": "XY" }] } } },
+    { "intent": "a slot drawn on the section", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, -15], "p1": [30, -5] } } },
+    { "intent": "done with the section", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "move the section sketch onto XZ", "call": { "op": "execute", "id": "sketch.redefine", "params": { "sketch": "$13", "plane": "XZ" } } },
+    { "intent": "a wider plate", "call": { "op": "amend", "stepId": "$1", "params": { "p1": [50, 30] } } },
+    { "intent": "undo the wider plate", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}

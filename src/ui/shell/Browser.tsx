@@ -5,6 +5,7 @@
 
 import { useState, type ReactNode } from "react";
 import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
+import { referenceBrowserPick } from "../sketch/reference";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
@@ -133,8 +134,10 @@ export function Browser() {
       <Row key="origin" depth={1} icon="origin" label="Origin" open={open["origin"]} onFold={() => fold("origin")} eye={{ on: showOrigin, toggle: () => s.setShowOrigin(!showOrigin) }} />,
     );
     if (open["origin"]) {
-      rows.push(<Row key="o" depth={2} icon="point" label="O" dim={!showOrigin} />);
-      for (const a of ["X", "Y", "Z"]) rows.push(<Row key={a} depth={2} icon="axis" label={a} dim={!showOrigin} />);
+      // The origin and its axes select, and Project takes them while it is on (browser.rs, sketch_tools.rs ModelRef).
+      const take = (x: Sel) => (e: React.MouseEvent) => void referenceBrowserPick(x).then((taken) => taken || click(x)(e));
+      rows.push(<Row key="o" depth={2} icon="point" label="O" dim={!showOrigin} selected={isSel({ kind: "origin" })} onClick={take({ kind: "origin" })} />);
+      for (const a of ["X", "Y", "Z"] as const) rows.push(<Row key={a} depth={2} icon="axis" label={a} dim={!showOrigin} selected={isSel({ kind: "axis", name: a })} onClick={take({ kind: "axis", name: a })} />);
       for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
         rows.push(
           <Row key={p}
@@ -145,8 +148,10 @@ export function Browser() {
             selected={isSel({ kind: "plane", name: p })}
             onClick={(e) => {
               // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
-              if (useStore.getState().dialog?.kind === "createSketch") void createSketchOn(p);
-              else click({ kind: "plane", name: p })(e);
+              const d = useStore.getState().dialog;
+              if (d?.kind === "createSketch") void createSketchOn(p);
+              else if (d?.kind === "redefine") useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
+              else void referenceBrowserPick({ kind: "plane", name: p }).then((taken) => taken || click({ kind: "plane", name: p })(e));
             }}
           />,
         );

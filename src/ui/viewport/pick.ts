@@ -9,6 +9,8 @@ import type { PlaneName, Sel } from "../store";
 import { project, rayAt, view } from "./view";
 
 const EDGE_PX = 6;
+/** How near (px) a click must land to a body's corner to pick it. */
+const VERTEX_PX = 8;
 
 /** Raycast meshes by the mesh data they were built from: mesh ids restart with a new runtime, the data does not. They
  *  are never drawn, so they hold no GPU memory and go with their mesh. */
@@ -84,6 +86,26 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   if (input.planesXray && input.planeSize > 0 && input.accept.has("plane")) {
     const plane = pickPlane(raycaster, input.planeSize);
     if (plane) return plane;
+  }
+  // Corners in screen space, hidden ones excluded (Project's model vertices: sketch_tools.rs ModelRef picks them first).
+  if (input.accept.has("vertex")) {
+    let best: { body: string; index: number; px: number; point: THREE.Vector3 } | null = null;
+    for (const b of input.bodies) {
+      if (input.hidden.has(b.name)) continue;
+      (b.vertices ?? []).forEach((v, k) => {
+        const s = project(v.point);
+        const px = Math.hypot(s.x - x, s.y - y);
+        if (px > VERTEX_PX || (best && px >= best.px)) return;
+        const world = new THREE.Vector3(...v.point);
+        const depth = world.clone().sub(ray.origin).dot(ray.direction);
+        if (face && depth > face.distance + slack) return;
+        best = { body: b.name, index: k, px, point: world };
+      });
+    }
+    if (best) {
+      const b = best as { body: string; index: number; point: THREE.Vector3 };
+      return { sel: { kind: "vertex", body: b.body, index: b.index }, point: b.point };
+    }
   }
   // Edges in screen space, hidden ones excluded.
   if (input.accept.has("edge")) {

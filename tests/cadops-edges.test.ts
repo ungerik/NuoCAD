@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { COMMITTED_LIMIT, MAX_FILLET_REFS, MAX_ID_CHARS, MAX_INTENT_CHARS, MAX_LIST, PilotCadOps, WARNINGS_LIMIT, type Meta, type OpResult } from "../src/ops/cadops.js";
 import { KernelFailure, type GeometryKernel } from "../src/kernel/types.js";
 import type { Result } from "../src/ops/errors.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
 
 describe("precondition refusals", () => {
   // Value: protects=every precondition refusal is a typed value with sideEffects none and appends nothing;
@@ -167,6 +167,7 @@ describe("execute as the generic entry", () => {
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
       "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear",
       "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.constraint.symmetry", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.drag", "sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.mirror", "sketch.move",
+      "sketch.project", "sketch.intersect", "sketch.include_3d", "sketch.break_link", "sketch.redefine",
       "sketch.finish", "sketch.cancel", "sketch.edit", "solid.extrude", "solid.fillet", "inspect.measure", "edit.undo", "edit.redo",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
@@ -280,7 +281,7 @@ describe("pre-landing review fixes", () => {
   // no_claim=none beyond protects.
   it("renaming a filleted extrude renames the fillet step's body; measures are computed once per body", () => {
     let measured = 0;
-    const counting = { ...kernel, extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: kernel.tessellate.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
+    const counting = { ...kernelReads(kernel), extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: kernel.tessellate.bind(kernel), measure: (b: Parameters<typeof kernel.measure>[0]) => (measured++, kernel.measure(b)) };
     const ops = new PilotCadOps(counting, solver);
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     const f = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round everything")));
@@ -897,6 +898,7 @@ describe("Step 11 adversarial review fixes", () => {
   // no_claim=a real OCCT measurement failure.
   it("turns a measurement failure into a failed step", () => {
     const broken: GeometryKernel = {
+      ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => kernel.fillet(...a),
       topology: (b) => kernel.topology(b),
@@ -950,6 +952,7 @@ describe("Step 11 adversarial review fixes", () => {
     const filleted = new WeakSet<object>();
     let throws = 0;
     const picky: GeometryKernel = {
+      ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
       topology: (b) => kernel.topology(b),

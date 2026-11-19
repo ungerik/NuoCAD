@@ -3,7 +3,7 @@
 // carries the messages in the browser; tests call CadRuntime directly.
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
-import type { BodyMesh, Measures } from "../kernel/types.js";
+import type { BodyMesh, Measures, Vec3 } from "../kernel/types.js";
 import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
@@ -48,6 +48,8 @@ export interface BodyView {
   readonly meshId: string;
   readonly faces: readonly PickRef[];
   readonly edges: readonly PickRef[];
+  /** The body's corners a pick can name (Project's model vertices): where each is and the extrude vertex it is. */
+  readonly vertices?: readonly (PickRef & { readonly point: Vec3 })[];
 }
 
 /** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */

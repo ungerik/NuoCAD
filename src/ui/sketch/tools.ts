@@ -22,8 +22,9 @@ import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
+import { referenceClick, referenceMove } from "./reference";
 
-export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
 
 /** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
 export const TOOLS: Readonly<Record<string, ToolKind>> = {
@@ -70,6 +71,10 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   // The selection, mirrored about the line clicked; moved from the first click to the second.
   "sketch.mirror": { kind: "at" },
   "sketch.move": { kind: "draw", n: 2 },
+  // A click on model geometry, another sketch's curve or point, or an origin plane (sketch_tools.rs Mode::ModelRef).
+  "sketch.project": { kind: "reference" },
+  "sketch.intersect": { kind: "reference" },
+  "sketch.include_3d": { kind: "reference" },
 };
 
 /** The open sketch's selected curves and points, as Mirror and Move take them. */
@@ -110,6 +115,9 @@ export function hint(id: string): string {
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
     case "sketch.point": return "Point: click where it goes";
+    case "sketch.project": return "Project: click edges, faces, vertices, other sketches' curves, axes or planes";
+    case "sketch.intersect": return "Intersect: click bodies, faces or edges that cross the sketch plane";
+    case "sketch.include_3d": return "Include 3D Geometry: click edges or vertices";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
@@ -360,6 +368,7 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   const kind = toolKind();
   if (!sk || !cmd || !kind) return;
   const st = useTool.getState();
+  if (kind.kind === "reference") return referenceMove(x, y, cmd);
   if (kind.kind !== "draw") {
     const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
@@ -510,6 +519,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const sk = activeSketch();
   // While an edit is in flight the sketch on screen is the one before it: a click would build on stale geometry.
   if (!cmd || !kind || !sk || useStore.getState().busy) return;
+  if (kind.kind === "reference") return released ? undefined : referenceClick(x, y, cmd);
   const twoPoint = kind.kind === "draw" && kind.n === 2;
   if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
   if (kind.kind === "draw") {

@@ -50,6 +50,7 @@
       "sketch.project",
       "sketch.include_3d",
       "sketch.intersect",
+      "sketch.break_link",
       "sketch.trim",
       "sketch.trim.path",
       "sketch.extend",
@@ -911,6 +912,16 @@
       "notes": "122f11357011 (break_cmd): curve, at (break at the crossings around it, each new end held there) | points (1 to 1000 [x, y] projected onto the curve, duplicates merged); a circle needs two; refused where nothing breaks it or it is already broken there (BREAK_GAP); pieces kept one curve. A curve's own point name follows the curve: a point named `l1.end` the split hands to another piece is renamed `pN`. The step records no decision: a trim, break or extend changes and removes geometry, which a recorded decision cannot replay, so it cuts again on every replay from the sketch as it then stands, minting its ids past every id the steps before it recorded (as sketch.drag drags again). At an end another curve meets (within 1e-6 mm of `at`), it separates the two instead (shared_end, separate_end, #7410, ported 2026-11-18): a point another curve also uses becomes the curve's own new point there (`<curve>.start|end` when free; a shared point that carried that name is renamed `pN`), and the reply's curves is the curve alone; NuoCAD adaptation: an end tied by a Coincident to a point another curve uses separates too, the ties to the end go and the points they held together stay tied (NuoCAD ties curves drawn one after another with a Coincident where upstream shares the point); NuoCAD adaptation: a Tangent between the curve and one it no longer meets at any end goes too (upstream keeps it; planegcs would solve it as tangency to the whole circle, coupling the curves and letting an arc shrink onto the line); the Break tool snaps a click within the point pick radius of such an end to it, as upstream's does. Not ported: free-form curves, midpoint welds (hold_cut); decision: adapt, ported; 578451de9388: params unchanged; the commits under sketch_modify.rs add drawing-sheet sketches (no model parameters pruned on a sheet, a sheet fillet's radius as an expression, Extend skipping the model solve) and change Trim's offset release and Offset's side of a chain (1d09261a2, #18611; the offset package); none changes these commands on a 2D sketch in a part; no change"
     },
     {
+      "id": "sketch.break_link",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_project.rs:78",
+      "target": "src/sketch/link.ts#breakLink",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
+      "workflowTag": "unresolved",
+      "notes": "578451de9388: ported 2026-11-19 (owner decision 2026-11-19 to port it with the reference-geometry package; added to scope.ids): link (a link id) or entities (linked curves or points: their links); the curves and points stay, the points free, circles free to change size; an unknown link or a non-linked entity is refused. UI: Break Link in the sketch's right-click menu (context_menu.rs:1321). A broken link's geometry sits where its step put it on the last replay: an earlier amend still moves it (upstream keeps where it was broken)."
+    },
+    {
       "id": "sketch.cancel",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:117",
@@ -1128,7 +1139,7 @@
       "status": "reconciled",
       "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20; e94900933daf (#3248): a custom plane's origin is documented optional and three numbers; decision: preserve, NuoCAD already refuses a non-numeric origin (and null, which upstream reads as the world origin); 2741cd9a8b0b (#6000): frame?: world (default) | component reads an explicit plane in the component's coordinates, and the reply names the frame; components are not ported, so NuoCAD keeps world coordinates and refuses frame (overlay rejectedModes); decision: preserve. sketch.cancel (#3838) leaves a sketch this command created; its own row; 22aa00d00726: the doc now says which way the origin planes' sketch axes run (XZ: +X, -Z), as NuoCAD's frames already do (src/ops/replay.ts); activate_part? concerns components; decision: preserve, refused as an unknown key; PlaneRef gained Datum, ThroughPoint, AxisPoint, a turned Tangent and Construction by feature id, none of which NuoCAD takes; 122f11357011 (5b7748969, #16205): an explicit plane's origin may be length expressions, kept when they name parameters so the sketch follows them; decision: preserve, parameters and expressions are not ported, so the origin stays three numbers (refused otherwise); 578451de9388: params unchanged; sketch.create takes its plane from the selection (from_selection) and records the active component's placement on the plane (280783a7e, #17980); NuoCAD has no components; no change. Redefine's flip (89fb5afb5, #12705) is sketch.redefine's, not ported. Otherwise the commits under the source file add drawing-sheet sketches (232efd205 and the drawings landing: in_sketch_part, paper coordinates, a sheet sketch's own finish, cancel and dimensions), quick-menu selection hooks (from_selection, 4d92af667, #10546), 3D-sketch relations and dimensions (b10552374 #10652, 7385bfebf #10636) and linked sketches that follow joints (280783a7e, #17980); none changes a 2D sketch in a part; no change; 578451de9388: 4ad812eac (#17968, crates/doc/src/document.rs name_clash): a second sketch with a name another sketch has (ASCII case ignored) is refused; decision (owner, 2026-11-18): adapt, ported: sketch.create and an amend of its name refuse such a name among the sketches on the path (PilotCadOps.sketchNamedLike), checked when the step lands, not on replay; finding a sketch by name still matches case exactly (TODOS.md). Upstream's numbering of an imported or traced sketch's name (name (2)) concerns commands NuoCAD has not ported"
+      "notes": "pilot: named planes XY/XZ/YZ and {origin, x_dir, y_dir}; offset/flip/face attachment not ported; e9b1a077: unchanged (sketch.rs commits touch line, point, dimension and drag); the sketch model gains upstream's fixed origin point (id origin) 2026-10-20; e94900933daf (#3248): a custom plane's origin is documented optional and three numbers; decision: preserve, NuoCAD already refuses a non-numeric origin (and null, which upstream reads as the world origin); 2741cd9a8b0b (#6000): frame?: world (default) | component reads an explicit plane in the component's coordinates, and the reply names the frame; components are not ported, so NuoCAD keeps world coordinates and refuses frame (overlay rejectedModes); decision: preserve. sketch.cancel (#3838) leaves a sketch this command created; its own row; 22aa00d00726: the doc now says which way the origin planes' sketch axes run (XZ: +X, -Z), as NuoCAD's frames already do (src/ops/replay.ts); activate_part? concerns components; decision: preserve, refused as an unknown key; PlaneRef gained Datum, ThroughPoint, AxisPoint, a turned Tangent and Construction by feature id, none of which NuoCAD takes; 122f11357011 (5b7748969, #16205): an explicit plane's origin may be length expressions, kept when they name parameters so the sketch follows them; decision: preserve, parameters and expressions are not ported, so the origin stays three numbers (refused otherwise); 578451de9388: params unchanged; sketch.create takes its plane from the selection (from_selection) and records the active component's placement on the plane (280783a7e, #17980); NuoCAD has no components; no change. Redefine's flip (89fb5afb5, #12705) is sketch.redefine's, not ported. Otherwise the commits under the source file add drawing-sheet sketches (232efd205 and the drawings landing: in_sketch_part, paper coordinates, a sheet sketch's own finish, cancel and dimensions), quick-menu selection hooks (from_selection, 4d92af667, #10546), 3D-sketch relations and dimensions (b10552374 #10652, 7385bfebf #10636) and linked sketches that follow joints (280783a7e, #17980); none changes a 2D sketch in a part; no change; 578451de9388: 4ad812eac (#17968, crates/doc/src/document.rs name_clash): a second sketch with a name another sketch has (ASCII case ignored) is refused; decision (owner, 2026-11-18): adapt, ported: sketch.create and an amend of its name refuse such a name among the sketches on the path (PilotCadOps.sketchNamedLike), checked when the step lands, not on replay; finding a sketch by name still matches case exactly (TODOS.md). Upstream's numbering of an imported or traced sketch's name (name (2)) concerns commands NuoCAD has not ported; 578451de9388: 2026-11-19 (reference geometry package): a sketch on a flat face, plane {face: {step, role}} (sketch_face.rs: origin where the world origin lands on the face, x along world X on a horizontal face, Z × n otherwise), found again on replay (a role that is gone is a conflict), and flip (true, false, \"x\", \"y\"; refused with a face); auto-projection of the face's edges (sketch.auto_project) and project_edges are not ported."
     },
     {
       "id": "sketch.delete",
@@ -1224,11 +1235,11 @@
       "id": "sketch.include_3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:48",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/links.ts#readLink",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported 2026-11-19: refs as Project; an edge or sketch curve in the sketch plane is included as itself, a vertex or point as its point; one that leaves the plane is refused with cause not_ported (upstream keeps it as a 3D wire; NuoCAD has no 3D sketch geometry)."
     },
     {
       "id": "sketch.inspect",
@@ -1244,11 +1255,11 @@
       "id": "sketch.intersect",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:45",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/links.ts#readLink",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported 2026-11-19: refs {body} (kernel section of the body by the sketch plane), {face} (that face's section), {edge} and {sketch, curve} (their crossings, as points), an axis (its crossing); a repeat adds no second copy (link_geometry_or_points_present); pieces on one line with a gap stay apart (#14282); projection_link, construction. Not ported: axial sections of revolved faces (no revolve yet), mesh bodies."
     },
     {
       "id": "sketch.line",
@@ -1364,11 +1375,11 @@
       "id": "sketch.project",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/links.ts#readLink",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported 2026-11-19 (reference geometry package): refs \"origin\", \"X\"|\"Y\"|\"Z\" or {axis}, {plane: XY|XZ|YZ} (its trace on the sketch plane, #17765), {edge|face|vertex: {step, role}} (NuoCAD's references, no geometric fallback: a role that is gone is a conflict on replay, answered by a resolution; an index pick is recorded as its role; a vertex is named by the faces that meet there, owner decision 2026-11-19), {body: {step}} (its outline, OCCT hidden-line removal: visible edges and outlines), {sketch, curve} and {sketch, point} of an earlier sketch (the refusal that explains a later one, #17933); projection_link, construction (kept when the projection follows, #17751). Linked points fixed, linked circles keep their radius; the step records its links and replays them under their ids, their geometry read again so they follow an amended source; a shape that changed (another curve count or topology) fails the step, which an amend projects again (upstream rebuilds the link, rebuild_link, not ported). A circle saved as halves keeps its halves (#18297); every source becomes link geometry through one projection (#18414). Trim, Extend, Break, fillets, chamfers, Move and Mirror refuse linked curves (Break Link first); copies are normal geometry. Not ported: ellipses and splines (refused with cause not_ported until the sketch's curve kinds land), construction points, axes and planes (not in NuoCAD), mesh bodies, picked regions expanding across projected references (16286249, #5302), the Projected Geometries visibility option, auto-projection on sketch-on-face (sketch.auto_project, out of this package's scope)."
     },
     {
       "id": "sketch.rectangle.center",
@@ -1414,11 +1425,11 @@
       "id": "sketch.redefine",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:71",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#sketch.redefine",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ported 2026-11-19: sketch, plane (XY, XZ, YZ, {origin, x_dir, y_dir} or {face: {step, role}}), flip (true, false, \"x\", \"y\"); recorded as an amend of the sketch's sketch.create (owner decision 2026-11-19), never an op of its own; without flip a plane facing against the sketch is turned about the axis that keeps more of its orientation and the amend records the turn (#12705); a face takes no flip; refused when the sketch or a step of it that built would not build there, or the face's body comes after the sketch. UI: Redefine Sketch Plane from the timeline's sketch menu or the S box, with a Plane field that takes an origin plane or a flat face picked in the view, and a live preview. Not ported: construction planes, component frames, captured placements."
     },
     {
       "id": "sketch.slot.center_point",

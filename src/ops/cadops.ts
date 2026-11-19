@@ -16,6 +16,8 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
+import { isLinkCommand, MAX_REFS, parseLinkRef, refJson, type LinkRef } from "./links.js";
+import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -94,7 +96,7 @@ export interface ProfileView {
 export interface SketchView {
   readonly stepId: string;
   readonly frame: Frame;
-  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean }[];
+  readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string }[];
   readonly curves: readonly SketchCurve[];
   readonly constraints: readonly SketchConstraint[];
   readonly closed: boolean;
@@ -201,6 +203,16 @@ export interface SketchEditParams {
   "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `refs`: what to project (links.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
+   *  {step, role}}, {body: {step}} (its outline), {sketch, curve} or {sketch, point} of an earlier sketch. Linked and
+   *  fixed unless `projection_link: false`; `construction` makes the curves construction geometry. */
+  "sketch.project": { refs: unknown[]; projection_link?: boolean; construction?: boolean; sketch?: string };
+  /** `refs`: {body}, {face}, {edge} or {sketch, curve}: where they cross the sketch plane, as curves or points. */
+  "sketch.intersect": { refs: unknown[]; projection_link?: boolean; construction?: boolean; sketch?: string };
+  /** `refs`: as Project; an edge or curve must lie in the sketch plane (3D curves are not ported). */
+  "sketch.include_3d": { refs: unknown[]; construction?: boolean; sketch?: string };
+  /** `link`: a link id (`j1`), or `entities`: linked curves or points; their links' geometry becomes normal geometry. */
+  "sketch.break_link": { link?: string; entities?: string[]; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -225,7 +237,7 @@ type Edit<C extends SketchEditCommand> = (params: SketchEditParams[C], meta: Met
 
 export interface CadOps {
   readonly sketch: {
-    create(params: { plane: unknown; name?: string }, meta: Meta): Result<OpResult>;
+    create(params: { plane: unknown; name?: string; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult>;
     rectangleTwoPoint: Edit<"sketch.rectangle.two_point">;
     line: Edit<"sketch.line">;
     circleCenter: Edit<"sketch.circle.center">;
@@ -272,6 +284,11 @@ export interface CadOps {
     rectangleRounded: Edit<"sketch.rectangle.rounded">;
     mirror: Edit<"sketch.mirror">;
     move: Edit<"sketch.move">;
+    project: Edit<"sketch.project">;
+    intersect: Edit<"sketch.intersect">;
+    include3d: Edit<"sketch.include_3d">;
+    breakLink: Edit<"sketch.break_link">;
+    redefine(params: { sketch: string; plane: unknown; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult>;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
@@ -297,8 +314,9 @@ export interface CadOps {
 /** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
  *  would change the design silently). */
 const KEYS = {
-  "sketch.create": ["plane", "name"],
+  "sketch.create": ["plane", "name", "flip"],
   ...SKETCH_EDIT_KEYS,
+  "sketch.redefine": ["sketch", "plane", "flip"],
   "sketch.finish": ["sketch"],
   "sketch.cancel": [],
   "sketch.edit": ["sketch"],
@@ -389,7 +407,7 @@ export class PilotCadOps implements CadOps {
   }
 
   readonly sketch = {
-    create: (params: { plane: unknown; name?: string }, meta: Meta): Result<OpResult> =>
+    create: (params: { plane: unknown; name?: string; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.create", params, meta, () => {
         const bad = paramsError("sketch.create", params);
         if (bad) return fail(bad);
@@ -397,7 +415,51 @@ export class PilotCadOps implements CadOps {
         if (open) return fail(disabled("sketch.create", `sketch ${open} is being edited`, "sketch.finish"));
         const clash = params.name ? this.sketchNamedLike(params.name) : null;
         if (clash) return fail(badParams("sketch.create", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params.name));
-        return this.appendOp("sketch.create", { plane: params.plane, ...(params.name ? { name: params.name } : {}) }, meta);
+        const placed = this.placedPlane("sketch.create", params.plane, params.flip);
+        if (!placed.ok) return placed;
+        const p = { plane: placed.value.plane, ...(params.name ? { name: params.name } : {}), ...(placed.value.flip ? { flip: placed.value.flip } : {}) };
+        // A sketch on a face is tried first: a face that does not hold a sketch is refused, not logged as a failed step.
+        if (parseFacePlane(p.plane)) {
+          const stepId = this.mintStep();
+          const tried = this.trial("sketch.create", () => this.appendOp("sketch.create", p, meta, stepId), stepId);
+          if ("error" in tried) return fail(tried.error);
+          return this.appendOp("sketch.create", p, meta, stepId);
+        }
+        return this.appendOp("sketch.create", p, meta);
+      }),
+    /**
+     * Upstream sketch.redefine (Redefine Sketch Plane): the sketch moves to another plane or a flat face, with everything
+     * in it and everything built from it. NuoCAD records it as an amend of the sketch's sketch.create (owner decision
+     * 2026-11-19): it is never a step of its own, and Undo takes it back like any amend. Without `flip`, a plane that faces
+     * the other way from the sketch's present one is turned over so the sketch keeps facing the way it did (#12705); the
+     * amend records the flip it took. Refused when the new plane does not hold the sketch (a curved face, a face of a body
+     * built after the sketch).
+     */
+    redefine: (params: { sketch: string; plane: unknown; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.redefine", params, meta, () => {
+        const bad = paramsError("sketch.redefine", params);
+        if (bad) return fail(bad);
+        const id = this.sketchByKey(params.sketch);
+        if (!id) return fail(badParams("sketch.redefine", "/sketch", "a sketch on the path: its sketch.create step id or its name", params.sketch));
+        const now = this.state.sketches.get(id)?.frame;
+        const placed = this.placedPlane("sketch.redefine", params.plane, params.flip, now, id);
+        if (!placed.ok) return placed;
+        const amended = { plane: placed.value.plane, flip: placed.value.flip ?? null };
+        const entry: Entry = { kind: "amend", stepId: id, params: json(amended), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+        // Tried first (upstream redefine_sketch): refused when the sketch, or a step of it that built, would not build there.
+        const before = new Map(this.state.steps.map((x) => [x.stepId, x.status] as const));
+        const own = new Set([id, ...this.folded.steps.filter((x) => x.params["sketch"] === id).map((x) => x.stepId)]);
+        const outer = this.draft;
+        this.draft = { state: this.state };
+        try {
+          const r = this.appendEntry(entry, meta, id);
+          if (!r.ok) return r;
+          const broke = this.draft.state.steps.find((x) => own.has(x.stepId) && before.get(x.stepId) === "ok" && x.status !== "ok");
+          if (broke) return fail(sketchRefused("sketch.redefine", `on that plane ${broke.command} ${broke.stepId} would ${broke.status === "conflict" ? "lose its reference" : broke.status === "skipped" ? "be skipped" : "fail"}${broke.error ? `: ${broke.error}` : ""}`));
+        } finally {
+          this.draft = outer;
+        }
+        return this.appendEntry(entry, meta, id);
       }),
     rectangleTwoPoint: this.editOp("sketch.rectangle.two_point"),
     line: this.editOp("sketch.line"),
@@ -445,6 +507,10 @@ export class PilotCadOps implements CadOps {
     rectangleRounded: this.editOp("sketch.rectangle.rounded"),
     mirror: this.editOp("sketch.mirror"),
     move: this.editOp("sketch.move"),
+    project: this.editOp("sketch.project"),
+    intersect: this.editOp("sketch.intersect"),
+    include3d: this.editOp("sketch.include_3d"),
+    breakLink: this.editOp("sketch.break_link"),
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -550,6 +616,7 @@ export class PilotCadOps implements CadOps {
     if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
     switch (id) {
       case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
+      case "sketch.redefine": return this.sketch.redefine(params as { sketch: string; plane: unknown }, meta);
       case "sketch.finish": return this.sketch.finish(params as { sketch?: string }, meta);
       case "sketch.cancel": return this.sketch.cancel(params as Record<string, never>, meta);
       case "sketch.edit": return this.sketch.edit(params as { sketch: string }, meta);
@@ -728,7 +795,10 @@ export class PilotCadOps implements CadOps {
         if (!sketch.ok) return sketch;
         const model = this.state.sketches.get(sketch.value)?.model;
         const given = { ...(params as Record<string, unknown>), sketch: sketch.value };
-        const p = model ? frozenToggle(command, given, model) : given;
+        const toggled = model ? frozenToggle(command, given, model) : given;
+        const named = isLinkCommand(command) ? this.namedRefs(command, toggled) : ok(toggled);
+        if (!named.ok) return named;
+        const p = named.value;
         const stepId = this.mintStep();
         const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId);
         if ("error" in tried) return fail(tried.error);
@@ -747,6 +817,9 @@ export class PilotCadOps implements CadOps {
       const e = r.value.evaluation;
       const cause = e.error?.context["cause"];
       if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
+      // A reference whose source is gone or did not build is refused as it lands; on replay it is a conflict or a skip.
+      if (e.status === "conflict" && e.conflict) return { error: unresolvedReference(e.conflict.ref, e.conflict.ref.step, e.conflict.candidates) };
+      if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay
       // (an earlier amend made it still) it stays an ordinary step (sketch/drag.ts Dragged.still).
@@ -801,6 +874,66 @@ export class PilotCadOps implements CadOps {
     if (!open) return fail(disabled(id, "no sketch is being edited", "sketch.create"));
     if (named !== undefined && named !== open) return fail(badParams(id, "/sketch", `the open sketch ${open} (sketch.edit opens a finished one)`, named));
     return ok(open);
+  }
+
+  /**
+   * A sketch plane as a step records it: a face picked by index named by its role (an extrude's faces are indexed by
+   * position), refused when its step built no body or has no such face, or when the body comes after the sketch being
+   * redefined (`sketch`: a new plane may only depend on geometry before it, as upstream's redefine_sketch); and the flip it
+   * takes, `"x"` or `"y"`: the one asked for, or for a redefine without one, the one that keeps the sketch facing the way
+   * it did (`now`, its present frame; upstream keep_facing, #12705). A face takes no flip (paramsError).
+   */
+  private placedPlane(id: string, plane: unknown, flip: unknown, now?: Frame, sketch?: string): Result<{ plane: unknown; flip?: "x" | "y" }> {
+    const face = parseFacePlane(plane);
+    if (face) {
+      const producer = this.state.steps.find((s) => s.stepId === face.step);
+      if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      const hit = producer.topology.faces.find((f) => (face.role !== undefined ? f.role === face.role : f.index === face.index));
+      if (!hit) return fail(unresolvedReference(face, face.step, producer.topology.faces.map((f) => f.role)));
+      if (sketch !== undefined) {
+        const order = this.folded.steps.map((s) => s.stepId);
+        if (order.indexOf(face.step) > order.indexOf(sketch)) return fail(badParams(id, "/plane/face", `a face of a body built before sketch ${sketch}: a sketch may only sit on geometry before it`, plane));
+      }
+      return ok({ plane: { face: { step: face.step, role: hit.role } } });
+    }
+    const frame = resolveFrame(plane);
+    if (!frame) return fail(badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} or {face: {step, role}}", plane));
+    try {
+      const axis = flip === undefined && now ? keepFacing(now, frame) : flipAxis(flip, frame);
+      return ok({ plane, ...(axis ? { flip: axis } : {}) });
+    } catch (e) {
+      return fail(badParams(id, "/flip", "true, false, \"x\" or \"y\"", flip));
+    }
+  }
+
+  /** A Project, Intersect or Include 3D call's references as its step records them: a face, edge or vertex picked by
+   *  index named by its role, a sketch named by its name named by its sketch.create step id; refused when a model
+   *  reference names a step that built no body, or no such face, edge or vertex. */
+  private namedRefs(id: string, p: Record<string, unknown>): Result<Record<string, unknown>> {
+    const list = p["refs"];
+    if (!Array.isArray(list)) return ok(p);
+    const out: unknown[] = [];
+    for (const [i, v] of list.entries()) {
+      const r = parseLinkRef(v);
+      if (typeof r === "string") return fail(badParams(id, `/refs/${i}`, r, v));
+      let named: LinkRef = r;
+      if (r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body") {
+        const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
+        if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+        if (r.kind !== "body") {
+          const items: readonly { index: number; role: string }[] = r.kind === "edge" ? producer.topology.edges : r.kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+          const hit = items.find((x) => (r.ref.role !== undefined ? x.role === r.ref.role : x.index === r.ref.index));
+          if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
+          named = { kind: r.kind, ref: { step: r.ref.step, role: hit.role } };
+        }
+      } else if (r.kind === "sketch") {
+        const sk = this.sketchByKey(r.sketch);
+        if (!sk) return fail(badParams(id, `/refs/${i}/sketch`, `a sketch on the path (no sketch \`${r.sketch}\`)`, r.sketch));
+        named = { ...r, sketch: sk };
+      }
+      out.push(refJson(named));
+    }
+    return ok({ ...p, refs: out });
   }
 
   /** The step that opened the open sketch's session: its sketch.create, or the last sketch.edit on the path. */
@@ -1264,15 +1397,24 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
   if (shape) return shape;
   const p = params as Record<string, unknown>;
   switch (id) {
+    case "sketch.redefine":
     case "sketch.create": {
       const plane = p["plane"];
+      if (id === "sketch.redefine" && !(typeof p["sketch"] === "string" && p["sketch"].length > 0 && p["sketch"].length <= MAX_ID_CHARS)) return badParams(id, "/sketch", "a sketch: its sketch.create step id or its name", p["sketch"]);
+      if (p["flip"] !== undefined && p["flip"] !== true && p["flip"] !== false && p["flip"] !== "x" && p["flip"] !== "y") return badParams(id, "/flip", "true, false, \"x\" or \"y\"", p["flip"]);
+      if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) {
+        if (!parseFacePlane(plane)) return badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
+        // Upstream flip_param: a face already faces outward.
+        if (p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
+        return id === "sketch.create" ? optionalString(id, p, "name") : null;
+      }
       if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
         for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
         const origin = (plane as Record<string, unknown>)["origin"];
         if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
       }
-      if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ or {origin, x_dir, y_dir} with non-zero perpendicular axes", plane);
-      return optionalString(id, p, "name");
+      if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} with non-zero perpendicular axes, or {face: {step, role}}", plane);
+      return id === "sketch.create" ? optionalString(id, p, "name") : null;
     }
     case "sketch.rectangle.two_point": {
       const bad = optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
@@ -1327,6 +1469,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.rectangle.rounded":
     case "sketch.mirror":
     case "sketch.move":
+    case "sketch.project":
+    case "sketch.intersect":
+    case "sketch.include_3d":
+    case "sketch.break_link":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1563,6 +1709,21 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (p["center"] !== undefined && !(inRangeVec(p["center"], 2) || typeof p["center"] === "string")) return badParams(id, "/center", "[x, y] in mm or a point id", p["center"]);
       return ids("entities") ?? flags("copy", "rotate_constraints");
     case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
+    case "sketch.project":
+    case "sketch.intersect":
+    case "sketch.include_3d": {
+      const refs = p["refs"];
+      if (!Array.isArray(refs) || !refs.length || refs.length > MAX_REFS) return badParams(id, "/refs", `1 to ${MAX_REFS} references: what to ${id === "sketch.intersect" ? "intersect" : "project"}`, brief(refs));
+      for (const [i, v] of refs.entries()) {
+        const r = parseLinkRef(v);
+        if (typeof r === "string") return badParams(id, `/refs/${i}`, r, v);
+        if (id === "sketch.intersect" && !["body", "face", "edge", "sketch"].includes(r.kind) && !(r.kind === "axis")) return badParams(id, `/refs/${i}`, "{body}, {face}, {edge}, {sketch, curve} or an axis: what crosses the sketch plane", v);
+      }
+      return flags("projection_link", "construction");
+    }
+    case "sketch.break_link":
+      if (p["link"] === undefined && p["entities"] === undefined) return badParams(id, "/link", "a link id (j1), or entities: [linked curves or points]", undefined);
+      return (p["link"] !== undefined ? ref("link") : null) ?? (p["entities"] !== undefined ? ids("entities") : null);
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
       if (p["points"] !== undefined) {
@@ -1754,7 +1915,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
     return {
       stepId: s.stepId,
       frame: structuredClone(s.frame),
-      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed })),
+      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),
       closed: s.closed,

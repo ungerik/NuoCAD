@@ -8,7 +8,12 @@ import opencascade from "replicad-opencascadejs";
 import {
   assembleWire,
   basicFaceExtrusion,
+  cast,
   EdgeFinder,
+  FaceFinder,
+  getOC,
+  makeProjectedEdges,
+  ProjectionCamera,
   makeCircle,
   makeFace,
   makeLine,
@@ -24,7 +29,9 @@ import {
   MIN_LENGTH_MM,
   type Body,
   type BodyMesh,
+  type EdgeCurve,
   type EdgeInfo,
+  type FaceGeometry,
   type Extent,
   type FaceInfo,
   type Frame,
@@ -36,6 +43,7 @@ import {
   type Topology,
   type Vec2,
   type Vec3,
+  type VertexInfo,
 } from "./types.js";
 
 interface ReplicadBody extends Body {
@@ -223,7 +231,7 @@ export class ReplicadKernel implements GeometryKernel {
         });
         role = `side:${segments[best]?.curveId ?? `s${best}`}`;
       }
-      return { index, role, center, normal };
+      return { index, role, center, normal, inside: insidePoint(f) };
     });
     // Two faces with one role (two caps, a wall split by a fuse): numbered in position order.
     const byRole = new Map<string, typeof raw>();
@@ -247,7 +255,7 @@ export class ReplicadKernel implements GeometryKernel {
       })
       .sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0))
       .map((e, index) => ({ ...e, index }));
-    return { faces, edges };
+    return { faces, edges, vertices: vertexRoles(shape, (fi) => faceRoles.get(fi)!) };
   }
 
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body {
@@ -332,11 +340,199 @@ export class ReplicadKernel implements GeometryKernel {
     const { shape } = body as ReplicadBody;
     try {
       return {
-        faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })),
+        faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()), inside: insidePoint(f) })),
         edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.pointAt(0.5)) })),
+        vertices: cornersOf(shape).map((point, index) => ({ index, role: `vertex:${index}`, point })),
       };
     } catch (e) {
       throw explain("topology", e, "body topology");
     }
   }
+
+  edgeCurve(body: Body, at: Vec3): EdgeCurve | null {
+    refuseIfTrapped("edgeCurve");
+    const { shape } = body as ReplicadBody;
+    try {
+      const [edge] = new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[];
+      return edge ? curveOf(edge) : null;
+    } catch (e) {
+      throw explain("edgeCurve", e, `edge at ${JSON.stringify(at)}`);
+    }
+  }
+
+  faceGeometry(body: Body, at: Vec3): FaceGeometry | null {
+    refuseIfTrapped("faceGeometry");
+    const { shape } = body as ReplicadBody;
+    try {
+      const face = faceAt(shape, at);
+      if (!face) return null;
+      // Reading a wire frees the face it is read from (replicad), so the plane is read first and each wire from a copy.
+      const plane = face.geomType === "PLANE" ? { origin: insidePoint(face), normal: tuple(face.normalAt()) } : null;
+      const wires = [(face.clone() as ReplicadFace).outerWire(), ...(face.clone() as ReplicadFace).innerWires()];
+      const loops = wires.map((w) => w.edges.map((e) => curveOf(e as unknown as ReplicadEdge)));
+      return { plane, loops };
+    } catch (e) {
+      throw explain("faceGeometry", e, `face at ${JSON.stringify(at)}`);
+    }
+  }
+
+  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[] {
+    refuseIfTrapped("section");
+    const { shape } = body as ReplicadBody;
+    try {
+      let target: { wrapped: unknown } = shape as unknown as { wrapped: unknown };
+      if (faceAt) {
+        const face = faceAt_(shape, faceAt);
+        if (!face) return [];
+        target = face as unknown as { wrapped: unknown };
+      }
+      const occ = getOC() as unknown as OcSection;
+      const plane = new occ.gp_Pln(new occ.gp_Pnt(...frame.origin), new occ.gp_Dir(...frame.normal));
+      const op = new occ.BRepAlgoAPI_Section(target.wrapped, plane, true);
+      try {
+        const out = cast(op.Shape() as never) as unknown as { edges?: ReplicadEdge[] };
+        return (out.edges ?? []).map(curveOf);
+      } finally {
+        op.delete?.();
+        plane.delete?.();
+      }
+    } catch (e) {
+      throw explain("section", e, `plane through ${JSON.stringify(frame.origin)}`);
+    }
+  }
+
+  silhouette(body: Body, frame: Frame): EdgeCurve[] {
+    refuseIfTrapped("silhouette");
+    const { shape } = body as ReplicadBody;
+    try {
+      const camera = new ProjectionCamera([...frame.origin], [...frame.normal], [...frame.xDir]);
+      const { visible } = makeProjectedEdges(shape as never, camera, false) as unknown as { visible: ReplicadEdge[] };
+      // HLR answers in the camera's own plane coordinates (x along xDir, y along the camera's y): laid back onto the frame.
+      const yAxis = tuple(camera.yAxis);
+      const flip = dot(yAxis, frame.yDir) < 0 ? -1 : 1;
+      const lift = (p: Vec3): Vec3 => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, flip * p[1]);
+      return visible.map(curveOf).map((c) => liftCurve(c, lift, flip < 0 ? -1 : 1, frame.normal));
+    } catch (e) {
+      throw explain("silhouette", e, `along ${JSON.stringify(frame.normal)}`);
+    }
+  }
+}
+
+/** The OCCT classes the section reads (replicad's own wrappers do not expose a plane section). */
+interface OcSection {
+  gp_Pnt: new (x: number, y: number, z: number) => { delete?: () => void };
+  gp_Dir: new (x: number, y: number, z: number) => { delete?: () => void };
+  gp_Pln: new (p: unknown, d: unknown) => { delete?: () => void };
+  BRepAlgoAPI_Section: new (s: unknown, p: unknown, now: boolean) => { Shape(): unknown; delete?: () => void };
+}
+
+/** What curveOf reads of a replicad edge. */
+interface ReplicadEdge {
+  readonly geomType: string;
+  readonly isClosed: boolean;
+  readonly startPoint: { x: number; y: number; z: number };
+  readonly endPoint: { x: number; y: number; z: number };
+  pointAt(t: number): { x: number; y: number; z: number };
+}
+
+/** Samples of a curve the kernel does not name exactly. */
+const OTHER_SAMPLES = 32;
+
+function sub3(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function unit(a: Vec3): Vec3 {
+  const l = Math.hypot(...a);
+  return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
+}
+
+/** The centre of the circle through three points in space. */
+function circumcenter(a: Vec3, b: Vec3, c: Vec3): Vec3 {
+  const ab = sub3(b, a), ac = sub3(c, a);
+  const n = cross(ab, ac), n2 = dot(n, n);
+  const t1 = cross(n, ab), t2 = cross(ac, n);
+  const k1 = dot(ac, ac) / (2 * n2), k2 = dot(ab, ab) / (2 * n2);
+  return [a[0] + t1[0] * k1 + t2[0] * k2, a[1] + t1[1] * k1 + t2[1] * k2, a[2] + t1[2] * k1 + t2[2] * k2];
+}
+
+/** A replicad edge as an EdgeCurve: a line by its ends, a circle by three of its points, an arc by its ends and middle. */
+function curveOf(e: ReplicadEdge): EdgeCurve {
+  const at = (t: number) => tuple(e.pointAt(t));
+  if (e.geomType === "LINE") return { kind: "line", a: tuple(e.startPoint), b: tuple(e.endPoint) };
+  if (e.geomType === "CIRCLE") {
+    if (e.isClosed) {
+      const p0 = at(0), p1 = at(1 / 3), p2 = at(2 / 3);
+      const center = circumcenter(p0, p1, p2);
+      return { kind: "circle", center, normal: unit(cross(sub3(p0, center), sub3(p1, center))), r: dist(center, p0) };
+    }
+    const a = tuple(e.startPoint), b = tuple(e.endPoint), mid = at(0.5), q = at(0.25);
+    const center = circumcenter(a, q, mid);
+    return { kind: "arc", center, normal: unit(cross(sub3(a, center), sub3(mid, center))), a, b, mid };
+  }
+  return { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
+}
+
+/** `c` with its points mapped by `lift`; a circle's or arc's normal turned onto `normal` (times `sign`). */
+function liftCurve(c: EdgeCurve, lift: (p: Vec3) => Vec3, sign: number, normal: Vec3): EdgeCurve {
+  const n = (m: Vec3): Vec3 => {
+    const s = (m[2] >= 0 ? 1 : -1) * sign;
+    return [normal[0] * s, normal[1] * s, normal[2] * s];
+  };
+  switch (c.kind) {
+    case "line": return { kind: "line", a: lift(c.a), b: lift(c.b) };
+    case "circle": return { kind: "circle", center: lift(c.center), normal: n(c.normal), r: c.r };
+    case "arc": return { kind: "arc", center: lift(c.center), normal: n(c.normal), a: lift(c.a), b: lift(c.b), mid: lift(c.mid) };
+    case "other": return { kind: "other", type: c.type, points: c.points.map(lift) };
+  }
+}
+
+type ReplicadFace = Shape3D["faces"][number];
+
+/** The face of `shape` that holds `at`. */
+function faceAt(shape: Shape3D, at: Vec3): ReplicadFace | null {
+  const found = new FaceFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadFace[];
+  return found[0] ?? null;
+}
+const faceAt_ = faceAt;
+
+/** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
+ *  (the middle of a plate with a hole lies in the hole). */
+function insidePoint(f: ReplicadFace): Vec3 {
+  const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
+  for (const [u, v] of samples) {
+    const p = tuple(f.pointOnSurface(u, v));
+    // A finder run on a face frees it (replicad): it runs on a copy.
+    if ((new FaceFinder().containsPoint([...p]).find(f.clone() as never) as unknown[]).length) return p;
+  }
+  return tuple(f.center);
+}
+
+/** The distinct corner points of a shape: its edges' ends. */
+function cornersOf(shape: Shape3D): Vec3[] {
+  const out: Vec3[] = [];
+  for (const e of shape.edges) {
+    for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
+  }
+  return out;
+}
+
+/** An extrude's corners, each named by the roles of the faces that meet there (sorted, joined with `|`); a name two
+ *  corners would share is numbered `#2`, `#3`… in position order, as faces are. */
+function vertexRoles(shape: Shape3D, roleOf: (face: number) => string): VertexInfo[] {
+  const faceEnds = shape.faces.map((f) => f.edges.flatMap((e) => [tuple(e.startPoint), tuple(e.endPoint)]));
+  const raw = cornersOf(shape).map((point) => {
+    const owners = faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])).sort();
+    return { role: owners.join("|"), point };
+  });
+  const byRole = new Map<string, typeof raw>();
+  for (const v of raw) byRole.set(v.role, [...(byRole.get(v.role) ?? []), v]);
+  for (const group of byRole.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
+    group.forEach((v, k) => { if (k > 0) v.role = `${v.role}#${k + 1}`; });
+  }
+  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
 }

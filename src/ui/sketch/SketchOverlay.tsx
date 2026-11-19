@@ -189,7 +189,7 @@ export function SketchOverlay() {
                 {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
               </g>
             );
-          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          const fill = pt.link !== undefined ? "var(--sketch_projected)" : locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
           return (
             <g key={pt.id}>
               <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />
