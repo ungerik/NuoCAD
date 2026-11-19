@@ -400,6 +400,8 @@ export class PilotCadOps implements CadOps {
         if (bad) return fail(bad);
         const open = this.state.openSketch;
         if (open) return fail(disabled("sketch.create", `sketch ${open} is being edited`, "sketch.finish"));
+        const clash = params.name ? this.sketchNamedLike(params.name) : null;
+        if (clash) return fail(badParams("sketch.create", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params.name));
         return this.appendOp("sketch.create", { plane: params.plane, ...(params.name ? { name: params.name } : {}) }, meta);
       }),
     rectangleTwoPoint: this.editOp("sketch.rectangle.two_point"),
@@ -830,6 +832,20 @@ export class PilotCadOps implements CadOps {
     return named.length === 1 ? named[0]!.stepId : null;
   }
 
+  /** The sketch on the path, other than `exceptStep`, whose name is `name` with ASCII case ignored, with its name as
+   *  stored, or null. Upstream refuses a second sketch by a name in use (#17968): a reference by that name could
+   *  otherwise mean either. */
+  private sketchNamedLike(name: string, exceptStep?: string): { stepId: string; name: string } | null {
+    const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+    for (const s of this.folded.steps) {
+      const held = s.params["name"];
+      if (s.command === "sketch.create" && s.stepId !== exceptStep && this.state.sketches.has(s.stepId) && typeof held === "string" && fold(held) === fold(name)) {
+        return { stepId: s.stepId, name: held };
+      }
+    }
+    return null;
+  }
+
   /** Why sketch.cancel may not take the open sketch's session away, or null: the session was finished before (a
    *  sketch.finish for it anywhere in the log after its opener, on the path or undone), or an entry since its opener
    *  concerns something outside the session. The session's own steps are the sketch ops it opened: an extrude that names
@@ -1009,6 +1025,10 @@ export class PilotCadOps implements CadOps {
     if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
+    // Only a new name is checked: a sketch from a log saved before the check may share its name with another and keep it.
+    const renamed = command === "sketch.create" && typeof params["name"] === "string" && params["name"] !== current["name"];
+    const clash = renamed ? this.sketchNamedLike(params["name"] as string, stepId) : null;
+    if (clash) return badParams("amend", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params["name"]);
     if (command === "solid.extrude") {
       if ("sketch" in params) {
         const unusable = this.sketchError(String(params["sketch"]));

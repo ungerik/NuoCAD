@@ -1,0 +1,20 @@
+{
+  "description": "One name per sketch (upstream #17968, ported at 578451de): a second sketch by a name in use is refused, ASCII case ignored; another name is taken and a rename onto the first is refused, Edit Sketch finds a sketch by its name, and an undone sketch frees its name.",
+  "calls": [
+    { "intent": "a sketch named Plate", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Plate" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done with the plate", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a second sketch called plate", "refused": "BadParams", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "plate" } } },
+    { "intent": "a second sketch named Boss", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "Boss" } } },
+    { "intent": "the boss circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 15], "radius": 5 } } },
+    { "intent": "done with the boss", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "rename Boss onto PLATE", "refused": "BadParams", "call": { "op": "amend", "stepId": "$4", "params": { "name": "PLATE" } } },
+    { "intent": "the plate 10 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 10 } } },
+    { "intent": "open the plate sketch by its name", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "Plate" } } },
+    { "intent": "a hole in the plate", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [8, 8], "radius": 3 } } },
+    { "intent": "done again", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a scratch sketch named Spare", "call": { "op": "sketch.create", "params": { "plane": "YZ", "name": "Spare" } } },
+    { "intent": "not that one", "call": { "op": "undo" } },
+    { "intent": "Spare is free again", "call": { "op": "sketch.create", "params": { "plane": "YZ", "name": "Spare" } } }
+  ]
+}

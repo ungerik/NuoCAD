@@ -6,7 +6,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135`).
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
 Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile detection (`crates/sketch/src/profiles.rs`).
 
 - **Curve ends that nearly meet close a profile.** Ends of lines and arcs up to 1e-4 mm apart are one corner when each is
@@ -33,10 +33,8 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   or two arcs, are rounded by an arc tangent to both (`round_corner`; refused where they meet smoothly or the radius
   does not fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that
   uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
-  tools take a corner's two curves as well as its point (#1824). `sketch.fillet` and the chamfers keep their ledger rows
-  and `lastReconciled` (the pin-move session moves them): their notes still say "Not ported" for meet_lines, a radius
-  that needs a whole line (#2500) and corners with an arc (round_corner), all ported here at `578451de`, and that
-  session rewrites them. The new session `tests/sessions/sketch-corners` records them.
+  tools take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers (reconciled at `578451de` by #19)
+  gain a note that these cases are ported. The new session `tests/sessions/sketch-corners` records them.
 - **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
   `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
   untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).
@@ -58,6 +56,57 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
+## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).
+
+- **A sketch's name belongs to one sketch.** `sketch.create` refuses a name another sketch in the design already has,
+  ignoring ASCII case as upstream does (`PlateSketch` and `platesketch` clash), and so does an amend that renames a
+  sketch onto one. Before, NuoCAD accepted the duplicate and refused only later, when Edit Sketch named it ambiguously. A name is free again once its sketch leaves the design (undone or deleted). Designs saved earlier with
+  duplicate names still open and replay: the check runs when a step is made, not on replay. The app's own Create
+  Sketch never passes a name, so only agents and scripts see the refusal.
+
+## Unreleased: pin moved to 578451de (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (2026-11-18, Cargo version 0.45.0-rc.3), the new
+ledger pin, 722 commits past `122f1135`. Upstream emptied the developer half of `ROADMAP.md` (703 lines): the
+milestone table and status now live only in `docs/roadmap-detail.md` (#16369), where no milestone moved. Its kernel
+line now names solidcore, upstream's Rust port of NVIDIA's SMLib; NuoCAD builds on OCCT and is unaffected. The window
+lands drawings as a workspace (125 `drawing.*` ids), plugins phase 2 (`plugin.*`, `storage.*`), import through
+cadmpeg with B-rep records, sheet metal remodelled on the part's surfaces and rigid groups for imported assemblies,
+all outside NuoCAD's scope; the design format went from 58 to 62. 155 command ids were added and none removed. One
+is under an in-scope prefix, `sketch.constraint.on_plane`, which holds a 3D sketch line to an origin plane; NuoCAD
+has no 3D sketches, so it is excluded (`scope.exclude`), as `sketch.constraint.along_axis` was. All 64 ported units
+were re-read against the commits that touch their sources (57 reconciled, 7 fixtures advanced), and 12 of the 13
+compatibility events have a decision in their row's `notes`:
+
+- `sketch.constraint.coincident`: two lines picked with Coincident now become collinear instead of being joined at
+  their closest endpoints (935fe72f8, #18281). Decided with the owner: NuoCAD follows upstream, as a breaking change to
+  the documented op. The constraints package of the sketch work ports it, so the event stays in `pending[]` until then.
+- `sketch.constraint.collinear`, `equal`, `parallel`, `perpendicular`, `tangent` and `sketch.dimension`: their docs
+  add 3D sketch inputs (#10652, #10636). Preserved: 3D sketches are not ported.
+- `sketch.trim`, `sketch.trim.path`: Trim now releases an offset made from several curves, and topology offsets,
+  before it cuts (#17953, #19109). Preserved until `sketch.offset` is ported; the offset package takes it.
+- `solid.extrude` and `Extrude` (`Extent`): From Object on a slanted flat face (#17641) and the start cap's name kept
+  when an extrude is switched to symmetric (#18480). Preserved: NuoCAD has no From / To Object, and it names caps
+  `top` and `bottom` by the way they face, so a switch to symmetric already keeps them.
+- `Fillet` and `solid.fillet`: `edge_radii`, a radius for each picked edge (#18732, #18961). Preserved: NuoCAD's
+  fillet takes one radius and refuses the key; the overlay's `rejectedModes` names it and
+  `tests/cadops-edges.test.ts` pins the refusal.
+- `Sketch` (`PlaneRef`): a plane at an angle takes expressions for its axis origin (#17107), and a construction plane
+  records its component's placement (#17980). Preserved: NuoCAD has neither.
+
+Checked and unchanged:
+- The other commits under the sketch command files add sketches on drawing sheets, the quick menu's selection hooks
+  and 3D sketch relations and dimensions; none changes a 2D sketch in a part.
+- Four commits change upstream's own solver (#18631, #18189, #18034, #17842). NuoCAD solves with planegcs, so the
+  constraints package will pin each behaviour with a test; the `sketch.dimension` row lists them.
+- `file.new`, `file.save` and `inspect.measure`: the commits concern import, plugins, drawings, the model cache and
+  sheet metal.
+- The two changed oracle cases (`73-sm-hem`, `75-sm-bracket-holes`) are sheet metal, which NuoCAD has no fixture for.
+
+`ui.baseline` stays at `2741cd9a`: the UI triage of this window's 1,465 commits waits with the earlier ones (`TODOS.md`).
+`TODOS.md` lists what this window found and did not port, by the sketch package that takes it.
 
 ## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
 

@@ -10,7 +10,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 659 commands at the pin)
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 814 commands at the pin)
 filtered by the ledger's `scope` block (183 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
@@ -139,14 +139,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-17 with `--dry-run`
-at the `122f1135` pin (no API key was available in the implementation session): 189 tools (183 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (198
-params were opaque and carry only a description; every draft validates as JSON Schema), 168,236 bytes of
-serialised tool definitions (142,962 at `2741cd9a`). The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-18 with `--dry-run`
+at the `578451de` pin (no API key was available in the implementation session): 189 tools (183 catalogue
++ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (203
+params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
+serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 168 KB of
+paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 170 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -229,6 +229,14 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-11-18, solidcraft `578451de` (following upstream #17968): `sketch.create` refuses a `name` another sketch on the
+  path already has, ASCII case ignored (`PlateSketch` and `platesketch` clash), and so does an `amend` that renames a
+  sketch onto one (`BadParams` at `/name`, nothing lands). Both landed before, and `sketch.edit` by that name was then
+  refused because the name matched more than one sketch. A name is free again once its sketch leaves the path (undo,
+  Cancel Sketch, retract). The check runs when a step lands, never on replay, so a log written earlier with two
+  sketches of one name still replays. A body may share a sketch's name, and `sketch.edit` still finds a sketch by its
+  name with case matched exactly.
 
 - 2026-11-17, solidcraft `122f1135` (following upstream `profiles.rs`): curves that cross, touch or end on each other's
   interior are cut there, and the regions they bound are profiles; such a sketch had none before (`profileError` named
