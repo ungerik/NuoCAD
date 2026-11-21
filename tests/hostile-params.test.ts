@@ -109,11 +109,13 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.mirror": () => ({ entities: ["l5"], line: "l1" }),
   "sketch.move": () => ({ entities: ["l5"], translate: [1, 1] }),
   "sketch.export_dxf": () => ({ units: "in", layers: "roles", join: true }),
-  // Package 1 (#21): a seed for a command the catalogue names but this build does not implement yet waits for it.
+  // Packages 1 (#21) and 2 (#20): a seed for a command the catalogue names but this build does not implement yet waits for it.
   "sketch.ellipse": () => ({ center: [100, 60], major: [106, 60], minor_radius: 2 }),
   "sketch.spline.fit_point": () => ({ points: [[100, 70], [104, 74], [108, 70]] }),
   "sketch.spline.control_point": () => ({ points: [[100, 80], [104, 84], [108, 80], [112, 84]] }),
   "sketch.constraint.curvature": () => ({ a: "l6", b: "l7" }),
+  // Package 2 (#20).
+  "sketch.offset": () => ({ curves: ["l5"], distance: 2 }),
 };
 
 const withSchema = Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) }));
