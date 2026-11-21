@@ -1289,16 +1289,21 @@ describe("a whole chain or region for Mirror", () => {
 });
 
 /** Holds every dry run the store sends until `release` (a slow worker), so a test can act while one is out. */
-function holdDryRuns(): { waiting: () => number; release: () => void; restore: () => void } {
+function holdDryRuns(): { waiting: () => number; release: () => Promise<unknown>; restore: () => void } {
   const orig = useStore.getState().dryRun;
-  let gates: (() => void)[] = [];
-  useStore.setState({ dryRun: ((call: never) => new Promise((res) => gates.push(() => res(orig(call))))) as never });
+  let gates: (() => unknown)[] = [];
+  useStore.setState({ dryRun: ((call: never) => new Promise((res) => gates.push(() => {
+    const r = orig(call);
+    res(r);
+    return r;
+  }))) as never });
   return {
     waiting: () => gates.length,
+    /** Lets the held dry runs go; resolves once they have answered. */
     release: () => {
       const g = gates;
       gates = [];
-      g.forEach((f) => f());
+      return Promise.all(g.map((f) => f()));
     },
     restore: () => useStore.setState({ dryRun: orig }),
   };
@@ -1366,8 +1371,9 @@ describe("fixes from the package 7 /ship review", () => {
       startDimensionEdit(dim);
       await until(() => held.waiting() > 0);
       key("Escape");
-      held.release();
-      await new Promise((r) => setTimeout(r, 20));
+      await held.release();
+      // gstack-timing-ok: the dry run has answered; one task turn lets its continuation (the late open) run first.
+      await new Promise((r) => setTimeout(r, 0));
       expect(useDimEdit.getState().id).toBeNull();
     } finally {
       held.restore();
@@ -1397,7 +1403,7 @@ describe("fixes from the package 7 /ship review", () => {
       expect(useTool.getState().pts.map((p) => p.ref)).toEqual([`${drawn}.end`]);
       await start("edit.undo");
       await useStore.getState().settled();
-      held.release();
+      await held.release();
       await click;
       await useStore.getState().settled();
       expect(activeSketch()!.constraints.some((c) => c.kind.kind === "perpendicular")).toBe(false);
