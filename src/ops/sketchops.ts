@@ -15,14 +15,20 @@ import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { followPatternSeeds, patternsOf, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
+import { filletAt, prepareCorner } from "../sketch/corners.js";
+import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
+import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
   addConstraint,
   addLine,
   addLineAt,
+  addEllipse,
+  addSpline,
   addPoint,
   centerOf,
   circumcircle,
@@ -39,13 +45,16 @@ import {
   lineEnds,
   measureDimension,
   mapConstraintRefs,
+  MODEL_RANGE_MM,
   ORIGIN,
   placeConstraint,
   placeCurve,
   pointById,
   projectOnCurve,
   radiusOf,
+  ellipseSize,
   rectangleTwoPoint,
+  renameCurve,
   reflect,
   resolvePoint,
   CONNECT_TOL,
@@ -121,6 +130,9 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.polygon.inscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.circumscribed": ["center", "radius", "diameter", "sides", "angle", "construction", "connect", "sketch"],
   "sketch.polygon.edge": ["p0", "p1", "sides", "construction", "connect", "sketch"],
+  "sketch.spline.fit_point": ["points", "periodic", "construction", "connect", "sketch"],
+  "sketch.spline.control_point": ["points", "periodic", "construction", "connect", "sketch"],
+  "sketch.ellipse": ["center", "major", "minor", "minor_radius", "axes", "construction", "connect", "sketch"],
   "sketch.slot.center_to_center": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.overall": ["p0", "p1", "width", "construction", "connect", "sketch"],
   "sketch.slot.center_point": ["center", "end", "width", "construction", "connect", "sketch"],
@@ -135,6 +147,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.perpendicular": ["a", "b", "sketch"],
   "sketch.constraint.concentric": ["a", "b", "sketch"],
   "sketch.constraint.collinear": ["a", "b", "sketch"],
+  "sketch.constraint.curvature": ["a", "b", "sketch"],
   "sketch.constraint.midpoint": ["point", "line", "a", "b", "sketch"],
   "sketch.constraint.fix": ["entity", "entities", "fixed", "sketch"],
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
@@ -157,6 +170,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
+  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -187,7 +201,13 @@ export function holdTries(h: Hold): { points: readonly string[]; radii: readonly
   if (!m) return [{ points: h.points, radii: h.radii, keep: [], sized: false }];
   const radii = [...h.radii, ...m.radii];
   const sized = m.lines.length > 0 || m.radii.length > 0;
-  const tries = [{ points: h.points, radii, keep: m.lines, sized }, { points: h.points, radii: h.radii, keep: [] as readonly string[], sized: false }];
+  const tries: { points: readonly string[]; radii: readonly string[]; keep: readonly string[]; sized: boolean }[] = [{ points: h.points, radii, keep: m.lines, sized }];
+  // A mover with an ellipse (holdOf lists it under both lines and radii: it keeps its major axis and holds its radius
+  // across) next keeps its lengths with the ellipses' radii let go, so a tangency grows the ellipse across rather than
+  // stretching its axis. NuoCAD's: upstream has no ellipse mover, and a mover without one keeps upstream's tries.
+  const ellipses = new Set(m.radii.filter((id) => m.lines.includes(id)));
+  if (ellipses.size) tries.push({ points: h.points, radii: [...h.radii, ...m.radii.filter((id) => !ellipses.has(id))], keep: m.lines, sized: true });
+  tries.push({ points: h.points, radii: h.radii, keep: [], sized: false });
   const shared = new Set(m.points.filter((p) => h.points.includes(p)));
   if (shared.size) {
     const points = h.points.filter((p) => !shared.has(p));
@@ -231,6 +251,8 @@ export interface SketchDecision {
   readonly incidental?: readonly string[];
   /** The patterns the step made (sketch.pattern.*), with their instances, placed after its constraints. */
   readonly patterns?: readonly SketchPattern[];
+  /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
+  readonly offsets?: readonly OffsetChain[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -268,6 +290,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const constraints = made(after.constraints);
   const kept = new Set((before.patterns ?? []).map((x) => x.id));
   const patterns = structuredClone((after.patterns ?? []).filter((x) => !kept.has(x.id)));
+  const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
   return {
     points: made(after.points),
     curves: made(after.curves),
@@ -281,6 +304,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
     ...(patterns.length ? { patterns } : {}),
+    ...(offsets.length ? { offsets } : {}),
   };
 }
 
@@ -326,6 +350,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   if (patterns !== undefined && !Array.isArray(patterns)) throw new RangeError("the recorded sketch patterns must be a list");
   for (const x of (patterns ?? []) as SketchPattern[]) placePattern(m, x);
   if (patterns) followPatternSeeds(m);
+  if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
@@ -407,11 +432,23 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     map.set(from, to);
     given.add(to);
   };
-  edit.created.curves.forEach((id, i) => {
-    const was = prior.curves[i];
+  // A rounded outline's offset keeps each role's id, a retired corner arc's too: its id is minted but never in the sketch.
+  const roleSets = (m.offsets ?? []).filter((o) => o.roles && o.outputs.some((x) => made.has(x))).map((o) => o.roles!);
+  const priorRoles = (prior.offsets ?? []).filter((o) => o.roles).map((o) => o.roles!);
+  roleSets.forEach((roles, k) => roles.forEach((r, j) => {
+    const was = priorRoles[k]?.[j];
+    if (was && was.kind === r.kind) adopt(r.output, was.output);
+  }));
+  const reserved = roleSets.flat().map((r) => r.output);
+  const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
+  // The other curves by position among the other curves: corner arcs that retire or revive change how many there are.
+  const priorPlain = prior.curves.filter((c) => !priorReserved.has(c.id));
+  edit.created.curves.filter((id) => !reserved.includes(id)).forEach((id, i) => {
+    const was = priorPlain[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
   });
-  const own = (id: string) => /^(.+)\.(start|end|center)$/.exec(id);
+  // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
+  const own = (id: string) => /^(.+)\.(start|end|center|major|p\d+)$/.exec(id);
   const priorPoints = new Set(prior.points.map((q) => q.id));
   const plain = prior.points.filter((q) => !own(q.id)).map((q) => q.id);
   let next = 0;
@@ -420,7 +457,10 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     if (o) {
       const curve = map.get(o[1]!);
       const to = curve ? `${curve}.${o[2]}` : undefined;
-      if (to && priorPoints.has(to)) adopt(id, to);
+      // A spline's and an ellipse's own points follow its id even where the earlier run had none by that name (an
+      // amend that gave a spline more points), so `s1.p3` never names a point of another spline. A corner arc the prior
+      // decision had retired comes back under its role id, its own points under that id too.
+      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!) || priorReserved.has(curve!))) adopt(id, to);
     } else adopt(id, plain[next++]);
   }
   const holds = (kind: SketchConstraint["kind"]) => {
@@ -452,20 +492,18 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     edit = { ...edit, pattern: { ...edit.pattern, pattern: was } };
   }
   if (!map.size) {
-    recount([...made]);
+    recount([...made, ...reserved]);
     return edit;
   }
   const id = renamed;
   m.points = m.points.map((q) => (made.has(q.id) ? { ...q, id: id(q.id) } : q));
   m.curves = m.curves.map((c) => {
-    if (!made.has(c.id)) return c;
-    if (c.type === "line") return { ...c, id: id(c.id), start: id(c.start), end: id(c.end) };
-    if (c.type === "circle") return { ...c, id: id(c.id), center: id(c.center) };
-    return { ...c, id: id(c.id), center: id(c.center), start: id(c.start), end: id(c.end) };
+    return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
-  recount([...made].map(id));
+  if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
+  recount([...made, ...reserved].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
@@ -651,6 +689,10 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (!on) throw new RangeError("the points must differ");
       return draw(...regularPolygon(m, on.c, on.rv, on.start, n, true));
     }
+    case "sketch.spline.fit_point": return draw([drawSpline(m, p, false)]);
+    case "sketch.spline.control_point": return draw([drawSpline(m, p, true)]);
+    // Construction marks the ellipse (draw marks the curves it is given): its axes are construction lines anyway.
+    case "sketch.ellipse": return draw([drawEllipse(m, p)[0]!]);
     case "sketch.slot.center_to_center":
       return draw(...straightSlot(m, vec2(p["p0"], "p0"), vec2(p["p1"], "p1"), widthArg(p)));
     case "sketch.slot.overall": {
@@ -718,7 +760,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
       // Two circles or arcs (upstream #5038): the second lies on the first, Concentric and Equal in one step, the first
       // staying put. A half already there is not added again.
-      if (!pa && !pb && ca && cb && ca.type !== "line" && cb.type !== "line" && ca.id !== cb.id) {
+      if (!pa && !pb && ca && cb && (ca.type === "circle" || ca.type === "arc") && (cb.type === "circle" || cb.type === "arc") && ca.id !== cb.id) {
         const pair = (x: string, y: string) => (x === ca.id && y === cb.id) || (x === cb.id && y === ca.id);
         const has = (kind: "concentric" | "equal") => m.constraints.some((c) => !c.driven && c.kind.kind === kind && pair(c.kind.a, c.kind.b));
         const ids: string[] = [];
@@ -750,6 +792,11 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       }
       if (!cb) throw new RangeError(`unknown entity ${bRef}`);
       return constrain(m, created, { kind: "point_on_curve", point: pa, curve: cb.id }, [{ point: pa }], { curve: cb.id });
+    }
+    case "sketch.constraint.curvature": {
+      // Upstream c_smooth: curves `a` and `b`, curvature continuous where they share an end (the first stays).
+      const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
+      return constrain(m, created, { kind: "smooth", a, b }, [{ curve: a }], { curve: b });
     }
     case "sketch.constraint.tangent":
     case "sketch.constraint.equal":
@@ -826,6 +873,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (i < 0) throw new RangeError(`no constraint ${id}`);
       const c = m.constraints[i]!;
       if (!isDimension(c.kind)) throw new RangeError(`${id} is not a dimension`);
+      // An offset's distance always drives its copies (upstream refresh_offsets: exactly one driving distance).
+      if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the offset at this distance without a dimension`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
       if (want === c.driven) return { created: created(), strict: false };
       const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
@@ -836,6 +885,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      pruneOffsets(m);
       return { created: created(), strict: false };
     }
     case "sketch.trim": {
@@ -853,19 +903,23 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const pts = p["points"];
       if (pts !== undefined && (!Array.isArray(pts) || !pts.length || pts.length > MAX_BREAK_POINTS)) throw new RangeError(`points must list 1 to ${MAX_BREAK_POINTS} [x, y]`);
       if ((pts === undefined) === (p["at"] === undefined)) throw new RangeError("give at, or points, not both");
+      refuseOffsetEnds(m, curveRef(m, p["curve"], "curve"), "break");
       breakCurve(m, curveRef(m, p["curve"], "curve"), pts === undefined ? vec2(p["at"], "at") : null, pts === undefined ? null : pts.map((q, i) => vec2(q, `points[${i}]`)));
       return { created: created(), strict: false };
     }
     case "sketch.extend": {
       // One curve grown from its end nearest `at`, or two (`curves`) grown until they meet, `at` then one point per curve.
       let moved: string;
-      if (p["curves"] === undefined) moved = extendCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
-      else {
+      if (p["curves"] === undefined) {
+        refuseOffsetEnds(m, curveRef(m, p["curve"], "curve"), "extend");
+        moved = extendCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
+      } else {
         // The pair's shape is checked with the params (cadops editParamsError); a log written by hand still fails here
         // on a bad id or point, as each of these lookups throws.
         const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
         const cs = list(p["curves"]), at = p["at"] === undefined ? null : list(p["at"]);
         const ats = at === null ? null : ([vec2(at[0], "at[0]"), vec2(at[1], "at[1]")] as const);
+        for (const [i, c] of cs.entries()) refuseOffsetEnds(m, curveRef(m, c, `curves[${i}]`), "extend");
         moved = extendPair(m, [curveRef(m, cs[0], "curves[0]"), curveRef(m, cs[1], "curves[1]")], ats, solve);
       }
       return { created: created(), strict: false, moved };
@@ -875,8 +929,9 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const r = p["radius"];
       if (typeof r !== "number" || !(r > 1e-9 && r < 1e8)) throw new RangeError("radius must be positive");
       const arcs: string[] = [];
+      releaseCornerOffsets(m, cornerCurves(m, cornerList(p)));
       for (const q of cornerList(p)) {
-        const arc = filletCorner(m, cornerOf(m, q), r);
+        const arc = filletAt(m, q, r);
         if (arcs.length) addConstraint(m, { kind: "equal", a: arcs[0]!, b: arc });
         else addConstraint(m, { kind: "radius", curve: arc, value: r });
         arcs.push(arc);
@@ -902,8 +957,10 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       };
       // Every corner is cut alike; a corner named twice would be cut again where the first cut left a new corner.
       const list = cornerList(p);
+      releaseCornerOffsets(m, cornerCurves(m, list));
       const seen = new Set<string>();
       for (const q of list) {
+        prepareCorner(m, q);
         const k = cornerOf(m, q);
         const key = `${k.c}|${[k.la, k.lb].sort().join(",")}`;
         if (seen.has(key)) throw new RangeError("a corner is listed twice");
@@ -964,6 +1021,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         copyThrough(m, curves, points, f, false, () => false, 1);
         return { created: created(), strict: false };
       }
+      const moving = entitiesOf(m, names);
+      refuseMovingCopies(m, moving.curves, moving.points);
       const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
       const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
       // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
@@ -989,6 +1048,10 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const pattern = applyPattern(command, p, m);
       return { created: created(), strict: true, pattern, ...(p["pattern"] === undefined ? { mintedPattern: true } : {}) };
     }
+    case "sketch.offset": {
+      applyOffset(m, p);
+      return { created: created(), strict: true };
+    }
   }
 }
 
@@ -1005,6 +1068,10 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
   const others = w?.map((id, i) => str(id, `with[${i}]`));
   const snap = p["constraint"] === undefined || p["constraint"] === null ? null : snapCall(p["constraint"]);
+  if (m.offsets?.length) {
+    const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
+    refuseMovingCopies(m, grabbed.curves, grabbed.points);
+  }
   const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
@@ -1068,6 +1135,19 @@ export function conflictsWith(conflicting: readonly string[], added: string | un
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
+/** Why an edit is refused that leaves a curve its drawing would have refused: an ellipse with no major axis (its major
+ *  end on its centre: addEllipse refuses one drawn so, and planegcs cannot orient it), or a spline whose points no longer
+ *  make a curve (spline.ts splineDefect); null when every curve is still one. */
+export function degenerateCurve(m: SketchModel): string | null {
+  const e = m.curves.find((c) => c.type === "ellipse" && !(dist(pointById(m, c.center).pos, pointById(m, c.major).pos) >= 1e-9));
+  if (e) return `that would leave ellipse ${e.id} with no major axis: its major end on its centre`;
+  for (const c of m.curves) {
+    const why = c.type === "spline" ? splineDefect(m, c) : null;
+    if (why) return why;
+  }
+  return null;
+}
+
 /** Why a constraint that holds only by shrinking a curve to nothing (collapsed) is refused. */
 export const COLLAPSES = "that would over-constrain the sketch (it can only hold by shrinking a curve to nothing)";
 
@@ -1075,7 +1155,9 @@ export const COLLAPSES = "that would over-constrain the sketch (it can only hold
 export function collapsed(before: SketchModel, after: SketchModel): boolean {
   const size = (m: SketchModel, id: string): number | null => {
     const c = m.curves.find((x) => x.id === id);
-    return !c ? null : c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+    // A spline has no size of its own to shrink: its points are held as points are.
+    // An ellipse's size is the smaller of its radius across and its major half-axis: either at zero leaves no ellipse.
+    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? ellipseSize(m, c) : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
@@ -1122,7 +1204,7 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
       const near = (i: string, j: string) => dist(mirror(i), pos(j));
       const crossed = near(ca.start, cb.end) + near(ca.end, cb.start) < near(ca.start, cb.start) + near(ca.end, cb.end);
       pairs = crossed ? [[ca.start, cb.end], [ca.end, cb.start]] : [[ca.start, cb.start], [ca.end, cb.end]];
-    } else if (ca.type !== "line" && cb.type !== "line") {
+    } else if ((ca.type === "circle" || ca.type === "arc") && (cb.type === "circle" || cb.type === "arc")) {
       pairs = [[ca.center, cb.center]];
       equal = [ca.id, cb.id];
     } else throw new RangeError("symmetry needs two lines or two circles/arcs");
@@ -1533,8 +1615,9 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
     else {
       const c = curveById(m, e.curve);
       points.push(...curvePoints(c));
-      if (c.type === "circle") radii.push(c.id);
-      if (c.type === "line") lines.push(c.id);
+      if (c.type === "circle" || c.type === "ellipse") radii.push(c.id);
+      // A line keeps its length and an ellipse its major axis on the try that keeps the mover's size (replay.ts keep).
+      if (c.type === "line" || c.type === "ellipse") lines.push(c.id);
     }
   }
   return { points, radii, lines };
@@ -1565,7 +1648,7 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
   const len = dist(pa, pb);
   const u: Vec2 = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
   for (const o of m.curves) {
-    if (o.id === lineId || !curvePoints(o).includes(l.start) || (o.type !== "line" && o.center === l.start)) continue;
+    if (o.id === lineId || !curvePoints(o).includes(l.start) || ((o.type === "circle" || o.type === "arc") && o.center === l.start)) continue;
     if (o.type === "arc") {
       const c = centerOf(m, o), rl = dist(pa, c);
       if (rl > 0 && Math.abs(((pa[0] - c[0]) * u[0] + (pa[1] - c[1]) * u[1]) / rl) < 1e-9) return { kind: "tangent", a: o.id, b: lineId };
@@ -1618,6 +1701,9 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
         : o === "vertical" ? { kind: "distance_y", a: c.start, b: c.end, value: Math.abs(b[1] - a[1]) }
         : { kind: "length", curve: c.id, value: dist(a, b) };
     } else {
+      if (c.type === "spline") throw new RangeError(`${c.id} is a spline: dimension its points instead`);
+      // An ellipse's dimension is its minor radius (upstream: a radius on an ellipse holds its minor radius).
+      if (c.type === "ellipse" && ty === "diameter") throw new RangeError(`${c.id} is an ellipse: dimension its minor radius (a radius dimension) instead`);
       const r = radiusOf(m, c);
       const diameter = ty === "diameter" || (ty !== "radius" && c.type === "circle");
       k = diameter ? { kind: "diameter", curve: c.id, value: 2 * r } : { kind: "radius", curve: c.id, value: r };
@@ -1806,6 +1892,51 @@ function materialize(m: SketchModel, t: AlignTarget): string {
 function heldMidpoint(m: SketchModel, line: string): string | null {
   const held = m.constraints.find((c) => c.kind.kind === "midpoint" && c.kind.curve === line && !c.driven);
   return held ? (held.kind as { point: string }).point : null;
+}
+
+/** Upstream sketch_create.rs spline: a spline through (or, `control`, over) the `points`, cubic; `periodic` closes a fit
+ *  spline smoothly through its first point again (a last point on the first is that point). */
+function drawSpline(m: SketchModel, p: Record<string, unknown>, control: boolean): string {
+  const list = p["points"];
+  if (!Array.isArray(list) || list.length < 2 || list.length > MAX_SPLINE_POINTS) throw new RangeError(`a spline needs 2 to ${MAX_SPLINE_POINTS} points`);
+  const periodic = p["periodic"] === true;
+  if (periodic && control) throw new RangeError("periodic mode requires a cubic fit spline");
+  const args = list.slice(0, -1).map((v, i) => pointArg(m, v, `points/${i}`));
+  // A periodic spline's last point on its first is that point: what its argument made ("mid:", "on:") is taken back.
+  const made = { points: m.points.length, constraints: m.constraints.length, counters: { ...m.counters } };
+  const last = pointArg(m, list.at(-1), `points/${list.length - 1}`), first = args[0]!;
+  if (periodic && ((first.ref !== undefined && first.ref === last.ref) || dist(first.pos, last.pos) < CONNECT_TOL)) {
+    m.points.length = made.points;
+    m.constraints.length = made.constraints;
+    for (const k of Object.keys(m.counters)) if (!(k in made.counters)) delete m.counters[k];
+    Object.assign(m.counters, made.counters);
+  } else args.push(last);
+  return addSpline(m, args, control, SPLINE_DEGREE, periodic).id;
+}
+
+/** Upstream sketch_create.rs ellipse: centre, the end of the major axis, and the minor radius or a point it passes
+ *  through on the minor side; with `axes` (the default) its major and minor axes as construction lines through the
+ *  centre, held by two midpoints, a perpendicular and the minor axis's end on the ellipse, so it keeps its 5 degrees of
+ *  freedom. The ellipse's id comes first. */
+function drawEllipse(m: SketchModel, p: Record<string, unknown>): string[] {
+  const c = vec2(p["center"], "center"), mj = vec2(p["major"], "major");
+  const a = dist(c, mj);
+  if (!(a > 1e-9)) throw new RangeError("the major axis end must differ from the centre");
+  let r: number;
+  if (typeof p["minor_radius"] === "number") r = p["minor_radius"];
+  else if (p["minor"] !== undefined) r = ellipseMinorFromPoint(c, mj, vec2(p["minor"], "minor"));
+  else throw new RangeError("needs `minor` [x,y] or `minor_radius`");
+  if (!(r > 1e-9 && r <= MODEL_RANGE_MM)) throw new RangeError("the minor radius must be positive");
+  const e = addEllipse(m, { pos: c }, { pos: mj }, r);
+  if (p["axes"] === false) return [e.id];
+  const u: Vec2 = [(mj[0] - c[0]) / a, (mj[1] - c[1]) / a], n: Vec2 = [-u[1] * r, u[0] * r];
+  const m2 = addPoint(m, [2 * c[0] - mj[0], 2 * c[1] - mj[1]]), n1 = addPoint(m, [c[0] + n[0], c[1] + n[1]]), n2 = addPoint(m, [c[0] - n[0], c[1] - n[1]]);
+  const major = addLine(m, m2.id, e.major, true), minor = addLine(m, n2.id, n1.id, true);
+  addConstraint(m, { kind: "midpoint", point: e.center, curve: major.id });
+  addConstraint(m, { kind: "midpoint", point: e.center, curve: minor.id });
+  addConstraint(m, { kind: "perpendicular", a: minor.id, b: major.id });
+  addConstraint(m, { kind: "point_on_curve", point: n1.id, curve: e.id });
+  return [e.id, major.id, minor.id];
 }
 
 /** A point argument (upstream parg plus snap_points' string forms). */

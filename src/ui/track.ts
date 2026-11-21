@@ -76,13 +76,22 @@ export function dialogFields(d: Dialog): [string, string][] {
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
         : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
+    case "offset":
+      return [
+        ["Distance", d.distance],
+        ["Direction", d.mode === "symmetric" ? "Symmetric" : d.mode === "two" ? "Two Sides" : "One Side"],
+        ...(d.mode === "two" ? ([["Distance 2", d.distance2]] as [string, string][]) : []),
+        ...(d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.chain ? [] : ([["Chain", "off"]] as [string, string][])),
+        ["Curves", String(d.curves.length)],
+      ];
     default:
       return [];
   }
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -204,6 +213,8 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["input"] === 0 || d["input"] === 1 || d["input"] === 2)
         && ["centered", "centered2", "flip", "flip2"].every((k) => typeof d[k] === "boolean")
         && (d["editing"] === undefined || str(d["editing"]));
+    case "offset":
+      return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:
       return false;
   }

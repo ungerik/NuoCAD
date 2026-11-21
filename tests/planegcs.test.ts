@@ -2,9 +2,9 @@
 // author: coincident, distance (a dimension) and fix, plus a conflicting pair reported as failed with the
 // `.x/.y` halves of a fix folded back into one constraint id. Oracle values are analytic.
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS } from "../src/sketch/planegcs.js";
-import { addConstraint, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
+import { addConstraint, addEllipse, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
 
 let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 beforeAll(async () => {
@@ -68,5 +68,24 @@ describe("PlanegcsSolver constraint mapping", () => {
     // Four unknowns per line: one more line than the bound allows, in one group.
     expect(() => solver.solve(lines(MAX_GROUP_UNKNOWNS / 4 + 1))).toThrow(/in one connected group/);
     expect(solver.solve(lines(MAX_GROUP_UNKNOWNS / 4)).status).toBe("ok");
+  });
+});
+
+describe("PlanegcsSolver ellipse layouts", () => {
+  // Value: protects=a failed solve tries the other layout only of ellipses its conflict reaches; fails_when=every failed
+  // solve of a sketch with ellipses costs up to eight more solves (holdTries and drag steps multiply it); why_new=the
+  // retry tests in ellipse.test.ts need it to fire; seam=none; no_claim=a conflict planegcs does not name (it retries all)
+  it("a conflict on a line far from eight ellipses retries none of their layouts", () => {
+    const m = emptySketch();
+    for (let i = 0; i < 8; i++) addEllipse(m, { pos: [30 * i, 50] }, { pos: [30 * i + 10, 50] }, 4);
+    const a = addPoint(m, [0, 0]), b = addPoint(m, [10, 0]);
+    addLine(m, a.id, b.id);
+    addConstraint(m, { kind: "fix", point: a.id, at: [0, 0] });
+    addConstraint(m, { kind: "fix", point: b.id, at: [10, 0] });
+    addConstraint(m, { kind: "length", curve: m.curves.at(-1)!.id, value: 5 });
+    const attempts = vi.spyOn(solver as unknown as { attempt: () => unknown }, "attempt");
+    expect(solver.solve(m).status).toBe("failed");
+    expect(attempts).toHaveBeenCalledTimes(1);
+    attempts.mockRestore();
   });
 });

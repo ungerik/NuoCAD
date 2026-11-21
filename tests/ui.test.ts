@@ -17,6 +17,7 @@ import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sket
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
+import { exportSketchDxf } from "../src/ui/dxfExport.js";
 import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
@@ -27,6 +28,7 @@ import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, 
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
 import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { closesSpline, ellipseOutline, splinePreview } from "../src/ui/sketch/splineTool.js";
 import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
 import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/dragSnap.js";
@@ -419,6 +421,28 @@ describe("sketch tool logic", () => {
     expect(arcExtension([0, 0], 10, 0, Math.PI / 2, Math.PI / 4, 0.4)).toBeNull();
     const dia = { ...quarter, constraints: [{ ...quarter.constraints[0]!, kind: { kind: "diameter" as const, curve: "a1", value: 20 } }] };
     expect(layoutDimensions(dia, id, 0.1)[0]!.arcs).toHaveLength(2);
+  });
+
+  // Value: protects=an ellipse's radius dimension points at the vertex across its major axis, on the label's side;
+  // fails_when=it is drawn as a circle's, the tip at the minor radius along 45° (inside the ellipse, at nothing);
+  // why_new=code review of #21; seam=none; no_claim=the label's text.
+  it("points an ellipse's radius arrow at the vertex across its major axis", () => {
+    const oval = (textAt: [number, number] | null): SketchView => ({
+      ...sketch,
+      points: [{ id: "e1.center", pos: [0, 0], fixed: false }, { id: "e1.major", pos: [0, 20], fixed: false }],
+      curves: [{ id: "e1", type: "ellipse", center: "e1.center", major: "e1.major", r: 5, construction: false }],
+      constraints: [{ id: "k1", kind: { kind: "radius", curve: "e1", value: 5 }, driven: false, ...(textAt ? { textAt } : {}) }],
+      profiles: [],
+    });
+    const id = (p: readonly [number, number]) => ({ x: p[0], y: p[1] });
+    // Major axis along +y: the vertex across is (-5, 0) by default, (5, 0) with the label on that side.
+    for (const [textAt, tip] of [[null, [-5, 0]], [[12, 3], [5, 0]]] as const) {
+      const d = layoutDimensions(oval(textAt as [number, number] | null), id, 0.1)[0]!;
+      expect(d.arrows).toHaveLength(1);
+      expect(d.arrows[0]![0]!.x).toBeCloseTo(tip[0], 9);
+      expect(d.arrows[0]![0]!.y).toBeCloseTo(tip[1], 9);
+      expect(d.arcs).toEqual([]);
+    }
   });
 
   // Value: protects=upstream #3267 and #3198 (ported at e94900933daf): a finished sketch shows the points no curve uses
@@ -974,6 +998,41 @@ describe("app state and sketch tools", () => {
     const w2 = await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 7, scale_sketch: true } }, "7 wide");
     expect(w2.created!.dimensions[0]).toBe(w.created!.dimensions[0]);
     expect(dimensionAmend(w2.created!.dimensions[0]!, 9)!.stepId).toBe(w2.feature);
+  });
+
+  // Value: protects=editing an offset's dimension in the viewport amends the offset step: the first side's value as
+  // `distance` with its sign kept (the side it went), the second side's as `distance2`, a symmetric offset's either as
+  // `distance`; fails_when=the sign is dropped (the amend reruns the offset on the other side) or the sides' params are
+  // swapped; why_new=dimensionAmend's sketch.offset branch is new and untested; seam=an in-process transport;
+  // no_claim=the editor's text entry (covered by the inline editor tests).
+  it("amends an offset step from its dimensions, each side's own distance", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    const o = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: -2, distance2: 3 } }, "2 out, 3 in");
+    const [outer, inner] = o.created!.dimensions;
+    expect(dimensionAmend(outer!, 4)).toEqual({ stepId: o.feature, params: { distance: -4 } });
+    expect(dimensionAmend(inner!, 5)).toEqual({ stepId: o.feature, params: { distance2: 5 } });
+    await mutated({ op: "amend", ...dimensionAmend(outer!, 4)! }, "4 out");
+    const box = (ids: readonly string[]) => {
+      const sk = activeSketch()!;
+      const pts = ids.flatMap((id) => {
+        const c = sk.curves.find((x) => x.id === id) as { start: string; end: string };
+        return [c.start, c.end].map((p) => sk.points.find((q) => q.id === p)!.pos);
+      });
+      return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+    };
+    // The outer side moved out to 4 under the same ids; the inner side kept its 3.
+    expectClose(box(o.sides![0]!.curves), [-4, -4, 44, 34], 1e-7);
+    expectClose(box(o.sides![1]!.curves), [3, 3, 37, 27], 1e-7);
+    const both = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 1, symmetric: true } }, "1 each way");
+    for (const k of both.created!.dimensions) expect(dimensionAmend(k, 1.5)).toEqual({ stepId: both.feature, params: { distance: 1.5 } });
+    // Several groups in one step: each group places its first side's dimension, then its second's.
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [100, 0], radius: 10 } }, "a circle apart");
+    const two = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "c1"], distance: 1, distance2: 2 } }, "two groups, two sides");
+    expect(two.created!.dimensions).toHaveLength(4);
+    expect(dimensionAmend(two.created!.dimensions[2]!, 3)).toEqual({ stepId: two.feature, params: { distance: 3 } });
+    expect(dimensionAmend(two.created!.dimensions[3]!, 4)).toEqual({ stepId: two.feature, params: { distance2: 4 } });
   });
 
   // Value: protects=the inline dimension editor's Enter: changed text amends and closes the editor; unreadable or
@@ -1740,6 +1799,55 @@ describe("app state and sketch tools", () => {
     key("Escape", 10000), key("Escape", 10100); // outside a sketch: nothing lands
     await settled();
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
+  });
+
+  // Value: protects=the spline tools' gestures (tools.rs undo_spline_point, finish, periodic_start_snap) and the ellipse
+  // tool's three clicks, each sending its command; fails_when=Backspace deletes or drops all points, Esc drops the spline,
+  // a click on the start adds a point or sends no periodic, or the tool ends; why_new=no test drove the new tools;
+  // seam=none (an in-process runtime, stand-in key events); no_claim=the right-click finish (Viewport.tsx) and snapping.
+  it("draws splines and an ellipse with the tools: Backspace takes a point back, Esc finishes, a click on the start closes", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const steps = () => useStore.getState().snapshot!.steps;
+    startTool("sketch.spline.fit_point");
+    for (const pos of [[5, 5], [15, 12], [25, 5], [30, 20]] as const) await place({ pos });
+    const before = steps().length;
+    key("Backspace", 20000);
+    expect(useTool.getState().pts.map((p) => p.pos)).toEqual([[5, 5], [15, 12], [25, 5]]);
+    expect(steps()).toHaveLength(before);
+    // A double-click (two clicks on one spot) places one point: a spline's consecutive points must differ, and a
+    // repeated one made the finished spline refused.
+    const spot = projector(activeSketch()!)([28, 15])!;
+    toolMove(spot.x, spot.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(spot.x, spot.y, false);
+    await toolClick(spot.x, spot.y, false);
+    expect(useTool.getState().pts).toHaveLength(4);
+    key("Backspace", 20500);
+    // Esc finishes with the points so far: an open spline, and the tool stays out for the next.
+    key("Escape", 21000);
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.spline.fit_point", params: { points: [[5, 5], [15, 12], [25, 5]] } });
+    expect((steps().at(-1) as { params: Record<string, unknown> }).params["periodic"]).toBeUndefined();
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual(["sketch.spline.fit_point", []]);
+    // Three points down, a click 2 px from the first closes the spline round it (within 8 px).
+    for (const pos of [[0, -20], [10, -20], [10, -10]] as const) await place({ pos });
+    const first = projector(activeSketch()!)([0, -20])!;
+    toolMove(first.x + 2, first.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(first.x + 2, first.y, false);
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.spline.fit_point", params: { points: [[0, -20], [10, -20], [10, -10]], periodic: true } });
+    const closed = activeSketch()!.curves.find((c) => c.type === "spline" && c.periodic);
+    expect(closed?.type === "spline" && closed.points.length === 4 && closed.points[3] === closed.points[0]).toBe(true);
+    expect(useTool.getState().pts).toEqual([]);
+    // The ellipse: its centre, the end of its major axis, then a point on it.
+    startTool("sketch.ellipse");
+    for (const pos of [[40, 0], [50, 0], [40, 4]] as const) await place({ pos });
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.ellipse", params: { center: [40, 0], major: [50, 0], minor: [40, 4] } });
+    expect(activeSketch()!.curves.find((c) => c.type === "ellipse")).toMatchObject({ r: 4 });
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual(["sketch.ellipse", []]);
+    endTool();
   });
 
   // Value: protects=a press on a selected point drags the whole selection (`with` the others), Esc mid-drag drops only
@@ -2792,6 +2900,68 @@ describe("app state and sketch tools", () => {
     expect(useStore.getState().snapshot!.state.revision).toBeGreaterThan(revision);
     expect([shared("origin"), sk.points.some((p) => p.id === "origin")]).toEqual([[], true]);
   });
+
+  // Value: protects=the Fillet and Chamfer tools' corner picked by its two curves (#1824): a first curve click asks for
+  // the second, the same curve twice is refused, the second opens the value box, and Enter sends {a, b, radius} and
+  // clears the tool; fails_when=a curve click is ignored (only corner points worked before) or applyCorner still wants a
+  // corner point; why_new=/ship review round 2 (testing specialist); seam=an in-process transport; no_claim=the
+  // drawing of the picked curves.
+  it("fillets a corner picked as its two curves", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]], connect: false, infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, 5], [20, 20]], connect: false, infer: false } }, "a line it does not reach");
+    startTool("sketch.fillet");
+    const sk = activeSketch()!;
+    const m1 = projector(sk)([5, 0])!, m2 = projector(sk)([20, 12])!;
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState().picks).toEqual(["l1"]);
+    await toolClick(m1.x, m1.y, false);
+    expect(useStore.getState().status?.error).toBe(true);
+    await toolClick(m2.x, m2.y, false);
+    expect(useTool.getState().picks).toEqual(["l1", "l2"]);
+    expect(useTool.getState().boxes).toHaveLength(1);
+    setBox(0, "3");
+    await enterBoxes();
+    expect(useTool.getState().picks).toEqual([]);
+    const arcs = activeSketch()!.curves.filter((c) => c.type === "arc");
+    expect(arcs).toHaveLength(1);
+    const step = useStore.getState().snapshot!.steps.at(-1)!;
+    expect(step.command).toBe("sketch.fillet");
+    expect(step.params).toMatchObject({ a: "l1", b: "l2", radius: 3 });
+  });
+
+  // Value: protects=the timeline's Export DXF (exportSketchDxf): it saves the sketch's DXF under the sketch's name with
+  // characters a file name cannot hold replaced, and refuses, naming the step and opening no save dialog, while a step
+  // does not build; fails_when=the gate or the name cleanup goes, or the refusal reads in the error's long form;
+  // why_new=/ship review round 2 (testing specialist); seam=a stub showSaveFilePicker; no_claim=the download fallback
+  // (a browser without the File System Access API).
+  it("exports a sketch as DXF from the timeline, and refuses while a step does not build", async () => {
+    await connected();
+    const s = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await mutated({ op: "sketch.finish", params: {} }, "finish");
+    const w = globalThis as unknown as { showSaveFilePicker?: unknown };
+    const saved: { name?: string | undefined; text?: string } = {};
+    w.showSaveFilePicker = async (o: { suggestedName: string }) => ((saved.name = o.suggestedName), { name: o.suggestedName, createWritable: async () => ({ write: async (d: string) => void (saved.text = d), close: async () => {} }) });
+    try {
+      await exportSketchDxf(s.feature, "Plate: v2");
+      expect(saved.name).toBe("Plate_ v2.dxf");
+      expect(saved.text).toContain("\nENTITIES\n");
+      expect(useStore.getState().status).toMatchObject({ error: false, text: "Exported Plate: v2 to Plate_ v2.dxf" });
+
+      const ex = await mutated({ op: "solid.extrude", params: { distance: 20 } }, "a block");
+      const fi = await mutated({ op: "solid.fillet", params: { edges: { all: ex.feature }, radius: 1 } }, "round it");
+      await useStore.getState().mutate({ op: "amend", stepId: fi.feature, params: { radius: 50 } }, "a radius that cannot fit");
+      saved.name = undefined;
+      await exportSketchDxf(s.feature, "Plate");
+      expect(saved.name).toBeUndefined();
+      expect(useStore.getState().status?.error).toBe(true);
+      expect(useStore.getState().status?.text).toMatch(new RegExp(`^Export DXF: export is refused while steps do not build: solid\\.fillet ${fi.feature}`));
+    } finally {
+      delete w.showSaveFilePicker;
+    }
+  });
 });
 
 describe("vendored icons", () => {
@@ -3180,6 +3350,55 @@ describe("the CREATE tools ported from 122f1135", () => {
     expectClose(arc.at(-1)!, [20, 20]);
     expect(Math.max(...arc.map((q) => q[0]))).toBeCloseTo(30, 3); // round the centre (20, 10), out to the right
     expect(previewPolylines("sketch.slot.center_point", [[10, 0]], [25, 0])).toEqual([[[-5, 0], [25, 0]]]);
+  });
+
+  // Value: protects=spline and ellipse previews match what the commands draw, a fit spline closes only with 3 distinct
+  // points down, an ellipse snaps On and the command holds the point there; fails_when=a control spline closes, the
+  // ellipse preview's minor radius differs from the command's, or the spline's curve offers On; why_new=splineTool.ts
+  // and the ellipse snap are new; seam=none; no_claim=how the scene draws the polylines.
+  it("previews splines and ellipses as the commands draw them, and snaps On an ellipse but not a spline's curve", () => {
+    const fit = "sketch.spline.fit_point", ctrl = "sketch.spline.control_point";
+    const tri: [number, number][] = [[0, 0], [10, 0], [10, 10]];
+    expect(closesSpline(fit, tri, 8)).toBe(true);
+    expect(closesSpline(fit, tri, 8.5)).toBe(false);
+    expect(closesSpline(fit, [[0, 0], [10, 0], [0, 0]], 0)).toBe(false); // two distinct points
+    expect(closesSpline(ctrl, tri, 0)).toBe(false); // only a fit spline closes smoothly
+    // Through the points and on to the cursor.
+    const [through] = splinePreview(fit, [[0, 0], [10, 10]], [20, 0]);
+    expectClose([...through![0]!, ...through!.at(-1)!], [0, 0, 20, 0]);
+    expect(Math.min(...through!.map((q) => Math.hypot(q[0] - 10, q[1] - 10)))).toBeLessThan(1e-9);
+    // Closing: round through the first point again, the cursor left out.
+    const [round] = splinePreview(fit, tri, [3, 3], true);
+    expectClose([...round![0]!, ...round!.at(-1)!], [0, 0, 0, 0]);
+    expect(Math.min(...round!.map((q) => Math.hypot(q[0] - 3, q[1] - 3)))).toBeGreaterThan(1);
+    // A control spline: its curve (upstream control_spline_is_clamped: (5, 7.5) at its middle) and its control polygon.
+    const [curve, polygon] = splinePreview(ctrl, [[0, 0], [0, 10], [10, 10]], [10, 0]);
+    expect(Math.min(...curve!.map((q) => Math.hypot(q[0] - 5, q[1] - 7.5)))).toBeLessThan(1e-9);
+    expect(polygon).toEqual([[0, 0], [0, 10], [10, 10], [10, 0]]);
+    expect(splinePreview(fit, [], [1, 1])).toEqual([]);
+    // The ellipse tool: its major axis after one click, then the ellipse through the cursor (b = 3.2 / √(1 − 0.6²) = 4),
+    // and nothing for a cursor outside the major span, which the command refuses.
+    expect(previewPolylines("sketch.ellipse", [[0, 0]], [10, 0])).toEqual([[[0, 0], [10, 0]]]);
+    const [outline] = previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [6, 3.2]);
+    expect(Math.max(...outline!.map((q) => Math.abs((q[0] / 10) ** 2 + (q[1] / 4) ** 2 - 1)))).toBeLessThan(1e-9);
+    expect(ellipseOutline([0, 0], [10, 0], [12, 3])).toBeNull();
+    expect(previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [12, 3])).toEqual([]);
+    // Snapping: the ellipse offers On, the spline's curve nothing (its points snap as points).
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.splineFitPoint({ points: [[20, 0], [30, 10], [40, 0]], connect: false }, meta(ops, "a spline")));
+    const curves = snapCurves(ops.sketches().at(-1)!);
+    expect(curves.map((c) => c.id)).toEqual(["e1"]);
+    const snap = (cursor: [number, number]) => snapPoint({ cursor, px: 0.1, points: [], curves, minor: 1, snapOn: true, suppress: false, midpointsOnly: false });
+    const on = snap([6.1, 3.3]);
+    expect(on).toMatchObject({ label: "On", ref: expect.stringMatching(/^on:e1:/) });
+    expect(snap([30, 10.2]).label).toBeNull();
+    // The command takes the snap and holds the line's start on the exact curve.
+    const l = must(ops.sketch.line({ points: [on.ref as unknown as [number, number], [0, 10]] }, meta(ops, "a line from the ellipse")));
+    const sk = ops.sketches().at(-1)!, line = sk.curves.find((c) => c.id === l.created!.curves[0]);
+    const start = sk.points.find((p) => line?.type === "line" && p.id === line.start)!.pos;
+    expect(Math.abs((start[0] / 10) ** 2 + (start[1] / 4) ** 2 - 1)).toBeLessThan(1e-9);
   });
 
   it("offers each new tool in the command model as implemented", () => {
@@ -4250,6 +4469,19 @@ describe("replay edge cases found in review", () => {
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([good]);
     expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
+  });
+
+  // Value: protects=a recorded Offset dialog survives a save and reopen and shows its fields on the replay card;
+  // fails_when=dialogShapeOk has no offset case and parseTrack drops the event; why_new=/code-review of the Offset
+  // branch; seam=parseTrack; no_claim=the dialog's drawing.
+  it("keeps a recorded Offset dialog and names its fields", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { kind: "offset", curves: ["l1", "l2"], mode: "two", distance: "2 mm", distance2: "3 mm", flip: true, chain: false } as const;
+    const ev = { rev: 1, t: 0, kind: "dialog", dialog };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-19T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [ev, { rev: 1, t: 0, kind: "dialog", dialog: { ...dialog, mode: "sideways" } }] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([ev]);
+    expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
   });
 
   // Value: protects=a growth answered after a pause, a seek or the end is dropped, and ending a replay clears its growth

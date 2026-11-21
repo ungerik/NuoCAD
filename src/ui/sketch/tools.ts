@@ -11,7 +11,7 @@ import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
-import { arcAngles, isAngle, type SketchModel } from "../../sketch/model";
+import { arcAngles, curveEnds, isAngle, type SketchModel } from "../../sketch/model";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -20,6 +20,8 @@ import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
 import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
+import { closesSpline, isSplineTool, splineParams } from "./splineTool";
+import { ellipseCurve } from "../../sketch/ellipse";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -45,6 +47,10 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.arc.three_point": { kind: "draw", n: 3 },
   "sketch.arc.center_point": { kind: "draw", n: 3 },
   "sketch.point": { kind: "draw", n: 1 },
+  // Fit points until finished (right-click, Esc) or closed on the first (splineTool.ts).
+  "sketch.spline.fit_point": { kind: "draw", n: 0 },
+  "sketch.spline.control_point": { kind: "draw", n: 0 },
+  "sketch.ellipse": { kind: "draw", n: 3 },
   "sketch.dimension": { kind: "dimension" },
   "sketch.constraint.horizontal_vertical": { kind: "hv" },
   "sketch.constraint.fix": { kind: "pick", n: 1 },
@@ -55,6 +61,7 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.perpendicular": { kind: "pick", n: 2 },
   "sketch.constraint.concentric": { kind: "pick", n: 2 },
   "sketch.constraint.collinear": { kind: "pick", n: 2 },
+  "sketch.constraint.curvature": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
   "sketch.constraint.symmetry": { kind: "pick", n: 3 },
   // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
@@ -110,20 +117,24 @@ export function hint(id: string): string {
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
     case "sketch.point": return "Point: click where it goes";
+    case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
+    case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
+    case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
     case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
-    case "sketch.fillet": return "Fillet: click a corner where two lines meet, type the radius, Enter";
+    case "sketch.fillet": return "Fillet: click a corner, or two lines or arcs, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
     case "sketch.chamfer.two_distance":
-    case "sketch.chamfer.distance_angle": return "Chamfer: click a corner where two lines meet, type the values, Enter";
+    case "sketch.chamfer.distance_angle": return "Chamfer: click a corner, or two lines, type the values, Enter";
     case "sketch.rectangle.rounded": return "Rounded rectangle: click two opposite corners; type the corner radius in its box";
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
+    case "sketch.constraint.curvature": return "Curvature: click two curves that share an end";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
 }
@@ -218,6 +229,10 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
       const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
       return a && b ? [{ id: c.id, type: "line", a, b }] : [];
     }
+    // A spline's points snap as points; its curve takes no point (model.ts splineRefusal), so no "On" snap.
+    if (c.type === "spline") return [];
+    // An ellipse snaps "On" its polyline; the command projects the click onto the exact curve.
+    if (c.type === "ellipse") return [{ id: c.id, type: "ellipse", poly: ellipseCurve(m, c) }];
     const center = pointAt(sk, c.center);
     if (!center) return [];
     if (c.type === "circle") return [{ id: c.id, type: "circle", center, r: c.r }];
@@ -327,7 +342,7 @@ function alignArg(pick: string): string | { midpoint: string } {
 
 /** What the tool picks: Tangent and the MODIFY tools take curves, so their hover and their click both skip points. */
 function pickOptions(cmd: string): { points: boolean } {
-  return { points: cmd !== "sketch.constraint.tangent" && TOOLS[cmd]?.kind !== "at" };
+  return { points: cmd !== "sketch.constraint.tangent" && cmd !== "sketch.constraint.curvature" && TOOLS[cmd]?.kind !== "at" };
 }
 
 /** The boxes of the shape's current stage (sketch_dims.rs sync): new boxes when a point was placed. */
@@ -414,7 +429,7 @@ function dropTrimDryRun(): void {
  *  the whole path on every move would throw again, and lag. */
 function trimmedAlong(sk: SketchView, path: readonly P2[]): P2[][] {
   if (!dryRun || dryRun.sketch !== sk || dryRun.start !== path[0]) {
-    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves] }, run: trimPathRun(), failed: false };
+    dryRun = { sketch: sk, start: path[0]!, model: { ...asModel(sk), points: [...sk.points] as SketchModel["points"], curves: [...sk.curves], ...(sk.offsets ? { offsets: structuredClone(sk.offsets) as NonNullable<SketchModel["offsets"]> } : {}) }, run: trimPathRun(), failed: false };
   }
   if (!dryRun.failed) {
     try {
@@ -470,10 +485,11 @@ export function trimDragCancel(): void {
  *  there, which Break separates (upstream #7410 snaps the click to it), else where the click landed. */
 function breakAt(sk: SketchView, id: string, x: number, y: number, at: P2): P2 {
   const c = sk.curves.find((k) => k.id === id);
-  if (!c || c.type === "circle") return at;
+  const ends = c && curveEnds(c);
+  if (!ends) return at;
   const m = asModel(sk), scr = projector(sk);
   let best: { pos: P2; d: number } | null = null;
-  for (const e of [c.start, c.end]) {
+  for (const e of ends) {
     const pos = sk.points.find((p) => p.id === e)?.pos;
     const s = pos && scr(pos);
     const d = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
@@ -516,17 +532,34 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     if (!st.hover) return;
     // A tangent arc starts only at the end of a drawn line or arc (upstream #10653): another first click is refused.
     if (cmd === "sketch.arc.tangent" && !st.pts.length && !tangentArcStartsAt(asModel(sk), st.hover.pointId ?? st.hover.ref)) return useStore.getState().say("Tangent arc: click the end of a line or arc", true);
+    if (isSplineTool(cmd) && splineClosing(sk, cmd, st, x, y)) return void finishSpline(true);
     const p = placed(cmd, st.pts.map((q) => q.pos), [...st.history, ...st.boxes], st.hover);
     // A repeated first point supplies no extent: keep waiting rather than try a degenerate shape (tools.rs:198).
     const first = st.pts[0];
     if (kind.n !== 1 && st.pts.length === 1 && first && first.pos[0] === p.pos[0] && first.pos[1] === p.pos[1] && !st.boxes.some((b) => b.locked)) return;
+    // A spline's consecutive points must differ (checkSpline): a repeated click (a double-click to finish) adds none.
+    const last = st.pts.at(-1);
+    if (isSplineTool(cmd) && last && last.pos[0] === p.pos[0] && last.pos[1] === p.pos[1]) return;
     return place(p);
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
   if (kind.kind === "corner") {
     // A corner point: the values to apply appear beside it, and Enter (enterBoxes) applies them.
-    if (hit?.kind !== "point") return;
-    useTool.setState({ pts: [{ pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }], boxes: cornerBoxes(cmd), focus: 0 });
+    if (hit?.kind === "point") {
+      useTool.setState({ pts: [{ pos: sk.points.find((q) => q.id === hit.id)!.pos, ref: hit.id }], picks: [], boxes: cornerBoxes(cmd), focus: 0 });
+      return;
+    }
+    // Or its two curves (sketch_corner_ui_tests.rs, #1824): two lines that share no end, which the command brings to
+    // where they meet, or a corner whose point ends a third line. The values appear beside the second click.
+    const landed = toSketch(sk, x, y);
+    if (hit?.kind !== "curve" || !landed) return;
+    const first = st.picks[0];
+    if (first === undefined || st.boxes.length) {
+      useTool.setState({ picks: [hit.id], pts: [], boxes: [], focus: null });
+      return useStore.getState().say(`${label(cmd)}: click the second curve, or a corner point`);
+    }
+    if (first === hit.id) return useStore.getState().say(`${label(cmd)}: click a different curve`, true);
+    useTool.setState({ picks: [first, hit.id], pts: [{ pos: landed }], boxes: cornerBoxes(cmd), focus: 0 });
     return;
   }
   if (kind.kind === "at") {
@@ -608,6 +641,31 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const picks = dimensionPicks(st, target, snap);
   useTool.setState({ picks, ...(st.picks.length ? {} : { midSnap: snap }) });
   if (target.curve || picks.length === 2) await beginDimension(picks, at);
+}
+
+/** Whether a click at (x, y) closes the spline being drawn on its first point (sketch_tools.rs periodic_start_snap). */
+export function splineClosing(sk: SketchView, cmd: string, st: Pick<ToolState, "pts">, x: number, y: number): boolean {
+  const first = st.pts[0] && projector(sk)(st.pts[0].pos);
+  return !!first && closesSpline(cmd, st.pts.map((p) => p.pos), Math.hypot(first.x - x, first.y - y));
+}
+
+/** Runs the spline tool with its points (closed round when `periodic`) and clears them; the tool stays. */
+async function finishSpline(periodic: boolean): Promise<void> {
+  const cmd = useStore.getState().tool, st = useTool.getState();
+  if (!cmd || st.pts.length < 2) return;
+  useTool.setState({ pts: [], boxes: [], history: [], stage: -1, focus: null });
+  const mine = session;
+  const r = await edit({ op: "sketch.edit", command: cmd, params: splineParams(cmd, st.pts.map(arg), periodic) } as OpCall, `a ${periodic ? "closed " : ""}spline through ${st.pts.length} points`);
+  // Refused: the points stay, so the drawing can go on or be taken back.
+  if (!r && mine === session) useTool.setState({ pts: st.pts });
+}
+
+/** Backspace while a spline is drawn takes back its last point (tools.rs undo_spline_point); false when not drawing one. */
+export function undoSplinePoint(): boolean {
+  const st = useTool.getState();
+  if (!isSplineTool(useStore.getState().tool) || !st.pts.length) return false;
+  useTool.setState({ pts: st.pts.slice(0, -1) });
+  return true;
 }
 
 /** Put down the next point of the shape; the last point runs the command (tools.rs place). */
@@ -692,6 +750,10 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
     case "sketch.rectangle.center":
       params = { center: xy(p[0]!), corner: xy(p[1]!) };
       intent = `a ${formatLength(2 * Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(2 * Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle about its centre`;
+      break;
+    case "sketch.ellipse":
+      params = { center: xy(p[0]!), major: xy(p[1]!), minor: xy(p[2]!) };
+      intent = `an ellipse ${formatLength(2 * d(0, 1))} long`;
       break;
     case "sketch.rectangle.three_point":
       params = { p0: xy(p[0]!), p1: xy(p[1]!), p2: xy(p[2]!) };
@@ -895,6 +957,8 @@ export async function commitDimension(): Promise<void> {
  *  nothing pending, the tool ends. */
 export function toolEscape(): void {
   const st = useTool.getState();
+  // A spline finishes with the points placed so far (tools.rs finish, sketch_tools.rs run_points).
+  if (isSplineTool(useStore.getState().tool) && st.pts.length >= 2) return void finishSpline(false);
   if (st.dim || st.pts.length || st.picks.length || st.trimPath) return resetToolPending();
   endTool();
 }
@@ -913,19 +977,22 @@ export function cycleBox(backwards: boolean): void {
 
 /** A corner tool's Enter: the corner picked, cut with the values in its boxes. */
 async function applyCorner(cmd: string, st: ToolState): Promise<void> {
+  // A corner point, or the two curves picked for it.
+  const pair = st.picks.length === 2 ? { a: st.picks[0]!, b: st.picks[1]! } : null;
   const corner = st.pts[0]?.ref;
-  if (!corner || useStore.getState().busy) return;
+  if ((!corner && !pair) || useStore.getState().busy) return;
+  const at = pair ? { a: pair.a, b: pair.b } : { point: corner };
   const values = st.boxes.map((b) => (b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text)));
   if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values (expressions are not ported yet)`, true);
   const [v0, v1] = values as number[];
   const params: Record<string, unknown> =
-    cmd === "sketch.fillet" ? { point: corner, radius: v0 }
-    : cmd === "sketch.chamfer.two_distance" ? { point: corner, distance: v0, distance2: v1 }
-    : cmd === "sketch.chamfer.distance_angle" ? { point: corner, distance: v0, angle: v1 }
-    : { point: corner, distance: v0 };
+    cmd === "sketch.fillet" ? { ...at, radius: v0 }
+    : cmd === "sketch.chamfer.two_distance" ? { ...at, distance: v0, distance2: v1 }
+    : cmd === "sketch.chamfer.distance_angle" ? { ...at, distance: v0, angle: v1 }
+    : { ...at, distance: v0 };
   const mine = session;
-  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${corner}`);
-  if (r && mine === session) useTool.setState({ pts: [], boxes: [], focus: null });
+  const r = await edit({ op: "sketch.edit", command: cmd, params } as unknown as OpCall, `${label(cmd)} at ${pair ? `${pair.a} and ${pair.b}` : corner}`);
+  if (r && mine === session) useTool.setState({ pts: [], picks: [], boxes: [], focus: null });
 }
 
 /** Enter in a value box places the point the boxes describe (sketch_dims.rs show). */

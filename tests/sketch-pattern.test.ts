@@ -1036,3 +1036,26 @@ describe("sketch patterns, /code-review fixes", () => {
     expectClose(m.points.find((q) => q.id === (m.curves.find((x) => x.id === c) as { end: string }).end)!.pos, [10, 5]);
   });
 });
+
+describe("sketch patterns of splines and ellipses", () => {
+  // Value: protects=a patterned ellipse's copy keeps a radius across and follows its seed's (upstream PatternRadius covers
+  // ellipses), and a spline patterns by its points; fails_when=a solve that leaves the copy out writes its radius from a
+  // primitive it never had (r undefined) or no relation holds it; why_new=the merge of splines and ellipses (#21) with
+  // patterns; seam=none; no_claim=a circular pattern of an ellipse's radius under a drag (same relation).
+  it("keeps a copied ellipse's radius with its seed's, and copies a spline by its points", () => {
+    for (const dimensioned of ["seed", "copy"] as const) {
+      const ops = open();
+      const e = must(ops.sketch.ellipse({ center: [10, 0], major: [14, 0], minor: [10, 2] }, meta(ops, "an ellipse"))).created!.curves[0]!;
+      const copy = must(ops.sketch.patternRectangular({ entities: [e], count: 2, spacing: 20 }, meta(ops, "two"))).created!.curves[0]!;
+      const radius = (id: string) => (view(ops).curves.find((c) => c.id === id) as { r: number }).r;
+      expect(radius(copy)).toBeCloseTo(2, 9);
+      must(ops.sketch.dimension({ entities: [dimensioned === "seed" ? e : copy], type: "radius", value: 1.5 }, meta(ops, `the ${dimensioned}'s radius`)));
+      expect([radius(e), radius(copy)].map((r) => Math.round(r * 1e6) / 1e6)).toEqual([1.5, 1.5]);
+      checkRelations(ops);
+    }
+    const ops = open();
+    const s = must(ops.sketch.splineFitPoint({ points: [[0, 30], [5, 35], [10, 30]] }, meta(ops, "a spline"))).created!.curves[0]!;
+    must(ops.sketch.patternCircular({ entities: [s], center: [0, 0], count: 3 }, meta(ops, "three")));
+    checkRelations(ops);
+  });
+});

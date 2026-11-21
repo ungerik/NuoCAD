@@ -5,9 +5,10 @@
 // the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { arcAngles, radiusOf, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 import { patternGlyphs } from "./patterns";
+import { offsetDimensionPoints } from "../../sketch/offset";
 
 type S = { x: number; y: number };
 
@@ -51,6 +52,7 @@ const ICONS: Record<string, string> = {
   tangent: "c_tangent",
   equal: "c_equal",
   concentric: "c_concentric",
+  smooth: "c_smooth",
   symmetric: "c_symmetry",
   fix: "c_fix",
 };
@@ -168,7 +170,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
       case "concentric": {
         for (const id of [k.a, k.b]) {
           const cu = sk.curves.find((x) => x.id === id);
-          if (cu && cu.type !== "line") put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
+          if (cu && (cu.type === "circle" || cu.type === "arc")) put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
         }
         break;
       }
@@ -276,19 +278,36 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "radius":
       case "diameter": {
         const cu = sk.curves.find((x) => x.id === k.curve);
-        if (!cu || cu.type === "line") continue;
+        if (!cu || cu.type === "line" || cu.type === "spline") continue;
         const ctr = P(cu.center);
         if (!ctr) continue;
         const r = k.kind === "radius" ? value : value / 2;
-        at ??= [ctr[0] + (r + off) * Math.SQRT1_2, ctr[1] + (r + off) * Math.SQRT1_2];
-        const d: P2 = [at[0] - ctr[0], at[1] - ctr[1]], l = Math.hypot(d[0], d[1]) || 1;
-        const u: P2 = [d[0] / l, d[1] / l];
+        let u: P2, l: number, out: P2;
+        if (cu.type === "ellipse") {
+          // An ellipse's radius is its radius across: the arrow points at the vertex across the major axis, on the side
+          // the label is, and its line runs on along the axis as far as the label reaches.
+          const mj = P(cu.major);
+          if (!mj) continue;
+          const ml = Math.hypot(mj[0] - ctr[0], mj[1] - ctr[1]) || 1;
+          const across: P2 = [-(mj[1] - ctr[1]) / ml, (mj[0] - ctr[0]) / ml];
+          const side = at && (at[0] - ctr[0]) * across[0] + (at[1] - ctr[1]) * across[1] < 0 ? -1 : 1;
+          u = [across[0] * side, across[1] * side];
+          at ??= [ctr[0] + u[0] * (r + off), ctr[1] + u[1] * (r + off)];
+          l = (at[0] - ctr[0]) * u[0] + (at[1] - ctr[1]) * u[1];
+          out = [ctr[0] + u[0] * l, ctr[1] + u[1] * l];
+        } else {
+          at ??= [ctr[0] + (r + off) * Math.SQRT1_2, ctr[1] + (r + off) * Math.SQRT1_2];
+          const d: P2 = [at[0] - ctr[0], at[1] - ctr[1]];
+          l = Math.hypot(d[0], d[1]) || 1;
+          u = [d[0] / l, d[1] / l];
+          out = at;
+        }
         const rim: P2 = [ctr[0] + u[0] * r, ctr[1] + u[1] * r];
         if (k.kind === "radius") {
-          seg(ctr, l > r ? at : rim), arrow(rim, ctr);
+          seg(ctr, l > r ? out : rim), arrow(rim, ctr);
         } else {
           const other: P2 = [ctr[0] - u[0] * r, ctr[1] - u[1] * r];
-          seg(other, l > r ? at : rim), arrow(rim, other), arrow(other, rim);
+          seg(other, l > r ? out : rim), arrow(rim, other), arrow(other, rim);
         }
         // An arrow past an arc's ends points at the arc continued round to it (upstream #3393).
         if (cu.type === "arc") {
@@ -339,6 +358,34 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         const end = (t: number, dt: number): [P2, P2] => [[o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)], [o[0] + r * Math.cos(t + dt), o[1] + r * Math.sin(t + dt)]];
         const e0 = end(a0, 0.05 * Math.sign(sweep || 1)), e1 = end(a0 + sweep, -0.05 * Math.sign(sweep || 1));
         arrow(e0[0], e0[1]), arrow(e1[0], e1[1]);
+        break;
+      }
+      case "radius_gap": {
+        // Along a radius, from one circle to the other (a released offset's arc or circle).
+        const ca = sk.curves.find((x) => x.id === k.a), cb = sk.curves.find((x) => x.id === k.b);
+        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) continue;
+        const ctr = P(ca.center);
+        if (!ctr) continue;
+        const ra = radiusOf(m, ca), rb = radiusOf(m, cb);
+        let t = Math.PI / 4;
+        if (ca.type === "arc") {
+          const [a0, a1] = arcAngles(m, ca);
+          t = (a0 + a1) / 2;
+        }
+        const u: P2 = [Math.cos(t), Math.sin(t)];
+        const a: P2 = [ctr[0] + u[0] * ra, ctr[1] + u[1] * ra], b: P2 = [ctr[0] + u[0] * rb, ctr[1] + u[1] * rb];
+        at ??= [(a[0] + b[0]) / 2 - u[1] * off * 0.5, (a[1] + b[1]) / 2 + u[0] * off * 0.5];
+        seg(a, b), arrow(a, b), arrow(b, a);
+        break;
+      }
+      case "offset_distance": {
+        // From the middle of the offset's first source, square to it, to its copy (upstream offset_dimension_points).
+        const ends = offsetDimensionPoints(m, k.curve);
+        if (!ends) continue;
+        const [a, b] = ends;
+        const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
+        at ??= [(a[0] + b[0]) / 2 - (d[1] / l) * off * 0.5, (a[1] + b[1]) / 2 + (d[0] / l) * off * 0.5];
+        seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
     }

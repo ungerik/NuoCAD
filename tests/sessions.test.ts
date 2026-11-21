@@ -132,7 +132,7 @@ describe("recorded sessions", () => {
 });
 
 /** Commands a log never names: a query, undo and redo (head entries) and Cancel Sketch (a retract of its opener). */
-const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "edit.undo", "edit.redo", "sketch.cancel"]);
+const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
 const UNCOVERED: ReadonlySet<string> = new Set(["entry:resolution"]);

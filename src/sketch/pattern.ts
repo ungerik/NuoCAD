@@ -1,7 +1,7 @@
 // Associative sketch patterns, ported from solidcraft's crates/sketch/src/pattern.rs (PatternAlignment, SketchPatternKind,
 // PatternInstance, SketchPattern, update_pattern, follow_pattern_seeds, prune_patterns, linear_displacement). A pattern
 // copies its seed entities into instances; each copied point is held to its seed by a `pattern_point` constraint (turned
-// about a centre, moved by an offset and along live sketch lines) and each copied circle's radius by `pattern_radius`, so
+// about a centre, moved by an offset and along live sketch lines) and each copied circle's or ellipse's radius by `pattern_radius`, so
 // the copies follow the seeds, the centre and the direction lines through the solver. Slot zero is always the original.
 // Editing a pattern keeps the ids of the instances that survive (their slot index is their identity); deleting a seed, an
 // instance or one of its relations ends the association and leaves the geometry (prunePatterns).
@@ -193,8 +193,9 @@ export function patternImage(m: SketchModel, k: Extract<ConstraintKind, { kind: 
  *  radius. */
 export function validatePatternConstraint(m: SketchModel, k: Extract<ConstraintKind, { kind: "pattern_point" | "pattern_radius" }>): void {
   if (k.kind === "pattern_radius") {
-    if (curveById(m, k.a).type !== "circle" || curveById(m, k.b).type !== "circle") throw new RangeError("a pattern radius relation needs two circles");
-    if (k.a === k.b) throw new RangeError("choose two distinct circles");
+    const ta = curveById(m, k.a).type, tb = curveById(m, k.b).type;
+    if (!((ta === "circle" || ta === "ellipse") && ta === tb)) throw new RangeError("a pattern radius relation needs two circles or two ellipses");
+    if (k.a === k.b) throw new RangeError("choose two distinct curves");
     return;
   }
   if (k.p === k.q) throw new RangeError("a pattern copy must be another point than its seed");
@@ -248,7 +249,9 @@ export function updatePattern(m: SketchModel, index: number, kind: SketchPattern
     const cons: string[] = [];
     for (const [p, q] of map) cons.push(addConstraint(m, relation(p, q)).id);
     seedCurves.forEach((a, i) => {
-      if (curveById(m, a).type === "circle") cons.push(addConstraint(m, { kind: "pattern_radius", a, b: made[i]! }).id);
+      // A copied circle's or ellipse's radius across follows its seed's (upstream PatternRadius: circles and ellipses).
+      const t = curveById(m, a).type;
+      if (t === "circle" || t === "ellipse") cons.push(addConstraint(m, { kind: "pattern_radius", a, b: made[i]! }).id);
     });
     instances.push({ index: [s.index[0], s.index[1]], curves: made, points: [...map].map(([p, q]) => [p, q] as const), constraints: cons });
   }
@@ -339,7 +342,7 @@ export function followPatternSeeds(m: SketchModel): void {
           if (!q.fixed) q.pos = patternImage(m, k, seed.pos);
         } else if (k?.kind === "pattern_radius") {
           const a = curves.get(k.a), b = curves.get(k.b);
-          if (a?.type === "circle" && b?.type === "circle") b.r = a.r;
+          if ((a?.type === "circle" || a?.type === "ellipse") && b?.type === a.type) b.r = a.r;
         }
       }
     }

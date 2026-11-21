@@ -29,7 +29,8 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
 call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sketch/planegcs.ts`
-(the only file that knows the solver), `src/log/document.ts` (the append-only log).
+(the only file that loads the solver; `planegcs-ellipse.ts` and `planegcs-freeform.ts` build its primitives for
+ellipses and splines), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
 
@@ -103,8 +104,9 @@ A file header for adapted code reads:
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 ```
 
-The marker string `Adapted from solidcraft` is what the attribution checker (a `TODOS.md` item;
-it lands with the first ported file) greps for and cross-checks against `ATTRIBUTION.md`.
+The marker string `Adapted from solidcraft` is what the attribution checker (a `TODOS.md` item,
+still open: the first adapted file, `src/sketch/curves.ts`, landed 2026-11-18 without it) greps for and
+cross-checks against `ATTRIBUTION.md`.
 
 ### 2.3 solidcraft's own adapted material
 
@@ -340,14 +342,14 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 8 dimension kinds, the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`; ellipses, splines, conics, point expressions, `param` (dimension values are numbers in the step), links, offsets and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 10 dimension kinds (`offset_distance` and `radius_gap` since 2026-11-18), the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); conics, point expressions, `param` (dimension values are numbers in the step), links and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
-| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); not ported: upstream's 1e-4 mm end-to-end joins, tangent joins held by point-on-curve constraints (#14256), free-form curves, loose-end warnings |
+| `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; since 2026-11-18 it takes splines and ellipses as exact Bézier pieces, cut where they cross lines, circles, arcs, each other and themselves, the exact curve kept up to each crossing (#18415; `src/sketch/profiles-freeform.ts`) |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
-| `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | port with `sketch.offset` |
+| `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
 | `pattern.rs` | | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
-| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | | deferred: dimension placement, thin walls, 3D wires, periodic splines, ellipses/splines/conics, text |
+| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: dimension placement, thin walls, 3D wires, conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
 
 **The `SketchSolver` seam** (`spec/cad-api.ts`; pilot `src/sketch/solver.ts`): `solve(model) →
@@ -359,7 +361,8 @@ port converge differently on under-constrained sketches.
 
 **What to port first**: the model and vocabulary; the DOF and redundancy report shape; the test
 corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ from 1e-3, `TOL
-1e-9`, `ACCEPT 1e-6`), the constructive seed. **What to defer**: text, splines, conics, 3D wires.
+1e-9`, `ACCEPT 1e-6`), the constructive seed. **What to defer**: text, conics, 3D wires (splines and
+ellipses came early, 2026-11-18, for step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`).
 
 **Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
 {p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
@@ -381,7 +384,21 @@ patterns steer each other in a loop is refused), and a copy that would leave the
 planegcs's heap is fixed: a solve past 600 unknowns in one connected group (a constraint naming lines joins their ends) or
 2,000 in all is refused saying so, and an out-of-memory abort, also in the fallback below, replaces the solver module (a
 replacement that fails to load is tried again by the next solve). A solve holding pattern copies that DogLeg fails tries
-Levenberg–Marquardt when it has at most 150 points. A driven dimension is left out: planegcs
+Levenberg–Marquardt when it has at most 150 points. Since 2026-11-18: an ellipse → planegcs's
+`ellipse {c_id, focus1_id, radmin}` with a hidden focus, its major end held by `point_on_ellipse` and
+`point_on_line_ppp` on the focal axis (or, when the radius across is the larger, `point_on_perp_bisector_ppp` of two
+hidden foci; seeded at the shape the solve aims at, so a drag or a dimension across a circle neither stalls there nor
+collapses the axis; a failed solve tries the other layout of up to eight ellipses the conflict reaches;
+`src/sketch/planegcs-ellipse.ts`); point on an ellipse → `point_on_ellipse`; a line tangent to it → `tangent_le`; its
+radius (the minor radius, upstream's) → `equal` on `radmin`, or `p2p_distance` from the major end to a focus (the drawn
+major end is then planegcs's minor vertex, as far from each focus as the major radius); Equal of two ellipses (NuoCAD's:
+upstream refuses it, and Mirror ties a copied ellipse with it) → those two terms equal, as `equal`, a `p2p_distance` to
+`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius. A spline's curve has no primitive (planegcs has no natural
+cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
+spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
+on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Curvature
+(`smooth`) → `parallel` for two lines, `p2p_coincident` of the centres for two arcs, the spline's next two control points
+on the line for a line and a control point spline (`src/sketch/planegcs-freeform.ts`). A driven dimension is left out: planegcs
 counts a non-driving constraint's value as a free parameter (one more degree of freedom). Determination per
 point is measured by holding the point and comparing degrees of freedom. A drag (`src/sketch/drag.ts`) passes its
 targets as `SolveOptions.toward`, planegcs `temporary` constraints: FreeCAD's drag, solved as a least-squares subsystem
@@ -926,7 +943,7 @@ as an implementation commitment.
 | 7. The rib workflow | GATE-WRITE-ONE-UNIT, the knowledge unit, tags resolved | a knowledge unit changes an engineering decision on replay |
 
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
-hangs NuoCAD's own work on them: spline curves are the sketcher's next unit (its step S1); loft of
+hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
 revolve and combine follow (K2, K3); upstream's components and occurrences join the scope when its step
 A1 starts, with mirrored placements of NuoCAD's own.

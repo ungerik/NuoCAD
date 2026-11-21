@@ -1,0 +1,24 @@
+{
+  "description": "Ellipses on one XY sketch: one with its axes through a minor point, one tilted without axes, its minor radius dimensioned, a line made tangent to it, a point onto it, one mirrored (its copy equal to it), a fourth made equal to it and its major end dragged in past its radius across; refused Break, Concentric and Equal to a line; then an extrude of every region.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an ellipse with its axes", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [0, 0], "major": [10, 0], "minor": [0, 4] } } },
+    { "intent": "a tilted ellipse alone", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [40, 0], "major": [50, 6], "minor_radius": 3, "axes": false } } },
+    { "intent": "its minor radius 4", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["e2"], "type": "radius", "value": 4 } } },
+    { "intent": "a line above the first", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-15, 7], [15, 7]] } } },
+    { "intent": "level", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "line": "$4.created.curves.0" } } },
+    { "intent": "tangent to the ellipse", "call": { "op": "sketch.edit", "command": "sketch.constraint.tangent", "params": { "a": "$4.created.curves.0", "b": "e1" } } },
+    { "intent": "a point", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [45, 8] } } },
+    { "intent": "onto the tilted ellipse", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$7.created.points.0", "b": "e2" } } },
+    { "intent": "a mirror line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[30, -20], [60, -20]] } } },
+    { "intent": "the tilted ellipse mirrored", "call": { "op": "sketch.edit", "command": "sketch.mirror", "params": { "entities": ["e2"], "line": "$9.created.curves.0" } } },
+    { "intent": "break the first", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "e1", "points": [[10, 0], [0, 4]] } } },
+    { "intent": "the two concentric", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.concentric", "params": { "a": "e1", "b": "e2" } } },
+    { "intent": "a fourth ellipse, narrow", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [80, 0], "major": [90, 0], "minor_radius": 2, "axes": false } } },
+    { "intent": "as wide as the tilted one", "call": { "op": "sketch.edit", "command": "sketch.constraint.equal", "params": { "a": "e4", "b": "e2" } } },
+    { "intent": "its major end in past its radius across", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "e4.major", "to": [82, 0] } } },
+    { "intent": "equal to a line", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.equal", "params": { "a": "e4", "b": "$4.created.curves.0" } } },
+    { "intent": "the finished ellipses", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "every region 2 mm", "call": { "op": "solid.extrude", "params": { "distance": 2 } } }
+  ]
+}

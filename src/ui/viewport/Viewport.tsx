@@ -295,7 +295,7 @@ export function Viewport() {
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
-    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog)]);
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
     const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
@@ -358,9 +358,9 @@ export function Viewport() {
       if (p) return s.setHover(null);
     }
     const sk = activeSketch();
-    if (sk && (!s.dialog || s.dialog.kind === "sketchPattern")) {
+    if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       const hit = sketchSelAt(sk, x, y);
-      if (hit) return s.setHover(hit);
+      if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
     }
     const input = pickInput();
     s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
@@ -408,6 +408,12 @@ export function Viewport() {
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
       if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y));
+      // The Offset dialog takes sketch curves: a click on one adds or removes it.
+      if (sk && dlg?.kind === "offset") {
+        const hit = sketchSelAt(sk, x, y);
+        if (hit?.kind === "skcurve") s.patchDialog({ curves: dlg.curves.includes(hit.id) ? dlg.curves.filter((c) => c !== hit.id) : [...dlg.curves, hit.id] });
+        return;
+      }
       if (sk && !dlg) {
         const hit = sketchSelAt(sk, x, y);
         if (hit) return s.select(hit, toggle ? "toggle" : "replace");
@@ -440,7 +446,9 @@ export function Viewport() {
       items = [
         ...(ids.length
           ? ([
-              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }, { label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
+              ...(dim ? [{ label: "Edit Dimension", icon: "dimension", run: () => startDimensionEdit(dim) }] : []),
+              // An offset's distance always drives its copies: it has no driven form to toggle to.
+              ...(dim && sk?.constraints.find((c) => c.id === dim)?.kind.kind !== "offset_distance" ? [{ label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
               ...(sk && ids.some((id) => patternOfEntity(sk, id)) ? [{ label: "Edit Pattern", icon: "sketch_rect_pattern", run: () => void editPatternOf(sk, ids.find((id) => patternOfEntity(sk, id))!) }] : []),
               { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
