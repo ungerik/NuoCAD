@@ -278,8 +278,49 @@ export function removeInstance(m: SketchModel, inst: PatternInstance): void {
 }
 
 /**
+ * The patterns in the order their copies are placed: each after every pattern whose copies it reads (its seeds and their
+ * points, its centre, its direction lines and their ends), else in sketch order; `cyclic` names a pattern that reads, through
+ * other patterns, its own copies (an edit can steer an earlier pattern by a later one's copy, so sketch order alone is
+ * not enough). Upstream places copies in sketch order (follow_pattern_seeds) and then solves every pattern relation
+ * together; here a solve leaves out the copies nothing else names (planegcs-pattern.ts), so they are placed in this order.
+ */
+export function patternOrder(m: SketchModel): { order: SketchPattern[]; cyclic: SketchPattern | null } {
+  const patterns = patternsOf(m);
+  if (patterns.length < 2) return { order: patterns, cyclic: null };
+  const curves = new Map(m.curves.map((c) => [c.id, c]));
+  const owner = new Map<string, number>(); // a copy curve or point → the pattern that makes it
+  patterns.forEach((p, i) => {
+    for (const inst of p.instances) for (const id of [...inst.curves, ...inst.points.map(([, q]) => q)]) owner.set(id, i);
+  });
+  const reads = (p: SketchPattern): string[] => {
+    const steering = p.kind.type === "circular" ? [p.kind.center] : [p.kind.direction, p.kind.direction2].filter((d): d is string => d !== null);
+    return [...p.entities, ...steering].flatMap((id) => {
+      const c = curves.get(id);
+      return c ? [id, ...curvePoints(c)] : [id];
+    });
+  };
+  const deps = patterns.map((p, i) => [...new Set(reads(p).map((id) => owner.get(id)).filter((j): j is number => j !== undefined && j !== i))]);
+  const state = new Array<0 | 1 | 2>(patterns.length).fill(0); // unvisited, on the path, placed
+  const order: SketchPattern[] = [];
+  let cyclic: SketchPattern | null = null;
+  const visit = (i: number) => {
+    if (state[i] === 2) return;
+    if (state[i] === 1) {
+      cyclic ??= patterns[i]!;
+      return;
+    }
+    state[i] = 1;
+    for (const j of deps[i]!) visit(j);
+    state[i] = 2;
+    order.push(patterns[i]!);
+  };
+  patterns.forEach((_, i) => visit(i));
+  return { order, cyclic };
+}
+
+/**
  * Upstream follow_pattern_seeds: every copy placed where its seed, centre and lines put it, and every copied circle given
- * its seed's radius, in pattern order (a pattern seeded by another's copy follows it). Run after a pattern is built,
+ * its seed's radius, each pattern after the patterns whose copies it reads (patternOrder). Run after a pattern is built,
  * after a move of seed geometry and after every solve, for the copies the solve left out (planegcs-pattern.ts).
  */
 export function followPatternSeeds(m: SketchModel): void {
@@ -288,7 +329,7 @@ export function followPatternSeeds(m: SketchModel): void {
   const byId = new Map(m.constraints.map((c) => [c.id, c]));
   const points = new Map(m.points.map((q) => [q.id, q]));
   const curves = new Map(m.curves.map((c) => [c.id, c]));
-  for (const pattern of patterns) {
+  for (const pattern of patternOrder(m).order) {
     for (const inst of pattern.instances) {
       for (const id of inst.constraints) {
         const k = byId.get(id)?.kind;
@@ -379,5 +420,11 @@ export function placePattern(m: SketchModel, p: SketchPattern): void {
   }
   // As the command refuses (sketchpattern.ts applyPattern): a copy cannot steer its own pattern.
   if (steering(p).some((x) => own.has(x))) throw new RangeError(`the recorded sketch pattern ${p.id} is steered by one of its own copies`);
+  const before = m.patterns;
   m.patterns = [...patternsOf(m), structuredClone(p)];
+  if (patternOrder(m).cyclic) {
+    if (before) m.patterns = before;
+    else delete m.patterns;
+    throw new RangeError(`the recorded sketch pattern ${p.id} copies or is steered by its own copies through another pattern`);
+  }
 }

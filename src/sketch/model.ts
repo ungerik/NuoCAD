@@ -186,8 +186,9 @@ export function curvePoints(c: SketchCurve): string[] {
   }
 }
 
+/** Whether any point, curve, constraint or pattern of the sketch has id `id` (upstream id_taken). */
 function idTaken(m: SketchModel, id: string): boolean {
-  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id);
+  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true;
 }
 
 /** A new unused id with the given prefix (`l` → `l3`). Throws past the safe integers, where `n++` stops counting. */

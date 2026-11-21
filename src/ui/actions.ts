@@ -170,7 +170,7 @@ export async function start(id: string): Promise<void> {
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
       // What is selected becomes the pattern's entities (dialogs.rs:1-3); clicks in the sketch then fill its inputs.
-      const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== "origin" ? [x.id] : []));
+      const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
       s.select(null);
       s.openDialog(newPatternDialog(id, entities));
       return;

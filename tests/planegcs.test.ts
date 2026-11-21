@@ -3,8 +3,8 @@
 // `.x/.y` halves of a fix folded back into one constraint id. Oracle values are analytic.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { addConstraint, addLine, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
+import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS } from "../src/sketch/planegcs.js";
+import { addConstraint, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
 
 let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 beforeAll(async () => {
@@ -49,5 +49,24 @@ describe("PlanegcsSolver constraint mapping", () => {
     for (const id of report.conflicting) expect([f1.id, f2.id]).toContain(id);
     expect(new Set(report.conflicting).size).toBe(report.conflicting.length);
     expect(p.pos).toEqual([2, 2]);
+  });
+
+  // Value: protects=the size check counts a group joined through lines (equal length, parallel, a point on a line name
+  // lines, not points), so a group past planegcs's heap is refused saying so rather than abort the module; fails_when=
+  // checkSize ignores constraints that name only lines (each line counts as its own group of 4 unknowns); why_new=
+  // /code-review (planegcs.ts checkSize); seam=none; no_claim=the exact heap bound (measured, MAX_GROUP_UNKNOWNS).
+  it("counts lines joined by equal, parallel and point-on-line constraints as one group", () => {
+    const lines = (n: number) => {
+      const m = emptySketch();
+      for (let i = 0; i < n; i++) addLineAt(m, { pos: [0, 3 * i] }, { pos: [10 + (i % 3), 3 * i + 1] });
+      for (let i = 1; i < n; i++) {
+        const [a, b] = [m.curves[i - 1]!.id, m.curves[i]!.id];
+        addConstraint(m, i % 3 === 0 ? { kind: "equal", a, b } : i % 3 === 1 ? { kind: "parallel", a, b } : { kind: "point_on_curve", point: (m.curves[i] as { start: string }).start, curve: a });
+      }
+      return m;
+    };
+    // Four unknowns per line: one more line than the bound allows, in one group.
+    expect(() => solver.solve(lines(MAX_GROUP_UNKNOWNS / 4 + 1))).toThrow(/in one connected group/);
+    expect(solver.solve(lines(MAX_GROUP_UNKNOWNS / 4)).status).toBe("ok");
   });
 });

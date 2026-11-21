@@ -5,8 +5,8 @@
 // string is refused. The pattern model and its rules are in ../sketch/pattern.ts.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addPoint, curveById, MODEL_RANGE_MM, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
-import { checkPatternKind, lineUnit, MAX_PATTERN_INSTANCES, PATTERN_ALIGNMENTS, patternsOf, removeInstance, updatePattern, type PatternAlignment, type SketchPattern, type SketchPatternKind } from "../sketch/pattern.js";
+import { addPoint, fresh, MODEL_RANGE_MM, resolvePoint, type SketchModel } from "../sketch/model.js";
+import { checkPatternKind, lineUnit, MAX_PATTERN_INSTANCES, PATTERN_ALIGNMENTS, patternOrder, patternsOf, removeInstance, updatePattern, type PatternAlignment, type SketchPattern, type SketchPatternKind } from "../sketch/pattern.js";
 import { entitiesOf } from "../sketch/transform.js";
 
 export type PatternCommand = "sketch.pattern.rectangular" | "sketch.pattern.circular";
@@ -144,8 +144,9 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
   // Curves first, then points, each in sketch order (upstream sorts by index).
   const order = <T extends { id: string }>(xs: readonly T[], ids: readonly string[]) => xs.filter((x) => ids.includes(x.id)).map((x) => x.id);
   const entityIds = [...order(m.curves, curves), ...order(m.points, points)];
+  // An edit that keeps the seed list keeps the instances; a changed one (#10649) rebuilds every copy.
+  const same = old !== null && entityIds.length === old.entities.length && entityIds.every((id, i) => id === old.entities[i]);
   if (old) {
-    const same = entityIds.length === old.entities.length && entityIds.every((id, i) => id === old.entities[i]);
     if (!same) {
       // A changed seed list (#10649) rebuilds every copy; a copy cannot seed the pattern that makes it.
       if (old.instances.some((i) => entityIds.some((id) => i.curves.includes(id) || i.points.some(([, q]) => q === id)))) throw new RangeError("a pattern cannot copy its own copies");
@@ -204,27 +205,14 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
     const steers = kind.type === "circular" ? [kind.center] : [kind.direction, kind.direction2];
     if (steers.some((x) => x !== null && copies.has(x))) throw new RangeError("a pattern's direction or centre cannot be one of its own copies");
   }
-  const id = old ? old.id : freshPatternId(m);
+  const id = old ? old.id : fresh(m, "pat");
   // Removing old copies can retire a later pattern seeded by one, so the edited pattern's place is looked up again.
   const now = patternsOf(m).filter((x) => x.id !== id);
   const at = Math.min(oldIndex >= 0 ? oldIndex : now.length, now.length);
-  const changed = old ? entityIds.length !== old.entities.length || entityIds.some((e, i) => e !== old.entities[i]) : true;
-  const record: SketchPattern = { id, entities: entityIds, kind, instances: old && !changed ? old.instances : [] };
+  const record: SketchPattern = { id, entities: entityIds, kind, instances: same && old ? old.instances : [] };
   m.patterns = [...now.slice(0, at), record, ...now.slice(at)];
   updatePattern(m, at, kind);
-  if (center !== undefined) pointById(m, center);
-  for (const d of [kind.type === "rectangular" ? kind.direction : null, kind.type === "rectangular" ? kind.direction2 : null]) if (d !== null) curveById(m, d);
+  // An edit can seed or steer a pattern by another's copy, and that one by this one's: neither could be placed first.
+  if (patternOrder(m).cyclic) throw new RangeError("a pattern cannot copy or be steered by its own copies, even through another pattern");
   return { pattern: id, ...(center !== undefined && circular ? { center } : {}) };
-}
-
-/** A new pattern id, `pat1`… (upstream fresh("pat")), never one a pattern of this sketch had. */
-function freshPatternId(m: SketchModel): string {
-  const taken = new Set(patternsOf(m).map((x) => x.id));
-  for (let n = (m.counters["pat"] ?? 0) + 1; ; n++) {
-    if (!Number.isSafeInteger(n)) throw new RangeError("the pat id counter is out of range");
-    if (!taken.has(`pat${n}`)) {
-      m.counters["pat"] = n;
-      return `pat${n}`;
-    }
-  }
 }

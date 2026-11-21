@@ -6,6 +6,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
+import { ORIGIN } from "../../sketch/model";
 import { MAX_PATTERN_INSTANCES, type SketchPattern } from "../../sketch/pattern";
 import { parseAngle, parseLength } from "../sketch/snap";
 
@@ -160,7 +161,7 @@ export function patternCall(d: PatternDialogState): OpCall | string {
  *  why the click does not fit. */
 export function pickIntoPattern(d: PatternDialogState, sk: SketchView, hit: { kind: "skpoint" | "skcurve"; id: string }): Partial<PatternDialogState> | string {
   if (d.input === 0) {
-    if (hit.id === "origin") return "The sketch origin cannot be copied";
+    if (hit.id === ORIGIN) return "The sketch origin cannot be copied";
     return { entities: d.entities.includes(hit.id) ? d.entities.filter((x) => x !== hit.id) : [...d.entities, hit.id] };
   }
   if (d.command === "sketch.pattern.circular") {

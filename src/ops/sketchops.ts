@@ -13,7 +13,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
-import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
+import { followPatternSeeds, patternsOf, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
@@ -964,9 +964,19 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         copyThrough(m, curves, points, f, false, () => false, 1);
         return { created: created(), strict: false };
       }
-      moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
       // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
       followPatternSeeds(m);
+      // A copy moved without its seed goes back to its seed's image: say so rather than record a move that moves nothing
+      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead).
+      const copies = new Set(patternsOf(m).flatMap((x) => x.instances.flatMap((i) => i.points.map(([, q]) => q))));
+      const back = moved.find((q) => {
+        if (!copies.has(q)) return false;
+        const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
+        return Math.hypot(x - tx, y - ty) > 1e-6;
+      });
+      if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {

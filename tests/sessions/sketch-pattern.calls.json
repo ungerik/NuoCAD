@@ -1,5 +1,5 @@
 {
-  "description": "Both sketch patterns on one XY sketch: a bolt circle of holes about a constrainable centre, edited to eight and flipped; a 3 by 2 grid of slots along a live guide line the copies follow when it turns; a copy dragged and a copy dimensioned, both driving their seeds; a refused count past 500; a deleted copy that ends its pattern; then an extrude of the plate.",
+  "description": "Both sketch patterns on one XY sketch: a bolt circle of holes about a constrainable centre, edited to eight and flipped; a 3 by 2 grid of slots along a live guide line the copies follow when it turns; a copy dragged and a copy dimensioned, both driving their seeds; a refused count past 500; a refused move of a copy without its seed; a deleted copy that ends its pattern; then an extrude of the plate.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-60, -50], "p1": [90, 50] } } },
@@ -16,6 +16,7 @@
     { "intent": "the bolt circle's centre on the origin", "call": { "op": "sketch.edit", "command": "sketch.constraint.coincident", "params": { "a": "$3.center", "b": "origin" } } },
     { "intent": "a copy's diameter sizes every hole", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$4.created.curves.1"], "type": "diameter", "value": 5 } } },
     { "intent": "too many slots", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.pattern.rectangular", "params": { "pattern": "$8.pattern", "count": 200, "count2": 3 } } },
+    { "intent": "move one hole copy alone: refused, it follows its seed", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$3.created.curves.0"], "translate": [3, 0] } } },
     { "intent": "one slot copy goes; the grid is plain geometry from now on", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$8.created.curves.0"] } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "the plate, 4 thick", "call": { "op": "solid.extrude", "params": { "distance": 4 } } }

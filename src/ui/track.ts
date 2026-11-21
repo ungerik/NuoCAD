@@ -199,7 +199,11 @@ function dialogShapeOk(d: unknown): boolean {
       return list(d["items"]);
     case "sketchPattern":
       return (d["command"] === "sketch.pattern.rectangular" || d["command"] === "sketch.pattern.circular") && list(d["entities"]) && (d["entities"] as unknown[]).every(str)
-        && ["count", "spacing", "count2", "spacing2", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200);
+        && ["count", "spacing", "count2", "spacing2", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && ["direction", "direction2", "center"].every((k) => d[k] === null || str(d[k]))
+        && (d["input"] === 0 || d["input"] === 1 || d["input"] === 2)
+        && ["centered", "centered2", "flip", "flip2"].every((k) => typeof d[k] === "boolean")
+        && (d["editing"] === undefined || str(d["editing"]));
     default:
       return false;
   }

@@ -13,7 +13,7 @@ import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, esc
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
-import { editPatternOf, patternDialogClick, patternGlyph } from "../src/ui/sketch/patterns.js";
+import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -4796,9 +4796,9 @@ describe("the sketch pattern dialogs", () => {
     const sk = activeSketch()!;
     expect(sk.patterns).toHaveLength(1);
     const glyph = sk.patterns![0]!.instances[0]!.constraints[0]!;
-    expect(patternGlyph(sk, glyph)).toEqual({ at: "origin", icon: "sketch_circ_pattern" });
+    expect(patternGlyphs(sk).get(glyph)).toEqual({ at: "origin", icon: "sketch_circ_pattern" });
     // Extended. Value: protects=one glyph per pattern however many relations it holds, and a click on it names the relation
-    // a double-click edits; fails_when=layoutGlyphs draws a glyph per pattern relation or none; why_new=only patternGlyph
+    // a double-click edits; fails_when=layoutGlyphs draws a glyph per pattern relation or none; why_new=only patternGlyphs
     // was checked, not the layout that calls it; seam=none; no_claim=the glyph's look.
     const patternRelations = sk.constraints.filter((c) => c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius");
     expect(patternRelations).toHaveLength(6);
@@ -4817,7 +4817,7 @@ describe("the sketch pattern dialogs", () => {
 
   // Value: protects=a rectangular pattern's glyph sits on its seed, and its dialog maps alignment and reversal to Center and
   // Flip so OK unchanged keeps every copy and id; fails_when=editPatternDialog drops the left-is-flipped rule or the
-  // centre flag, or patternGlyph puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
+  // centre flag, or patternGlyphs puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
   // no_claim=direction lines picked in the dialog.
   it("opens a rectangular pattern with its Flip and Center, and OK unchanged moves nothing", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -4836,8 +4836,8 @@ describe("the sketch pattern dialogs", () => {
     const before = centres();
     const first = p.instances[0]!.constraints[0]!;
     const seedCentre = (sk.curves.find((c) => c.id === "c1") as { center: string }).center;
-    expect(patternGlyph(sk, first)).toEqual({ at: seedCentre, icon: "sketch_rect_pattern" });
-    expect(patternGlyph(sk, p.instances[1]!.constraints[0]!)).toBeNull();
+    expect(patternGlyphs(sk).get(first)).toEqual({ at: seedCentre, icon: "sketch_rect_pattern" });
+    expect(patternGlyphs(sk).get(p.instances[1]!.constraints[0]!)).toBeUndefined();
     const d = editPatternDialog(p);
     expect([d.editing, d.command, d.count, d.spacing, d.count2, d.spacing2]).toEqual([p.id, "sketch.pattern.rectangular", "3", "10 mm", "3", "8 mm"]);
     expect([d.flip, d.centered, d.flip2, d.centered2]).toEqual([true, false, true, true]);
@@ -4886,5 +4886,13 @@ describe("the sketch pattern dialogs", () => {
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([event]);
     expect(dialogFields(dialog)).toEqual([["Quantity", "6"], ["Total angle", "360 deg"], ["Entities", "1"]]);
+    // A pattern dialog whose picks, active input or flags are the wrong shape is skipped, not opened (/code-review:
+    // dialogShapeOk checked the text fields alone).
+    for (const bad of [{ direction: 5 }, { center: ["origin"] }, { input: 9 }, { flip: "yes" }, { centered2: undefined }, { editing: 3 }]) {
+      const e = { rev: 1, t: 0, kind: "dialog", dialog: { ...dialog, ...bad } };
+      const t = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [e] as never);
+      const parsed = parseTrack(t, { first: "op-a", revision: 1 });
+      expect(parsed.ok && parsed.events).toEqual([]);
+    }
   });
 });

@@ -6,14 +6,21 @@ import type { SketchPattern } from "../../sketch/pattern";
 import { editPatternDialog, pickIntoPattern } from "../dialogs/pattern";
 import { useStore, type Dialog, type Sel } from "../store";
 
-/** Where pattern relation `id`'s glyph goes, and its icon: on the pattern's first relation only, at its centre (circular)
- *  or its first seed point (rectangular); null for every other relation. */
-export function patternGlyph(sk: SketchView, id: string): { at: string; icon: string } | null {
-  const p = (sk.patterns ?? []).find((x) => x.instances[0]?.constraints[0] === id);
-  if (!p) return null;
-  const k = sk.constraints.find((c) => c.id === id)?.kind;
-  if (p.kind.type === "circular") return { at: p.kind.center, icon: "sketch_circ_pattern" };
-  return k?.kind === "pattern_point" ? { at: k.p, icon: "sketch_rect_pattern" } : null;
+/** Each pattern's glyph, by the relation it is drawn on, with where it goes and its icon: one per pattern, on its first
+ *  relation, at its centre (circular) or its first seed point (rectangular). Built once per layout: a large pattern has
+ *  thousands of relations. */
+export function patternGlyphs(sk: SketchView): Map<string, { at: string; icon: string }> {
+  const out = new Map<string, { at: string; icon: string }>();
+  const patterns = sk.patterns ?? [];
+  if (!patterns.length) return out;
+  const firsts = new Map(patterns.flatMap((p) => (p.instances[0]?.constraints[0] !== undefined ? [[p.instances[0].constraints[0], p] as const] : [])));
+  for (const c of sk.constraints) {
+    const p = firsts.get(c.id);
+    if (!p) continue;
+    if (p.kind.type === "circular") out.set(c.id, { at: p.kind.center, icon: "sketch_circ_pattern" });
+    else if (c.kind.kind === "pattern_point") out.set(c.id, { at: c.kind.p, icon: "sketch_rect_pattern" });
+  }
+  return out;
 }
 
 /** The pattern a relation, copy curve or copy point belongs to (a glyph's double-click edits it). */

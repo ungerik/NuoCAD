@@ -27,6 +27,14 @@ quantity field's Up and Down keys of #18585).
   500-instance grid solves in about half a second within planegcs's fixed memory. A small solve that holds pattern
   copies retries with Levenberg–Marquardt when DogLeg does not converge, as FreeCAD's sketcher does. The first dimension
   of a sketch with a pattern sizes it without scaling the drawing.
+- **Review fixes (2026-11-21):** a pattern steered by a later pattern's copy now follows that copy in the same solve,
+  and an edit that makes patterns steer each other in a loop is refused. `sketch.move` of a pattern copy without its
+  seed is refused instead of being recorded as a move that moves nothing. Extend treats a copy's end as held and adds a
+  new line from it, which is also what upstream's test solve ends with. The solver's size check now counts lines tied by
+  equal, parallel or point-on-line constraints as one group, so a sketch that is too large gets a clear refusal instead
+  of an out-of-memory restart. An out-of-memory abort during the Levenberg–Marquardt retry now restarts the solver, and
+  a restart whose module fails to load is tried again by the next solve instead of leaving the solver stuck. Pattern
+  ids now come from the sketch's shared id counter, which counts patterns as upstream's `id_taken` does.
 
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
 

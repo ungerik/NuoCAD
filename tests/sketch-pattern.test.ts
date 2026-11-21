@@ -7,8 +7,9 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 import { addArc, addConstraint, addLineAt, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
-import { placePattern, type SketchPattern } from "../src/sketch/pattern.js";
+import { followPatternSeeds, patternImage, placePattern, type SketchPattern } from "../src/sketch/pattern.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
+import { extendCurve } from "../src/sketch/modify.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -938,9 +939,100 @@ describe("sketch patterns, /ship run 2 review fixes", () => {
     expect(replay((p) => (p.kind.direction = "origin"))).toThrow(/steered by what is not/);
   });
 
+  // Value: protects=a recorded pattern cannot close a loop with a pattern already there (each steered by the other's
+  // copy), which no placement order could follow; fails_when=placePattern checks only its own copies; why_new=/code-review
+  // (pattern.ts followPatternSeeds); seam=none; no_claim=the command's own refusal (tested through PilotCadOps above).
+  it("refuses a recorded pattern that closes a steering loop", () => {
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });
+    addLineAt(m, { pos: [0, -20] }, { pos: [10, -20] });
+    applyPattern("sketch.pattern.rectangular", { entities: ["l1"], count: 2, spacing: 30 }, m);
+    applyPattern("sketch.pattern.rectangular", { entities: ["l2"], count: 2, spacing: 30 }, m);
+    // Lines drawn from each pattern's copy: steering by one reads that copy's point (a copy itself would be claimed).
+    const copyStart = (i: number) => m.patterns![i]!.instances[0]!.points[0]![1];
+    const fromPat1 = addLineAt(m, { ref: copyStart(0), pos: [30, 0] }, { pos: [40, 30] }).id;
+    const fromPat2 = addLineAt(m, { ref: copyStart(1), pos: [30, -20] }, { pos: [40, -50] }).id;
+    applyPattern("sketch.pattern.rectangular", { pattern: "pat1", direction: fromPat2 }, m);
+    const second = structuredClone(m.patterns![1]!) as SketchPattern & { kind: { direction: string | null } };
+    second.kind.direction = fromPat1;
+    m.patterns = [m.patterns![0]!];
+    expect(() => placePattern(m, second)).toThrow(/through another pattern/);
+    expect(m.patterns).toHaveLength(1);
+  });
+
   it("says a new pattern needs its count", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [10, 0], radius: 1 }, meta(ops, "a hole")));
     expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], spacing: 5 } as never, meta(ops, "no count")), "BadParams").what).toContain("count");
+  });
+});
+describe("sketch patterns, /code-review fixes", () => {
+  // Value: protects=a pattern steered by a later pattern's copy places its copies after that copy moves, and patterns
+  // steering each other in a loop are refused; fails_when=followPatternSeeds places patterns in sketch order alone (a
+  // chain of three steered back to front lags behind the seed: the solve and the step's own placement are two passes, one
+  // short) or the edit closing the loop is accepted; why_new=/code-review (pattern.ts followPatternSeeds); seam=none;
+  // no_claim=a seed list naming another pattern's copy (the same order, by the copy's points).
+  it("places patterns steered by later patterns' copies after those copies, and refuses a loop", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 40], [5, 40]] }, meta(ops, "pat1's seed")));
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "pat2's seed")));
+    must(ops.sketch.line({ points: [[0, -40], [10, -40]] }, meta(ops, "pat3's seed")));
+    const pat1 = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 3, spacing: 10 }, meta(ops, "pat1")));
+    const pat2 = must(ops.sketch.patternRectangular({ entities: ["l2"], count: 2, spacing: 50 }, meta(ops, "pat2")));
+    const pat3 = must(ops.sketch.patternRectangular({ entities: ["l3"], count: 2, spacing: 50 }, meta(ops, "pat3")));
+    must(ops.sketch.patternRectangular({ pattern: pat1.pattern!, direction: pat2.created!.curves[0]! }, meta(ops, "steer pat1 by pat2's copy")));
+    must(ops.sketch.patternRectangular({ pattern: pat2.pattern!, direction: pat3.created!.curves[0]! }, meta(ops, "steer pat2 by pat3's copy")));
+    checkRelations(ops);
+    // Turning pat3's seed turns its copy line, then pat2's copies and copy line, then pat1's copies.
+    must(ops.sketch.drag({ entity: "l3.end", from: [10, -40], to: [10, -30] }, meta(ops, "turn pat3's seed")));
+    checkRelations(ops);
+    const loop = ops.sketch.patternRectangular({ pattern: pat3.pattern!, direction: pat1.created!.curves[0]! }, meta(ops, "steer pat3 by pat1's copy"));
+    expect(refused(loop, "BadParams").what).toContain("own copies");
+    // One placement after pat3's seed turns puts every copy where its relation says.
+    const m = emptySketch();
+    for (const y of [40, 0, -40]) addLineAt(m, { pos: [0, y] }, { pos: [10, y] });
+    for (const seed of ["l1", "l2", "l3"]) applyPattern("sketch.pattern.rectangular", { entities: [seed], count: 2, spacing: 50 }, m);
+    const copyOf = (i: number) => m.patterns![i]!.instances[0]!.curves[0]!;
+    applyPattern("sketch.pattern.rectangular", { pattern: "pat1", direction: copyOf(1) }, m);
+    applyPattern("sketch.pattern.rectangular", { pattern: "pat2", direction: copyOf(2) }, m);
+    m.points.find((q) => q.id === (m.curves.find((c) => c.id === "l3") as { end: string }).end)!.pos = [10, -30];
+    followPatternSeeds(m);
+    for (const c of m.constraints) if (c.kind.kind === "pattern_point") expectClose(m.points.find((q) => q.id === (c.kind as { q: string }).q)!.pos, patternImage(m, c.kind));
+  });
+
+  // Value: protects=sketch.move of a pattern copy without its seed is refused, not recorded as a move that moves nothing;
+  // a copy moved with its seed goes along; fails_when=the move is accepted and followPatternSeeds puts the copy back
+  // silently; why_new=/code-review (sketchops.ts sketch.move); seam=none; no_claim=a drag of a copy (moves the seed).
+  it("refuses a move of a pattern copy alone, and moves it with its seed", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a seed")));
+    const copy = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 20 }, meta(ops, "two"))).created!.curves[0]!;
+    expect(refused(ops.sketch.move({ entities: [copy], translate: [10, 0] }, meta(ops, "move the copy")), "BadParams").what).toContain("follows its seed");
+    expectClose(pos(ops, `${copy}.start`), [20, 0]);
+    must(ops.sketch.move({ entities: ["l1", copy], translate: [0, 5] }, meta(ops, "move both")));
+    expectClose(pos(ops, `${copy}.start`), [20, 5]);
+    checkRelations(ops);
+  });
+
+  // Value: protects=Extend counts a pattern copy's end as held: the extension is a new line from it, and the copy and its
+  // pattern stay; fails_when=the copy end moves and the next solve pulls it back off the new geometry; why_new=/code-review
+  // (modify.ts holds); seam=none; no_claim=extending the seed (its copies follow it through the solve).
+  it("extends a pattern copy by a new line from its end", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a seed")));
+    const copy = must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 5, dir: [0, 1] }, meta(ops, "two"))).created!.curves[0]!;
+    const out = must(ops.sketch.extend({ curve: copy, at: [9, 5] }, meta(ops, "extend the copy")));
+    expect(out.created!.curves).toHaveLength(1);
+    expectClose(pos(ops, `${copy}.end`), [10, 5]);
+    expect(view(ops).patterns).toHaveLength(1);
+    checkRelations(ops);
+    // Without a solver to test the move, the copy's end is held all the same.
+    const m = emptySketch();
+    addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });
+    applyPattern("sketch.pattern.rectangular", { entities: ["l1"], count: 2, spacing: 5, dir: [0, 1] }, m);
+    const c = m.patterns![0]!.instances[0]!.curves[0]!;
+    extendCurve(m, c, [9, 5]);
+    expect(m.curves).toHaveLength(3);
+    expectClose(m.points.find((q) => q.id === (m.curves.find((x) => x.id === c) as { end: string }).end)!.pos, [10, 5]);
   });
 });

@@ -29,15 +29,22 @@ function pinRadius(tag: string, c: SketchCurve, radius: number, temporary = fals
 let modulePromise: Promise<unknown> | null = null;
 let moduleOptions: { locateFile?: (file: string) => string } | undefined;
 
+/** Loads the module as the shared one; a load that fails is forgotten, so the next solver or restart loads it again
+ *  rather than keep a rejected promise for the rest of the session. */
 function loadModule(): Promise<unknown> {
-  return moduleOptions ? init_planegcs_module(moduleOptions as never) : init_planegcs_module();
+  const p = moduleOptions ? init_planegcs_module(moduleOptions as never) : init_planegcs_module();
+  modulePromise = p;
+  p.catch(() => {
+    if (modulePromise === p) modulePromise = null;
+  });
+  return p;
 }
 
 /** A browser bundle passes `locateFile` with the wasm URL its bundler emitted. */
 export async function initPlanegcsSolver(options?: { locateFile?: (file: string) => string }): Promise<PlanegcsSolver> {
   if (!modulePromise) {
     moduleOptions = options;
-    modulePromise = loadModule();
+    loadModule();
   }
   const mod = (await modulePromise) as { GcsSystem: new () => unknown };
   return new PlanegcsSolver(mod);
@@ -58,6 +65,11 @@ interface System {
   points: number;
 }
 
+/** Whether `e` is planegcs's WebAssembly module aborting (out of memory): the module is unusable afterwards. */
+function isAbort(e: unknown): boolean {
+  return e instanceof WebAssembly.RuntimeError || /Aborted\(/.test(String(e));
+}
+
 /** The most points a solve may have for the Levenberg–Marquardt fallback (planegcs's heap; measured: 300 points is
  *  slow, 350 runs out of memory on a chain of lines). */
 const LM_FALLBACK_POINTS = 150;
@@ -66,21 +78,35 @@ export class PlanegcsSolver implements SketchSolver {
   /** A module that aborted (out of memory) keeps what the aborted solve allocated: it is replaced, and solves wait for the
    *  new one (they throw meanwhile, which a replay reports as an abort and never caches). */
   private restarting: Promise<void> | null = null;
+  /** The aborted module could not be replaced (its load failed): the next solve tries again. */
+  private broken = false;
 
   constructor(private mod: { GcsSystem: new () => unknown }) {}
 
+  /** Replaces the module; a load that fails leaves the solver broken, to be restarted by the next solve. */
+  private restart(): void {
+    this.broken = false;
+    this.restarting = loadModule().then(
+      (m) => {
+        this.mod = m as { GcsSystem: new () => unknown };
+        this.restarting = null;
+      },
+      () => {
+        this.restarting = null;
+        this.broken = true;
+      },
+    );
+  }
+
   /** Runs `f` on the module; an abort replaces the module and rethrows. */
   private guarded<T>(f: () => T): T {
+    if (this.broken) this.restart();
     if (this.restarting) throw new Error("the sketch solver ran out of memory and is restarting; try the step again");
     try {
       return f();
     } catch (e) {
-      if (e instanceof WebAssembly.RuntimeError || /Aborted\(/.test(String(e))) {
-        modulePromise = loadModule();
-        this.restarting = modulePromise.then((m) => {
-          this.mod = m as { GcsSystem: new () => unknown };
-          this.restarting = null;
-        });
+      if (isAbort(e)) {
+        this.restart();
         throw new Error("the sketch solver ran out of memory and is restarting; make the sketch smaller or split it over several sketches");
       }
       throw e;
@@ -113,7 +139,9 @@ export class PlanegcsSolver implements SketchSolver {
       if (status === SolveStatus.Failed && s.patternCopies && s.points <= LM_FALLBACK_POINTS) {
         try {
           status = s.gcs.solve(Algorithm.LevenbergMarquardt);
-        } catch {
+        } catch (e) {
+          // An abort leaves the module unusable: guarded replaces it. Anything else is LM failing to converge.
+          if (isAbort(e)) throw e;
           status = SolveStatus.Failed;
         }
       }
@@ -371,14 +399,17 @@ function tags(ids: readonly unknown[]): string[] {
 }
 
 /** Refuses a system past MAX_GROUP_UNKNOWNS in one connected group or MAX_SOLVE_UNKNOWNS in all (fixed points are
- *  constants and join nothing). */
+ *  constants and join nothing). A line has no unknowns of its own: a constraint naming it (equal length, parallel, a
+ *  point on it) joins its ends. */
 function checkSize(prims: readonly Primitive[]): void {
   const unknowns = new Map<string, number>();
   const fixed = new Set<string>();
+  const lineEndsOf = new Map<string, string[]>();
   for (const x of prims) {
     if (x.type === "point") (x["fixed"] ? fixed.add(x.id) : unknowns.set(x.id, 2));
     else if (x.type === "circle") unknowns.set(x.id, 1);
     else if (x.type === "arc") unknowns.set(x.id, 3);
+    else if (x.type === "line") lineEndsOf.set(x.id, [x["p1_id"], x["p2_id"]].filter((v): v is string => typeof v === "string"));
   }
   let total = 0;
   for (const n of unknowns.values()) total += n;
@@ -392,7 +423,7 @@ function checkSize(prims: readonly Primitive[]): void {
   const refsOf = (x: Primitive): string[] => {
     const out: string[] = [];
     for (const [key, v] of Object.entries(x)) {
-      if (key.endsWith("_id") && typeof v === "string") out.push(v);
+      if (key.endsWith("_id") && typeof v === "string") out.push(...(lineEndsOf.get(v) ?? [v]));
       else if (v !== null && typeof v === "object" && typeof (v as { o_id?: unknown }).o_id === "string") out.push((v as { o_id: string }).o_id);
     }
     return out;
