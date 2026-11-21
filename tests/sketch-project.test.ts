@@ -475,6 +475,78 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     for (const p of sk.points) expectClose([...fresh.points.find((q) => q.id === p.id)!.pos], [...p.pos], 1e-6);
   });
 
+  // Value: protects=upstream saved_halves (#17175, #18297): a face loop projected as a circle's two half-arcs, whose source
+  // later reads as one circle, keeps both halves under their ids, laid on the new circle, so what is drawn on a half stays;
+  // fails_when=followLink skips savedHalves and rebuilds the link as one new circle (`j1.c1`), dropping a1, a2 and their
+  // points; why_new=the one gap of the branch's coverage audit (no test fed a split circle a whole one); seam=none;
+  // no_claim=a source split into more than two arcs, or two whole circles that share a size.
+  it("keeps a projected circle's two halves when its source reads as one circle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const disc = must(ops.sketch.create({ plane: "XY", name: "Disc" }, meta(ops, "the disc")));
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [5, 0], sweep: 180 }, meta(ops, "the upper half")));
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [-5, 0], sweep: 180 }, meta(ops, "the lower half")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const body = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "10 thick")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above it")));
+    const r = must(ops.sketch.project({ refs: [{ face: { step: body.feature, role: "top" } }] }, meta(ops, "the top face")));
+    // The face's loop is the two half-arcs the disc was drawn with.
+    expect(r.created!.curves.map((id) => geom(view(ops), id).type)).toEqual(["arc", "arc"]);
+    const [upper] = r.created!.curves;
+    const spoke = must(ops.sketch.line({ points: [`${upper}.start`, [20, 0]] }, meta(ops, "a spoke from the upper half's start")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // The disc is drawn again as one circle of radius 6: its top face now reads as one circle.
+    must(ops.sketch.edit({ sketch: disc.feature }, meta(ops, "back to the disc")));
+    must(ops.sketch.delete({ entities: ["a1", "a2"] }, meta(ops, "no halves")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 6 }, meta(ops, "one circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.find((s) => s.stepId === body.feature)!.topology!.faces.map((f) => f.role)).toContain("side:c1");
+    expect(ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command} ${s.status} ${s.error}`)).toEqual([]);
+    const sk = ops.sketches().at(-1)!;
+    // Both halves kept their ids and lie on the new circle, each half of it, and the spoke still starts on one.
+    expect(linked(sk).map((c) => c.id)).toEqual(r.created!.curves);
+    let sweep = 0;
+    for (const id of r.created!.curves) {
+      const g = geom(sk, id);
+      expect(g.type).toBe("arc");
+      expectClose(g.center!, [0, 0]);
+      expectClose(g.r!, 6);
+      const [a, b] = g.ends!;
+      sweep += (((Math.atan2(b![1], b![0]) - Math.atan2(a![1], a![0])) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    }
+    expectClose(sweep, 2 * Math.PI);
+    expect(sk.curves.some((c) => c.id === spoke.created!.curves[0])).toBe(true);
+    expectClose(Math.hypot(...geom(sk, spoke.created!.curves[0]!).ends![0]!), 6);
+    // §10: a fresh replay of the log gives the same halves.
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)).sketches().at(-1)!;
+    expect(fresh.curves.map((c) => c.id)).toEqual(sk.curves.map((c) => c.id));
+  });
+
+  // Value: protects=a negative distance (#23) to a projected corner flips the free point, never the linked one, and on
+  // replay after the source moved flips again from the followed corner; fails_when=linked points are not held, so the
+  // corner moves, or replay flips (or solves) against the corner's old place; why_new=the #23 merge put the flip after link
+  // follows in applyDecision; no test mixed the two; seam=none; no_claim=point-line distances to projected lines.
+  it("flips a negative distance to a projected corner on the free side, from where the corner now is", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect, extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.sketch.project({ refs: [{ vertex: { step: extrude.feature, role: "side:l2|side:l3|top" } }] }, meta(ops, "the far top corner")));
+    const corner = r.created!.points[0]!;
+    const p = must(ops.sketch.point({ point: [50, 30] }, meta(ops, "a point right of it"))).created!.points[0]!;
+    // The free point is named first, so the flip has to pass over the linked corner (named second) to move it.
+    must(ops.sketch.dimension({ entities: [p, corner], type: "horizontal", value: -8 }, meta(ops, "8 to its other side")));
+    const at = (id: string) => [...view(ops).points.find((q) => q.id === id)!.pos];
+    expectClose(at(corner), [40, 30], 1e-9);
+    expectClose(at(p)[0]!, 32);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // The plate grows to 60: the corner follows; the point, drawn at 50 (now left of it), flips to its right.
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "a wider plate")));
+    expect(ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command} ${s.status} ${s.error}`)).toEqual([]);
+    const sk = ops.sketches().at(-1)!;
+    const pos = (id: string) => [...sk.points.find((q) => q.id === id)!.pos];
+    expectClose(pos(corner), [60, 30], 1e-9);
+    expectClose(pos(p)[0]!, 68);
+  });
+
   // Value: protects=§10 for a step that records something new: the project step replayed fresh from its log (Open) builds
   // what the live document shows, and its amended form (an earlier step changed under it) too; fails_when=the recorded
   // links or ids do not replay; why_new=guide §10; seam=PilotCadOps.fromEntries; no_claim=none.

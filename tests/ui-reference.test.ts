@@ -177,6 +177,24 @@ describe("reference geometry in the UI", () => {
     endTool();
   });
 
+  // Value: protects=a design put in place of this one (New Design, Open) starts with every sketch's Projected Geometries
+  // shown and no Sketch Inspect report open; fails_when=replaceDocument's reset drops hiddenProjected or sketchReport (the
+  // two sides of the #23 merge's conflict on that line), so a reopened design, whose step ids are the same, hides projected
+  // geometry; why_new=no test replaced the document; seam=none; no_claim=Open's file reading (New Design's request only).
+  it("shows projected geometry again, with no sketch report open, in a design put in its place", async () => {
+    const rt = await connected();
+    await plate();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const sketch = useStore.getState().snapshot!.state.activeSketch!;
+    useStore.getState().toggleProjected(sketch);
+    useStore.setState({ sketchReport: sketch });
+    const r = await useStore.getState().replaceDocument({ kind: "new" });
+    expect(r.ok).toBe(true);
+    expect(rt.ops.getState().steps).toEqual([]);
+    expect(useStore.getState().hiddenProjected.size).toBe(0);
+    expect(useStore.getState().sketchReport).toBeNull();
+  });
+
   // Value: protects=with Projected Geometries off, hidden linked curves and points are neither picked nor snapped to
   // (upstream dialogs.rs SnapPoints.takes), so a click cannot select, and Delete cannot remove, what the user cannot see;
   // switched on again they pick as before; fails_when=pickSketch, the midpoint pick or the snap candidates still take linked
