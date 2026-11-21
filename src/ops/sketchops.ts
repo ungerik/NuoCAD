@@ -13,6 +13,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
+import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import {
@@ -834,7 +835,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (typeof r !== "number" || !(r > 1e-9 && r < 1e8)) throw new RangeError("radius must be positive");
       const arcs: string[] = [];
       for (const q of cornerList(p)) {
-        const arc = filletCorner(m, cornerOf(m, q), r);
+        const arc = filletAt(m, q, r);
         if (arcs.length) addConstraint(m, { kind: "equal", a: arcs[0]!, b: arc });
         else addConstraint(m, { kind: "radius", curve: arc, value: r });
         arcs.push(arc);
@@ -862,6 +863,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const list = cornerList(p);
       const seen = new Set<string>();
       for (const q of list) {
+        prepareCorner(m, q);
         const k = cornerOf(m, q);
         const key = `${k.c}|${[k.la, k.lb].sort().join(",")}`;
         if (seen.has(key)) throw new RangeError("a corner is listed twice");
