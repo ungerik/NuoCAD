@@ -1602,6 +1602,25 @@ describe("fixes from the second package 7 /ship review", () => {
     expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
   });
 
+  // Value: protects=a reference dimension's editor opened by the Dimension tool and left as it opened: the tool's next
+  // click closes it and the dimension stays a reference; fails_when=the click applies the untouched freed editor and
+  // makes the reference driving; why_new=second /ship review pass 2 (testing, red team); seam=toolClick.
+  it("leaves an untouched reference dimension a reference when the Dimension tool clicks on", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], driven: true } }, "a reference length");
+    const dim = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    startTool("sketch.dimension");
+    startDimensionEdit(dim);
+    await until(() => useDimEdit.getState().id === dim);
+    expect(useDimEdit.getState()).toMatchObject({ id: dim, freed: true });
+    const on = screenOf([7, 5]); // on the line, clear of the dimension's text at its middle
+    await toolClick(on.x, on.y, false);
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(activeSketch()!.constraints.find((c) => c.id === dim)!.driven).toBe(true);
+  });
+
   // Value: protects=the drawing mode's lifetime: leaving a sketch ends Construction mode, so the same sketch opened again
   // draws Normal; fails_when=the mode is keyed by the sketch only and survives Finish; why_new=second /ship review
   // (adversarial); seam=lineType's store subscription.

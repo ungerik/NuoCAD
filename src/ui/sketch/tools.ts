@@ -742,11 +742,17 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   }
   // The Dimension tool (tools.rs Kind::Dimension). A midpoint snap wins over the ordinary hit; a point or a line may
   // follow a midpoint and make the dimension measure from it, a circle or an arc does not.
-  // An existing dimension's editor still open applies its typed value first (the tool's own value box would take the
-  // keyboard and close it unapplied); a value that does not apply keeps it open, and the click does nothing more.
-  if (useDimEdit.getState().id) {
-    await applyDimensionEdit();
-    if (useDimEdit.getState().id) return;
+  // An existing dimension's editor still open: a typed value applies first (the tool's own value box would take the
+  // keyboard and close it unapplied) and that ends the click, whose picks were read before the edit landed; a value
+  // that does not apply keeps the editor open. One left as it opened just closes: a reference dimension stays one, as
+  // switchDimensionEdit leaves it.
+  const editing = useDimEdit.getState();
+  if (editing.id) {
+    // On another dimension's text the switch applies a typed value, then opens that one (#15792).
+    const onText = st.picks.length ? null : dimensionTextAt(sk, x, y);
+    if (onText) return switchDimensionEdit(onText);
+    if (editing.text === editing.opened) useDimEdit.setState({ id: null });
+    else return void (await applyDimensionEdit());
   }
   const at = toSketch(sk, x, y);
   const mid = st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
