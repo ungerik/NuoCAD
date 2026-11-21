@@ -31,7 +31,12 @@ describe("what stage 1 adds to sketch.inspect", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
     const s = must(ops.sketch.inspect({}));
+    expect(s.curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4", "l5", "l6", "c1"]);
     expect(s.constraints.map((k) => k.id)).toEqual(["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9"]);
+    // Every position is the sketch view's (criterion 9).
+    const view = new Map(ops.sketches()[0]!.points.map((q) => [q.id, q.pos]));
+    for (const q of s.points) expectClose(q.at, view.get(q.id)!, 1e-9);
+    for (const c of s.curves) for (const [k, at] of Object.entries(c).filter(([key]) => key.endsWith("_at"))) expectClose(at as [number, number], view.get((c as unknown as Record<string, string>)[k.slice(0, -3)]!)!, 1e-9);
     expect(s.constraints.find((k) => k.id === "k8")).toEqual({ id: "k8", name: "Length", type: "length", curve: "l1", value: 60, driven: false, redundant: false });
     expect(s.constraints.find((k) => k.id === "k7")).toEqual({ id: "k7", name: "Coincident", type: "coincident", a: "origin", b: "l1.start", driven: false, redundant: false });
     expect([s.open, s.finished]).toEqual([true, false]);
@@ -49,6 +54,7 @@ describe("what stage 1 adds to sketch.inspect", () => {
     expect(plate).toMatchObject({ index: 0, curves: ["l1", "l2", "l3", "l4", "l5", "l6"], holes: [["c1"]], material: true });
     expectClose(plate!.area_mm2, 900 - disc, 1e-6 * 900);
     expect(hole).toMatchObject({ index: 1, curves: ["c1"], holes: [], material: false, pick: { curves: ["c1"] } });
+    expectClose(hole!.area_mm2, disc, 1e-6 * disc);
     expectClose(hole!.centroid_sketch, [45, 5], 0.001);
     const l = [(600 * 30 + 300 * 5 - disc * 45) / (900 - disc), (600 * 5 + 300 * 25 - disc * 5) / (900 - disc)];
     expectClose(plate!.centroid_sketch, l, 0.001);
@@ -96,9 +102,11 @@ describe("what stage 1 adds to sketch.inspect", () => {
     const view = ops.sketches()[0]!;
     expect(s.loose_ends.open).toEqual(looseEnds({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }).open);
     expect(s.loose_ends.open.map((e) => e.point).sort()).toEqual(["l7.end", "l7.start"]);
+    const open = must(ops.sketch.inspect({}));
     must(ops.sketch.finish({}, meta(ops, "done")));
     const done = must(ops.sketch.inspect({ sketch: "Bracket" }));
     expect([done.open, done.finished]).toEqual([false, true]);
+    expect(done.curves).toEqual(open.curves); // criterion 14: the same geometry
   });
 
   // Value: protects=the reads are reads: no entry, no revision (criterion 16); fails_when=a read goes through mutate and

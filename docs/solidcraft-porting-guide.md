@@ -216,8 +216,9 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    documentation and the source of the draft schema until a unit authors the real one. A command
    defined in the registry (`src/ops/commands/`, one file per command: id, effects, params and result
    schemas, variants, and the function that answers it) has its schemas, `effects` and variants
-   generated into the overlay from that definition (`"registry": true`); its params are validated
-   against the schema and never by hand. Port a new read into the registry; the mutating commands
+   generated into the overlay from that definition (`"registry": true`); a new definition's params
+   are validated against the schema and never by hand (the four stage 1 reads keep the checks they had,
+   `ownChecks`, until stage 2). Port a new read into the registry; the mutating commands
    move there in stage 2 of `docs/plans/2026-11-21-agent-interface.md`.
 5. **Replies keep upstream's field names** (`feature`, `name`, `created_bodies`, `changed_bodies`,
    `removed_bodies`, `created.{points, curves, constraints, dimensions}`) and add NuoCAD's

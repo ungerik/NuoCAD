@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
+import { box, bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
 
 const sketchRow = (r: OpResult) => r.changed!.sketches![0]!;
 
@@ -155,5 +155,54 @@ describe("notices on sketch.finish", () => {
     must(tidy.sketch.dimension({ entities: ["l2"], value: 30 }, meta(tidy, "height")));
     expect(must(tidy.sketch.solve({})).dof).toBe(0);
     expect(must(tidy.sketch.finish({}, meta(tidy, "done"))).notices).toBeUndefined();
+  });
+});
+
+describe("the change report's other rows (coverage audit)", () => {
+  // Value: protects=a sketch.create reports the sketch created, its undo reports it removed, and a finish (which changes
+  // the sketch's hash and nothing the report lists) reports nothing; fails_when=the created or removed row is dropped
+  // (an agent cannot tell its undo took a sketch away), or the "nothing listed" guard is loosened and every finish
+  // answers a bare {id, change: "changed"} row; why_new=the existing tests cover only sketches changed in both states;
+  // seam=PilotCadOps; no_claim=sketches renamed (a rename is a param of sketch.create, not a sketch of its own).
+  it("reports a sketch created and removed, and nothing for a finish", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const created = must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
+    expect(created.changed).toEqual({ sketches: [{ id: created.feature, change: "created" }] });
+    expect(must(ops.undo(meta(ops, "take it back"))).changed).toEqual({ sketches: [{ id: created.feature, change: "removed" }] });
+    const l = new PilotCadOps(kernel, solver);
+    looseL(l);
+    const finish = must(l.sketch.finish({}, meta(l, "done")));
+    expect(finish.changed).toBeUndefined();
+  });
+
+  // Value: protects=a circle whose radius an edit changed is reported resized, from and to, and a delete reports the
+  // points, curves and constraints it took away, with the profile it removed; fails_when=resized compares another field
+  // than the radius (or is never filled), or deleted misses the curve's centre point or the constraint that went with
+  // it; why_new=no test drives resized or deleted; seam=PilotCadOps; no_claim=an ellipse's or an arc's radius (only a
+  // circle's is listed).
+  it("reports a circle resized, then the ids a delete took away", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    const r = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 4 }, meta(ops, "the hole is 8 across")));
+    expect(sketchRow(r).resized).toEqual([{ curve: "c1", from: 2.5, to: 4 }]);
+    expect(sketchRow(r).moved).toBeUndefined();
+    const d = must(ops.sketch.delete({ entities: ["c1"] }, meta(ops, "no hole")));
+    expect(sketchRow(d).deleted).toEqual({ points: ["c1.center"], curves: ["c1"], constraints: ["k10"] });
+    expect(sketchRow(d).profiles).toMatchObject({ before: 2, after: 1 });
+  });
+
+  // Value: protects=a retract that leaves an extrude without a profile reports the extrude failed and the fillet on it
+  // skipped, the body removed, and one steps_broke notice naming both ("2 later steps"); fails_when=steps_broke counts
+  // only steps that now fail (a skipped dependent is a step that no longer builds too), or the plural is worded for one;
+  // why_new=the existing amend test breaks one step to failed only; seam=PilotCadOps.retract; no_claim=the wording of
+  // each step's error (replay.ts).
+  it("counts a skipped dependent among the steps an edit broke", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect, extrude } = box(ops, { name: "Plate" });
+    const fillet = must(ops.solid.fillet({ edges: { all: extrude.feature }, radius: 1 }, meta(ops, "round every edge")));
+    const r = must(ops.retract(rect.feature, meta(ops, "drop the outline")));
+    expect(r.changed!.steps!.map((s) => [s.step, s.before, s.after])).toEqual([[extrude.feature, "ok", "failed"], [fillet.feature, "ok", "skipped"]]);
+    expect(r.changed!.bodies).toEqual([expect.objectContaining({ name: "Plate", change: "removed" })]);
+    expect(r.notices).toEqual([{ code: "steps_broke", what: "2 later steps no longer build", entities: [extrude.feature, fillet.feature] }]);
   });
 });

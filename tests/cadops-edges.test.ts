@@ -1034,6 +1034,18 @@ describe("refusals that explain (stage 1, part 1d)", () => {
     expect(nope.context["candidates"]).toEqual([ex, fillet.feature]);
   });
 
+  // Value: protects=a step on the path that built no body (a sketch) is answered as such, with the steps that built one;
+  // fails_when=the on-path test is inverted or dropped, so the refusal says "no step ... on the path" for a step the agent
+  // can see in get_state; why_new=the existing tests cover a body's name, an unknown id and no bodies at all, not a real
+  // step that built none; seam=unknownProducer, through solid.fillet; no_claim=retracted steps.
+  it("says a sketch step built no body, and names the step that did", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch, extrude } = box(ops, { name: "Plate" });
+    const e = refused(ops.solid.fillet({ edges: { all: sketch.feature }, radius: 1 }, meta(ops, "round the sketch")), "UnresolvedReference");
+    expect(e.fix).toBe(`step ${sketch.feature} built no body: use one of the steps in context.candidates`);
+    expect(e.context["candidates"]).toEqual([extrude.feature]);
+  });
+
   // Value: protects=a fillet before any body names what to do first; fails_when=the fix says "the step exposes no
   // entities" (the roles wording) when no step has built a body; why_new=code review of stage 1; seam=unknownProducer;
   // no_claim=none.

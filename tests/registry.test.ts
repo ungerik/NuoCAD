@@ -10,7 +10,7 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
 import { badParams, ok } from "../src/ops/errors.js";
 import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
-import { object, optional, sketchRef, text, toJsonSchema } from "../src/ops/schema.js";
+import { bodyRef, object, optional, sketchRef, text, toJsonSchema } from "../src/ops/schema.js";
 import { bracket, box, kernel, meta, must, refused, solver } from "./support.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -107,6 +107,38 @@ describe("read(id, params)", () => {
       must(ops.read("sketch.probe", {}));
     } finally {
       registry.delete(checked.id);
+    }
+  });
+
+  // Value: protects=a definition's body reference is checked against the bodies before its read runs: an unknown name is
+  // UnresolvedReference saying it names no body and listing the bodies, none built says to build one first, a known
+  // name and an absent one reach the read unchanged; fails_when=resolveReferences skips body-ref keys (the read runs on a
+  // body that does not exist) or the "bodies" wording of unresolvedReference falls back to the roles text;
+  // why_new=inspect.measure keeps its own checks in stage 1, so no definition reaches this branch yet and stage 2 moves
+  // the body-taking commands onto it; seam=PilotCadOps.read over a test definition, as the sketch reference test above;
+  // no_claim=bodies renamed after the reference was written.
+  it("resolves a body reference against the bodies", () => {
+    const registry = REGISTRY as Map<string, AnyCommandDef>;
+    const probe = defineCommand({
+      id: "inspect.probe",
+      effects: "read-only",
+      summary: "A test read: answers the body reference as the pipeline passed it.",
+      params: object({ body: optional(bodyRef()) }),
+      result: object({ body: text() }),
+      read: (p) => ok({ body: p.body ?? "(all)" }),
+    });
+    registry.set(probe.id, probe);
+    try {
+      const ops = new PilotCadOps(kernel, solver);
+      const none = refused(ops.read("inspect.probe", { body: "Plate" }), "UnresolvedReference");
+      expect([none.what, none.fix, none.context["candidates"]]).toEqual(['"Plate" names no body', "build a body first", []]);
+      box(ops, { name: "Plate" });
+      const typo = refused(ops.read("inspect.probe", { body: "Plat" }), "UnresolvedReference");
+      expect([typo.what, typo.fix, typo.context["candidates"]]).toEqual(['"Plat" names no body', "use one of the bodies Plate", ["Plate"]]);
+      expect(must(ops.read("inspect.probe", { body: "Plate" }))).toEqual({ body: "Plate" });
+      expect(must(ops.read("inspect.probe", {}))).toEqual({ body: "(all)" });
+    } finally {
+      registry.delete(probe.id);
     }
   });
 

@@ -37,12 +37,14 @@ generator and points both at it.
 command defined there holds its id, effects, params and result schemas (built with `src/ops/schema.ts`, each param
 saying what it means: a length, a sketch, a body), variants and the function that answers it. Its overlay fields
 (`paramsSchema`, `resultSchema`, `effects`, `supportedVariants`, `rejectedModes`) are generated from the definition by
-`scripts/gen-catalogue.ts` and marked `"registry": true`; a hand edit makes `--check` fail. Its params are validated
-against that schema (a refusal is `BadParams` at the JSON pointer of the bad value) and its references resolved (a
-sketch by step id or name, the open sketch when absent; an unknown one is `UnresolvedReference` listing the sketches on
-the path) before it runs. Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
-`sketch.export_dxf`; the last two keep the checks they had before, until stage 2 unifies the refusals); the mutating
-commands move there in stage 2.
+`scripts/gen-catalogue.ts` and marked `"registry": true`; a hand edit makes `--check` fail. `read(id, params)`
+validates a definition's params against that schema (a refusal is `BadParams` at the JSON pointer of the bad value) and
+resolves its references (a sketch by step id or name, the open sketch when absent; an unknown one is
+`UnresolvedReference` listing the sketches on the path) before it runs, unless the definition keeps the checks it had
+(`ownChecks`). Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
+`sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
+are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
+stage 2.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -87,6 +89,9 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
+
+A registry command's `resultSchema` in the overlay is generated from its definition (§1), so the shape of a read's
+reply is stated where its params are.
 
 Every result of an entry that lands (an op, `amend`, `retract`, `resolve`, undo, redo, `sketch.cancel`) also carries,
 when not empty, `changed` and `notices` (`src/ops/changed.ts`, `src/ops/notices.ts`; stage 1 of
