@@ -30,6 +30,7 @@ import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store"
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
+import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
@@ -507,6 +508,10 @@ export function Viewport() {
   const onWheel = (e: React.WheelEvent) => {
     const { x, y } = local(e);
     const c = camera.get();
+    // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
+    const action = wheelAction(e, e.timeStamp);
+    if (action === "pan") return camera.set(pan(c, -e.deltaX, -e.deltaY, view.height));
+    if (action === "orbit") return camera.set(orbit(c, -e.deltaX, -e.deltaY));
     // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
     const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;

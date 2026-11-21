@@ -44,6 +44,13 @@ export function useApply(call: OpCall | string, apply: () => void): { enabled: b
   return { ...state, waiting: waiting !== null && waiting === key, run: () => (state.current ? apply() : setWaiting(key)) };
 }
 
+/** A refusal that names what is left to pick ("select a plane first", "pick an axis"): guidance, shown plainly rather
+ *  than as an error (dialogs.rs missing_pick, upstream eef9a688 #6101). A "<Command>: " prefix is read past. */
+export function missingPick(error: string): boolean {
+  const e = error.replace(/^[^:]{1,40}:\s*/, "");
+  return /^(select|pick) /i.test(e);
+}
+
 export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
@@ -76,7 +83,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
         <>
           <div className="body">
             {props.children}
-            {error && <div className="error full">{error}</div>}
+            {error && <div className={`${missingPick(error) ? "hint" : "error"} full`}>{error}</div>}
           </div>
           <div className="footer">
             <span className="info" title={props.title}>i</span>

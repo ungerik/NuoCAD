@@ -20,6 +20,9 @@ import { conflictHeld, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/a
 import type { SketchView } from "../src/ops/cadops.js";
 import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
 import { camera } from "../src/ui/viewport/camera.js";
+import { wheelAction } from "../src/ui/viewport/gestures.js";
+import { missingPick } from "../src/ui/dialogs/Dialogs.js";
+import { COMMAND_HELP } from "../src/ui/commands.js";
 import { useNavMode } from "../src/ui/viewport/NavBar.js";
 import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-support.js";
 import { expectClose } from "./support.js";
@@ -870,5 +873,50 @@ describe("a line drawn on a perpendicular inference", () => {
       await useStore.getState().settled();
     }
     expect(activeSketch()!.constraints.some((c) => c.kind.kind === "perpendicular")).toBe(true);
+  });
+});
+
+describe("the small view and dialog ports", () => {
+  // Value: protects=upstream be873036 (#4834) and 04dc68d9 (#3446): a pixel wheel event that moves sideways or less
+  // than 40 px is a trackpad swipe (pan; Shift orbits), and so is any event within 100 ms of one; a 100 px notch alone,
+  // a wheel in lines, or a pinch (Ctrl) zooms; fails_when=a swipe zooms, or a mouse notch pans; why_new=package 7 (the
+  // "if cheap" small ports); seam=wheelAction.
+  it("tells a trackpad swipe from a wheel notch", () => {
+    const ev = (dx: number, dy: number, mods: { ctrl?: boolean; shift?: boolean; mode?: number } = {}) => ({ deltaMode: mods.mode ?? 0, deltaX: dx, deltaY: dy, ctrlKey: mods.ctrl ?? false, shiftKey: mods.shift ?? false, metaKey: false, altKey: false });
+    expect(wheelAction(ev(0, 100), 0)).toBe("zoom"); // a notch
+    expect(wheelAction(ev(0, 12), 1000)).toBe("pan"); // a small vertical swipe
+    expect(wheelAction(ev(0, 120), 1050)).toBe("pan"); // still the swipe: within 100 ms
+    expect(wheelAction(ev(0, 120), 2000)).toBe("zoom"); // the swipe ended
+    expect(wheelAction(ev(8, 0, { shift: true }), 3000)).toBe("orbit");
+    expect(wheelAction(ev(3, 2, { ctrl: true }), 4000)).toBe("zoom"); // a pinch
+    expect(wheelAction(ev(0, 3, { mode: 1 }), 5000)).toBe("zoom"); // lines
+  });
+
+  // Value: protects=upstream 8cbde001 (#5058): Ctrl+1…7 turn the view to Front, Back, Left, Right, Top, Bottom,
+  // Isometric (camera.rs StandardView::angles), keeping target and distance; fails_when=a digit turns to the wrong view
+  // or is taken as a tool key; why_new=package 7; seam=the keydown listener.
+  it("turns to the standard views with Ctrl+1…7", async () => {
+    await sketchOnXY();
+    const key = await standInKeys();
+    const views = [[0, 0], [Math.PI, 0], [Math.PI / 2, 0], [-Math.PI / 2, 0], [0, Math.PI / 2 - 1e-4], [0, -(Math.PI / 2 - 1e-4)], [-Math.PI / 4, 0.6154797086703874]];
+    for (let i = 0; i < 7; i++) {
+      key(String(i + 1), { ctrl: true });
+      const g = camera.goal();
+      expect([g.yaw, g.pitch], `Ctrl+${i + 1}`).toEqual(views[i]);
+      expect(g.distance).toBe(60);
+    }
+    expect(useStore.getState().tool).toBeNull();
+  });
+
+  // Value: protects=upstream eef9a688 (#6101) and f11ad0ce (#4592): a refusal naming what to pick ("select …",
+  // "pick …", also after a "<Command>: " prefix) is guidance, not an error; Combine, Loft, Mirror, both patterns and
+  // Sweep have written help; fails_when=a missing pick shows as a red error, or the help is lost; why_new=package 7;
+  // seam=missingPick, COMMAND_HELP.
+  it("shows a missing pick as a hint, and has help for six more tools", () => {
+    expect(missingPick("select a plane first")).toBe(true);
+    expect(missingPick("Fillet: pick an edge")).toBe(true);
+    expect(missingPick("pickle")).toBe(false);
+    expect(missingPick("the fillet radius is too large for the edge")).toBe(false);
+    for (const id of ["solid.combine", "solid.loft", "solid.mirror", "solid.pattern.circular", "solid.pattern.rectangular", "solid.sweep"]) expect(COMMAND_HELP[id], id).toMatch(/Use it/);
   });
 });

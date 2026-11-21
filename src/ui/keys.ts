@@ -22,6 +22,7 @@ import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
 import { selectAll } from "./selectAll";
+import { standardView } from "./viewport/gestures";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
@@ -101,6 +102,13 @@ export function installKeys(): () => void {
     if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
     // Select All (upstream #18329); the browser would select the page's text.
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") return e.preventDefault(), void (e.repeat || selectAll());
+    // Ctrl/Cmd+1…7 turn the view to Front … Isometric (upstream 8cbde001, #5058). Chrome keeps Cmd+1…8 for its tabs
+    // on macOS, so there Ctrl is the key that reaches the page.
+    if (mod && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) camera.animateTo(standardView(camera.goal(), Number(e.key) - 1));
+      return;
+    }
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
       if (s.menus > 0) return;

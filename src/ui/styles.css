@@ -146,6 +146,7 @@ input { font: inherit; }
 .chip.active { border: 1.5px solid var(--accent); }
 .chip .x { margin-left: auto; opacity: 0.8; cursor: default; }
 .dialog .error { color: var(--error); font-size: 12.5px; white-space: normal; max-width: 280px; }
+.dialog .hint { color: var(--text_dim); font-size: 12.5px; white-space: normal; max-width: 280px; }
 .dialog .footer { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
 .dialog .footer .info { width: 14px; height: 14px; border-radius: 7px; border: 1px solid var(--text_dim); color: var(--text_dim); font-size: 10px; display: flex; align-items: center; justify-content: center; }
 .dialog .footer .spacer { flex: 1; }
@@ -168,7 +169,9 @@ input { font: inherit; }
 .palette .linetype .btn.active { background: var(--accent_soft); outline: 1px solid var(--accent); }
 .palette .status { padding: 4px 10px; color: var(--text_dim); }
 .palette .status.full { color: var(--sketch_accent); }
-.palette .foot { display: flex; justify-content: flex-end; padding: 6px 8px 8px; }
+/* Finish Sketch across the footer inside its 10 x 6 px inset, 28 px high, label centred (upstream 2c9d0a28, #5387). */
+.palette .foot { display: flex; padding: 6px 10px; }
+.palette .foot .btn.ok { flex: 1; height: 28px; border-radius: 6px; border: none; text-align: center; font-weight: 600; }
 
 /* ---- command line, 28 h (palette.rs:67-95) -------------------------------------------------------------------- */
 .cmdline { background: var(--panel); display: flex; align-items: center; padding: 3px 8px; gap: 6px; border-top: 1px solid var(--border); }
