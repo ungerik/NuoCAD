@@ -425,8 +425,8 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
  * Upstream rebuild_link, for a link whose source changed shape (a face that gained a hole or lost an edge, a section
  * that splits): each fresh curve takes the nearest curve of its kind the link had, and keeps its id, its construction
  * switch and the ids of its points, so what later steps draw on it and constrain to it stays; a curve with no counterpart
- * is new, under an id minted past `floor` (every id the sketch's log records, so a later step's ids are never taken), and
- * one the source lost goes. New curves are construction when all the link's curves were.
+ * is new, named after the link and its place in the geometry read (rebuiltId: `j1.c2`), so a later step's ids never move
+ * it, and one the source lost goes. New curves are construction when all the link's curves were.
  */
 function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
   const old = currentLayout(m, id);
@@ -510,8 +510,9 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
 /**
  * The id of a piece a rebuild adds: named after its link and its place in the newly read geometry (`j1.c2`, `j1.p5`), never
  * from the sketch's counters. A rebuild runs on replay and is recorded nowhere, and the counters move whenever a later step
- * mints, so a counted id would change under what later steps draw on it. Counted ids never hold a dot, so these meet none;
- * one an earlier rebuild of the same link left is passed over (`j1.c2.2`).
+ * mints, so a counted id would change under what later steps draw on it. A curve's own points are `<curve>.<role>` under a
+ * curve id that starts l, c, a, s or e, never a link's j; an id taken anyway (an earlier rebuild of the same link left it)
+ * is passed over (`j1.c2.2`).
  */
 function rebuiltId(m: SketchModel, link: string, prefix: string, index: number): string {
   const base = `${link}.${prefix}${index + 1}`;

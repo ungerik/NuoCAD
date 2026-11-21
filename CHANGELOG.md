@@ -48,7 +48,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - The sketch palette's **Projected Geometries** switch hides a sketch's linked curves and points while you draw, and
   a Project or Intersect whose result it hides says so in the status line.
 - A conflict over a projected face, corner, body or sketch curve, or over the face a sketch sits on, is answered by a
-  rebind to the same kind of thing (Resolve Conflict checked every rebind as an edge before).
+  rebind to the same kind of thing (Resolve Conflict checked every rebind as an edge before), and may name a sketch by
+  its name. A retract answering the conflict over a sketch's face takes the sketch's own steps off with it (they
+  failed before).
 - Merged with Offset (#20) and splines and ellipses (#21): an offset of projected geometry follows the projection
   when its source is amended.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").

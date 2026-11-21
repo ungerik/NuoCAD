@@ -119,6 +119,9 @@ interface Ctx {
   /** Steps on the effective path and not retracted (by an entry, by a resolution as replay goes, or with their sketch: a
    *  sketch's own steps leave with its retracted sketch.create, noSketch). */
   onPath: Set<string>;
+  /** Sketches whose sketch.create a resolution's retract took off on this pass (the face it sat on is gone): their own
+   *  steps leave with them, as with a sketch.create retracted by an entry (noSketch). */
+  sketchesOff: Set<string>;
   openSketch: SketchState | null;
   bodies: Map<string, { body: Body; step: string }>;
   decided: Map<string, Decided>;
@@ -178,7 +181,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -316,10 +319,11 @@ export class Replayer {
     const base = { stepId: step.stepId, command: step.command };
     /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
      *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
-     *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. */
+     *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. A sketch.create a
+   *  resolution retracted on this pass (ctx.sketchesOff) takes its steps alike. */
     const noSketch = (): { result: StepResult } => {
       const id = String(p["sketch"]);
-      if (step.command !== "solid.extrude" && folded.retracted.has(id)) {
+      if (step.command !== "solid.extrude" && (folded.retracted.has(id) || ctx.sketchesOff.has(id))) {
         ctx.onPath.delete(step.stepId);
         return { result: { ...base, status: "retracted", memoHit: false } };
       }
@@ -681,6 +685,7 @@ export class Replayer {
       const resolution = folded.resolutions.get(conflictKey(step.stepId, face));
       if (resolution && "retract" in resolution) {
         ctx.onPath.delete(step.stepId);
+        ctx.sketchesOff.add(step.stepId);
         return { result: { ...base, status: "retracted", memoHit: false } };
       }
       if (resolution && "rebind" in resolution) ref = resolution.rebind;

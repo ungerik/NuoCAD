@@ -203,9 +203,9 @@ function dialogShapeOk(d: unknown): boolean {
     case "measure":
       return list(d["items"]);
     case "redefine":
-      return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && str(d["flip"]);
+      return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":
-      return list(d["items"]) && typeof d["bodies"] === "boolean" && typeof d["projectionLink"] === "boolean";
+      return list(d["items"]) && (d["items"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200) && typeof d["bodies"] === "boolean" && typeof d["projectionLink"] === "boolean";
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:

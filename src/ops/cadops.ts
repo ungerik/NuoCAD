@@ -740,9 +740,10 @@ export class PilotCadOps implements CadOps {
       const linked = owner !== undefined && (isLinkCommand(owner.command) || owner.command === "sketch.create");
       if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
-        const refused = this.rebindError(kind, choice.rebind, sketch);
+        const to = this.sketchNamed(kind, choice.rebind);
+        const refused = this.rebindError(kind, to, sketch);
         if (refused) return fail(refused);
-        const named = this.namedRebind(kind, choice.rebind);
+        const named = this.namedRebind(kind, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
       } else if ("rebind" in choice) {
         const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
@@ -1328,6 +1329,14 @@ export class PilotCadOps implements CadOps {
     if (kind === "body") return null;
     const items: readonly { index: number; role: string }[] = kind === "edge" ? producer.topology.edges : kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
     return items.some((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index)) ? null : unresolvedReference(to, to.step, items.map((x) => x.role));
+  }
+
+  /** A rebind to a curve or point of a sketch named as a projection may name it (its sketch.create `name`), under that
+   *  sketch's step id; any other rebind as given. */
+  private sketchNamed(kind: ReferenceKind, to: EntityRef): EntityRef {
+    if ((kind !== "curve" && kind !== "point") || this.folded.steps.some((s) => s.stepId === to.step)) return to;
+    const create = this.folded.steps.find((s) => s.command === "sketch.create" && s.params["name"] === to.step);
+    return create ? { ...to, step: create.stepId } : to;
   }
 
   /** An edge, face or corner rebound by index, recorded as the role it means now (as a fillet's index rebind is). */

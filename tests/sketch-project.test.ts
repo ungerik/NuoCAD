@@ -716,6 +716,44 @@ describe("a sketch on a face, and sketch.redefine", () => {
     expect(ops.sketches().find((k) => k.stepId === sk.feature)!.frame.origin).toEqual([0, 0, 5]);
   });
 
+  // Value: protects=a retract answering a sketch-on-face conflict takes the sketch, and what is drawn in it, off the path;
+  // fails_when=resolve's linked branch refuses the retract or replay keeps the sketch failing; why_new=the /ship state-
+  // machine specialist (pass 2) found the cell untested; seam=cadops resolve → replay sketchPlane; no_claim=its rebind.
+  it("takes a sketch on a face off the path when its conflict is answered by a retract", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "on the plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [6, 6] }, meta(ops, "a boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    const [c] = ops.getState().conflicts;
+    must(ops.resolve(c!.conflictKey, { retract: true }, meta(ops, "drop the sketch")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.getState().steps.find((s) => s.stepId === sk.feature)!.status).toBe("retracted");
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+  });
+
+  // Value: protects=a rebind may name a sketch by its name, as a projection may, and lands under the sketch's step id;
+  // fails_when=resolve compares the name with step ids and refuses an earlier sketch as later; why_new=the /ship
+  // adversarial reader (Step 11) found the refusal misleading; seam=cadops sketchNamed; no_claim=two sketches of one name.
+  it("takes a rebind that names the sketch by its name", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const source = must(ops.sketch.create({ plane: "XY", name: "Source" }, meta(ops, "a source")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 10]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY", name: "Other" }, meta(ops, "another source")));
+    must(ops.sketch.line({ points: [[5, 5], [25, 15]] }, meta(ops, "another line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const p = must(ops.sketch.project({ refs: [{ sketch: source.feature, curve: "l1" }] }, meta(ops, "the line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(source.feature, meta(ops, "no source")));
+    const [c] = ops.getState().conflicts;
+    must(ops.resolve(c!.conflictKey, { rebind: { step: "Other", role: "l1" } }, meta(ops, "the other sketch's line")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.getState().steps.find((s) => s.stepId === p.feature)!.status).toBe("ok");
+  });
+
   // Value: protects=Redefine is tried before it lands: a plane on which a step of the sketch would fail (a projected rim
   // that becomes an ellipse) is refused, naming the step, and the log does not grow; fails_when=the redefine's dry run is
   // dropped and an amend lands that fails the projection; why_new=the redefine tests cover planes that work only;
