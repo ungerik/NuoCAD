@@ -12,7 +12,6 @@ import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall, offsetCall } from "./calls";
 import { PatternDialog } from "./PatternDialog";
-import { extrudeCall, filletCall } from "./calls";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
 

@@ -6,9 +6,8 @@ import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
-import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
+import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { newPatternDialog } from "./dialogs/pattern";
-import { endTool, keepsLineChain, preselectionCall, rejoinLineChain, resetToolPending, startTool, TOOLS } from "./sketch/tools";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
