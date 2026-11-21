@@ -183,11 +183,12 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-22 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
-+ 6 non-catalogue), 70 authored params schemas, 114 of 184 fell back to a draft from the params doc (131
-params were opaque and carry only a description; every draft validates as JSON Schema), 227,761 bytes of
-serialised tool definitions (211,669 on 2026-11-21, before the sketch operand and `sketch.dimension`
-orientation schemas grew; 169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at `122f1135`,
-142,962 at `2741cd9a`). The `messages.count_tokens`
++ 6 non-catalogue), 70 params schemas (66 authored, 4 generated from the command registry), 114 of 184 fell
+back to a draft from the params doc (131 params were opaque and carry only a description; every draft
+validates as JSON Schema), 227,761 bytes of serialised tool definitions (211,669 on 2026-11-21, before the
+sketch operand and `sketch.dimension` orientation schemas grew and the four registry reads' schemas were
+generated from their definitions; 169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at
+`122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of

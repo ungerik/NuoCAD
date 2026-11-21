@@ -657,6 +657,14 @@ problems elsewhere on the path).
 
 ### Acceptance criteria
 
+*(2026-11-21, as built on #23, see "Decisions": `sketch.inspect` and `sketch.solve` keep #23's checks
+(`ownChecks`) and are in #23's `KEYS`, so `COMMAND_IDS` holds them, `NOT_LOGGED` in `tests/sessions.test.ts` lists
+them and `listCommands()` lists them among #23's ids, not last (criterion 1, and 1a's and the testing plan's lines on
+`KEYS`). Criterion 3's refusals come from #23's key check, not `validate`; an unknown sketch is `BadParams` at
+`/sketch` and no open sketch `Disabled` (criterion 13; `docs/cad-api.md` §1). `tests/registry.test.ts` holds criteria
+3 and 13 on a test definition without `ownChecks`, and criterion 6 compares `validate` and ajv on the two reads'
+schemas directly. Stage 2 unifies the refusals.)*
+
 The fixture "bracket" is: `sketch.create` on XY named `Bracket`; `sketch.line` with points
 (0,0) (60,0) (60,10) (10,10) (10,40) (0,40), `closed`, `infer: true`; `sketch.dimension` of `l1` to
 60 and of `l5` to 10; `sketch.circle.center` at (45, 5), radius 2.5. The fixture "loose L" is the
