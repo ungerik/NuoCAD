@@ -161,6 +161,8 @@ export function installKeys(): () => void {
         if (e.key === "Backspace" && undoSplinePoint()) return;
         // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
+        // A line's midpoint alone is no entity to delete: says so rather than nothing (upstream delete.rs skips it).
+        if (s.selection.some((x) => x.kind === "skmid")) return s.say("A midpoint belongs to its line: select the line itself to delete it");
         const f = s.selection.find((x) => x.kind === "feature");
         if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
         return;

@@ -25,8 +25,32 @@ export function standalonePoints(sk: SketchView): SketchView["points"] {
   return sk.points.filter((p) => p.id !== ORIGIN && !used.has(p.id));
 }
 
+/** Where each id stands in a list of a sketch view, built once per list: the UI reads a snapshot's lists and changes
+ *  none of them, so hover and pick, which look points and curves up for every curve on every pointer move, stay linear. */
+const indexes = new WeakMap<readonly { readonly id: string }[], { readonly length: number; readonly at: Map<string, number> }>();
+
+/** The entry `id` of `list` (the first, as `find` gives it), through its index; a list that changed length since is
+ *  indexed again, and an entry not where the index says is looked for the slow way. */
+function byId<T extends { readonly id: string }>(list: readonly T[], id: string): T | undefined {
+  let ix = indexes.get(list);
+  if (!ix || ix.length !== list.length) {
+    const at = new Map<string, number>();
+    list.forEach((x, i) => at.has(x.id) || at.set(x.id, i));
+    ix = { length: list.length, at };
+    indexes.set(list, ix);
+  }
+  const i = ix.at.get(id);
+  const x = i === undefined ? undefined : list[i];
+  return x?.id === id ? x : i === undefined ? undefined : list.find((y) => y.id === id);
+}
+
 export function pointAt(sk: SketchView, id: string): P2 | undefined {
-  return sk.points.find((p) => p.id === id)?.pos;
+  return byId(sk.points, id)?.pos;
+}
+
+/** The curve `id` of the sketch. */
+export function curveAt(sk: SketchView, id: string): SketchCurve | undefined {
+  return byId(sk.curves, id);
 }
 
 /** A curve as a polyline: a line's two ends, an arc counter-clockwise from start to end, a circle closed. */

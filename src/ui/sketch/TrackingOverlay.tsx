@@ -10,8 +10,11 @@ import { activeSketch, projector, TOOLS, toSketch, type Mods } from "./tools";
 export function trackPointer(x: number, y: number, mods: Mods, dragging: boolean): void {
   const sk = activeSketch();
   if (!sk || dragging || mods.ctrl || mods.alt || !useStore.getState().snap) {
+    // The references stay while the sketch is open and no drag runs; nothing is set when nothing changes, so a held
+    // Ctrl does not re-render the guides on every move.
     const cur = useTracking.getState();
-    if (cur.guides.length || cur.tracking !== EMPTY_TRACKING) useTracking.setState({ tracking: sk && !dragging ? cur.tracking : EMPTY_TRACKING, guides: [] });
+    const tracking = sk && !dragging ? cur.tracking : EMPTY_TRACKING;
+    if (cur.guides.length || tracking !== cur.tracking) useTracking.setState({ tracking, guides: [] });
     return;
   }
   const tool = useStore.getState().tool;

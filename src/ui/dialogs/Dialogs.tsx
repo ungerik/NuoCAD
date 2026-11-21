@@ -390,7 +390,8 @@ export function SketchPalette() {
 function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
   const mode = useDrawingLineType();
   const selection = useStore((s) => s.selection);
-  const ids = new Set(selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])));
+  // A selected line midpoint stands for its line, as the click does (lineType.ts selectedCurves).
+  const ids = new Set(selection.flatMap((x) => (x.kind === "skcurve" || x.kind === "skmid" ? [x.id] : [])));
   const picked = (sketch?.curves ?? []).filter((c) => ids.has(c.id));
   const on = (i: number) => (picked.length ? picked.some((c) => (i === 1 ? c.construction : i === 0 ? !c.construction : false)) : mode === i);
   const types = [["normal", "Normal"], ["construction", "Construction"], ["centerline", "Centerline"], ["infinite", "Infinite"]] as const;

@@ -11,7 +11,7 @@
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import { ORIGIN } from "../../sketch/model";
-import type { P2, Projector } from "./geom";
+import { curveAt, pointAt, type P2, type Projector } from "./geom";
 import { lineMidpoint } from "./midpoints";
 
 export type TrackRef = { readonly kind: "curve" | "point"; readonly id: string };
@@ -31,12 +31,12 @@ export const EMPTY_TRACKING: Tracking = { sketch: null, anchor: null, previous: 
 
 /** Where a reference is: a line's midpoint, a circle's, arc's or ellipse's centre, or a point (a spline has none). */
 export function referencePoint(sk: SketchView, r: TrackRef): P2 | null {
-  if (r.kind === "point") return r.id === ORIGIN ? null : (sk.points.find((p) => p.id === r.id)?.pos ?? null);
-  const c = sk.curves.find((k) => k.id === r.id);
+  if (r.kind === "point") return r.id === ORIGIN ? null : (pointAt(sk, r.id) ?? null);
+  const c = curveAt(sk, r.id);
   if (!c) return null;
   if (c.type === "line") return lineMidpoint(sk, c.id);
   if (c.type === "spline") return null;
-  return sk.points.find((p) => p.id === c.center)?.pos ?? null;
+  return pointAt(sk, c.center) ?? null;
 }
 
 const same = (a: TrackRef | null, b: TrackRef | null) => a !== null && b !== null && a.kind === b.kind && a.id === b.id;

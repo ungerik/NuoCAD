@@ -64,6 +64,30 @@ describe("the right-click menu over empty space", () => {
 });
 
 describe("a line's midpoint with no tool out", () => {
+  // Value: protects=Delete with a line's midpoint selected (what a click near a line's middle selects): alone it says the
+  // midpoint belongs to its line rather than doing nothing (upstream delete.rs skips it with that reason); with a curve
+  // the curve goes; the palette's Linetype buttons then act on the line, as chooseLineType does; fails_when=Delete is
+  // silent or deletes the line, or the midpoint keeps the curve beside it; why_new=/code-review finding;
+  // seam=the keydown listener, chooseLineType.
+  it("says why Delete leaves a midpoint, and deletes the curve beside it", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [20, 10]], infer: false } }, "another");
+    const key = await standInKeys();
+    useStore.setState({ selection: [{ kind: "skmid", id: "l1" }] });
+    key("Delete");
+    await useStore.getState().settled();
+    expect(useStore.getState().status?.text).toMatch(/midpoint belongs to its line/);
+    expect(activeSketch()!.curves.map((c) => c.id)).toEqual(["l1", "l2"]);
+    await chooseLineType(1);
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.find((c) => c.id === "l1")!.construction).toBe(true);
+    useStore.setState({ selection: [{ kind: "skmid", id: "l1" }, { kind: "skcurve", id: "l2" }] });
+    key("Delete");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.map((c) => c.id)).toEqual(["l1"]);
+  });
+
   // Value: protects=upstream 4f4b1fc2 (#5159): within 8 px of a line's middle the hover and a click take the midpoint,
   // ahead of the point a MidPoint holds there; Horizontal/Vertical lines up two selected midpoints; a drag from a free
   // midpoint moves the line, from a held one the point (#10510); fails_when=the line or the held point is selected
@@ -926,6 +950,11 @@ describe("drawing tools' value boxes", () => {
     expect(valueBoxAt({ x: 400, y: 300 }, area, { x: 600, y: 600 })).toEqual({ left: 366, top: 289 });
     expect(boxesApart([{ left: 100, top: 100 }, { left: 120, top: 110 }, null], area)).toEqual([{ left: 100, top: 100 }, { left: 120, top: 126 }, null]);
     expect(boxesApart([{ left: 100, top: 570 }, { left: 120, top: 576 }], area)).toEqual([{ left: 100, top: 570 }, { left: 120, top: 544 }]);
+    // Three crowded boxes: upstream's walk moves the third below the second, onto the first; it takes the nearest free
+    // place instead, above the second, and none of the three covers another (/code-review finding).
+    const three = boxesApart([{ left: 100, top: 290 }, { left: 100, top: 250 }, { left: 110, top: 262 }], area);
+    expect(three).toEqual([{ left: 100, top: 290 }, { left: 100, top: 250 }, { left: 110, top: 224 }]);
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.abs(three[i]!.left - three[j]!.left) < 76 && Math.abs(three[i]!.top - three[j]!.top) < 24, `${i} ${j}`).toBe(false);
     const [radius] = live("sketch.arc.center_point", [[0, 0]], [10, 0], 0.1);
     expect(radius!.value).toBeCloseTo(10, 9);
     expectClose(radius!.at, [15, 0], 1e-9); // 2.5 × 20 px past the cursor along the radius
@@ -1261,6 +1290,12 @@ describe("alignment guides", () => {
     expect(useTracking.getState().guides.length).toBeGreaterThan(0);
     trackPointer(s.x, s.y, { ctrl: true, alt: false, shift: false }, false);
     expect(useTracking.getState().guides).toEqual([]);
+    // Held, it sets nothing more: the guides are not drawn again on every move (/code-review finding).
+    let sets = 0;
+    const stop = useTracking.subscribe(() => sets++);
+    for (let i = 0; i < 3; i++) trackPointer(s.x + i, s.y, { ctrl: true, alt: false, shift: false }, false);
+    stop();
+    expect(sets).toBe(0);
   });
 });
 

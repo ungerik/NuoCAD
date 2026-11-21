@@ -454,12 +454,14 @@ export class Replayer {
     };
     /** What this run decided (a step replayed from its record decides nothing). */
     let made: SketchDecision | undefined;
+    // What the sketch's last solve named redundant, when it held: a drag needs not solve the sketch again to find them.
+    const redundant = target.report.status === "ok" ? target.report.redundant : undefined;
     const apply = (params: Record<string, unknown>, d: SketchDecision | undefined): SketchEdit => {
       // A drag moves again on every replay; its record keeps only the ids of the constraints its snap added.
-      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d) : applyDecision(command, params, target.model, d);
+      if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d, redundant) : applyDecision(command, params, target.model, d);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
-      const e = applySketchEdit(command, params, target.model, solve);
+      const e = applySketchEdit(command, params, target.model, solve, redundant);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;

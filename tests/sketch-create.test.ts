@@ -402,6 +402,19 @@ describe("sketch.toggle_driven", () => {
       expect(refused(ops.sketch.toggleDriven({ constraint: id, driven: false, value }, meta(ops, "too much")), "BadParams").what, String(value)).toMatch(/\/value must be a finite number/);
     }
   });
+  // Value: protects=a typed value for a dimension that already drives (an earlier switch to a reference undone or
+  // retracted) is checked as strictly as the switch to driving: one the sketch cannot meet is refused, not landed as a
+  // step that leaves the sketch unsolved; fails_when=that branch returns strict: false; why_new=/code-review finding;
+  // seam=none; no_claim=a value the sketch can meet (sketcher-ui.test.ts sets one).
+  it("refuses a typed value a driving dimension cannot reach", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]], infer: false }, meta(ops, "a line")));
+    const id = must(ops.sketch.dimension({ entities: ["l1"], value: 30 }, meta(ops, "30 long"))).created!.dimensions[0]!;
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "both ends pinned")));
+    refused(ops.sketch.toggleDriven({ constraint: id, driven: false, value: 40 }, meta(ops, "40 long while pinned at 30")), "BadParams");
+    expect(view(ops).report.status).toBe("ok");
+    must(ops.sketch.toggleDriven({ constraint: id, driven: false, value: 30 }, meta(ops, "30, as it is")));
+  });
 });
 
 describe("sketch create params validation", () => {

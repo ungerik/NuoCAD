@@ -787,4 +787,45 @@ describe("sketch.drag from upstream's later drag fixes", () => {
     expect(error()).toBeLessThan(1e-6);
     expect(view(ops).report.status).toBe("ok");
   });
+
+  // Value: protects=dragEntity's solve without redundant constraints drops one of a duplicated pair, never both: planegcs
+  // names a set whose removal leaves the rest independent, so the drag still keeps the lines equal and parallel;
+  // fails_when=withoutRedundant drops every constraint of a dependent group; why_new=/code-review finding; seam=Solve;
+  // no_claim=which of the pair planegcs names.
+  it("keeps a duplicated constraint through a drag", () => {
+    const m = emptySketch();
+    const a = addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
+    const b = addLineAt(m, { pos: [0, 5] }, { pos: [10, 5] }, "l2");
+    for (const kind of ["parallel", "parallel", "equal", "equal"] as const) addConstraint(m, { kind, a: a.id, b: b.id });
+    expect(solver.solve(structuredClone(m)).redundant).toHaveLength(2); // one of each pair
+    const r = dragEntity(m, { entity: "l1.end", to: [14, 3] }, (sk, o) => solver.solve(sk, o));
+    expect(r.reached).toBeGreaterThan(0.99);
+    const side = (id: string): [number, number] => {
+      const c = m.curves.find((x) => x.id === id) as { start: string; end: string };
+      const [p, q] = [m.points.find((x) => x.id === c.start)!.pos, m.points.find((x) => x.id === c.end)!.pos];
+      return [q[0] - p[0], q[1] - p[1]];
+    };
+    const [u, v] = [side("l1"), side("l2")];
+    expect(Math.hypot(...u)).toBeCloseTo(Math.hypot(...v), 6);
+    expect(u[0] * v[1] - u[1] * v[0]).toBeCloseTo(0, 6);
+  });
+
+  // Value: protects=the drag's cost: a caller that knows the sketch's last solve named nothing redundant (replay passes
+  // it) spares every drag, and every drag preview, the solve of a copy that looks for redundant constraints, and the
+  // geometry comes out the same; fails_when=dragEntity ignores the hint; why_new=/code-review finding (a structuredClone
+  // and a solve per pointer move); seam=Solve; no_claim=a sketch whose last solve did not hold (no hint is passed then).
+  it("skips the search for redundant constraints when the last solve named none", () => {
+    const drag = (known?: readonly string[]) => {
+      const m = emptySketch();
+      addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] }, "l1");
+      addLineAt(m, { pos: [0, 5] }, { pos: [10, 5] }, "l2");
+      addConstraint(m, { kind: "parallel", a: "l1", b: "l2" });
+      let calls = 0;
+      dragEntity(m, { entity: "l1.end", to: [10, 6] }, (sk, o) => (calls++, solver.solve(sk, o)), known);
+      return { calls, at: m.points.find((p) => p.id === "l1.end")!.pos };
+    };
+    const searched = drag(), hinted = drag([]);
+    expect(hinted.calls).toBe(searched.calls - 1);
+    expectClose(hinted.at, searched.at, 1e-9);
+  });
 });

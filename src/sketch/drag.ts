@@ -100,10 +100,12 @@ type Grab =
  * approached by halving, and the drag ends at the last step that held; a step whose solve throws counts as one that
  * failed. A sketch whose constraints do not solve at all takes the move unsolved, as upstream leaves a step placed for
  * the edit's ordinary solve to judge. Throws RangeError for an entity the sketch does not have. A drag that moves
- * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`.
+ * nothing (to where the grab starts, or geometry its constraints hold) says why in `still`. `redundant`: what the last
+ * solve of `m` named redundant, when the caller knows it (replay does); none named spares the drag the solve that would
+ * look for them, which every drag preview and replayed drag would otherwise pay.
  */
-export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve): Dragged {
-  const solve = withoutRedundant(m, solveAll);
+export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redundant?: readonly string[]): Dragged {
+  const solve = withoutRedundant(m, solveAll, redundant);
   const { path, grab, start } = plan(m, t);
   const length = pathLength(path);
   // A drag to where the grab starts asks for no move: said as such, not as geometry its constraints hold. A circle or
@@ -238,11 +240,14 @@ function solvedToward(m: SketchModel, path: Path, s: number, solve: Solve, hold?
  * sides) are dependent only at an exact solution; under the drag's targets planegcs's rank analysis takes them for
  * independent rows and leaves the drag no freedom, so the linkage did not move (upstream #4585, which loosened its own
  * solver's null-space tolerance; planegcs exposes none). The others imply them, so the geometry still meets them; the
- * points and driven values a solve writes are the sketch's own objects.
+ * points and driven values a solve writes are the sketch's own objects. planegcs names a set whose removal leaves the
+ * rest independent (one of two duplicate constraints, not both), so the others still imply every one dropped. A sketch
+ * whose last solve named none has none: it was solved at an exact solution, where they are dependent and get named.
  */
-function withoutRedundant(m: SketchModel, solve: Solve): Solve {
+function withoutRedundant(m: SketchModel, solve: Solve, known?: readonly string[]): Solve {
+  if (known && !known.length) return solve;
   // planegcs names a few of them at a time: they go in rounds until it names none (each round one solve of a copy).
-  const redundant = new Set<string>();
+  const redundant = new Set<string>(known?.filter((id) => m.constraints.some((c) => c.id === id)));
   const lite = () => m.constraints.filter((c) => !redundant.has(c.id));
   for (let round = 0; round < m.constraints.length; round++) {
     let named: readonly string[] = [];

@@ -3451,8 +3451,10 @@ describe("Symmetry and Toggle Driven in the app", () => {
   });
 
   // Value: protects=the right-click menu's Toggle Driven Dimension sends sketch.toggle_driven for the dimension and the
-  // dimension turns driven, then driving; fails_when=the action sends the wrong id or no step; why_new=the action is
-  // new; seam=an in-process runtime; no_claim=the menu's rendering.
+  // dimension turns driven, then driving, and its value can be edited after (the toggle step records `driven: false`
+  // as it lands, so the amend goes there); fails_when=the action sends the wrong id or no step, or the toggle step keeps
+  // no `driven` and the edit says the dimension has no value to change; why_new=the action is new, the edit after it a
+  // /code-review finding; seam=an in-process runtime; no_claim=the menu's rendering.
   it("toggles a dimension driven and back from the menu action", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -3464,6 +3466,11 @@ describe("Symmetry and Toggle Driven in the app", () => {
     expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(true);
     await toggleDrivenDimension(id);
     expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(false);
+    const toggle = useStore.getState().snapshot!.steps.at(-1)!;
+    expect(toggle.params).toMatchObject({ constraint: id, driven: false });
+    expect(dimensionAmend(id, 20)).toEqual({ stepId: toggle.stepId, params: { value: 20 } });
+    await mutated({ op: "amend", ...dimensionAmend(id, 20)! }, "20 long");
+    expect((activeSketch()!.constraints.find((c) => c.id === id)!.kind as { value: number }).value).toBeCloseTo(20, 9);
   });
 });
 

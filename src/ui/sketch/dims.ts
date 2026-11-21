@@ -332,18 +332,30 @@ function offPointer(p: { left: number; top: number }, c: { x: number; y: number 
 
 /** The value boxes at `positions` with none covering another: a box that overlaps an earlier one moves 2 px below it, or
  *  above it when below leaves `area`; the first box of an overlap keeps its place, so the one that follows the cursor
- *  does not jump (sketch_dims.rs apart, upstream c6bd384a2, #10543). */
+ *  does not jump (sketch_dims.rs apart, upstream c6bd384a2, #10543). Upstream checks a moved box only against the boxes
+ *  after the one it moved off, so it can land on one it had cleared; when that happens here it takes the nearest place
+ *  2 px below or above an earlier box that fits and covers none, and keeps upstream's place when there is no such one. */
 export function boxesApart(positions: readonly ({ left: number; top: number } | null)[], area: Room): ({ left: number; top: number } | null)[] {
+  type Box = { left: number; top: number };
   const { width: w, height: h } = VALUE_BOX;
   const out = [...positions];
-  const fits = (p: { left: number; top: number }) => roomFits(area, p.left, p.top);
+  const fits = (p: Box) => roomFits(area, p.left, p.top);
+  const covers = (a: Box | null, b: Box) => a !== null && Math.abs(a.left - b.left) < w && Math.abs(a.top - b.top) < h;
   for (let j = 1; j < out.length; j++) {
+    const was = out[j];
+    if (!was) continue;
     for (let i = 0; i < j; i++) {
-      const a = out[i], b = out[j];
-      if (!a || !b || !(Math.abs(a.left - b.left) < w && Math.abs(a.top - b.top) < h)) continue;
+      const a = out[i], b = out[j]!;
+      if (!a || !covers(a, b)) continue;
       const below = { left: b.left, top: a.top + h + 2 }, above = { left: b.left, top: a.top - h - 2 };
       out[j] = fits(below) || !fits(above) ? below : above;
     }
+    const earlier = out.slice(0, j);
+    const clear = (p: Box) => !earlier.some((a) => covers(a, p));
+    if (clear(out[j]!)) continue;
+    const slots = earlier.flatMap((a) => (a ? [{ left: was.left, top: a.top + h + 2 }, { left: was.left, top: a.top - h - 2 }] : []));
+    const free = slots.filter((p) => fits(p) && clear(p)).sort((p, q) => Math.abs(p.top - was.top) - Math.abs(q.top - was.top))[0];
+    if (free) out[j] = free;
   }
   return out;
 }

@@ -5,15 +5,21 @@
 // else the line (viewport.rs point_at_midpoint, #10510).
 
 import type { SketchView } from "../../ops/cadops";
-import { pointAt, type P2, type Projector } from "./geom";
+import type { SketchCurve } from "../../sketch/model";
+import { curveAt, pointAt, type P2, type Projector } from "./geom";
 
 /** How near (screen px) the pointer takes a line's midpoint (viewport.rs: `distance < 8.0`). */
 export const MID_PICK_PX = 8;
 
 /** The middle of line `id` of the sketch, or null when it is not a line. */
 export function lineMidpoint(sk: SketchView, id: string): P2 | null {
-  const c = sk.curves.find((k) => k.id === id);
-  if (c?.type !== "line") return null;
+  const c = curveAt(sk, id);
+  return c ? midpointOf(sk, c) : null;
+}
+
+/** The middle of curve `c` of the sketch, or null when it is not a line. */
+function midpointOf(sk: SketchView, c: SketchCurve): P2 | null {
+  if (c.type !== "line") return null;
   const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
   return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
 }
@@ -22,7 +28,7 @@ export function lineMidpoint(sk: SketchView, id: string): P2 | null {
 export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: number): { line: string; at: P2; d: number } | null {
   let best: { line: string; at: P2; d: number } | null = null;
   for (const c of sk.curves) {
-    const at = lineMidpoint(sk, c.id);
+    const at = midpointOf(sk, c);
     const s = at && p(at);
     if (!at || !s) continue;
     const d = Math.hypot(s.x - x, s.y - y);

@@ -68,6 +68,14 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   snaps to a crossing of the drawn grid when the pointer means it (cf9706890, #7114); alignment guides from hovered
   centres, midpoints and points (b72165fd3 #7903, 313d2bdb4 #8694, cce337f83 #9105); a double-click picks a curve's whole
   chain, and Mirror takes a closed region with its holes by a click inside it (6c764dce0, #8390).
+- **Review fixes:** `sketch.toggle_driven` with a `value` for a dimension that already drives is refused when the sketch
+  cannot meet it (it was strict only on the switch to driving); Delete with only a line's midpoint selected says the
+  midpoint belongs to its line (upstream delete.rs), and the Linetype row reads a selected midpoint as its line; a drag
+  on a sketch whose last solve named no redundant constraint skips the solve that looks for them, every drag preview
+  included; hover, midpoint picking and the alignment guides look points and curves up by id instead of scanning the
+  sketch per curve; the value boxes measure the panels once per click, not on every pointer move; a held Ctrl redraws
+  no guides; a value box that upstream's spacing walk leaves on an earlier box takes the nearest free place (a
+  deliberate difference from sketch_dims.rs apart).
 
 The 212 upstream commits since `ui.baseline` that touch the sketch tools were triaged (PORT, WAITS, IRRELEVANT); what
 remains is in `TODOS.md`, "Sketch-tool UI commits triaged at 578451de", with the WAITS bucket.

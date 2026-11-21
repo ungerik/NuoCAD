@@ -280,7 +280,7 @@ export function ToolOverlay() {
     // A corner tool's boxes stack beside the corner it picked.
     const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
     // Each box off the pointer, and none on another (sketch_dims.rs in_view, apart).
-    const room = toolRoom();
+    const room = toolRoom(`${cmd}|${st.stage}|${st.pts.length}`);
     const positions = shapeBoxPositions(cmd, st, e!, at, room) ?? boxesApart(st.boxes.map((_, i) => (values[i] ? valueBoxAt(at(values[i]!), room, st.cursorPx) : null)), room);
     boxes = st.boxes.map((b, i) => {
       const pos = positions[i];
@@ -413,16 +413,26 @@ function shapeBoxPositions(cmd: string, st: ReturnType<typeof useTool.getState>,
   return null;
 }
 
+/** The last room measured, and what it was measured for. */
+let measured: { key: string; room: Room } | null = null;
+
 /** The viewport less what floats over it, as the value boxes see it (dims.ts Room): the Sketch Palette, a docked
- *  dialog, the compass and the nav bar, measured in viewport pixels. */
-function toolRoom(): Room {
+ *  dialog, the compass and the nav bar, measured in viewport pixels. Measuring forces a layout, and the overlay renders
+ *  on every pointer move, so it is measured again only when `gesture` (the tool, its stage and its clicks), the view's
+ *  size or the open dialog changed: what floats over the view does not move while the pointer draws in it. */
+function toolRoom(gesture: string): Room {
+  const { dialog, dialogGen } = useStore.getState();
+  const key = `${gesture}|${view.width}x${view.height}|${dialog ? dialogGen : "-"}`;
+  if (measured?.key === key) return measured.room;
   const vp = typeof document === "undefined" ? null : document.querySelector(".viewport");
   const r = vp?.getBoundingClientRect();
   const obstacles = vp && r ? [...vp.querySelectorAll(".palette, .dialog, .compass, .navbar")].map((el) => {
     const b = el.getBoundingClientRect();
     return { left: b.left - r.left, top: b.top - r.top, width: b.width, height: b.height };
   }) : [];
-  return { width: view.width, height: view.height, obstacles };
+  const room = { width: view.width, height: view.height, obstacles };
+  measured = { key, room };
+  return room;
 }
 
 /** Where each value box sits (sketch coordinates), from dims.ts live. */
