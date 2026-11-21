@@ -36,6 +36,7 @@ function bounds(v: SketchView, ids: readonly string[]): [Vec2, Vec2] {
       const ctr = at(v, c.center);
       return [[ctr[0] - c.r, ctr[1] - c.r], [ctr[0] + c.r, ctr[1] + c.r]];
     }
+    if (c.type !== "line" && c.type !== "arc") throw new Error(`${id} is no line, arc or circle`);
     return [at(v, c.start), at(v, c.end)];
   });
   return [[Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))], [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]];
@@ -50,7 +51,7 @@ function expectBox(v: SketchView, ids: readonly string[], lo: Vec2, hi: Vec2, to
 function expectClosedLoop(v: SketchView, ids: readonly string[]): void {
   const ends = ids.map((id) => {
     const c = curveOf(v, id);
-    if (c.type === "circle") throw new Error(`${id} has no ends`);
+    if (c.type !== "line" && c.type !== "arc") throw new Error(`${id} has no ends`);
     return [c.start, c.end] as const;
   });
   const use = new Map<string, number[]>();
@@ -1273,5 +1274,25 @@ describe("code-review fixes, round 2", () => {
     expect(Math.abs(a.sides![0]!.distance)).toBeCloseTo(3, 9);
     expect(a.sides![0]!.curves).toEqual(o.created!.curves);
     expect(a.sides![0]!.dimension).toBe(o.sides![0]!.dimension);
+  });
+
+  // Value: protects=offsets of splines and ellipses, and of a chain that runs into a spline, are refused naming the
+  // free-form curve, changing nothing; fails_when=the chain walk or the refresh reads a spline or an ellipse as a circle
+  // (crash or a wrong copy); why_new=splines and ellipses landed on main (#21) after Offset; seam=none; no_claim=offsets of
+  // free-form curves themselves (freeform_offset.rs, not ported)
+  it("refuses an offset of a spline, an ellipse, or a chain that runs into a spline", () => {
+    const ops = open();
+    const spline = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 5], [20, 0]] }, meta(ops, "a spline"))).created!.curves[0]!;
+    const ellipse = must(ops.sketch.ellipse({ center: [50, 0], major: [60, 0], minor_radius: 4 }, meta(ops, "an ellipse"))).created!.curves[0]!;
+    const line = must(ops.sketch.line({ points: [[20, 0], [30, -10]] }, meta(ops, "a line from the spline's end"))).created!.curves[0]!;
+    const before = JSON.stringify(view(ops).curves);
+    for (const curves of [[spline], [ellipse], [line]]) {
+      const r = ops.sketch.offset({ curves, distance: 1 }, meta(ops, `offset ${curves[0]}`));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.what).toContain("free-form");
+    }
+    expect(JSON.stringify(view(ops).curves)).toBe(before);
+    // Chain off, the line alone is offset.
+    must(ops.sketch.offset({ curves: [line], distance: 1, chain: false }, meta(ops, "the line alone")));
   });
 });

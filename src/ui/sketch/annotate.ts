@@ -354,7 +354,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "radius_gap": {
         // Along a radius, from one circle to the other (a released offset's arc or circle).
         const ca = sk.curves.find((x) => x.id === k.a), cb = sk.curves.find((x) => x.id === k.b);
-        if (!ca || !cb || ca.type === "line" || cb.type === "line") continue;
+        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) continue;
         const ctr = P(ca.center);
         if (!ctr) continue;
         const ra = radiusOf(m, ca), rb = radiusOf(m, cb);

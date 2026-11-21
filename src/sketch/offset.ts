@@ -1,8 +1,8 @@
 // Offsets of sketch curves that follow their sources, ported from solidcraft's crates/sketch/src/offset.rs (OffsetChain,
 // owns_output, offset_distance, follows_its_source, refresh_offsets, refresh_analytic_offsets, cut_to_joints,
 // crosses_itself, offset_dimension_points) and the offset command of crates/engine/src/cmd/sketch_modify.rs (chain,
-// offset_piece, Walked, chain_side, offset_runs, offset_side, offset_group, offset). Lines, arcs and circles; free-form
-// curves (freeform_offset.rs) wait for the sketch's splines and ellipses.
+// offset_piece, Walked, chain_side, offset_runs, offset_side, offset_group, offset). Lines, arcs and circles; offsets of
+// splines and ellipses (freeform_offset.rs) are refused.
 //
 // An offset is an association: the source curves in the order its chain walks them, the copies made from them, and the
 // signed distance (positive: to the left of the walk; a circle's, toward its centre). The copies' points are fixed while
@@ -15,7 +15,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
 import { intersections, paramOn, type AnalyticShape } from "./shape.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -462,6 +462,7 @@ export function offsetDimensionPoints(m: Pick<SketchModel, "offsets" | "points" 
     const mid = scale(add(a, b), 0.5);
     return [mid, add(mid, scale(perp(u), s.forward ? o.distance : -o.distance))];
   }
+  if (c.type !== "arc" && c.type !== "circle") return null;
   const ctr = at(c.center);
   if (!ctr) return null;
   let t = Math.PI / 2, r: number;
@@ -487,10 +488,6 @@ interface Walk {
   readonly forward: boolean;
 }
 
-function endsOf(c: SketchCurve): [string, string] | null {
-  return c.type === "circle" ? null : [c.start, c.end];
-}
-
 /**
  * The connected chain through `start` among `pool` (upstream chain): curves joined where exactly two meet, in order, each
  * with the way it is walked. Ends count as one corner when they are one point, a coincident constraint joins them, or they
@@ -502,7 +499,7 @@ export function chainOf(m: SketchModel, start: string, pool: readonly string[]):
   const byId = new Map(m.curves.map((c) => [c.id, c]));
   const ends = (id: string) => {
     const c = byId.get(id);
-    return c ? endsOf(c) : null;
+    return c ? curveEnds(c) : null;
   };
   const first = ends(start);
   if (!first) return { order: [{ curve: start, forward: true }], closed: true };
@@ -965,7 +962,7 @@ export function releaseOffsets(m: SketchModel, which: readonly OffsetChain[]): s
         if (!m.constraints.some((c) => c.kind.kind === "parallel" && ((c.kind.a === s.curve && c.kind.b === out.id) || (c.kind.a === out.id && c.kind.b === s.curve)))) addConstraint(m, { kind: "parallel", a: s.curve, b: out.id });
         kind = { kind: "point_line_distance", point: out.start, curve: s.curve, value };
       } else {
-        if (out.type === "arc" && src.type !== "line" && out.center !== src.center) addConstraint(m, { kind: "concentric", a: s.curve, b: out.id });
+        if (out.type === "arc" && (src.type === "arc" || src.type === "circle") && out.center !== src.center) addConstraint(m, { kind: "concentric", a: s.curve, b: out.id });
         kind = { kind: "radius_gap", a: s.curve, b: out.id, value };
       }
       const k = addConstraint(m, kind);
@@ -1059,7 +1056,7 @@ export function cornerCurves(m: SketchModel, corners: readonly { point?: string;
     if (q.point !== undefined) {
       const p = resolvePoint(m, q.point);
       // The curves ending there: a centre on the point is no corner (an offset circle shares its source's).
-      if (p) out.push(...m.curves.filter((c) => endsOf(c)?.includes(p)).map((c) => c.id));
+      if (p) out.push(...m.curves.filter((c) => curveEnds(c)?.includes(p)).map((c) => c.id));
     } else out.push(...[q.a, q.b].filter((x): x is string => typeof x === "string"));
   }
   return out;

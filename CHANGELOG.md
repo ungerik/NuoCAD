@@ -34,7 +34,7 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   a source moved or dragged takes its copy along.
 - **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
   nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
-  above 1, free-form curves (they wait for the sketch's splines and ellipses), a chain of more than 500 curves, and a
+  above 1, splines and ellipses, and a chain that runs into one (offsets of free-form curves, upstream's `freeform_offset.rs`, are not ported yet), a chain of more than 500 curves, and a
   distance or source change that would take a copy past the 1 km modelling range. A trim that would take a whole
   offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
   offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
