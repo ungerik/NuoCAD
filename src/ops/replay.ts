@@ -10,12 +10,12 @@
 // extrude's index picks or default regions and a fillet's index picks are read from the document by cadops when it
 // appends (profileDecision, edgeDecision).
 
-import { dist, emptySketch, isDimension, lineEnds, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -494,6 +494,8 @@ export class Replayer {
       // Geometry stays where it was drawn, as for a solve that fails.
       report = { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "error" };
     }
+    const flat = degenerateCurve(target.model);
+    if (flat) return failed(flat);
     // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
     // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
     if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
@@ -594,7 +596,15 @@ export class Replayer {
         // The mover's lines keep their length for this try only (upstream's temporary __keep_size constraints).
         const keep = curvesNow(t.keep).flatMap((id): SketchConstraint[] => {
           const c = trial.curves.find((x) => x.id === id)!;
-          return c.type === "line" ? [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }] : [];
+          if (c.type === "line") return [{ id: `__keep_size:${id}`, kind: { kind: "length", curve: id, value: dist(...lineEnds(trial, c)) }, driven: false }];
+          // An ellipse keeps its major axis as it is (length and direction: its centre-to-major offset), so with its radius
+          // held it slides whole; planegcs otherwise meets a tangency by stretching or turning the axis.
+          if (c.type !== "ellipse") return [];
+          const o = pointById(trial, c.center).pos, mj = pointById(trial, c.major).pos;
+          return [
+            { id: `__keep_size:${id}:x`, kind: { kind: "distance_x", a: c.center, b: c.major, value: Math.abs(mj[0] - o[0]) }, driven: false },
+            { id: `__keep_size:${id}:y`, kind: { kind: "distance_y", a: c.center, b: c.major, value: Math.abs(mj[1] - o[1]) }, driven: false },
+          ];
         });
         trial.constraints = [...trial.constraints, ...keep];
         const ok = solve(trial, { hold: pointsNow(t.points), holdRadii: curvesNow(t.radii) }).status === "ok";
@@ -607,8 +617,12 @@ export class Replayer {
           if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
           continue;
         }
+        // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
+        // offsets and id counters go with the curves, so the two never disagree.
         model.points = trial.points;
         model.curves = trial.curves;
+        model.counters = trial.counters;
+        if (trial.offsets) model.offsets = trial.offsets;
         return solve(model);
       }
     }
