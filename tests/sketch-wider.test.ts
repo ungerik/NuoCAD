@@ -982,3 +982,28 @@ describe("Symmetry moves what can move (#1796, #4030)", () => {
     for (const s of [sides[3]!, sides[1]!]) expect(Math.abs(pos(ops, `${s}.end`)[1] - pos(ops, `${s}.start`)[1]), s).toBeCloseTo(26, 3);
   });
 });
+
+describe("recorded values are the same in every JavaScript engine", () => {
+  // Value: protects=AutoConstrain's arc radius and a point-to-edge dimension of an arc record sqrt-based values, the same
+  // in bun (which records sessions) and node (which re-records them in the tests); fails_when=either goes through
+  // Math.hypot again, whose last bit differs between engines (for an arc of radius vector (0.5, 0.9) node's hypot reads
+  // ...87002 and sqrt ...87), so a recorded session using them fails CI's re-record check (the /ship pass-4 adversarial
+  // finding); why_new=the other tests compare to 6 places; seam=none; no_claim=other engines' bits.
+  it("records an arc's radius and its edge distance with sqrt, not Math.hypot", () => {
+    const r = Math.sqrt(0.5 ** 2 + 0.9 ** 2);
+    expect(r).not.toBe(Math.hypot(0.5, 0.9)); // the pair this test relies on differs in this engine
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [0.5, 0.9], end: [-1, 0.3] }, meta(ops, "a small arc")));
+    must(ops.sketch.constraintFix({ entity: "a1.center" }, meta(ops, "hold its centre")));
+    must(ops.sketch.autoConstrain({}, meta(ops, "constrain it")));
+    const radius = view(ops).constraints.find((k) => k.kind.kind === "radius")!.kind as { value: number };
+    expect(radius.value).toBe(r);
+    const o = open();
+    must(o.sketch.arcCenterPoint({ center: [0, 0], start: [0.5, 0.9], end: [-1, 0.3] }, meta(o, "a small arc")));
+    const p = must(o.sketch.point({ point: [3, 0] }, meta(o, "a point outside"))).created!.points[0]!;
+    const d = must(o.sketch.dimension({ entities: [p, "a1"] }, meta(o, "the point to the edge")));
+    const k = view(o).constraints.find((x) => x.id === d.created!.dimensions[0])!.kind as { kind: string; value: number };
+    expect(k.kind).toBe("point_circle_distance");
+    expect(k.value).toBe(3 - r);
+  });
+});

@@ -10,6 +10,8 @@ import type { Vec2 } from "../kernel/types.js";
 /** Distances a step records: sqrt, not Math.hypot, whose last bit differs between JavaScript engines (bun records the
  *  sessions, node replays them), so a recording would not record the same again. */
 const dist = (a: Vec2, b: Vec2) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
+/** A circle's or an arc's radius as a step records it: an arc's through `dist` (model.ts radiusOf uses Math.hypot). */
+const radius = (m: SketchModel, c: SketchCurve) => (c.type === "arc" ? dist(pointById(m, c.center).pos, pointById(m, c.start).pos) : radiusOf(m, c));
 
 type Ent = { readonly point: string } | { readonly curve: string };
 
@@ -73,7 +75,7 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   if (point && lone && (lone.type === "circle" || lone.type === "arc")) {
     const c = lone;
     if (c.center === point) throw new RangeError("that point is the circle's own centre: dimension its radius or diameter instead");
-    const d = dist(pointById(m, point).pos, centerOf(m, c)), r = radiusOf(m, c);
+    const d = dist(pointById(m, point).pos, centerOf(m, c)), r = radius(m, c);
     return { kind: "point_circle_distance", point, curve: c.id, value: Math.abs(d - r), ...(d < r ? { inside: true } : {}) };
   }
   if (curves.length !== 2) return null;
@@ -85,7 +87,7 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
     const [l, c] = round(ca) ? [cb, ca] : [ca, cb];
     const [a, b] = lineEnds(m, l), q = centerOf(m, c), len = dist(a, b);
     if (!(len > 0)) throw new RangeError("that line has no length");
-    const off = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / len, r = radiusOf(m, c);
+    const off = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / len, r = radius(m, c);
     return { kind: "line_circle_distance", a: l.id, b: c.id, value: Math.abs(off - r), ...(off < r ? { inside: true } : {}) };
   }
   if (!round(ca)) return null;
@@ -93,7 +95,7 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   const l = dist(centerOf(m, ca), centerOf(m, cb));
   // A slot's two caps: the centre-to-centre distance, the slot's length (#7464).
   if (slotCaps(m, ca, cb)) return { kind: "distance", a: (ca as { center: string }).center, b: (cb as { center: string }).center, value: l };
-  const ra = radiusOf(m, ca), rb = radiusOf(m, cb);
+  const ra = radius(m, ca), rb = radius(m, cb);
   const circles = l >= ra + rb ? undefined : l <= Math.abs(ra - rb) ? "nested" : "crossing";
   const gap = circles === "crossing" ? ra + rb - l : circles === "nested" ? Math.abs(ra - rb) - l : l - ra - rb;
   return { kind: "circle_distance", a: ca.id, b: cb.id, value: Math.max(gap, 0), ...(circles ? { circles } : {}) };

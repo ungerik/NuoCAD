@@ -7,7 +7,7 @@
 // replay after an earlier change applies the same constraints instead of inferring again.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addConstraint, centerOf, coincidentGroups, curveById, pointById, radiusOf, resolvePoint, ORIGIN, type ConstraintKind, type SketchModel } from "./model.js";
+import { addConstraint, centerOf, coincidentGroups, curveById, pointById, resolvePoint, ORIGIN, type ConstraintKind, type SketchModel } from "./model.js";
 import type { Solve } from "./solver.js";
 
 /** The most candidates one run tries (upstream MAX_TRIALS): each costs a solve. */
@@ -117,7 +117,11 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
     for (const id of curveIds) {
       const c = curveById(m, id);
       if (c.type === "circle") attempt({ kind: "diameter", curve: id, value: 2 * c.r });
-      else if (c.type === "arc") attempt({ kind: "radius", curve: id, value: radiusOf(m, c) });
+      // sqrt, not Math.hypot (model.ts radiusOf): the value is recorded, and hypot's last bit differs between engines.
+      else if (c.type === "arc") {
+        const o = at(c.center), s = at(c.start);
+        attempt({ kind: "radius", curve: id, value: Math.sqrt((s[0] - o[0]) ** 2 + (s[1] - o[1]) ** 2) });
+      }
       else if (c.type === "line") {
         const a = at(c.start), b = at(c.end);
         // sqrt, not Math.hypot: the value is recorded, and hypot's last bit differs between JavaScript engines.
