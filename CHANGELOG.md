@@ -20,13 +20,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it,
   from its dialog: Geometry (faces, edges, other sketches' curves) or Bodies, Projection Link, a live preview, and a
   selected body or face as its first item.
-- **Include 3D Geometry** (`sketch.include_3d`): edges and curves in the sketch plane as they are; one that leaves the
-  plane is refused (3D sketch curves are not ported).
+- **Include 3D Geometry** (`sketch.include_3d`): edges and curves in the sketch plane as they are; an edge or curve
+  that leaves the plane is refused (3D sketch curves are not ported). Faces, vertices, bodies and sketch points are
+  projected onto the plane, as upstream's Include does.
 - **Break Link** (`sketch.break_link`, added to the scope by the owner): linked geometry becomes normal geometry, from
   the sketch's right-click menu. Trim, Extend, Break, fillets, chamfers, Move and Mirror refuse linked curves until
   then, naming Break Link.
 - **A sketch on a face**: Create Sketch takes a flat face (`plane: {face: {step, role}}`), and the sketch moves with
-  the face. `sketch.create` gained `flip`.
+  the face. A face that is gone (its step retracted, or a fillet before the sketch took it) is a conflict: the sketch
+  is not built until it is moved onto a face still there or taken off the path. `sketch.create` gained `flip`.
 - **Redefine Sketch Plane** (`sketch.redefine`): moves a sketch, and what is built from it, to another plane or a flat
   face, from the timeline's sketch menu, with a live preview. It is recorded as an amend of the sketch's
   `sketch.create`, so Undo takes it back and the timeline gets no new item. A plane facing the other way is turned so

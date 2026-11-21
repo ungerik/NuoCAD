@@ -8,8 +8,8 @@
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, type EntityRef } from "../log/document.js";
-import { addLink, breakLink, geometryPresent, linkParts, type LinkGeom, type LinkKind } from "../sketch/link.js";
-import { createdBetween, curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
+import { addLink, breakLink, geometryPresent, type LinkGeom, type LinkKind } from "../sketch/link.js";
+import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 
 /** Half length of the line an axis or a plane's trace projects to (upstream AXIS_HALF). */
 export const AXIS_HALF = 100;
@@ -275,6 +275,12 @@ function inPlane(f: Frame, c: EdgeCurve): boolean {
   return flat && (c.kind === "line" || c.kind === "other" || Math.abs(dot(c.normal, f.normal)) >= 1 - ALIGNED);
 }
 
+/** Include 3D's refusal of an edge or sketch curve that leaves the sketch plane (upstream keeps it as a 3D wire, not
+ *  ported). Faces, vertices, bodies and sketch points are projected, as upstream's Include does. */
+function refuseOffPlane(what: string): never {
+  throw new NotPorted(`the ${what} leaves the sketch plane: 3D curves in a sketch are not ported yet (project it onto the plane instead)`);
+}
+
 /** Where a curve crosses the sketch plane, as points (upstream plane_crossings and section_of_polyline). */
 function crossings(f: Frame, c: EdgeCurve): LinkGeom[] {
   const out: Vec2[] = [];
@@ -426,22 +432,24 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const b = producer(w, r.ref, "edge");
         const e = role(b.topology.edges, r.ref, "edge");
         const now = w.current(b.name) ?? b.body;
-        const curve = w.kernel.edgeCurve(now, e.midpoint) ?? (now !== b.body ? w.kernel.edgeCurve(b.body, e.midpoint) : null);
+        // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
+        // it was on.
+        const curve = w.kernel.edgeCurve(now, e.midpoint);
         if (!curve) throw new RangeError(`edge ${e.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
         if (kind === "intersect") return crossings(f, curve);
-        if (kind === "include" && !inPlane(f, curve)) throw new NotPorted(`the ${what} leaves the sketch plane: 3D curves in a sketch are not ported yet (project it onto the plane instead)`);
+        if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
         return projectCurve(f, curve, what);
       }
       case "face": {
         const b = producer(w, r.ref, "face");
         const face = role(b.topology.faces, r.ref, "face");
         const now = w.current(b.name) ?? b.body;
-        const inside = face.inside ?? face.center;
+        const inside = w.kernel.faceInside(b.body, face.index) ?? face.center;
         if (kind === "intersect") {
           const section = w.kernel.section(now, f, inside);
           return section.flatMap((c) => projectCurve(f, c, what));
         }
-        const g = w.kernel.faceGeometry(now, inside) ?? (now !== b.body ? w.kernel.faceGeometry(b.body, inside) : null);
+        const g = w.kernel.faceGeometry(now, inside);
         if (!g) throw new RangeError(`face ${face.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
         return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
       }
@@ -468,7 +476,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         if (!src.model.curves.some((c) => c.id === r.curve)) throw new LinkConflict({ step: src.stepId, role: r.curve! }, src.model.curves.map((c) => c.id), `sketch curve ${r.curve} does not exist in sketch ${src.stepId}`);
         const curve = sketchCurveWorld(src.model, src.frame, r.curve!);
         if (kind === "intersect") return crossings(f, curve);
-        if (kind === "include" && !inPlane(f, curve)) throw new NotPorted(`the ${what} leaves the sketch plane: 3D curves in a sketch are not ported yet (project it onto the plane instead)`);
+        if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
         return projectCurve(f, curve, what);
       }
     }
@@ -513,16 +521,6 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
   });
   if (!added) throw new RangeError(`already ${kind === "intersect" ? "intersected" : "projected"} into this sketch: ${present.join(", ")}`);
   return { present };
-}
-
-/** The ids a link step made, for its reply: what `before` lacked. */
-export function linkCreated(before: SketchModel, after: SketchModel): ReturnType<typeof createdBetween> {
-  return createdBetween(before, after);
-}
-
-/** Upstream link_parts for each link a step made, for a reply that names them. */
-export function linksMade(m: SketchModel, ids: readonly string[]): ReturnType<typeof linkParts>[] {
-  return ids.map((id) => linkParts(m, id));
 }
 
 /** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection names what

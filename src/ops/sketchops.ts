@@ -20,7 +20,7 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks } from "../sketch/link.js";
-import { describeRef, isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
+import { isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
@@ -356,7 +356,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       const g = read?.geom[l.ref];
       if (!g) throw new RangeError(`the step names no reference ${l.ref} for link ${l.id}`);
       if (g instanceof Error) throw g;
-      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!));
+      followLink(m, l.id, g);
     }
   }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);
@@ -522,8 +522,11 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     m.patterns = (m.patterns ?? []).map((x) => (x.id === from ? { ...x, id: was } : x));
     edit = { ...edit, pattern: { ...edit.pattern, pattern: was } };
   }
+  // The links the re-run made take the ids the earlier decision gave its links, by position: a later Break Link by id
+  // still finds its link. A new link is one minted past `counters` (link ids are minted like any id of the sketch).
+  const linkIds = adoptLinkIds(m, prior, counters);
   if (!map.size) {
-    recount([...made, ...reserved]);
+    recount([...made, ...reserved, ...linkIds]);
     return edit;
   }
   const id = renamed;
@@ -534,7 +537,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
-  recount([...made, ...reserved].map(id));
+  recount([...[...made, ...reserved].map(id), ...linkIds]);
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
@@ -549,6 +552,33 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(edit.pattern ? { pattern: { pattern: edit.pattern.pattern, ...(edit.pattern.center ? { center: id(edit.pattern.center) } : {}) } } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
+}
+
+/** adoptIds for links: renames the links the re-run minted (past `counters`) to the ids of the prior decision's links,
+ *  position by position, with the curves and points they own. Returns the ids of the re-run's links as they now stand. */
+function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<Record<string, number>>): string[] {
+  const minted = (x: string) => {
+    const n = /^j(\d+)$/.exec(x);
+    return n !== null && Number(n[1]) > (counters["j"] ?? 0);
+  };
+  const fresh = linksOf(m).filter((l) => minted(l.id)).map((l) => l.id);
+  if (!fresh.length) return [];
+  const held = new Set(linksOf(m).map((l) => l.id).filter((x) => !minted(x)));
+  const map = new Map<string, string>();
+  const given = new Set<string>();
+  fresh.forEach((from, i) => {
+    const to = prior.links?.[i]?.id;
+    if (typeof to !== "string" || held.has(to) || given.has(to)) return;
+    map.set(from, to);
+    given.add(to);
+  });
+  if (map.size) {
+    const id = (x: string) => map.get(x) ?? x;
+    m.links = linksOf(m).map((l) => (map.has(l.id) ? { ...l, id: id(l.id) } : l));
+    m.curves = m.curves.map((c) => (c.link !== undefined && map.has(c.link) ? { ...c, link: id(c.link) } : c));
+    m.points = m.points.map((q) => (q.link !== undefined && map.has(q.link) ? { ...q, link: id(q.link) } : q));
+  }
+  return fresh.map((x) => map.get(x) ?? x);
 }
 
 /** The edits that may not change linked reference geometry, with the word upstream's refusal names them by. */
@@ -566,10 +596,11 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
  *  reads, as replay read them. */
 export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs): SketchEdit {
-  const linked = linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read);
   const action = KEEPS_LINKS[command];
-  if (linked && action) {
+  // Snapshotted only for the edits that may not change linked geometry.
+  const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
+  const edit = applyEdit(command, p, m, solve, read);
+  if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
     if (changed) throw new RangeError(`\`${changed[0]}\` is projected from the model — use Break Link on it, then ${action} again`);

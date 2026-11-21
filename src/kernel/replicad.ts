@@ -356,7 +356,7 @@ export class ReplicadKernel implements GeometryKernel {
         });
         role = `side:${segments[best]?.curveId ?? `s${best}`}`;
       }
-      return { index, role, center, normal, inside: insidePoint(f) };
+      return { index, role, center, normal };
     });
     // Two faces with one role (two caps, a wall split by a fuse): numbered in position order.
     const byRole = new Map<string, typeof raw>();
@@ -465,12 +465,23 @@ export class ReplicadKernel implements GeometryKernel {
     const { shape } = body as ReplicadBody;
     try {
       return {
-        faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()), inside: insidePoint(f) })),
+        faces: shape.faces.map((f, index) => ({ index, role: `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) })),
         edges: shape.edges.map((e, index) => ({ index, role: `edge:${index}`, midpoint: tuple(e.pointAt(0.5)) })),
         vertices: cornersOf(shape).map((point, index) => ({ index, role: `vertex:${index}`, point })),
       };
     } catch (e) {
       throw explain("topology", e, "body topology");
+    }
+  }
+
+  faceInside(body: Body, index: number): Vec3 | null {
+    refuseIfTrapped("faceInside");
+    const { shape } = body as ReplicadBody;
+    try {
+      const face = shape.faces[index];
+      return face ? insidePoint(face) : null;
+    } catch (e) {
+      throw explain("faceInside", e, `face ${index}`);
     }
   }
 
@@ -501,25 +512,37 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[] {
+  section(body: Body, frame: Frame, at?: Vec3): EdgeCurve[] {
     refuseIfTrapped("section");
     const { shape } = body as ReplicadBody;
     try {
-      let target: { wrapped: unknown } = shape as unknown as { wrapped: unknown };
-      if (faceAt) {
-        const face = faceAt_(shape, faceAt);
+      let face: ReplicadFace | null = null;
+      if (at) {
+        face = faceAt(shape, at);
         if (!face) return [];
-        target = face as unknown as { wrapped: unknown };
       }
+      const target = (face ?? shape) as unknown as { wrapped: unknown };
       const occ = getOC() as unknown as OcSection;
-      const plane = new occ.gp_Pln(new occ.gp_Pnt(...frame.origin), new occ.gp_Dir(...frame.normal));
+      // Every OCCT object made here is freed here: the WASM heap is fixed (refuseIfTrapped).
+      const origin = new occ.gp_Pnt(...frame.origin), normal = new occ.gp_Dir(...frame.normal);
+      const plane = new occ.gp_Pln(origin, normal);
       const op = new occ.BRepAlgoAPI_Section(target.wrapped, plane, true);
+      let out: { edges?: ReplicadEdge[]; delete?: () => void } | undefined;
       try {
-        const out = cast(op.Shape() as never) as unknown as { edges?: ReplicadEdge[] };
-        return (out.edges ?? []).map(curveOf);
+        out = cast(op.Shape() as never) as unknown as { edges?: ReplicadEdge[]; delete?: () => void };
+        const edges = out.edges ?? [];
+        try {
+          return edges.map(curveOf);
+        } finally {
+          for (const e of edges) (e as { delete?: () => void }).delete?.();
+        }
       } finally {
+        out?.delete?.();
         op.delete?.();
         plane.delete?.();
+        normal.delete?.();
+        origin.delete?.();
+        (face as { delete?: () => void } | null)?.delete?.();
       }
     } catch (e) {
       throw explain("section", e, `plane through ${JSON.stringify(frame.origin)}`);
@@ -621,7 +644,6 @@ function faceAt(shape: Shape3D, at: Vec3): ReplicadFace | null {
   const found = new FaceFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadFace[];
   return found[0] ?? null;
 }
-const faceAt_ = faceAt;
 
 /** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
  *  (the middle of a plate with a hole lies in the hole). */

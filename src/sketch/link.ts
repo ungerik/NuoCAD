@@ -8,7 +8,7 @@
 // one is refused before it gets here.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addPoint, constraintRefs, curveById, curvePoints, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
+import { addPoint, constraintRefs, curvePoints, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
 
 /** Points of one link closer than this are merged into one point (upstream MERGE_TOL). */
 export const MERGE_TOL = 1e-7;
@@ -344,13 +344,12 @@ function savedHalves(m: SketchModel, id: string, geom: readonly LinkGeom[]): Lin
  * (#17751). A shape that changed is refused (RangeError): upstream rebuilds the link then, which NuoCAD does not port
  * yet; the step that made it fails, and an amend of it projects again.
  */
-export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[], what: string): void {
+export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]): void {
   const link = linksOf(m).find((l) => l.id === id);
   if (!link) throw new RangeError(`no link ${id}`);
   const geom = savedHalves(m, id, read) ?? read;
   const fresh = layout(geom, link.kind);
   const cur = currentLayout(m, id);
-  void what;
   // Another shape: the link is rebuilt (upstream rebuild_link).
   const changed = () => rebuildLink(m, id, fresh);
   if (fresh.curves.length !== cur.curves.length) return changed();
@@ -566,8 +565,3 @@ export function followAnchors(m: SketchModel, anchors: Readonly<Record<string, V
   m.points = m.points.map((p) => (move.has(p.id) && !p.fixed && p.link === undefined ? { ...p, pos: [p.pos[0] + d![0], p.pos[1] + d![1]] as Vec2 } : p));
 }
 
-/** The link curve `id`, when it is one. */
-export function linkedCurve(m: SketchModel, id: string): SketchCurve | null {
-  const c = m.curves.find((x) => x.id === id);
-  return c && isLinkedCurve(c) ? curveById(m, id) : null;
-}

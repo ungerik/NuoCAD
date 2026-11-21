@@ -80,6 +80,19 @@ describe("reference geometry in the UI", () => {
     expect(activeSketch()!.points.filter((p) => p.link !== undefined)).toEqual([]);
   });
 
+  // Value: protects=Create Sketch from a face's right-click menu (no Create Sketch dialog open) turns the view to the new
+  // sketch, as from the dialog; fails_when=createSketchOn returns early because no dialog is open, so the view stays
+  // oblique; why_new=review finding; seam=actions.ts createSketchOn; no_claim=the camera animation itself.
+  it("turns the view to a sketch made from the right-click menu", async () => {
+    await connected();
+    const extrude = await plate();
+    const look = useStore.getState().lookAtSketch;
+    await createSketchOn({ face: { step: extrude, role: "top" } }, "the top");
+    expect(activeSketch()).toBeDefined();
+    expect(useStore.getState().lookAtSketch).toBe(look + 1);
+    expect(useStore.getState().dialog).toBeNull();
+  });
+
   // Value: protects=upstream projection_preselection: a selection of references runs the command at once, a selection
   // with anything else does not; a face carries its role alone; fails_when=a partial selection is taken; why_new=port;
   // seam=reference.ts referencePreselection; no_claim=none.

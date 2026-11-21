@@ -60,6 +60,6 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
 }
 
 /** The kernel's reads a fake kernel built around the real one passes through: what a projection or a section asks. */
-export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceGeometry" | "section" | "silhouette"> {
-  return { edgeCurve: k.edgeCurve.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k) };
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette"> {
+  return { edgeCurve: k.edgeCurve.bind(k), faceInside: k.faceInside.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k) };
 }

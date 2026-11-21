@@ -241,7 +241,10 @@ function preselectedEdges(): EdgePick[] {
 export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face: EntityRef }, what?: string): Promise<void> {
   const s = useStore.getState();
   const gen = s.dialogGen;
+  // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
+  const fromDialog = s.dialog?.kind === "createSketch";
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  if (r.ok && !fromDialog) return useStore.getState().requestLookAtSketch();
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
   if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
   const tool = toolAfterSketch;

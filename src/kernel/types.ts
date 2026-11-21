@@ -55,8 +55,6 @@ export interface FaceInfo {
   readonly role: string;
   readonly center: Vec3;
   readonly normal: Vec3;
-  /** A point on the face itself (its centre may lie in a hole), by which faceGeometry and section find it again. */
-  readonly inside?: Vec3;
 }
 
 export interface EdgeInfo {
@@ -147,6 +145,9 @@ export interface GeometryKernel {
   tessellate(body: Body, tolerance?: number): BodyMesh;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
+  /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
+   *  it again; null when the body has no such face. Asked for only where a face is read, never for every face. */
+  faceInside(body: Body, index: number): Vec3 | null;
   /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */

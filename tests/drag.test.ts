@@ -344,7 +344,7 @@ describe("sketch.drag", () => {
   // Value: protects=a sketch whose constraints do not solve at all still takes a drag: the move is placed unsolved
   // (upstream leaves the step for the ordinary solve to judge), fixed points stay put, and the conflict is left as it
   // was; fails_when=the unsolved placement is dropped (every step fails, so the drag is refused as moving nothing), or it
-  // moves fixed points; why_new=no test drags a sketch that does not solve; seam=none (real conflicting constraints,
+  // moves fixed points or resizes a linked circle; why_new=no test drags a sketch that does not solve; seam=none (real conflicting constraints,
   // the real solver); no_claim=the edit's later solve report (replay keeps the step non-strict).
   it("places a drag unsolved when the sketch does not solve", () => {
     const m = emptySketch();
@@ -367,6 +367,14 @@ describe("sketch.drag", () => {
     const c = m.curves.find((x) => x.id === "c")!;
     expect(c.type === "circle" ? c.r : NaN).toBeCloseTo(8, 12);
     expectClose(at("c.center"), [30, 0], 1e-12);
+    // A linked circle (projected reference geometry) keeps its source's radius, as a fixed point keeps its place.
+    const k = addCircle(m, { pos: [60, 0] }, 5, "k");
+    m.curves[m.curves.indexOf(k)] = { ...k, link: "j1" };
+    m.points = m.points.map((q) => (q.id === k.center ? { ...q, fixed: true, link: "j1" } : q));
+    m.links = [{ id: "j1", kind: "project", source: "X", ref: 0 }];
+    dragEntity(m, { entity: "k", from: [65, 0], to: [60, 8] }, (sk, o) => solver.solve(sk, o));
+    const after = m.curves.find((x) => x.id === "k")!;
+    expect(after.type === "circle" ? after.r : NaN).toBe(5);
   });
 
   // Value: protects=a selection grabbed by a point or by a circle's edge slides as one by the cursor's move (the circle

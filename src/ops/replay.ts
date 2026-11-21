@@ -19,7 +19,7 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPS
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LINK_KINDS, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
-import { faceFrame, flipFrame, parseFacePlane } from "./sketchplane.js";
+import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "./sketchplane.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 
@@ -178,6 +178,7 @@ export class Replayer {
       topology: kernel.topology.bind(kernel),
       tessellate: kernel.tessellate.bind(kernel),
       edgeCurve: cached("edge", kernel.edgeCurve.bind(kernel)),
+      faceInside: cached("inside", kernel.faceInside.bind(kernel)),
       faceGeometry: cached("face", kernel.faceGeometry.bind(kernel)),
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
@@ -251,7 +252,8 @@ export class Replayer {
       // A session waits, as a whole, for what its projections read: a sketch's steps run in their order and only one sketch
       // is open at a time, so the step that opens it waits rather than the projection alone. A sketch on a face waits for
       // the body (after resolutions): an earlier sketch's Edit Sketch may rebuild it later in the log.
-      const out = [...this.sessionReads(step, folded)];
+      // Edit Sketch reads its sketch too.
+      const out = [...(step.command === "sketch.edit" && typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.sessionReads(step, folded)];
       const face = step.command === "sketch.create" ? parseFacePlane(p["plane"]) : null;
       if (face) {
         const res = folded.resolutions.get(conflictKey(step.stepId, face));
@@ -261,7 +263,6 @@ export class Replayer {
     }
     switch (step.command) {
       case "sketch.finish":
-      case "sketch.edit":
         return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
       case "solid.extrude": {
         // The sketch and its last finish on the path: a sketch finished again after its finish was retracted, or after
@@ -683,8 +684,8 @@ export class Replayer {
   /**
    * The plane a sketch.create puts its sketch on: a named or explicit plane, or a planar face of a body built before it
    * (`{face: {step, role}}`, upstream's sketch on a face), found again where the face is now; turned over by `flip`. A face
-   * whose step is off the path or whose role is gone is a conflict, answered by a resolution; one whose step did not
-   * build skips the sketch.
+   * whose step is off the path, whose role is gone, or which a step before the sketch removed from its body is a
+   * conflict, answered by a resolution; one whose step did not build skips the sketch.
    */
   private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; onFace: boolean } | { result: StepResult } {
     const p = step.params;
@@ -709,16 +710,28 @@ export class Replayer {
       const info = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
       if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
       const now = ctx.bodies.get(producer.name)?.body ?? producer.body;
-      const at = info.inside ?? info.center;
-      const geometry = this.reads.faceGeometry(now, at) ?? this.reads.faceGeometry(producer.body, at);
-      if (!geometry) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${ref.step} is no longer on ${producer.name}: a later step changed it`, memoHit: false } };
+      const at = this.reads.faceInside(producer.body, info.index) ?? info.center;
+      // Read from the body as it stands: a face a step before the sketch removed is gone, and so is the sketch's plane.
+      const geometry = this.reads.faceGeometry(now, at);
+      // The face a step before the sketch removed (a fillet) is a conflict, as a face whose step is retracted: the sketch
+      // does not build on a plane the model no longer has, and a rebind to a face still there, or a retract, answers it.
+      if (!geometry) {
+        const still = producer.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(producer.body, f.index) ?? f.center));
+        return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${producer.name}: a later step changed it`);
+      }
       if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${ref.step} is curved: a sketch goes on a flat face or a plane`, memoHit: false } };
       frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
     } else frame = resolveFrame(p["plane"]);
     if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
-    const flip = p["flip"];
-    if (flip !== undefined && flip !== false && flip !== "x" && flip !== "y") return { result: { ...base, status: "failed", error: `flip must be "x", "y" or false, not ${JSON.stringify(flip)}`, memoHit: false } };
-    return { frame: flip === "x" || flip === "y" ? flipFrame(frame, flip === "y") : frame, onFace: face !== null };
+    // `true` turns about the axis the typed call would have recorded (flipAxis): an amend or a log written by hand may
+    // carry it as sent.
+    let axis: "x" | "y" | null;
+    try {
+      axis = flipAxis(p["flip"], frame);
+    } catch {
+      return { result: { ...base, status: "failed", error: `flip must be true, false, "x" or "y", not ${JSON.stringify(p["flip"])}`, memoHit: false } };
+    }
+    return { frame: axis ? flipFrame(frame, axis === "y") : frame, onFace: face !== null };
   }
 
   /**
