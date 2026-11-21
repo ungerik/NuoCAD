@@ -57,6 +57,22 @@ const ICONS: Record<string, string> = {
   fix: "c_fix",
 };
 
+/** What a failing constraint holds, drawn in the conflict colour while the sketch's constraints conflict (upstream
+ *  fe265d74b, #7244): the points and curves the conflicting constraints name, and the curves those points belong to. */
+export function conflictHeld(sk: Pick<SketchView, "constraints" | "curves" | "report">): { points: Set<string>; curves: Set<string> } {
+  const points = new Set<string>(), curves = new Set<string>();
+  if (sk.report.status === "ok" || !sk.report.conflicting.length) return { points, curves };
+  const failing = new Set(sk.report.conflicting);
+  for (const c of sk.constraints) {
+    if (!failing.has(c.id)) continue;
+    const r = constraintRefs(c.kind);
+    r.points.forEach((q) => points.add(q));
+    r.curves.forEach((q) => curves.add(q));
+  }
+  for (const c of sk.curves) if (curvePoints(c).some((q) => points.has(q))) curves.add(c.id);
+  return { points, curves };
+}
+
 /** The constraints one glyph stands for: a point at the middle of several lines (their midpoints meet) shows one
  *  MidPoint glyph, the first constraint's, for all of them; any other constraint stands for itself. */
 export function glyphGroup(sk: SketchView, id: string): string[] {
@@ -102,7 +118,15 @@ export function glyphEntities(sk: SketchView, g: Glyph): { curves: string[]; poi
 
 /** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
  *  the dimension texts in `avoid`. */
+/** Screen pixels per millimetre of the sketch plane below which the constraint glyphs hide: zoomed out that far, a
+ *  10 mm feature is smaller than a glyph (sketch_tools.rs MIN_GLYPH_PX_PER_MM, upstream #8980; its preference is on by
+ *  default, and NuoCAD has no Preferences window, so it always applies). */
+export const MIN_GLYPH_PX_PER_MM = 2;
+
 export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = []): Glyph[] {
+  // One millimetre along the sketch's X near its origin, on screen.
+  const o = project([0, 0]), x = project([1, 0]);
+  if (o && x && Math.hypot(x.x - o.x, x.y - o.y) < MIN_GLYPH_PX_PER_MM) return [];
   const out: Glyph[] = [];
   const taken: S[] = [];
   const free = (p: S) =>
@@ -233,7 +257,9 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
 
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
 export function dimensionText(k: DimensionKind, driven: boolean, value = k.value): string {
-  const len = (v: number) => `${Number(v.toFixed(2))}`;
+  // A length says its unit, with the design's 2 decimals, as the value inputs and the pointer's coordinates do
+  // (dim_view.rs label, upstream #1155); an angle 1 decimal of degrees.
+  const len = (v: number) => `${v.toFixed(2)} mm`;
   const deg = (v: number) => `${((v * 180) / Math.PI).toFixed(1)}°`;
   const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `Ø${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
   return driven ? `(${t})` : t;
@@ -243,18 +269,44 @@ export function dimensionText(k: DimensionKind, driven: boolean, value = k.value
 export function layoutDimensions(sk: SketchView, project: Projector, px: number): DimView[] {
   const m = asModel(sk);
   const out: DimView[] = [];
-  const P = (id: string) => pointAt(sk, id);
+  /** Text boxes laid out so far (screen), in draw order. */
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  const overlaps = (v: DimView) => placed.some((q) => Math.abs(q.x - v.at.x) < q.w + v.half.w - 0.5 && Math.abs(q.y - v.at.y) < q.h + v.half.h - 0.5);
   for (const c of sk.constraints) {
+    if (!isDimension(c.kind)) continue;
+    let v = layoutDimension(sk, m, c, c.textAt ?? null, project, px);
+    // A text that would land on an already laid-out dimension's text steps to the next row, up to six times: across the
+    // dimension line for a linear one, out from its centre for the rest (dim_view.rs show, upstream #44).
+    for (let i = 0; i < 6 && v && overlaps(v.view); i++) {
+      const row = (2 * v.view.half.h + 2) * px;
+      v = layoutDimension(sk, m, c, [v.at[0] + v.away[0] * row, v.at[1] + v.away[1] * row], project, px) ?? v;
+    }
+    if (!v) continue;
+    placed.push({ x: v.view.at.x, y: v.view.at.y, w: v.view.half.w, h: v.view.half.h });
+    out.push(v.view);
+  }
+  return out;
+}
+
+/** One dimension laid out with its text at `textAt` (sketch coordinates; null: its default place): the view, where its
+ *  text is, and the way it steps clear of another text (unit vector, sketch coordinates). */
+function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: SketchConstraint, textAt: P2 | null, project: Projector, px: number): { view: DimView; at: P2; away: P2 } | null {
+  const P = (id: string) => pointAt(sk, id);
+  {
     const k = c.kind;
-    if (!isDimension(k)) continue;
+    if (!isDimension(k)) return null;
     let value = k.value;
     try {
       if (c.driven) value = measureDimension(m, k);
     } catch {
-      continue;
+      return null;
     }
     const text = dimensionText(k, c.driven, value);
     const half = { w: (text.length * 7.6) / 2 + 3, h: 10 };
+    /** How far across its measured line a linear dimension's unplaced text sits: 22 px, or more when its box (drawn
+     *  level on screen) reaches further across than that, so it keeps 8 px clear (dims.rs linear_offset, #12482). */
+    const linearOff = (n: P2) => Math.max(22, Math.abs(half.w * n[0]) + Math.abs(half.h * n[1]) + 8) * px;
+    let away: P2 = [0, 1];
     const lines: [S, S][] = [];
     const arrows: [S, S, S][] = [];
     const arcs: S[][] = [];
@@ -270,7 +322,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       const base = { x: st.x + u.x * 9, y: st.y + u.y * 9 };
       arrows.push([st, { x: base.x + n.x * 3, y: base.y + n.y * 3 }, { x: base.x - n.x * 3, y: base.y - n.y * 3 }]);
     };
-    let at: P2 | null = c.textAt ?? null;
+    let at: P2 | null = textAt;
     const off = 24 * px;
     switch (k.kind) {
       case "distance":
@@ -280,20 +332,22 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         let a: P2 | undefined, b: P2 | undefined;
         if (k.kind === "length") {
           const l = sk.curves.find((x) => x.id === k.curve);
-          if (l?.type !== "line") continue;
+          if (l?.type !== "line") return null;
           a = P(l.start), b = P(l.end);
         } else a = P(k.a), b = P(k.b);
-        if (!a || !b) continue;
+        if (!a || !b) return null;
         if (k.kind === "distance_x" || k.kind === "distance_y") {
           const h = k.kind === "distance_x";
-          at ??= h ? [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + off] : [Math.max(a[0], b[0]) + off, (a[1] + b[1]) / 2];
+          at ??= h ? [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + linearOff([0, 1])] : [Math.max(a[0], b[0]) + linearOff([1, 0]), (a[1] + b[1]) / 2];
+          away = h ? [0, at[1] >= Math.max(a[1], b[1]) ? 1 : -1] : [at[0] >= Math.max(a[0], b[0]) ? 1 : -1, 0];
           const ea: P2 = h ? [a[0], at[1]] : [at[0], a[1]], eb: P2 = h ? [b[0], at[1]] : [at[0], b[1]];
           seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
         } else {
           const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
           const n: P2 = [-d[1] / l, d[0] / l];
-          at ??= [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off];
+          at ??= [(a[0] + b[0]) / 2 + n[0] * linearOff(n), (a[1] + b[1]) / 2 + n[1] * linearOff(n)];
           const h = (at[0] - a[0]) * n[0] + (at[1] - a[1]) * n[1];
+          away = h < 0 ? [-n[0], -n[1]] : n;
           const ea: P2 = [a[0] + n[0] * h, a[1] + n[1] * h], eb: P2 = [b[0] + n[0] * h, b[1] + n[1] * h];
           seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
         }
@@ -301,9 +355,9 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       }
       case "point_line_distance": {
         const q = P(k.point), l = sk.curves.find((x) => x.id === k.curve);
-        if (!q || l?.type !== "line") continue;
+        if (!q || l?.type !== "line") return null;
         const a = P(l.start), b = P(l.end);
-        if (!a || !b) continue;
+        if (!a || !b) return null;
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2 || 1;
         const t = ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2;
         const f: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
@@ -319,7 +373,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "line_circle_distance":
       case "circle_distance": {
         const ends = edgeEnds(sk, k);
-        if (!ends) continue;
+        if (!ends) return null;
         const [a, b] = ends;
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]);
         const u: P2 = l > 1e-12 ? [d[0] / l, d[1] / l] : [1, 0], n: P2 = [-u[1], u[0]];
@@ -332,9 +386,9 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       // An arc's length: an arc beside it, its text at the middle (dim_view.rs ArcLength).
       case "arc_length": {
         const cu = sk.curves.find((x) => x.id === k.curve);
-        if (cu?.type !== "arc") continue;
+        if (cu?.type !== "arc") return null;
         const ctr = P(cu.center), st = P(cu.start);
-        if (!ctr || !st) continue;
+        if (!ctr || !st) return null;
         const [a0, a1] = arcAngles(m, cu), r = Math.hypot(st[0] - ctr[0], st[1] - ctr[1]);
         const mid = (a0 + a1) / 2;
         const rr = at ? Math.hypot(at[0] - ctr[0], at[1] - ctr[1]) : r + off;
@@ -352,16 +406,16 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "radius":
       case "diameter": {
         const cu = sk.curves.find((x) => x.id === k.curve);
-        if (!cu || cu.type === "line" || cu.type === "spline") continue;
+        if (!cu || cu.type === "line" || cu.type === "spline") return null;
         const ctr = P(cu.center);
-        if (!ctr) continue;
+        if (!ctr) return null;
         const r = k.kind === "radius" ? value : value / 2;
         let u: P2, l: number, out: P2;
         if (cu.type === "ellipse") {
           // An ellipse's radius is its radius across: the arrow points at the vertex across the major axis, on the side
           // the label is, and its line runs on along the axis as far as the label reaches.
           const mj = P(cu.major);
-          if (!mj) continue;
+          if (!mj) return null;
           const ml = Math.hypot(mj[0] - ctr[0], mj[1] - ctr[1]) || 1;
           const across: P2 = [-(mj[1] - ctr[1]) / ml, (mj[0] - ctr[0]) / ml];
           const side = at && (at[0] - ctr[0]) * across[0] + (at[1] - ctr[1]) * across[1] < 0 ? -1 : 1;
@@ -376,6 +430,7 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
           u = [d[0] / l, d[1] / l];
           out = at;
         }
+        away = u;
         const rim: P2 = [ctr[0] + u[0] * r, ctr[1] + u[1] * r];
         if (k.kind === "radius") {
           seg(ctr, l > r ? out : rim), arrow(rim, ctr);
@@ -399,15 +454,15 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         let o: P2, a0: number, sweep: number;
         if (k.kind === "line_angle") {
           const l = sk.curves.find((x) => x.id === k.curve);
-          if (l?.type !== "line") continue;
+          if (l?.type !== "line") return null;
           const s = P(l.start);
-          if (!s) continue;
+          if (!s) return null;
           o = s, a0 = 0, sweep = value;
         } else {
           const la = sk.curves.find((x) => x.id === k.a), lb = sk.curves.find((x) => x.id === k.b);
-          if (la?.type !== "line" || lb?.type !== "line") continue;
+          if (la?.type !== "line" || lb?.type !== "line") return null;
           const [a0p, a1p, b0p, b1p] = [P(la.start), P(la.end), P(lb.start), P(lb.end)];
-          if (!a0p || !a1p || !b0p || !b1p) continue;
+          if (!a0p || !a1p || !b0p || !b1p) return null;
           const da: P2 = [a1p[0] - a0p[0], a1p[1] - a0p[1]];
           let db: P2 = [b1p[0] - b0p[0], b1p[1] - b0p[1]];
           if (k.flip) db = [-db[0], -db[1]];
@@ -420,8 +475,21 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
           a0 = Math.atan2(da[1], da[0]);
           sweep = value;
         }
+        // A text in the vertically opposite sector draws the arc there, not across from it (#11800, upstream d089302e1).
+        if (at && k.kind === "angle") {
+          const within = (t: number, from: number) => {
+            const tau = 2 * Math.PI, d = (((sweep >= 0 ? t - from : from - t) % tau) + tau) % tau;
+            return d <= Math.abs(sweep) + 1e-12;
+          };
+          const t = Math.atan2(at[1] - o[1], at[0] - o[0]);
+          if (!within(t, a0) && within(t, a0 + Math.PI)) a0 += Math.PI;
+        }
         const r = at ? Math.hypot(at[0] - o[0], at[1] - o[1]) : 40 * px;
         at ??= [o[0] + r * Math.cos(a0 + sweep / 2), o[1] + r * Math.sin(a0 + sweep / 2)];
+        {
+          const l = Math.hypot(at[0] - o[0], at[1] - o[1]) || 1;
+          away = [(at[0] - o[0]) / l, (at[1] - o[1]) / l];
+        }
         const n = Math.max(4, Math.ceil(Math.abs(sweep) / (Math.PI / 36)));
         const arc: S[] = [];
         for (let i = 0; i <= n; i++) {
@@ -437,9 +505,9 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
       case "radius_gap": {
         // Along a radius, from one circle to the other (a released offset's arc or circle).
         const ca = sk.curves.find((x) => x.id === k.a), cb = sk.curves.find((x) => x.id === k.b);
-        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) continue;
+        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) return null;
         const ctr = P(ca.center);
-        if (!ctr) continue;
+        if (!ctr) return null;
         const ra = radiusOf(m, ca), rb = radiusOf(m, cb);
         let t = Math.PI / 4;
         if (ca.type === "arc") {
@@ -449,25 +517,26 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         const u: P2 = [Math.cos(t), Math.sin(t)];
         const a: P2 = [ctr[0] + u[0] * ra, ctr[1] + u[1] * ra], b: P2 = [ctr[0] + u[0] * rb, ctr[1] + u[1] * rb];
         at ??= [(a[0] + b[0]) / 2 - u[1] * off * 0.5, (a[1] + b[1]) / 2 + u[0] * off * 0.5];
+        away = [-u[1], u[0]];
         seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
       case "offset_distance": {
         // From the middle of the offset's first source, square to it, to its copy (upstream offset_dimension_points).
         const ends = offsetDimensionPoints(m, k.curve);
-        if (!ends) continue;
+        if (!ends) return null;
         const [a, b] = ends;
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
         at ??= [(a[0] + b[0]) / 2 - (d[1] / l) * off * 0.5, (a[1] + b[1]) / 2 + (d[0] / l) * off * 0.5];
+        away = [-d[1] / l, d[0] / l];
         seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
     }
     const sat = at ? project(at) : null;
-    if (!sat) continue;
-    out.push({ id: c.id, text, driven: c.driven, at: sat, half, lines, arrows, arcs });
+    if (!sat || !at) return null;
+    return { view: { id: c.id, text, driven: c.driven, at: sat, half, lines, arrows, arcs }, at, away };
   }
-  return out;
 }
 
 /** The arc around `c` from the nearer end of the arc (`start`, counter-clockwise by `sweep`) round to angle `at` and

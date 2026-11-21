@@ -6432,6 +6432,12 @@
             "type": "boolean",
             "description": "true makes it a reference, false makes it drive at what it measures now; default the opposite of now"
           },
+          "value": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "with driven false: mm, or degrees for an angle, the dimension drives at (a reference switched to driving, or a driving one's value set); default what it measures now"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",

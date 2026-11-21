@@ -10,21 +10,24 @@ import { useEffect, useReducer, useRef } from "react";
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
-import { isDimension, ORIGIN } from "../../sketch/model";
+import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { Icon } from "../icons/Icon";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
-import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
-import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
+import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
+import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
+import { lineMidpoint, lineMidpointAt } from "./midpoints";
+import { draftView } from "./draft";
+import { dimensionBoxAt } from "./dims";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
-export const useDimEdit = create<{ id: string | null; text: string; opened?: string }>()(() => ({ id: null, text: "" }));
+export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
 
 /** Where the pointer is over a dimension or glyph (screen pixels), for the hovered glyph's label (sketch_tools.rs puts it at
  *  the pointer: a constraint with two glyphs labels the one under it). */
@@ -41,14 +44,24 @@ export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] 
   return { glyphs: layoutGlyphs(sk, p, dims), dims };
 }
 
-/** The entity of the open sketch under (x, y): a dimension or glyph, else a point, else a curve. Also tells the hovered
- *  glyph's label where the pointer is (useAnnotationPointer), or that it is off the annotations. */
-export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
+/** The entity of the open sketch under (x, y): a dimension's text, else a line's midpoint (upstream #5159), else a
+ *  glyph, else a point, else a curve. Also tells the hovered glyph's label where the pointer is (useAnnotationPointer),
+ *  or that it is off the annotations. */
+export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoints?: boolean } = {}): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
-  useAnnotationPointer.setState({ at: a ? { x, y } : null });
+  const text = a !== null && dims.some((d) => d.id === a);
+  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
+  // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
+  // ends lie within the midpoint's reach and must stay pickable.
+  const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
+  const s = at ? projector(sk)(at) : null;
+  const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
+  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const mid = near && !(pointPx + 1 < near.d) ? near : null;
+  useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
+  if (mid) return { kind: "skmid", id: mid.line };
   if (a) return { kind: "skcons", id: a };
-  const hit = pickSketch(sk, projector(sk), x, y);
   if (!hit) return null;
   return hit.kind === "point" ? { kind: "skpoint", id: hit.id } : { kind: "skcurve", id: hit.id };
 }
@@ -60,6 +73,12 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   if (!snap) return null;
   // Ids are numbered per sketch: only the open sketch's steps made this dimension (another sketch has its own k6).
   const open = new Set(snap.steps.filter((x) => x.params["sketch"] === snap.state.activeSketch).map((x) => x.stepId));
+  // A dimension made driving again by a later sketch.toggle_driven drives at that step's value: the amend goes there,
+  // where an amend of the step that placed it would be overridden on replay (or refused, for one placed driven).
+  // Only live steps count: Cancel Sketch leaves its session's steps on the path, retracted (state.steps' status).
+  const live = new Set(snap.state.steps.filter((x) => x.status !== "retracted").map((x) => x.stepId));
+  const toggle = snap.steps.filter((x) => open.has(x.stepId) && live.has(x.stepId) && !x.retracted && x.command === "sketch.toggle_driven" && x.params["constraint"] === id).at(-1);
+  if (toggle) return toggle.params["driven"] === false ? { stepId: toggle.stepId, params: { value } } : null;
   const step = snap.state.steps.find((x) => open.has(x.stepId) && x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
   if (!step || !params) return null;
@@ -85,20 +104,66 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   return null;
 }
 
+/** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
+let editTicket = 0;
+
+/** Esc: a freed edit whose dry run is still out opens nothing when it comes back. */
+export function dropPendingDimensionEdit(): void {
+  editTicket++;
+}
+
 export function startDimensionEdit(id: string): void {
+  editTicket++;
   const sk = activeSketch();
   const c = sk?.constraints.find((x) => x.id === id);
   if (!c || !isDimension(c.kind)) return;
-  if (c.driven) return useStore.getState().say("A driven (reference) dimension shows a value; it has none to change", true);
+  if (c.driven) return void startFreedEdit(id);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const text = angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`;
-  useDimEdit.setState({ id, text, opened: text });
+  useDimEdit.setState({ id, text, opened: text, freed: false });
+}
+
+/** A driven dimension opens at the value it measures when nothing fixes it any more, so it may drive again (a dry run
+ *  of sketch.toggle_driven says so); Enter makes it driving at the typed value in one step (dim_view.rs freed and
+ *  make_driving, upstream ea9ea7bba, #10018). One the sketch still determines says why it has no value to change. */
+async function startFreedEdit(id: string): Promise<void> {
+  const s = useStore.getState();
+  const ticket = editTicket;
+  const r = await s.dryRun({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } });
+  if (ticket !== editTicket) return;
+  const c = activeSketch()?.constraints.find((x) => x.id === id);
+  if (!c || !isDimension(c.kind) || !(r?.kind === "preview" && r.ok)) return s.say("A driven (reference) dimension the sketch determines shows a value; it has none to change", true);
+  const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
+  let value = c.kind.value;
+  try {
+    value = measureDimension(asModel(activeSketch()!), c.kind);
+  } catch {
+    // The stored value stands.
+  }
+  const text = angle ? `${Number(((value * 180) / Math.PI).toFixed(3))} deg` : `${Number(value.toFixed(3))} mm`;
+  // Opened at the shown text, as a driving one: Enter without typing makes it drive at what it measures (no rounded
+  // value sent back), and a switch to another dimension leaves it driven.
+  useDimEdit.setState({ id, text, opened: text, freed: true });
+}
+
+/** Another dimension double-clicked while one is edited (upstream ce5d2733a, #15792): the typed value applies first, as
+ *  Enter does, then the other opens with its value selected; a value that does not apply keeps the editor where it is,
+ *  with its error, and nothing switches. */
+export async function switchDimensionEdit(id: string): Promise<void> {
+  const cur = useDimEdit.getState();
+  if (cur.id && cur.id !== id && cur.text !== cur.opened) {
+    await applyDimensionEdit();
+    if (useDimEdit.getState().id === cur.id) return;
+  }
+  startDimensionEdit(id);
 }
 
 export async function applyDimensionEdit(): Promise<void> {
-  const { id, text, opened } = useDimEdit.getState();
+  const { id, text, opened, freed } = useDimEdit.getState();
   // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
-  if (id && text === opened) return useDimEdit.setState({ id: null });
+  // A freed one drives again at the value it measures.
+  const untouched = text === opened;
+  if (id && untouched && !freed) return useDimEdit.setState({ id: null });
   // An edit in flight lands first: this amend reads the step's params from the snapshot it leaves. If the editor moved
   // on meanwhile (closed, another dimension, other text), that press is spent.
   if (useStore.getState().busy) {
@@ -112,13 +177,19 @@ export async function applyDimensionEdit(): Promise<void> {
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();
+  if (freed && untouched) {
+    const r = await s.mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } }, `make ${id} driving`);
+    if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
+    return;
+  }
   // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503); a size must be
-  // more than zero.
-  const sided = flipsWhenNegative(c.kind);
+  // more than zero, and so must a freed dimension's value (it drives again at that value, with no flip).
+  const sided = flipsWhenNegative(c.kind) && !freed;
   if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
-  const amend = dimensionAmend(id, v);
-  if (!amend) return s.say("Dimension: this dimension has no value to change", true);
-  const call: OpCall = { op: "amend", stepId: amend.stepId, params: amend.params };
+  // A freed driven dimension drives again at the typed value, in one step.
+  const amend = freed ? null : dimensionAmend(id, v);
+  if (!freed && !amend) return s.say("Dimension: this dimension has no value to change", true);
+  const call: OpCall = freed ? { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } : { op: "amend", stepId: amend!.stepId, params: amend!.params };
   const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
   // Close this editor only: another dimension may have been opened while the amend was in flight.
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
@@ -132,15 +203,75 @@ export function dofLine(name: string, sk: Pick<SketchView, "curves" | "points" |
   return `${name} — ${r.status !== "ok" ? "constraints conflict" : r.dof === 0 ? "fully constrained" : `${r.dof} degree${r.dof === 1 ? "" : "s"} of freedom`}`;
 }
 
-/** The hovered glyph's label at the pointer, else at the glyph: its own component, so moving over an annotation
+/** The hovered glyph's label beside the pointer, clear of the cursor (glyphLabelAt), else beside the glyph: its own component, so moving over an annotation
  *  re-renders the label and not the overlay. */
 function GlyphTip({ glyph, label }: { glyph: { x: number; y: number }; label: string }) {
   const at = useAnnotationPointer((s) => s.at) ?? glyph;
+  // The label's size as .glyphtip draws it: 11 px text, 3 px padding.
+  const size = { w: label.length * 6.2 + 6, h: 20 };
+  const { left, top } = glyphLabelAt(at, { x: glyph.x - 7.5, y: glyph.y - 7.5, w: 15, h: 15 }, size, { w: view.width, h: view.height });
   return (
-    <div className="glyphtip" style={{ left: at.x + 12, top: at.y + 12 }}>
+    <div className="glyphtip" style={{ left, top }}>
       {label}
     </div>
   );
+}
+
+/** How far below and right of the pointer's hot spot a cursor can reach (sketch_tools.rs CURSOR_REACH). */
+const CURSOR_REACH = 32;
+
+/** Where the hovered glyph's label goes (sketch_tools.rs glyph_label_rect, upstream #10794): above the glyph and the
+ *  pointer, where no cursor reaches; without room there, left of both; else below them past the cursor; else right of
+ *  the cursor; else kept inside the view. */
+export function glyphLabelAt(pointer: { x: number; y: number }, glyph: { x: number; y: number; w: number; h: number }, size: { w: number; h: number }, bounds: { w: number; h: number }): { left: number; top: number } {
+  const GAP = 6;
+  const fitX = (l: number) => Math.max(0, Math.min(bounds.w - size.w, l));
+  const fitY = (t: number) => Math.max(0, Math.min(bounds.h - size.h, t));
+  const above = Math.min(pointer.y, glyph.y) - GAP - size.h;
+  if (above >= 0) return { left: fitX(glyph.x), top: above };
+  const left = Math.min(pointer.x, glyph.x) - GAP - size.w;
+  if (left >= 0) return { left, top: fitY(glyph.y + glyph.h / 2 - size.h / 2) };
+  const below = Math.max(pointer.y + CURSOR_REACH, glyph.y + glyph.h) + GAP;
+  if (below + size.h <= bounds.h) return { left: fitX(glyph.x), top: below };
+  const right = Math.max(pointer.x + CURSOR_REACH, glyph.x + glyph.w) + GAP;
+  if (right + size.w <= bounds.w) return { left: right, top: fitY(glyph.y + glyph.h / 2 - size.h / 2) };
+  return { left: fitX(glyph.x), top: fitY(above) };
+}
+
+/** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
+ *  editor covers it). */
+function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean }) {
+  return (
+    <g stroke={color} fill={color}>
+      {d.lines.map(([a, b], i) => (
+        <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={1} />
+      ))}
+      {d.arcs.map((arc, i) => (
+        <polyline key={`a${i}`} points={arc.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" strokeWidth={1} />
+      ))}
+      {d.arrows.map((t, i) => (
+        <polygon key={`t${i}`} points={t.map((q) => `${q.x},${q.y}`).join(" ")} stroke="none" />
+      ))}
+      {text && (
+        <>
+          <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
+          <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
+            {d.text}
+          </text>
+        </>
+      )}
+    </g>
+  );
+}
+
+/** The open sketch as the overlay draws it: where a preview stands for it (a drag, a dimension's typed value), its
+ *  points and the committed constraints at their previewed places, so the whole sketch is drawn as the preview leaves it
+ *  (dim_view.rs show, upstream #11584); what the preview adds (the dimension being typed) is drawn as the draft. */
+function shownSketch(sk: SketchView | null, previewed: readonly SketchView[] | undefined): SketchView | null {
+  const p = sk && previewed?.find((k) => k.stepId === sk.stepId);
+  if (!sk || !p) return sk;
+  const ids = new Set(sk.constraints.map((c) => c.id));
+  return { ...p, constraints: p.constraints.filter((c) => ids.has(c.id)) };
 }
 
 export function SketchOverlay() {
@@ -150,6 +281,8 @@ export function SketchOverlay() {
   const selection = useStore((s) => s.selection);
   const picks = useTool((s) => s.picks);
   const hoverHit = useTool((s) => s.hoverHit);
+  const liveDim = useTool((s) => s.dim);
+  const tool = useStore((s) => s.tool);
   const edit = useDimEdit();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
@@ -158,7 +291,8 @@ export function SketchOverlay() {
     if (edit.id) editor.current?.select();
   }, [edit.id]);
   void theme;
-  const sk = activeSketch();
+  const preview = useStore((s) => s.preview);
+  const sk = shownSketch(activeSketch(), preview?.snapshot.sketches);
   if (!snap) return null;
   const standalone = snap.sketches.filter((k) => k.stepId !== snap.state.activeSketch).flatMap((k) => standalonePoints(k).map((pt) => projector(k)(pt.pos)));
   const others = (
@@ -175,9 +309,13 @@ export function SketchOverlay() {
   const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
   const determined = new Set(sk.determined?.points ?? []);
   const conflicting = new Set(sk.report.conflicting);
+  // Points a conflicting constraint holds, in the conflict colour (#7244).
+  const held = conflictHeld(sk).points;
   const redundant = new Set(sk.report.redundant);
   const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
   const editing = dims.find((d) => d.id === edit.id);
+  const draft = liveDim ? draftView(liveDim, p, mmPerPx(), liveDim.typed && preview ? sk : undefined) : null;
+  const editorAt = editing ? dimensionBoxAt(editing.at, false, view) : null;
   // A glyph is lit when any constraint it stands for is selected, or when it is hovered; the hovered one (else a
   // selected one) lights the entities its constraints tie and the hovered one shows its label.
   const selectedCons = new Set(selection.flatMap((x) => (x.kind === "skcons" ? [x.id] : [])));
@@ -186,6 +324,16 @@ export function SketchOverlay() {
   const hoverGlyph = glyphs.find((g) => g.id === hoverId);
   const litGlyph = hoverGlyph ?? glyphs.find((g) => g.group.some((id) => selectedCons.has(id)));
   const tied = litGlyph ? glyphEntities(sk, litGlyph) : null;
+  // Line midpoints selected (sel_edge) or hovered (hover_profile_edge): a 2 px triangle and "MID" (viewport.rs
+  // midpoint_marker); a selected one drawn once.
+  // The hover of a midpoint belongs to no tool: a tool running (or one that just ran) leaves it unlit.
+  const midIds = [...new Set([...selection.flatMap((x) => (x.kind === "skmid" ? [x.id] : [])), ...(hover?.kind === "skmid" && !tool ? [hover.id] : [])])];
+  const mids = midIds.flatMap((id) => {
+    const at = lineMidpoint(sk, id);
+    const s = at && p(at);
+    const color = selection.some((x) => x.kind === "skmid" && x.id === id) ? FIXED.sel_edge : FIXED.hover_profile_edge;
+    return s ? [{ id, at: s, color }] : [];
+  });
   return (
     <>
       {standalone.length > 0 && others}
@@ -204,7 +352,7 @@ export function SketchOverlay() {
                 {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
               </g>
             );
-          const fill = locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          const fill = held.has(pt.id) ? "var(--error)" : locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
           return (
             <g key={pt.id}>
               <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />
@@ -216,28 +364,10 @@ export function SketchOverlay() {
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
           const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";
-          return (
-            <g key={d.id} stroke={color} fill={color}>
-              {d.lines.map(([a, b], i) => (
-                <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={1} />
-              ))}
-              {d.arcs.map((arc, i) => (
-                <polyline key={`a${i}`} points={arc.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" strokeWidth={1} />
-              ))}
-              {d.arrows.map((t, i) => (
-                <polygon key={`t${i}`} points={t.map((q) => `${q.x},${q.y}`).join(" ")} stroke="none" />
-              ))}
-              {d.id !== edit.id && (
-                <>
-                  <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
-                  <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
-                    {d.text}
-                  </text>
-                </>
-              )}
-            </g>
-          );
+          return <DimShape key={d.id} d={d} color={color} text={d.id !== edit.id} />;
         })}
+        {/* The Dimension tool's draft, drawn as it will be placed (dim_view.rs show); a pinned value box covers its text. */}
+        {draft && <DimShape d={draft} color={liveDim!.draft!.constraint.driven ? "var(--text_dim)" : "var(--dimension)"} text={!liveDim!.pinned} />}
         {tied && (
           <g stroke="var(--accent)" fill="var(--accent)">
             {tied.curves.map((id) => {
@@ -268,6 +398,14 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        {mids.map((m) => (
+          <g key={`mid-${m.id}`} stroke={m.color} fill="none">
+            <polygon points={`${m.at.x},${m.at.y - 6} ${m.at.x + 6},${m.at.y + 5} ${m.at.x - 6},${m.at.y + 5}`} strokeWidth={2} />
+            <text x={m.at.x + 10} y={m.at.y - 8} stroke="none" fill={m.color} className="midtext">
+              MID
+            </text>
+          </g>
+        ))}
       </svg>
       {/* Glyph icons go in HTML: the vendored icon renderer emits markup, not SVG nodes. */}
       {glyphs.map((g, i) =>
@@ -281,11 +419,11 @@ export function SketchOverlay() {
       <div className={`dof ${sk.report.status !== "ok" ? "error" : ""}`}>
         {dofLine(name, sk)}
       </div>
-      {editing && (
+      {editing && editorAt && (
         <input
           ref={editor}
           className="dimeditor"
-          style={{ left: editing.at.x - 45, top: editing.at.y - 11 }}
+          style={editorAt}
           value={edit.text}
           placeholder={`Dimension: ${edit.id}`}
           autoFocus

@@ -18,18 +18,24 @@ import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
-import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
+import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
+import { IdleReadout } from "../sketch/IdleReadout";
+import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
+import { curveChain } from "../sketch/chains";
+import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
+import { emptySpaceItems } from "./menus";
+import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
-import { NavBar, type StickyMode } from "./NavBar";
+import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { onPlane, syncCamera, view } from "./view";
@@ -184,7 +190,8 @@ interface Drag {
 export function Viewport() {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const [mode, setMode] = useState<StickyMode>(null);
+  const mode = useNavMode((n) => n.mode);
+  const setMode = (m: StickyMode) => useNavMode.setState({ mode: m });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
@@ -337,6 +344,10 @@ export function Viewport() {
     const s = useStore.getState();
     const mods = { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
     if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
+    // The idle readout follows the pointer over the model, not over a dialog or a panel on top of it.
+    useIdlePointer.setState({ at: (e.target as Element).tagName === "CANVAS" ? { x, y } : null });
+    // Alignment guides from hovered centres, midpoints and (drawing) points; a drag hides them (tracking.ts).
+    trackPointer(x, y, mods, Boolean(d && d.moved && d.kind === "click" && !s.tool));
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
       if (d.kind === "click" && d.button === 0 && d.moved) recorder.moveTo(x, y);
@@ -360,7 +371,8 @@ export function Viewport() {
     }
     const sk = activeSketch();
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
-      const hit = sketchSelAt(sk, x, y);
+      // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
+      const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
       if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
     }
     const input = pickInput();
@@ -408,10 +420,10 @@ export function Viewport() {
       }
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
-      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y));
+      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
-        const hit = sketchSelAt(sk, x, y);
+        const hit = sketchSelAt(sk, x, y, { midpoints: false });
         if (hit?.kind === "skcurve") s.patchDialog({ curves: dlg.curves.includes(hit.id) ? dlg.curves.filter((c) => c !== hit.id) : [...dlg.curves, hit.id] });
         return;
       }
@@ -491,18 +503,7 @@ export function Viewport() {
       const name = p.sel.name;
       items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
     } else {
-      items = [
-        { label: "Fit", icon: "fit", key: "F6", run: () => fitView() },
-        { label: "Home View", icon: "home", run: () => camera.animateTo({ ...camera.get(), ...HOME }) },
-        "sep",
-        { label: "Extrude", icon: "extrude", key: "E", run: () => void start("solid.extrude") },
-        { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
-        "sep",
-        { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
-        { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },
-        "sep",
-        { label: s.showOrigin ? "Hide Origin" : "Show Origin", run: () => s.setShowOrigin(!s.showOrigin) },
-      ];
+      items = emptySpaceItems({ fit: fitView, home: () => camera.animateTo({ ...camera.get(), ...HOME }), showOrigin: s.showOrigin, setShowOrigin: s.setShowOrigin });
     }
     // Repeat the last tool or dialog first (context_menu.rs viewport_items, upstream #3045).
     const last = lastCommand();
@@ -513,6 +514,10 @@ export function Viewport() {
   const onWheel = (e: React.WheelEvent) => {
     const { x, y } = local(e);
     const c = camera.get();
+    // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
+    const action = wheelAction(e, e.timeStamp);
+    if (action === "pan") return camera.set(pan(c, -e.deltaX, -e.deltaY, view.height));
+    if (action === "orbit") return camera.set(orbit(c, -e.deltaX, -e.deltaY));
     // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
     const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;
@@ -529,19 +534,34 @@ export function Viewport() {
       ref={ref}
       className={`viewport ${busy ? "busy" : ""}`}
       onPointerDown={onPointerDown}
+      // A tool's click keeps the keyboard in its value box (a corner tool's radius, the Dimension tool's value), as
+      // upstream's boxes keep it: the press would otherwise take focus off the box and the typed value would be lost.
+      onMouseDown={(e) => {
+        const box = document.activeElement as HTMLElement | null;
+        if (useStore.getState().tool && box?.matches?.(".valuebox, .dimeditor") && !(e.target as HTMLElement).closest?.("input")) e.preventDefault();
+        // A press on another dimension keeps the open editor, so its double-click applies the typed value first.
+        else if (box?.matches?.(".dimeditor") && !(e.target as HTMLElement).closest?.("input")) {
+          const sk = activeSketch(), { x, y } = local(e);
+          if (sk && sketchSelAt(sk, x, y)?.kind === "skcons") e.preventDefault();
+        }
+      }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onLostPointerCapture}
-      onPointerLeave={() => useStore.getState().setHover(null)}
+      onPointerLeave={() => (useStore.getState().setHover(null), useIdlePointer.setState({ at: null }), trackLeave())}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).
         const sk = activeSketch();
         if (!sk || useStore.getState().tool) return;
         const { x, y } = local(e);
         const hit = sketchSelAt(sk, x, y);
-        // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern).
-        if (hit?.kind === "skcons" && !editPatternOf(sk, hit.id)) startDimensionEdit(hit.id);
+        // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern), a dimension its editor.
+        if (hit?.kind === "skcons") {
+          if (!editPatternOf(sk, hit.id)) void switchDimensionEdit(hit.id);
+        }
+        // A double-click on a curve selects its whole chain, which Mirror and Move then take (upstream #8390).
+        else if (hit?.kind === "skcurve") useStore.setState({ selection: curveChain(sk, hit.id).map((id) => ({ kind: "skcurve" as const, id })) });
       }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}
@@ -572,6 +592,8 @@ export function Viewport() {
       )}
       <SketchOverlay />
       <ToolOverlay />
+      <IdleReadout />
+      <TrackingOverlay />
       <ReplayOverlay />
       <DragSnapOverlay />
       <SketchPalette />

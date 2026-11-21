@@ -31,6 +31,7 @@
     { "intent": "pin the left point", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$23.created.points.0", "fixed": true } } },
     { "intent": "the first line 25 long", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "value": 25 } } },
     { "intent": "that length as a reference", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$28.created.dimensions.0", "driven": true } } },
+    { "intent": "that length drives again, at 28", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$28.created.dimensions.0", "driven": false, "value": 28 } } },
     { "intent": "line six goes", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$11.created.curves.0"] } } },
     { "intent": "drag the floor line's end", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$16.created.points.1", "to": [38, 60] } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },

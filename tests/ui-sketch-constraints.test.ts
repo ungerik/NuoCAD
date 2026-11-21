@@ -7,7 +7,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { syncCamera, view } from "../src/ui/viewport/view.js";
 import { useStore } from "../src/ui/store.js";
@@ -172,6 +172,38 @@ describe("a negative distance in the Dimension tool", () => {
     await useStore.getState().settled();
     const p = rt.ops.sketches().at(-1)!.points.find((x) => x.id === pid)!.pos;
     expect(Math.hypot(p[0] + 10, p[1])).toBeLessThan(1e-6);
+    endTool();
+  });
+
+  // Value: protects=a dimension whose reading changes as its text moves takes the new reading's sides: a line's length
+  // (no sides) turned into its horizontal distance (sides) by moving the text above takes -10 and flips;
+  // fails_when=the re-derived reading keeps the first reading's `sided` (the box refuses -10 as "greater than zero",
+  // the /ship pass-3 Red Team finding); why_new=the test above picks two points, read as one kind throughout;
+  // seam=an in-process runtime; no_claim=which end moves.
+  it("takes -10 once moving the text turns a length into a horizontal distance", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 15]], connect: false } }, "a slanted line");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const mid = at([15, 10]);
+    await toolClick(mid.x, mid.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim?.sided ?? false).toBe(false); // a length first
+    const above = at([15, 40]);
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false });
+    for (let i = 0; i < 100 && useTool.getState().dim?.text !== "20"; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim).toMatchObject({ text: "20", sided: true });
+    setDimensionText("-10");
+    await commitDimension();
+    await useStore.getState().settled();
+    const v = rt.ops.sketches().at(-1)!;
+    const kind = v.constraints.find((c) => c.kind.kind === "distance_x")!.kind as { value: number };
+    expect(kind.value).toBeCloseTo(10, 9);
+    const l = v.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const s0 = v.points.find((q) => q.id === l.start)!.pos, e0 = v.points.find((q) => q.id === l.end)!.pos;
+    expect(e0[0] - s0[0]).toBeCloseTo(-10, 6);
     endTool();
   });
 });
