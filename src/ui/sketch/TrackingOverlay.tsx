@@ -1,0 +1,49 @@
+// The alignment guides (tracking.ts) over the viewport: 1 px dashed rubber_band lines (dash 5, gap 4) from each remembered
+// reference to the pointer's foot on its axis, with a 4 px ring at the reference (inference.rs track_and_show).
+
+import { useStore } from "../store";
+import { EMPTY_TRACKING, track, useTracking } from "./tracking";
+import { activeSketch, projector, TOOLS, toSketch, type Mods } from "./tools";
+
+/** The pointer moved to (x, y) over the viewport: the references and guides follow it. Snapping turned off (Ctrl/Cmd or
+ *  Alt), a drag, or no open sketch clears them. */
+export function trackPointer(x: number, y: number, mods: Mods, dragging: boolean): void {
+  const sk = activeSketch();
+  if (!sk || dragging || mods.ctrl || mods.alt || !useStore.getState().snap) {
+    const cur = useTracking.getState();
+    if (cur.guides.length || cur.tracking !== EMPTY_TRACKING) useTracking.setState({ tracking: sk && !dragging ? cur.tracking : EMPTY_TRACKING, guides: [] });
+    return;
+  }
+  const tool = useStore.getState().tool;
+  const points = tool !== null && TOOLS[tool]?.kind === "draw";
+  const r = track(useTracking.getState().tracking, sk, projector(sk), { x, y }, toSketch(sk, x, y), points);
+  const prev = useTracking.getState();
+  if (r.guides.length || prev.guides.length || r.tracking.anchor !== prev.tracking.anchor || r.tracking.previous !== prev.tracking.previous) useTracking.setState(r);
+}
+
+/** The pointer left the viewport: the guides go, the references stay. */
+export function trackLeave(): void {
+  if (useTracking.getState().guides.length) useTracking.setState({ guides: [] });
+}
+
+export function TrackingOverlay() {
+  const guides = useTracking((s) => s.guides);
+  useStore((s) => s.snapshot);
+  const sk = activeSketch();
+  if (!sk || !guides.length) return null;
+  const p = projector(sk);
+  return (
+    <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+      {guides.map(([a, b], i) => {
+        const sa = p(a), sb = p(b);
+        if (!sa || !sb) return null;
+        return (
+          <g key={i} stroke="var(--rubber_band)" fill="none" strokeWidth={1}>
+            <line x1={sa.x} y1={sa.y} x2={sb.x} y2={sb.y} strokeDasharray="5 4" />
+            <circle cx={sa.x} cy={sa.y} r={4} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

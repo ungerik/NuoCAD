@@ -23,6 +23,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } f
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { IdleReadout } from "../sketch/IdleReadout";
+import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
 import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
@@ -344,6 +345,8 @@ export function Viewport() {
     if (d && d.pointerId !== e.pointerId) return; // a second pointer moves nothing while a gesture runs
     // The idle readout follows the pointer over the model, not over a dialog or a panel on top of it.
     useIdlePointer.setState({ at: (e.target as Element).tagName === "CANVAS" ? { x, y } : null });
+    // Alignment guides from hovered centres, midpoints and (drawing) points; a drag hides them (tracking.ts).
+    trackPointer(x, y, mods, Boolean(d && d.moved && d.kind === "click" && !s.tool));
     if (d) {
       if (Math.hypot(x - d.x0, y - d.y0) > 4) d.moved = true;
       if (d.kind === "click" && d.button === 0 && d.moved) recorder.moveTo(x, y);
@@ -544,7 +547,7 @@ export function Viewport() {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onLostPointerCapture}
-      onPointerLeave={() => (useStore.getState().setHover(null), useIdlePointer.setState({ at: null }))}
+      onPointerLeave={() => (useStore.getState().setHover(null), useIdlePointer.setState({ at: null }), trackLeave())}
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).
         const sk = activeSketch();
@@ -584,6 +587,7 @@ export function Viewport() {
       <SketchOverlay />
       <ToolOverlay />
       <IdleReadout />
+      <TrackingOverlay />
       <ReplayOverlay />
       <DragSnapOverlay />
       <SketchPalette />

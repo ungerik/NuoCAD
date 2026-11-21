@@ -10,6 +10,8 @@ import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, swit
 import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
+import { EMPTY_TRACKING, track, useTracking } from "../src/ui/sketch/tracking.js";
+import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
 import { useChoiceMenu } from "../src/ui/shell/ChoiceMenu.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
@@ -1116,5 +1118,51 @@ describe("the grid a point lands on", () => {
     expect(gridFree(19.4, 30, 10)).toBe(20); // lined up with a drawn line
     expect(gridFree(19.4, 31, 10)).toBe(19); // lined up off the drawn grid: the lattice
     expect(gridPoint([3.3004, 0.1], 1)).toEqual([3.3, 0.1]); // a 1 mm grid: its 0.1 mm lattice, exact decimals
+  });
+});
+
+describe("alignment guides", () => {
+  // Value: protects=upstream b72165fd3 (#7903), 313d2bdb4 (#8694) and cce337f83 (#9105), inference.rs Tracking: hovering
+  // a circle's centre remembers it, and the pointer within 6 px of its horizontal (and over 8 px away) shows one guide
+  // from the centre to the pointer's foot; a second reference (a line's midpoint) is kept too, and near where their axes
+  // meet both guides end there; a free point counts only while a drawing tool waits; snapping off hides the guides;
+  // fails_when=no guide shows, a third reference keeps the oldest, or points wake with no tool; why_new=package 7;
+  // seam=track (pure) and trackPointer.
+  it("follow the two most recent references", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 20], radius: 4 } }, "a circle");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -10], [40, 0]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [-20, -20] } }, "a point");
+    const sk = activeSketch()!, p = projector(sk);
+    const at = (q: P2) => p(q)!;
+    let t = EMPTY_TRACKING;
+    const move = (q: P2, points = false) => {
+      const s = at(q);
+      const r = track(t, sk, p, s, q, points);
+      t = r.tracking;
+      return r.guides;
+    };
+    move([0.2, 20.1]); // wake the centre
+    expect(t.anchor).toEqual({ kind: "curve", id: "c1" });
+    const g = move([25, 20.05]);
+    expect(g).toHaveLength(1);
+    expectClose(g[0]![0], [0, 20], 1e-9);
+    expectClose(g[0]![1], [25, 20], 1e-9);
+    move([35, -5]); // the line's midpoint
+    expect([t.anchor, t.previous]).toEqual([{ kind: "curve", id: "l1" }, { kind: "curve", id: "c1" }]);
+    const meet = move([35.05, 19.95]); // the line's vertical meets the centre's horizontal at (35, 20)
+    expect(meet).toHaveLength(2);
+    for (const [, end] of meet) expectClose(end, [35, 20], 1e-9);
+    move([-20, -20]); // a free point: not with no drawing tool
+    expect(t.anchor).toEqual({ kind: "curve", id: "l1" });
+    move([-20, -20], true);
+    expect([t.anchor, t.previous]).toEqual([{ kind: "point", id: activeSketch()!.points.find((q) => q.pos[0] === -20)!.id }, { kind: "curve", id: "l1" }]);
+    // Through the viewport: snapping off hides them.
+    const s = at([25, 20.05]);
+    trackPointer(at([0.2, 20.1]).x, at([0.2, 20.1]).y, { ctrl: false, alt: false, shift: false }, false);
+    trackPointer(s.x, s.y, { ctrl: false, alt: false, shift: false }, false);
+    expect(useTracking.getState().guides.length).toBeGreaterThan(0);
+    trackPointer(s.x, s.y, { ctrl: true, alt: false, shift: false }, false);
+    expect(useTracking.getState().guides).toEqual([]);
   });
 });
