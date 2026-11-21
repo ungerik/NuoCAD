@@ -253,7 +253,7 @@ that needs an owner decision on timing (open decision 1).
 | 1 Reads and change reports | The schema builder, the registry with four reads, `sketch.inspect`, `sketch.solve`, `changed` and `notices` on every mutation result, refusals that explain | nothing | ~6 days / ~4 h |
 | 2 Every command in the registry | The 50 implemented commands move to definitions; rows 1 to 8 of "Where a command is declared today" go; dry run and `expect` for every mutation; a step named by the name of its sketch or body; unknown ids answered with candidates everywhere | 1 | ~2 weeks / ~1.5 days |
 | 3 Sight and diagnosis for solids | `model.faces`, `model.edges` (upstream's fields, plus `type`, the two faces of an edge, `convex`); face and edge roles added and removed in `changed`; notices for a body whose volume an entry did not change; `diagnose` for `solid.fillet` (which edges fail, the largest radius that builds) and for an extrude without profiles (the loose ends) | 1 | ~1.5 weeks / ~1 day |
-| 4 MCP adapter | About a dozen generic tools: one per effect class (`read`, `execute`, and one each for file and external commands), `batch`, and the tools about the document; `describe_command` and `list_commands` answered from the registry; `get_state`, `get_history`, `get_operation` as registry reads; a `BadParams` refusal that carries the command's param schema; the compact renderer; a stdio server over a headless runtime; skills checked against the registry; the eval baseline | 2 | ~1.5 weeks / ~1 day |
+| 4 MCP adapter | About a dozen generic tools: one per effect class (`read`, `execute`, and one each for file and external commands), `batch`, and the tools about the document; `describe_command` and `list_commands` answered from the registry; `get_state`, `get_history`, `get_operation` as registry reads; the voice notes recorded with the design, with the step each belongs to and its transcript ("Voice notes" below); a `BadParams` refusal that carries the command's param schema; the compact renderer; a stdio server over a headless runtime; skills checked against the registry; the eval baseline | 2 | ~1.5 weeks / ~1 day, plus ~3 days / ~3 h for voice notes and their transcripts |
 | 5 Agent-shaped authoring | `batch` with `$<n>` references (one resolver with `src/runtime/record.ts`); agent-chosen ids; selectors wherever entities are named; `{inside, outside}` profile picks; `sketch.auto_constrain` with the dry run stage 2 gives it; a whole sketch in one call | 4 | ~3 weeks / ~2 days |
 | 6 Vision and shared pointing | A render with entity ids drawn on it; reading the user's selection and highlighting entities, when a UI is attached | 4, and a UI for the second half | not estimated |
 
@@ -301,6 +301,55 @@ generic tools, not a tool per command (owner, 2026-11-21); this replaces gate de
 together, for instance as SVG path data (`M0,0 H60 V10 H10 V40 H0 Z` says horizontal, vertical,
 closed and the lengths). It is built as an expander: one call becomes a batch of ordinary upstream
 commands, so the log holds only the ported vocabulary (open decision 2).
+
+**Voice notes** (owner, 2026-11-21: the MCP support includes them). A design can carry spoken
+notes recorded while it was built, or narration added over its replay (`src/project/audio.ts`,
+`docs/plans/2026-11-18-construction-replay.md`, "Voice notes"). They say why a step was made,
+which the log's `intent` says only in a line, so an agent that reads how a design was built, to
+change it, explain it or continue it, should hear them too. They are part of stage 4; the
+transcripts can be built earlier, since the UI can use them as well (the replay plan's "captions
+from speech").
+
+- **What a note is to an agent.** A row in a new table, beside the steps:
+
+  | Scope | Table | Row key | Columns |
+  |---|---|---|---|
+  | Design | notes | id | `rev`, `after` (the history entry that made revision `rev`: its index, `stepId`, `command`, `intent`; null for a note at revision 0), `at`, `duration_ms`, `mime`, `transcript` (text, or null with `transcript_status`: `pending`, `failed`, `none`) |
+
+  A note at revision `r` follows entry `r - 1`, the rule the replay plays it by. Notes are a
+  NuoCAD addition (upstream has none), so the ids are NuoCAD's own: `notes.list` (the rows, with
+  a filter by entry or revision range) and `notes.get` (one note; with `audio: true` its bytes as
+  well). Both are `read-only` registry reads, so they arrive through `read` like any other.
+- **Notes with the history.** `get_history` gives each entry the ids of the notes that follow
+  it, so an agent reading the history sees which steps were talked about without a second call.
+  The steps' own rows are unchanged.
+- **The audio itself.** `notes.get` with `audio: true` answers an MCP `audio` content block
+  (base64 and its MIME type), and each note is also a resource (`nuocad://design/notes/<id>`).
+  Most models cannot hear audio, so the transcript is what makes a note useful to an agent; the
+  audio is there for a client that can.
+- **Transcripts** are made once and saved in the project, not made again on every read, in a
+  file of their own: `transcripts.jsonl`, a header line, then one line per transcript
+  (`{clip, asset, text, lang, by, at}`). `audio.jsonl` keeps schema 1. Both alternatives break
+  older apps: a new field on a clip's line is dropped when an older app rewrites the index (it
+  writes back the fields it knows), and a schema 2 index makes an older app play no note at all
+  (`readIndex` reads a newer schema as unreadable). A project keeps files it does not know
+  (`src/project/container.ts`), so an older app plays every note and leaves the transcripts
+  alone. A transcript names its clip's asset as well as its id, so one whose clip was deleted or
+  replaced is skipped with a warning. Who makes them is open decision 5. The CLI
+  `bun scripts/project.ts audio` gains `--transcript <text>` so a script can set one.
+- **Where the runtime gets them.** The runtime holds the log only (`open` carries `log`); the
+  notes live in the UI's `DocFile.project` (`src/ui/store.ts`). The audio index (without the
+  bytes) reaches the runtime with `open` and with a `notes.set` message whenever the UI adds,
+  deletes or transcribes a note, and `ReadContext` gains `notes`. Bytes travel on request only.
+  A headless runtime (tests, the eval) reads the index from the `.nuocad` file it opens.
+- **Another writer.** A note does not move the revision (it is never a log entry), so the
+  update notice that tells an agent the person at the UI changed the design also fires when a
+  note is added or transcribed, with the note's id.
+- **Out of this stage.** Notes written by an agent (text spoken through `addAudio`, or a text
+  note without audio, which `audio.jsonl` cannot hold today): a change to the project file
+  that appends nothing to the log, so it gets the `file-io` tool when it comes, not `execute`.
+  Speech that builds the model (the replay plan's last section) uses the same transcripts and
+  stays its own plan.
 
 ## Stage 1: reads and change reports
 
@@ -813,6 +862,7 @@ generated entries are restored by `git revert` with the rest.
 | 2026-11-21 | Plans and specs live as markdown under `docs/` and are referenced from `TODOS.md`. | Owner |
 | 2026-11-21 | The schema builder is NuoCAD's own code (`src/ops/schema.ts`, about 300 lines), not a library. The param meanings are NuoCAD's own, refusals keep the wording of `badParams`, and the browser bundle gets no validator that compiles code at run time. ajv stays a test dependency that checks the emitted schemas. | Owner |
 | 2026-11-21 | The MCP server exposes a few generic tools, not one tool per command. This replaces gate decision d1a (`docs/cad-api.md` §6: every catalogue entry a tool, 189 tools, about 170 KB of definitions). | Owner |
+| 2026-11-21 | The MCP support includes the voice notes recorded with a design: which step each follows, its transcript, and its audio on request ("Voice notes" under "Stages"). | Owner |
 | 2026-11-21 | `sketch.inspect` and `sketch.solve` are #23's (sketch package 5, `src/sketch/inspect.ts`, its Sketch Report window and runtime request), not stage 1's own port. Stage 1 rebases onto #23 once it lands: #23's report becomes the read behind the registry definitions, and stage 1 adds only its own fields on top (`free`, `loose_ends`, each profile's `material` and `pick`, `open`, `finished`, each constraint's `redundant`). Reason: #23 had them first, is in review, and main's package 8 tests expect its shape. | Owner |
 
 ## Open decisions, with a recommendation each
@@ -834,3 +884,16 @@ generated entries are restored by `git revert` with the rest.
 4. **Whether the UI shows notices.** Stage 1 only returns them. Recommended: not in stage 1; decide
    with the sketcher UI package, since "the regions changed" is as useful to a person as to an
    agent.
+5. **Who transcribes a voice note.** Three ways, each with what it costs:
+   - The browser's speech recognition while recording (Web Speech API): no download, but Chrome
+     sends the voice to Google's servers, Firefox has none, and a note added by the CLI or
+     recorded over a replay gets none.
+   - A speech model run locally in a worker (Whisper through WASM or WebGPU): a one-time download
+     of about 75 to 150 MB, then offline and private; transcribes in the background after a note
+     is recorded, and on request for notes recorded before.
+   - A cloud speech service: the best accuracy, but the voice leaves the machine, it costs per
+     minute, and it needs a key.
+
+   Recommended: the local model, since a design's voice notes are personal and NuoCAD's runtime
+   needs no network today; a transcript records which model made it (`by`) so a better one can
+   redo it later.
