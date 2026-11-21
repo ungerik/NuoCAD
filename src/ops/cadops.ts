@@ -708,8 +708,12 @@ export class PilotCadOps implements CadOps {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
       }
       let decided: ResolutionChoice | undefined;
-      if ("rebind" in choice && kind !== "edge") {
-        const refused = this.rebindError(kind, choice.rebind, c.ownerStep);
+      // A projection's references (an edge's too) and a sketch's face name geometry before the sketch; a fillet's edges may
+      // be rebound to a later producer (guide §6).
+      const linked = owner !== undefined && (isLinkCommand(owner.command) || owner.command === "sketch.create");
+      if ("rebind" in choice && linked) {
+        const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
+        const refused = this.rebindError(kind, choice.rebind, sketch);
         if (refused) return fail(refused);
         const named = this.namedRebind(kind, choice.rebind);
         if (named) decided = { rebind: named };
@@ -1270,11 +1274,14 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
-  /** What a rebind of a face, corner, body or sketch reference must name (`kind`, referenceKind): a body built before the
-   *  owning step, with such a face or corner; or an earlier sketch with such a curve or point. */
-  private rebindError(kind: Exclude<ReferenceKind, "edge">, to: EntityRef, owner: string): ErrorBase | null {
+  /** What a rebind of a projection's reference, or of a sketch's face, must name (`kind`, referenceKind): a body built
+   *  before the sketch (`sketch`, its sketch.create) with such an edge, face or corner; or another sketch made before it,
+   *  with such a curve or point. */
+  private rebindError(kind: ReferenceKind, to: EntityRef, sketch: string): ErrorBase | null {
     const order = this.folded.steps.map((s) => s.stepId);
-    if (order.indexOf(to.step) > order.indexOf(owner)) return badParams("resolve", "/choice/rebind/step", `a step before ${owner}: a reference may only name geometry before it`, to.step);
+    // As readLink and the sketch's plane read it: geometry made before the sketch's sketch.create, never the sketch itself.
+    if (to.step === sketch) return badParams("resolve", "/choice/rebind/step", "another sketch or body: a sketch cannot project its own geometry", to.step);
+    if (order.indexOf(to.step) < 0 || order.indexOf(to.step) > order.indexOf(sketch)) return badParams("resolve", "/choice/rebind/step", `a step before sketch ${sketch}: a reference may only name geometry made before its sketch`, to.step);
     if (kind === "curve" || kind === "point") {
       const sk = this.state.sketches.get(to.step);
       if (!sk) return unresolvedReference(to, to.step, [...this.state.sketches.keys()], "sketches");
@@ -1284,15 +1291,15 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === to.step);
     if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches");
     if (kind === "body") return null;
-    const items: readonly { index: number; role: string }[] = kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+    const items: readonly { index: number; role: string }[] = kind === "edge" ? producer.topology.edges : kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
     return items.some((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index)) ? null : unresolvedReference(to, to.step, items.map((x) => x.role));
   }
 
-  /** A face or corner rebound by index, recorded as the role it means now (as a fillet's index rebind is). */
-  private namedRebind(kind: Exclude<ReferenceKind, "edge">, to: EntityRef): EntityRef | undefined {
-    if (to.index === undefined || (kind !== "face" && kind !== "vertex")) return undefined;
+  /** An edge, face or corner rebound by index, recorded as the role it means now (as a fillet's index rebind is). */
+  private namedRebind(kind: ReferenceKind, to: EntityRef): EntityRef | undefined {
+    if (to.index === undefined || (kind !== "face" && kind !== "vertex" && kind !== "edge")) return undefined;
     const topo = this.state.steps.find((s) => s.stepId === to.step)?.topology;
-    const items: readonly { index: number; role: string }[] = kind === "face" ? (topo?.faces ?? []) : (topo?.vertices ?? []);
+    const items: readonly { index: number; role: string }[] = kind === "edge" ? (topo?.edges ?? []) : kind === "face" ? (topo?.faces ?? []) : (topo?.vertices ?? []);
     const role = items.find((x) => x.index === to.index)?.role;
     return role === undefined ? undefined : { step: to.step, role };
   }

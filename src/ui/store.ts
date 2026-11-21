@@ -272,7 +272,7 @@ export const useStore = create<AppState>()((set, get) => {
       tool: sketching ? s.tool : null,
       selection: s.selection.filter((x) =>
         x.kind === "body" ? bodies.has(x.body)
-        : x.kind === "face" || x.kind === "edge" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
+        : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
         : true,

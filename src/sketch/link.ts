@@ -344,7 +344,7 @@ function savedHalves(m: SketchModel, id: string, geom: readonly LinkGeom[]): Lin
  * (#17751). A shape that changed is refused (RangeError): upstream rebuilds the link then, which NuoCAD does not port
  * yet; the step that made it fails, and an amend of it projects again.
  */
-export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[], what: string, floor?: Readonly<Record<string, number>>): void {
+export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[], what: string): void {
   const link = linksOf(m).find((l) => l.id === id);
   if (!link) throw new RangeError(`no link ${id}`);
   const geom = savedHalves(m, id, read) ?? read;
@@ -352,7 +352,7 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
   const cur = currentLayout(m, id);
   void what;
   // Another shape: the link is rebuilt (upstream rebuild_link).
-  const changed = () => rebuildLink(m, id, fresh, floor);
+  const changed = () => rebuildLink(m, id, fresh);
   if (fresh.curves.length !== cur.curves.length) return changed();
   const pos = new Map(cur.points.map((p) => [p.id, p.pos] as const));
   const cost = (c: SketchCurve, f: LCurve, swap: boolean): number => {
@@ -428,8 +428,7 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
  * is new, under an id minted past `floor` (every id the sketch's log records, so a later step's ids are never taken), and
  * one the source lost goes. New curves are construction when all the link's curves were.
  */
-function rebuildLink(m: SketchModel, id: string, fresh: Layout, floor: Readonly<Record<string, number>> | undefined): void {
-  for (const [prefix, n] of Object.entries(floor ?? {})) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
+function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
   const old = currentLayout(m, id);
   const pos = new Map(old.points.map((p) => [p.id, p.pos] as const));
   const construction = old.curves.length > 0 && old.curves.every((c) => c.construction);
@@ -480,7 +479,7 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout, floor: Readonly<
   const point = (i: number): string => {
     let pid = pointOf.get(i);
     if (pid === undefined) {
-      pid = addPoint(m, fresh.pts[i]!, undefined, true).id;
+      pid = addPoint(m, fresh.pts[i]!, rebuiltId(m, id, "p", i), true).id;
       m.points[m.points.length - 1] = { ...m.points[m.points.length - 1]!, link: id };
       pointOf.set(i, pid);
     }
@@ -492,9 +491,9 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout, floor: Readonly<
     const was = byFresh.get(i)?.c;
     const base = { construction: was?.construction ?? construction, link: id };
     const curve: SketchCurve =
-      f.kind === "line" ? { id: was?.id ?? fresh_(m, "l"), type: "line", start: point(f.a), end: point(f.b), ...base }
-      : f.kind === "circle" ? { id: was?.id ?? fresh_(m, "c"), type: "circle", center: point(f.c), r: f.r, ...base }
-      : { id: was?.id ?? fresh_(m, "a"), type: "arc", center: point(f.c), start: point(f.a), end: point(f.b), reversed: false, ...base };
+      f.kind === "line" ? { id: was?.id ?? rebuiltId(m, id, "l", i), type: "line", start: point(f.a), end: point(f.b), ...base }
+      : f.kind === "circle" ? { id: was?.id ?? rebuiltId(m, id, "c", i), type: "circle", center: point(f.c), r: f.r, ...base }
+      : { id: was?.id ?? rebuiltId(m, id, "a", i), type: "arc", center: point(f.c), start: point(f.a), end: point(f.b), reversed: false, ...base };
     if (was) kept.set(was.id, curve);
     else added.push(curve);
   });
@@ -508,7 +507,18 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout, floor: Readonly<
   });
 }
 
-const fresh_ = (m: SketchModel, prefix: string) => fresh(m, prefix);
+/**
+ * The id of a piece a rebuild adds: named after its link and its place in the newly read geometry (`j1.c2`, `j1.p5`), never
+ * from the sketch's counters. A rebuild runs on replay and is recorded nowhere, and the counters move whenever a later step
+ * mints, so a counted id would change under what later steps draw on it. Counted ids never hold a dot, so these meet none;
+ * one an earlier rebuild of the same link left is passed over (`j1.c2.2`).
+ */
+function rebuiltId(m: SketchModel, link: string, prefix: string, index: number): string {
+  const base = `${link}.${prefix}${index + 1}`;
+  const taken = (x: string) => m.points.some((p) => p.id === x) || m.curves.some((c) => c.id === x) || m.constraints.some((c) => c.id === x);
+  if (!taken(base)) return base;
+  for (let k = 2; ; k++) if (!taken(`${base}.${k}`)) return `${base}.${k}`;
+}
 
 function pointsOfCurve(c: SketchCurve): string[] {
   return c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];

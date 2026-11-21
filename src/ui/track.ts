@@ -148,7 +148,7 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -193,6 +193,10 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "redefine":
+      return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && str(d["flip"]);
+    case "intersect":
+      return list(d["items"]) && typeof d["bodies"] === "boolean" && typeof d["projectionLink"] === "boolean";
     default:
       return false;
   }

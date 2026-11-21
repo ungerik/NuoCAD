@@ -320,7 +320,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       const g = read?.geom[l.ref];
       if (!g) throw new RangeError(`the step names no reference ${l.ref} for link ${l.id}`);
       if (g instanceof Error) throw g;
-      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!), read!.floor);
+      followLink(m, l.id, g, describeRef(read!.refs[l.ref]!));
     }
   }
   const exists = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id);

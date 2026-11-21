@@ -473,6 +473,117 @@ describe("picked regions across projected references", () => {
   });
 });
 
+describe("conflict resolution for every kind of reference", () => {
+  /** A plate, a second box, a sketch with the reference projected, and the plate's extrude retracted: one conflict. */
+  function conflicted(ref: (plate: string, sketch: string) => unknown) {
+    const ops = new PilotCadOps(kernel, solver);
+    const source = must(ops.sketch.create({ plane: "XY", name: "Source" }, meta(ops, "a source sketch")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 10]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const other = must(ops.sketch.create({ plane: "XY", name: "Other" }, meta(ops, "another source")));
+    must(ops.sketch.line({ points: [[5, 5], [25, 15]] }, meta(ops, "another line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const { extrude } = box(ops, { name: "Plate" });
+    const small = box(ops, { p0: [0, 0], p1: [10, 10], distance: 5, name: "Small" }).extrude;
+    const sk = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const p = must(ops.sketch.project({ refs: [ref(extrude.feature, source.feature)] }, meta(ops, "the reference")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return { ops, extrude: extrude.feature, small: small.feature, source: source.feature, other: other.feature, sketch: sk.feature, project: p.feature };
+  }
+
+  // Value: protects=the state matrix of conflict resolution: for an edge, face, corner, body, sketch curve and sketch point,
+  // the source gone is one conflict keyed by the reference, a rebind of the same kind closes it and the projection reads
+  // the new source, and a retract takes the projection off the path; fails_when=a kind's rebind is refused or checked as an
+  // edge, or a retract leaves the conflict open; why_new=the /ship state-machines review found these cells untested;
+  // seam=cadops resolve → replay readRefs; no_claim=the sketch on a face (tested on its own above).
+  const kinds: [string, (plate: string, source: string) => unknown, (small: string, other: string) => { step: string; role?: string }][] = [
+    ["edge", (p) => ({ edge: { step: p, role: "side:l3|top" } }), (s) => ({ step: s, role: "side:l3|top" })],
+    ["face", (p) => ({ face: { step: p, role: "top" } }), (s) => ({ step: s, role: "top" })],
+    ["vertex", (p) => ({ vertex: { step: p, role: "side:l2|side:l3|top" } }), (s) => ({ step: s, role: "side:l2|side:l3|top" })],
+    ["body", (p) => ({ body: { step: p } }), (s) => ({ step: s })],
+    ["curve", (_p, src) => ({ sketch: src, curve: "l1" }), (_s, o) => ({ step: o, role: "l1" })],
+    ["point", (_p, src) => ({ sketch: src, point: "l1.end" }), (_s, o) => ({ step: o, role: "l1.end" })],
+  ];
+  for (const [kind, ref, to] of kinds) {
+    it(`${kind}: a gone source conflicts, a rebind of the same kind closes it, a retract takes the step off`, () => {
+      for (const action of ["rebind", "retract"] as const) {
+        const c = conflicted(ref);
+        must(c.ops.retract(kind === "curve" || kind === "point" ? c.source : c.extrude, meta(c.ops, "the source goes")));
+        const open = c.ops.getState().conflicts;
+        expect(open.map((x) => x.ownerStep)).toEqual([c.project]);
+        const choice = action === "rebind" ? { rebind: to(c.small, c.other) } : { retract: true as const };
+        must(c.ops.resolve(open[0]!.conflictKey, choice, meta(c.ops, action)));
+        expect(c.ops.getState().conflicts).toEqual([]);
+        const status = c.ops.getState().steps.find((s) => s.stepId === c.project)!.status;
+        expect(status).toBe(action === "rebind" ? "ok" : "retracted");
+      }
+    });
+  }
+
+  // Value: protects=a rebind must name geometry made before the projection's sketch and not the sketch itself, as replay
+  // reads it (an edge's rebind too); fails_when=such a rebind is accepted and the step fails on replay; why_new=the /ship
+  // review found the order checked against the projection step, and no check at all for an edge; seam=cadops rebindError;
+  // no_claim=a fillet's rebind (it may name a later producer, unchanged).
+  it("refuses a rebind to a later body or to the sketch's own curve", () => {
+    const c = conflicted((p) => ({ edge: { step: p, role: "side:l3|top" } }));
+    const later = box(c.ops, { p0: [0, 0], p1: [5, 5], distance: 2, name: "Later" }).extrude;
+    must(c.ops.retract(c.extrude, meta(c.ops, "no plate")));
+    const key = c.ops.getState().conflicts[0]!.conflictKey;
+    const e = refused(c.ops.resolve(key, { rebind: { step: later.feature, role: "side:l3|top" } }, meta(c.ops, "a later box")), "BadParams");
+    expect(e.what).toContain("before");
+    refused(c.ops.resolve(key, { rebind: { step: c.sketch, role: "l1" } }, meta(c.ops, "itself")), "BadParams");
+    must(c.ops.resolve(key, { rebind: { step: c.small, index: 0 } }, meta(c.ops, "an earlier edge, by index")));
+    expect(c.ops.getState().conflicts).toEqual([]);
+  });
+
+  // Value: protects=a retract answering any one reference takes the step off, even when an earlier reference is gone too;
+  // fails_when=replay stops at the first gone reference and raises a new conflict for it instead; why_new=the /ship Red Team
+  // found the retract skipped; seam=replay readRefs; no_claim=a rebind on one reference with another gone (that conflict stays open).
+  it("keeps a step retracted when another of its references goes later", () => {
+    const c = conflicted((_p, src) => ({ sketch: src, curve: "l1" }));
+    const ops = c.ops;
+    // A second projection that reads both sources: the curve first, the plate's top second.
+    must(ops.sketch.edit({ sketch: c.sketch }, meta(ops, "back up high")));
+    const both = must(ops.sketch.project({ refs: [{ sketch: c.source, curve: "l1" }, { face: { step: c.extrude, role: "top" } }] }, meta(ops, "both")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(c.extrude, meta(ops, "no plate")));
+    const plateGone = ops.getState().conflicts.filter((x) => x.ownerStep === both.feature);
+    expect(plateGone).toHaveLength(1);
+    must(ops.resolve(plateGone[0]!.conflictKey, { retract: true }, meta(ops, "drop it")));
+    must(ops.retract(c.source, meta(ops, "no source either")));
+    expect(ops.getState().conflicts.filter((x) => x.ownerStep === both.feature)).toEqual([]);
+    expect(ops.getState().steps.find((s) => s.stepId === both.feature)!.status).toBe("retracted");
+  });
+
+  // Value: protects=a rebuilt link's new pieces keep their ids when later steps mint (named after the link, not counted);
+  // fails_when=a step drawn from a rebuilt point fails, or the next drawing renumbers the rebuilt pieces; why_new=the /ship
+  // Red Team reproduced it (a line from a rebuilt hole's centre failed with "no sketch point"); seam=link.ts rebuildLink;
+  // no_claim=none.
+  it("keeps a rebuilt link's ids when later steps draw on them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const outline = must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "40 by 30")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const plate = must(ops.solid.extrude({ distance: 10, name: "Plate" }, meta(ops, "10 thick")));
+    const sk = must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
+    must(ops.sketch.project({ refs: [{ face: { step: plate.feature, role: "top" } }] }, meta(ops, "the border")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.edit({ sketch: outline.feature }, meta(ops, "back to the plate")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 3 }, meta(ops, "a hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const rebuilt = () => ops.sketches().find((k) => k.stepId === sk.feature)!;
+    const circle = rebuilt().curves.find((c) => c.type === "circle" && c.link !== undefined)! as { id: string; center: string };
+    must(ops.sketch.edit({ sketch: sk.feature }, meta(ops, "back to the top")));
+    must(ops.sketch.line({ points: [circle.center, [30, 25]] }, meta(ops, "a line from the hole's centre")));
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 1 }, meta(ops, "another circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command} ${s.error}`)).toEqual([]);
+    expect(rebuilt().curves.find((c) => c.id === circle.id)?.type).toBe("circle");
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+  });
+});
+
 describe("sketch.intersect and sketch.include_3d", () => {
   // Value: protects=a body cut by the sketch plane gives its section (upstream intersect_cuts_a_body_with_the_sketch_plane:
   // a cylinder's circle, one profile); an edge crossing the plane gives a point; a face gives the section of that face

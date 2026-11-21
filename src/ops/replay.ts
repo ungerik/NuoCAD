@@ -507,7 +507,7 @@ export class Replayer {
     // Break Link records where it left what it freed (link.ts placeFreed); its record keys the run.
     const freedRec = command === "sketch.break_link" && isFreed(step.decided?.["freed"]) ? step.decided["freed"] : undefined;
     const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
-    const sources = read ? [read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)), read.floor ?? null] : freedRec ? [freedRec] : undefined;
+    const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : undefined;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash(sources ? [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), sources] : [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -733,6 +733,16 @@ export class Replayer {
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error)[] = [];
+    // A retract answering any of its references takes the step off the path, whatever the others read now.
+    for (const v of list) {
+      const parsed = parseLinkRef(v);
+      const named = typeof parsed === "string" ? null : refEntity(parsed);
+      const resolution = named ? folded.resolutions.get(conflictKey(step.stepId, named)) : undefined;
+      if (resolution && "retract" in resolution) {
+        ctx.onPath.delete(step.stepId);
+        return { result: { ...base, status: "retracted", memoHit: false } };
+      }
+    }
     for (const v of list) {
       const parsed = parseLinkRef(v);
       if (typeof parsed === "string") {
@@ -742,10 +752,6 @@ export class Replayer {
       }
       const named = refEntity(parsed);
       const resolution = named ? folded.resolutions.get(conflictKey(step.stepId, named)) : undefined;
-      if (resolution && "retract" in resolution) {
-        ctx.onPath.delete(step.stepId);
-        return { result: { ...base, status: "retracted", memoHit: false } };
-      }
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
       try {
@@ -758,7 +764,7 @@ export class Replayer {
         geom.push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
-    return { read: { refs, geom, floor: this.floorOf(step, folded, ctx, true) } };
+    return { read: { refs, geom } };
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
