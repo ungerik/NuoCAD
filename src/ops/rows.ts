@@ -5,7 +5,7 @@
 
 import { inspectedConstraint } from "../sketch/inspect.js";
 import type { SketchConstraint } from "../sketch/model.js";
-import { array, flag, nullable, number, object, optional, point2, text, tuple, type Infer } from "./schema.js";
+import { array, flag, nullable, number, object, oneOf, optional, point2, text, tuple, type Infer } from "./schema.js";
 
 /** A constraint: its id, upstream's type name, its kind, the kind's own fields as the sketch model names them (a
  *  dimension's value in mm, or degrees for an angle), its placed text, whether it is a reference (driven) and whether the
@@ -25,6 +25,8 @@ export const constraintRowSchema = object({
   offset: optional(point2("a rectangular pattern copy's offset from its seed")),
   directions: optional(array(nullable(tuple([text(), point2()])), {}, "a pattern copy's direction lines")),
   reverse: optional(flag("an offset measured to the other side")),
+  inside: optional(flag("a distance to a circle's edge measured from inside it")),
+  circles: optional(oneOf(["crossing", "nested"], "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)")),
   at: optional(point2("where a fix holds its point")),
   flip: optional(flag("an angle measured to the second line's reversed direction")),
   value: optional(number("mm, or degrees for an angle")),

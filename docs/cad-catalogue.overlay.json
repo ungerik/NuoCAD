@@ -7117,6 +7117,19 @@
                   "x-kind": "flag",
                   "description": "an offset measured to the other side"
                 },
+                "inside": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a distance to a circle's edge measured from inside it"
+                },
+                "circles": {
+                  "enum": [
+                    "crossing",
+                    "nested"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)"
+                },
                 "at": {
                   "type": "array",
                   "prefixItems": [

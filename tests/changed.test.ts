@@ -135,6 +135,24 @@ describe("the change report of a solid edit, undo and amend", () => {
   });
 });
 
+describe("profiles_changed and holes", () => {
+  // Value: protects=a loop moved into another region's hole is reported, though the regions' outer loops are the same
+  // curves before and after (two discs become a ring and its hole, which an extrude naming no profiles takes otherwise);
+  // fails_when=the notice compares regions by their outer curves only (the /ship outside review's finding);
+  // why_new=the other notice tests change outer loops; seam=PilotCadOps; no_claim=a hole moved between two regions.
+  it("notices a circle moved into another one's hole", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "two discs")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "a big disc")));
+    must(ops.sketch.circleCenter({ center: [50, 0], radius: 5 }, meta(ops, "a small disc beside it")));
+    const r = must(ops.sketch.move({ entities: ["c2"], translate: [-50, 0] }, meta(ops, "the small disc into the big one")));
+    expect(r.notices?.map((n) => n.code)).toEqual(["profiles_changed"]);
+    expect(r.notices![0]!.what).toContain("2 before, 2 after");
+    const [ring] = must(ops.sketch.inspect({})).profiles;
+    expect(ring).toMatchObject({ curves: ["c1"], holes: [["c2"]], material: true });
+  });
+});
+
 describe("notices on sketch.finish", () => {
   // Value: protects=closing a sketch with open ends or freedom left says so, and a fully dimensioned closed outline
   // closes quietly (criterion 26); fails_when=the notices fire on every finish, or open ends are counted from another

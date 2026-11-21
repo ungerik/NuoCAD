@@ -26,10 +26,12 @@ export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry,
     if (!b || b.hash === a.hash) continue;
     const ids = (s: typeof a) => s.model.curves.map((c) => c.id).sort().join("\u0000");
     if (ids(a) !== ids(b)) continue;
-    const regions = (s: typeof a) => replayer.profiles(s).profiles.map((p) => [...new Set(outerCurves(p))].sort().join("\u0000"));
+    // A region is its outer loop's curves and each hole's, so a loop moved into another region's hole (two discs becoming
+    // a ring and its hole) counts; the regions compare as a sorted list, so a region duplicated counts too.
+    const loop = (curves: readonly string[]) => [...new Set(curves)].sort().join(",");
+    const regions = (s: typeof a) => replayer.profiles(s).profiles.map((p) => [loop(outerCurves(p)), ...p.holes.map((h) => loop(h.segments.map((x) => x.curveId))).sort()].join("|")).sort();
     const rb = regions(b), ra = regions(a);
-    const same = new Set(rb).size === new Set(ra).size && ra.every((r) => rb.includes(r));
-    if (same) continue;
+    if (rb.length === ra.length && rb.every((r, i) => r === ra[i])) continue;
     const curves = [...new Set(replayer.profiles(a).profiles.flatMap(outerCurves))];
     out.push({ code: "profiles_changed", what: `the regions of the sketch changed although no curve was added or removed: ${rb.length} before, ${ra.length} after`, entities: curves });
   }

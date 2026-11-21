@@ -10,7 +10,7 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
 import { badParams, ok } from "../src/ops/errors.js";
 import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
-import { bodyRef, object, optional, sketchRef, text, toJsonSchema } from "../src/ops/schema.js";
+import { bodyRef, object, optional, sketchRef, text, toJsonSchema, validate } from "../src/ops/schema.js";
 import { bracket, box, kernel, meta, must, refused, solver } from "./support.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -152,6 +152,36 @@ describe("read(id, params)", () => {
     for (const params of [5, [], "x", true]) expect(refused(ops.read("sketch.export_dxf", params), "BadParams").context).toMatchObject({ pointer: "/" });
     must(ops.read("sketch.export_dxf", undefined));
     must(ops.read("sketch.export_dxf", {}));
+  });
+});
+
+describe("a read's reply and its published schema", () => {
+  // Value: protects=every registry read's real reply fits the result schema the overlay publishes for it (closed objects,
+  // additionalProperties false), including the constraint kinds whose rows carry extra fields (inside, circles);
+  // fails_when=a report gains or renames a field and its definition's schema does not follow, so a schema-validating client
+  // rejects a correct reply (the /ship outside review found inside and circles missing); why_new=the tests only compiled
+  // the schemas; seam=PilotCadOps.read and validate; no_claim=fields no sketch here produces (patterns, offsets).
+  it("fits every read's real reply, circle distances included", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "Plate" });
+    must(ops.sketch.create({ plane: "XY", name: "Rings" }, meta(ops, "a sketch of circles")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a ring")));
+    must(ops.sketch.circleCenter({ center: [15, 0], radius: 8 }, meta(ops, "a crossing ring")));
+    must(ops.sketch.point({ point: [3, 3] }, meta(ops, "a point inside")));
+    must(ops.sketch.line({ points: [[-20, 30], [20, 30]] }, meta(ops, "a line above")));
+    must(ops.sketch.arcCenterPoint({ center: [40, 0], start: [45, 0], end: [40, 5] }, meta(ops, "an arc")));
+    must(ops.sketch.dimension({ entities: ["p1", "c1"], value: 5 }, meta(ops, "the point inside the ring")));
+    must(ops.sketch.dimension({ entities: ["l1", "c1"], value: 18 }, meta(ops, "the line above the ring")));
+    must(ops.sketch.dimension({ entities: ["c1", "c2"], value: 3 }, meta(ops, "the rings' overlap")));
+    const replies: [string, unknown][] = [
+      ["sketch.inspect", must(ops.read("sketch.inspect", {}))],
+      ["sketch.solve", must(ops.read("sketch.solve", {}))],
+      ["inspect.measure", must(ops.read("inspect.measure", {}))],
+      ["sketch.export_dxf", must(ops.read("sketch.export_dxf", {}))],
+    ];
+    const rows = (replies[0]![1] as { constraints: Record<string, unknown>[] }).constraints;
+    expect(rows.some((k) => k["inside"] === true) && rows.some((k) => k["circles"] === "crossing")).toBe(true);
+    for (const [id, reply] of replies) expect(validate(id, REGISTRY.get(id)!.result, reply), id).toBeNull();
   });
 });
 
