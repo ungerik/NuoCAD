@@ -35,6 +35,19 @@ quantity field's Up and Down keys of #18585).
   of an out-of-memory restart. An out-of-memory abort during the Levenberg–Marquardt retry now restarts the solver, and
   a restart whose module fails to load is tried again by the next solve instead of leaving the solver stuck. Pattern
   ids now come from the sketch's shared id counter, which counts patterns as upstream's `id_taken` does.
+- **With offsets, splines and ellipses (2026-11-21, after merging main):** a copied ellipse keeps its seed's radius
+  across, as upstream's PatternRadius does. A pattern steered by an offset's copy line follows that line when the
+  offset's source turns. Moving a seed together with its copies is accepted, the copies going where the seed takes
+  them; a copy moved while its seed stays is refused.
+- **Nothing lands out of range:** any change that would carry a pattern copy past ±1,000,000 mm is refused, saying so,
+  whether it moves the seed directly, moves an offset source the pattern copies, or extends, trims or dimensions. Before,
+  such a change could land and leave every later solve of the sketch failing.
+- **Recorded logs:** a hand-edited pattern record with malformed settings or relation directions is refused with a
+  message naming the problem, and the range check counts the copies the relations hold, not those a record lists.
+- **One instance:** a rectangular pattern of 1 × 1 is refused by the command, as the dialog and a circular pattern
+  already refuse one instance (upstream accepts it; a recorded one still replays).
+- **Known gap:** turning a seed and its copies together about one of the seed's own points (for example a line's start)
+  is still refused; turn about another point, or move the seed alone.
 
 ## Unreleased: Offset in the sketcher (2026-11-18)
 
