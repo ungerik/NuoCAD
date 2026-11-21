@@ -139,14 +139,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-18 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-21 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 177 of 184 fell back to a draft from the params doc (205
-params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
-serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
++ 6 non-catalogue), 13 authored params schemas, 171 of 184 fell back to a draft from the params doc (195
+params were opaque and carry only a description; every draft validates as JSON Schema), 174,590 bytes of
+serialised tool definitions (169,857 on 2026-11-18 at the same pin, 168,236 at `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 170 KB of
+paste the `tokens` value here with its date. Expect the order of 38,000 input tokens for 175 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
@@ -287,7 +287,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (176 of 183; the sketch vocabulary
+Draft until their units are ported: every `paramsSchema: null` entry (171 of 184; the sketch vocabulary
 ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
