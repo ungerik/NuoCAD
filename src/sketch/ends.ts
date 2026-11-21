@@ -11,6 +11,8 @@ import type { Vec2 } from "../kernel/types.js";
 import { arcAngles, coincidentGroups, endsOf, dist, type SketchCurve, type SketchModel, type SketchPoint } from "./model.js";
 import { joinEnds, TANGENT_JOIN_TOL } from "./profile-joins.js";
 import { curveEnds, MAX_PIECES, profileVertices } from "./profiles.js";
+import { ellipseCurve, nearestOnEllipse } from "./ellipse.js";
+import { nearestOnSpline, splineCurve } from "./spline.js";
 
 /** How close (mm) an end has to be to another curve to touch it: the distance at which profile finding cuts curves.
  *  Ends farther apart touch only where profile finding joins them into one corner (profile-joins.ts: up to 1e-4 mm as
@@ -60,6 +62,8 @@ function curveDistance(m: SketchModel, c: SketchCurve, p: Vec2): number {
     const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2)) : 0;
     return dist(p, [a[0] + d[0] * t, a[1] + d[1] * t]);
   }
+  if (c.type === "spline") return dist(p, nearestOnSpline(m, c, p));
+  if (c.type === "ellipse") return dist(p, nearestOnEllipse(m, c, p));
   const ctr = pointById(m, c.center).pos;
   if (c.type === "circle") return Math.abs(dist(p, ctr) - c.r);
   const s = pointById(m, c.start).pos, r = dist(s, ctr);
@@ -79,11 +83,14 @@ export function looseEnds(m: SketchModel): EndReport {
   const endsAt = new Map<string, number>();
   const ends: { point: string; curve: string }[] = [];
   for (const c of profile) {
-    if (c.type === "circle") continue;
-    for (const p of [c.start, c.end]) endsAt.set(group(p), (endsAt.get(group(p)) ?? 0) + 1);
+    // A circle, an ellipse and a periodic spline have no ends; an open spline's are its first and last points.
+    const ce = endsOf(c);
+    if (ce.length < 2) continue;
+    const [start, end] = ce as [string, string];
+    for (const p of [start, end]) endsAt.set(group(p), (endsAt.get(group(p)) ?? 0) + 1);
     // Lines shorter than profile finding keeps are left out of profiles too.
-    const degenerate = c.type === "line" && dist(pointById(m, c.start).pos, pointById(m, c.end).pos) <= END_TOL;
-    if (!degenerate) ends.push({ point: c.start, curve: c.id }, ...(c.end !== c.start ? [{ point: c.end, curve: c.id }] : []));
+    const degenerate = c.type === "line" && dist(pointById(m, start).pos, pointById(m, end).pos) <= END_TOL;
+    if (!degenerate) ends.push({ point: start, curve: c.id }, ...(end !== start ? [{ point: end, curve: c.id }] : []));
   }
   const profileIds = new Set(profile.map((c) => c.id));
   const held = new Set<string>();
@@ -155,6 +162,11 @@ function curveBox(m: SketchModel, c: SketchCurve): [number, number, number, numb
   if (c.type === "line") {
     const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
     return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  }
+  if (c.type === "spline" || c.type === "ellipse") {
+    const poly = c.type === "spline" ? splineCurve(m, c) : ellipseCurve(m, c);
+    const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
   const ctr = pointById(m, c.center).pos;
   const r = c.type === "circle" ? c.r : dist(pointById(m, c.start).pos, ctr);

@@ -350,7 +350,13 @@ describe("ellipses the third review pass found faults in", () => {
     const crossing = regions(1, -1e-10);
     expect(crossing).toHaveLength(4);
     for (const side of [1, -1] as const) {
-      for (const eps of [1e-10, 1e-12, -1e-10]) expectClose(regions(side, eps), crossing, 1e-6);
+      for (const eps of [1e-10, 1e-12, -1e-10]) {
+        // The seam end cuts as the other end does, to the last digits.
+        expectClose(regions(side, eps), regions(1, eps), 1e-9);
+        // Crossing a hair, the two crossings 4e-5 mm apart are one vertex (hairline pairs contracted, upstream #14520,
+        // ported by #22), so crossing and touching agree to the scale of that join (1e-4 mm), not exactly.
+        expectClose(regions(side, eps), crossing, 1e-4);
+      }
     }
   });
 

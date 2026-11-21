@@ -194,7 +194,7 @@ export function constraintRefs(kind: ConstraintKind): { points: string[]; curves
   return { points, curves };
 }
 
-/** A curve's end points: a line's, an arc's or an open spline's (a circle and a periodic spline have none). */
+/** A curve's end points: a line's, an arc's or an open spline's (a circle, an ellipse and a periodic spline have none). */
 export function endsOf(c: SketchCurve): string[] {
   return curveEnds(c) ?? [];
 }

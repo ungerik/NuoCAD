@@ -9,7 +9,7 @@ import type { Solve, SolveOptions } from "./solver.js";
 import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, curveRolePoint, renameCurve, dist, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -1217,7 +1217,7 @@ function continuesFrom(m: SketchModel, line: string, far: string, corner: string
   const u = sub(f, cp), lu = Math.hypot(...u);
   const c = next[0]!;
   let t: Vec2;
-  const atStart = root(c.type === "circle" ? "" : c.start) === root(far);
+  const atStart = root(endsOf(c)[0] ?? "") === root(far);
   if (c.type === "line") t = sub(pointById(m, atStart ? c.end : c.start).pos, f);
   else if (c.type === "arc") {
     const ctr = pointById(m, c.center).pos, r = sub(f, ctr);

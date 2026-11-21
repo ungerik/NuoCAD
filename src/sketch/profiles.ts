@@ -11,7 +11,8 @@
 // 1e-4 mm apart, or up to 1e-3 mm where each lies on the other curve), and the curves are made to meet there.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchModel } from "./model.js";
+import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSelfCrossings, freeSub, type FreeCurve } from "./profiles-freeform.js";
 import { splinePieces } from "./spline.js";
 import { ellipseQuarters } from "./ellipse.js";
@@ -151,7 +152,8 @@ export function profileVertices(m: SketchModel, pos: (pid: string) => Vec2 = (pi
 export function curveEnds(curves: readonly SketchCurve[], vertex: (pid: string) => string, pos: (pid: string) => Vec2): CurveEnd[] {
   const ends: CurveEnd[] = [];
   for (const c of curves) {
-    if (c.type === "circle") continue;
+    // Splines and ellipses join no ends (upstream joins lines and arcs); a spline's end in a corner they form joins it.
+    if (c.type !== "line" && c.type !== "arc") continue;
     const u = vertex(c.start), v = vertex(c.end);
     if (u === v) continue;
     let carrier: JoinCarrier | null;
@@ -175,6 +177,14 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   let crossings = 0;
   const crossing = (pos: Vec2) => vertexAt(pos, `#x${++crossings}`);
 
+  // Ends of lines and arcs that lie close together are one corner (profile-joins.ts): each joined vertex is its corner's
+  // root, at the corner, and the curves ending there are made to meet at it.
+  const joins = joinedEnds(m, curves, vertex, at, grid, cell);
+  const corner = (pid: string): { v: string; pos: Vec2 } => {
+    const v = joins.root(vertex(pid));
+    return { v, pos: joins.corners.get(v) ?? pointById(m, pid).pos };
+  };
+
   // `left`: the crossing work (a spline's self-crossing search spends from it too). `cuts`: a bound on the places curves
   // are cut at (each starts a piece; twice the cap, for circles a lonely partner leaves whole), so a grid far past
   // MAX_PIECES stops comparing early. Curves that only share ends, or meet one another at one place, count once per
@@ -189,7 +199,8 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     } else if (c.type === "spline") {
       const pieces = splinePieces(m, c);
       if (!pieces.length) continue;
-      const ends = c.periodic ? null : ([vertex(c.points[0]!), vertex(c.points.at(-1)!)] as const);
+      // Its ends take part in a joined corner as the lines and arcs ending there do.
+      const ends = c.periodic ? null : ([corner(c.points[0]!).v, corner(c.points.at(-1)!).v] as const);
       // A spline whose ends are tied is a closed loop, as a whole circle is.
       const closed = !ends || ends[0] === ends[1];
       const free: FreeCurve = { pieces, closed };
@@ -388,12 +399,16 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   return { profiles };
 }
 
-/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. */
-function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }): Edge {
+/** The piece of curve `k` from one stop on it to another: from the curve's end, or from the foot of a cut on it. It
+ *  starts and ends exactly at its vertices' positions (`at`), so pieces meeting at a vertex close a loop exactly, as
+ *  upstream's loops close (an arc's end may lie a solver's residual off its circle, a cut's vertex a hair off the curve). */
+function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }, at: ReadonlyMap<string, Vec2>): Edge {
   const { at: t0, v: u } = from, { at: t1, v } = to, id = k.curveId ?? k.id;
   const base = { curveId: id, u, v, carrier: k, t0, t1 };
   if (k.free) {
     const fc = k.free, poly = freePolyline(fc, t0, t1);
+    poly[0] = at.get(u) ?? poly[0]!;
+    poly[poly.length - 1] = at.get(v) ?? poly.at(-1)!;
     const fw = freeSub(fc, t0, t1, true), bw = freeSub(fc, t0, t1, false);
     const s = poly[0]!, e = poly.at(-1)!;
     return { ...base, poly, bulge: freeBulge(fc, t0, t1), free: { mid: freePolyline(fc, (t0 + t1) / 2, (t0 + t1) / 2)[0]! }, seg: (f) => ({ kind: "bezier", from: f ? s : e, to: f ? e : s, ...(f ? fw : bw), curveId: id }) };
@@ -434,7 +449,9 @@ function contractHairlines(edges: readonly Edge[], at: Map<string, Vec2>): Edge[
   for (const e of edges) between.set(pair(e), (between.get(pair(e)) ?? 0) + 1);
   const into = new Map<string, string>();
   const find = (x: string): string => (into.has(x) ? find(into.get(x)!) : x);
-  const short = (e: Edge) => (e.carrier.line ? dist(e.poly[0]!, e.poly.at(-1)!) : e.carrier.round!.r * Math.abs(e.t1 - e.t0)) <= JOIN_TOL;
+  // A free-form piece's length is its polyline's.
+  const length = (e: Edge) => (e.carrier.line ? dist(e.poly[0]!, e.poly.at(-1)!) : e.carrier.round ? e.carrier.round.r * Math.abs(e.t1 - e.t0) : e.poly.reduce((sum, p, i) => sum + (i ? dist(e.poly[i - 1]!, p) : 0), 0));
+  const short = (e: Edge) => length(e) <= JOIN_TOL;
   const kept = edges.filter((e) => {
     if (e.u === e.v || between.get(pair(e))! < 2 || !short(e)) return true;
     const a = find(e.u), b = find(e.v);
@@ -637,6 +654,12 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
     if (x.kind === "circle" || y.kind === "circle") return x.kind === "circle" && y.kind === "circle" && near(x.center, y.center) && Math.abs(x.r - y.r) <= tol;
     const ends = (near(x.from, y.from) && near(x.to, y.to)) || (near(x.from, y.to) && near(x.to, y.from));
     if (x.kind === "line" || y.kind === "line") return x.kind === y.kind && ends;
+    // Free-form pieces: the same control points, either way round.
+    if (x.kind === "bezier" || y.kind === "bezier") {
+      if (x.kind !== "bezier" || y.kind !== "bezier" || !ends) return false;
+      const px = x.pieces.flat(), py = y.pieces.flat();
+      return px.length === py.length && (px.every((p, i) => near(p, py[i]!)) || px.every((p, i) => near(p, py[py.length - 1 - i]!)));
+    }
     return ends && near(x.center, y.center) && near(x.mid, y.mid);
   };
   return a.loop.segments.every((x) => b.loop.segments.some((y) => same(x, y)));

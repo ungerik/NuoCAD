@@ -6,7 +6,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin is still `122f1135`).
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
 Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
 
 - **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
@@ -59,11 +59,19 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   vertex across its major axis. Control splines evaluate without rebuilding their knots per point (a 500-point one
   allocated 12k arrays per polyline). `radiusOf` reads an ellipse's radius across; unused spline helpers are gone and
   the rational de Casteljau is one function (`src/kernel/bezier.ts`) for the sketch and the kernel.
+- **With #22 (profiles whose curve ends nearly meet, corners, DXF):** a spline's end takes part in a corner the lines
+  and arcs ending there join into, and its pieces end exactly at their vertices as theirs do; splines and ellipses join
+  no ends themselves (upstream joins lines and arcs). The open sketch marks an open spline's ends as it marks a line's.
+  `sketch.export_dxf` writes a spline or an ellipse as LINEs along its curve, and a joined profile's free-form pieces as
+  straight LWPOLYLINE vertices (NuoCAD's: R12 has no SPLINE or ELLIPSE, and an LWPOLYLINE bulges only into arcs).
+  Fillet and Chamfer of a spline or an ellipse are refused as before. A line crossing an ellipse a hair inside its end
+  now cuts it at one vertex (the two crossings 4e-5 mm apart are a hairline pair, #14520), so its regions agree with a
+  touching line's to 1e-4 mm rather than exactly.
 - **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
   the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
   once it lands.
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
-- **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
+
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
