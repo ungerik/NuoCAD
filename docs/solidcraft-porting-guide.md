@@ -163,7 +163,15 @@ means an asset.
 2. If any code was adapted: file header per §2.2, a row in `ATTRIBUTION.md`, the chain per §2.3.
 3. If any fixture was copied from `tests/oracle` or `tests/robustness`: a row in `ATTRIBUTION.md`
    naming the case folder and commit; `source` fields in `expected.json` left intact.
-4. No file from the §2.6 list.
+4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
+   (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
+   their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
+   checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
+   cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
+   sketch command also adds a call that lands to `SEEDS` in `tests/hostile-params.test.ts`, so the hostile
+   values reach its own checks.
+5. No file from the §2.6 list.
 
 ## 3. Layer map
 
