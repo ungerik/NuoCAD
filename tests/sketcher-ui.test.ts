@@ -11,6 +11,7 @@ import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, se
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { EMPTY_TRACKING, track, useTracking } from "../src/ui/sketch/tracking.js";
+import { curveChain, profileCurves } from "../src/ui/sketch/chains.js";
 import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
 import { useChoiceMenu } from "../src/ui/shell/ChoiceMenu.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
@@ -1164,5 +1165,29 @@ describe("alignment guides", () => {
     expect(useTracking.getState().guides.length).toBeGreaterThan(0);
     trackPointer(s.x, s.y, { ctrl: true, alt: false, shift: false }, false);
     expect(useTracking.getState().guides).toEqual([]);
+  });
+});
+
+describe("a whole chain or region for Mirror", () => {
+  // Value: protects=upstream 6c764dce0 (#8390): a curve's chain is every curve joined to it end to end; a region's
+  // curves are its outline and its holes; with Mirror running, a click inside a region adds its curves to what is
+  // mirrored and a second click takes them out; fails_when=only the clicked curve is taken, a hole is left out, or an
+  // open chain picks up a curve it does not touch; why_new=package 7; seam=curveChain, profileCurves, toolClick.
+  it("picks the chain and the region with its hole", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [15, 10], radius: 2 } }, "a hole");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[40, 0], [40, 20]], infer: false } }, "an axis");
+    const sk = activeSketch()!;
+    expect(curveChain(sk, "l1").sort()).toEqual(["l1", "l2", "l3", "l4"]);
+    expect(curveChain(sk, "l5")).toEqual(["l5"]);
+    expect(profileCurves(sk, [7, 7])!.sort()).toEqual(["c1", "l1", "l2", "l3", "l4"]);
+    expect(profileCurves(sk, [60, 60])).toBeNull();
+    startTool("sketch.mirror");
+    const inside = screenOf([7, 7]);
+    await toolClick(inside.x, inside.y, false);
+    expect(useStore.getState().selection.map((q) => (q as { id: string }).id).sort()).toEqual(["c1", "l1", "l2", "l3", "l4"]);
+    await toolClick(inside.x, inside.y, false);
+    expect(useStore.getState().selection).toEqual([]);
   });
 });

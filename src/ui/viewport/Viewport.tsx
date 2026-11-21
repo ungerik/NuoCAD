@@ -24,6 +24,7 @@ import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { IdleReadout } from "../sketch/IdleReadout";
 import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
+import { curveChain } from "../sketch/chains";
 import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
@@ -554,8 +555,12 @@ export function Viewport() {
         if (!sk || useStore.getState().tool) return;
         const { x, y } = local(e);
         const hit = sketchSelAt(sk, x, y);
-        // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern).
-        if (hit?.kind === "skcons" && !editPatternOf(sk, hit.id)) void switchDimensionEdit(hit.id);
+        // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern), a dimension its editor.
+        if (hit?.kind === "skcons") {
+          if (!editPatternOf(sk, hit.id)) void switchDimensionEdit(hit.id);
+        }
+        // A double-click on a curve selects its whole chain, which Mirror and Move then take (upstream #8390).
+        else if (hit?.kind === "skcurve") useStore.setState({ selection: curveChain(sk, hit.id).map((id) => ({ kind: "skcurve" as const, id })) });
       }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}

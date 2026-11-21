@@ -25,6 +25,7 @@ import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
+import { profileCurves } from "./chains";
 import { inferenceConstraint, type Inference } from "./inference";
 import { applyLineType } from "./lineType";
 import { layoutDimensions } from "./annotate";
@@ -131,7 +132,7 @@ export function hint(id: string): string {
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line, two points, or a point and a line; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
-    case "sketch.mirror": return "Mirror: select the entities first, then click the mirror line";
+    case "sketch.mirror": return "Mirror: select the entities (double-click a curve for its chain), or click circles, points and closed regions to add them; then click the mirror line";
     case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
     case "sketch.fillet": return "Fillet: click the corners, or a corner's two lines or arcs, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
@@ -672,6 +673,17 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
       if (hit.id === "origin") return;
       useStore.getState().select({ kind: hit.kind === "point" ? "skpoint" : "skcurve", id: hit.id }, "toggle");
       return useStore.getState().say("Mirror: click the mirror line, or more entities to mirror");
+    }
+    // Mirror: a click inside a closed region, off its curves, adds its outline and holes to what is mirrored, or takes
+    // them out when all are in (upstream 6c764dce0, #8390).
+    if (cmd === "sketch.mirror" && !hit && landed) {
+      const curves = profileCurves(sk, landed);
+      if (!curves) return;
+      const s = useStore.getState();
+      const has = (id: string) => s.selection.some((q) => q.kind === "skcurve" && q.id === id);
+      const all = curves.every(has);
+      useStore.setState({ selection: all ? s.selection.filter((q) => !(q.kind === "skcurve" && curves.includes(q.id))) : [...s.selection, ...curves.filter((id) => !has(id)).map((id) => ({ kind: "skcurve" as const, id }))] });
+      return s.say("Mirror: click the mirror line, or more entities to mirror");
     }
     if (!hit || hit.kind !== "curve" || !landed) return;
     const at = cmd === "sketch.break" ? breakAt(sk, hit.id, x, y, landed) : landed;
