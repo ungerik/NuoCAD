@@ -6202,8 +6202,8 @@
         "sketch (a step id or a name; default the open sketch)"
       ],
       "rejectedModes": [
-        "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, links, wires and visible (3D sketches, links and visibility are not ported)",
-        "a curve's and a point's link, a point's fixed_by, a constraint's param and expression (links and expressions are not ported)",
+        "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, links, wires and visible (3D sketches and visibility are not ported; sketch.inspect does not report links yet)",
+        "a curve's and a point's link, a point's fixed_by, a constraint's param and expression (sketch.inspect does not report links yet; expressions are not ported)",
         "conic curves, a spline's tangent_handles, knots and weights (not ported)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],

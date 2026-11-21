@@ -19,8 +19,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** The notices of `entry`, which changed `before` into `after` as `changed` reports. */
 export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry, changed: Changed, replayer: Pick<Replayer, "profiles">): Notice[] {
   const out: Notice[] = [];
-  // profiles_changed: a sketch's regions differ as sets of curves although no curve was added or removed (a dimension
-  // pulled the outline through itself).
+  // profiles_changed: a sketch's regions differ although no curve was added or removed (a dimension pulled the outline
+  // through itself, or a loop moved into another region's hole).
   for (const [id, a] of after.sketches) {
     const b = before.sketches.get(id);
     if (!b || b.hash === a.hash) continue;
