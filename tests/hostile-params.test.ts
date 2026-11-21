@@ -11,6 +11,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
+import { agentCall } from "./agent-call.js";
 import { box, kernel, must, solver } from "./support.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,11 +45,8 @@ const design = (ops: PilotCadOps) => {
   return JSON.stringify({ steps: s.steps.map((x) => x.stepId), active: s.activeSketch, bodies: s.bodies.map((b) => b.name) });
 };
 
-/** One call, as an agent sends it: a read through its method, anything else through execute. */
-function call(ops: PilotCadOps, id: string, params: unknown): Result<unknown> {
-  if (id === "inspect.measure") return ops.inspect.measure(params as { body?: string });
-  return ops.execute(id, params as Record<string, unknown>, meta(ops, `hostile ${id}`));
-}
+/** One call, as an agent sends it (agent-call.ts): through execute, a read through the method execute names. */
+const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
  *  and an arc. */
@@ -120,7 +118,7 @@ describe("hostile params", () => {
   it("every seed lands on the richer design, and fits its schema", () => {
     const refused = Object.entries(SEEDS).flatMap(([id, seed]) => {
       const { ops, dimension } = richer();
-      const r = ops.execute(id, seed(dimension), meta(ops, `seed ${id}`));
+      const r = call(ops, id, seed(dimension));
       return r.ok ? [] : [`${id}: ${r.error.code}: ${r.error.what}`];
     });
     expect(refused).toEqual([]);

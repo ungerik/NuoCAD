@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { agentCall } from "./agent-call.js";
 import { runScript, toScript } from "./oracle/translate.js";
 import { kernel, solver } from "./support.js";
 
@@ -30,7 +31,7 @@ function misfit(id: string, params: unknown): string | null {
 /** The keys a command takes, as an agent learns them from a refusal: `{zz: 1}` is refused naming them. */
 function acceptedKeys(ops: PilotCadOps, id: string): string[] {
   const meta: Meta = { intent: "which keys", expected_revision: ops.getState().revision, operationId: `keys-${id}` };
-  const r = id === "inspect.measure" ? ops.inspect.measure({ zz: 1 } as never) : ops.execute(id, { zz: 1 }, meta);
+  const r = agentCall(ops, id, { zz: 1 }, meta);
   if (r.ok) throw new Error(`${id} took an unknown key`);
   const m = / takes (.+?), got /.exec(r.error.what);
   if (!m) throw new Error(`${id}: ${r.error.what}`);
