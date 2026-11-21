@@ -50,6 +50,9 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   closed curve's seam (an ellipse's major end) cuts as anywhere else; self-crossing parameters stay within one turn.
   A failed solve retries ellipse layouts only for ellipses its conflict reaches (a conflict between lines cost eight
   more solves).
+- **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
+  the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
+  once it lands.
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 - **Recorded session** `tests/sessions/splines`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)

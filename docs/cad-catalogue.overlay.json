@@ -1235,9 +1235,36 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "first curve; the pair shares an end: two lines, two arcs, or a line and a control point spline",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "b": {
+            "type": "string",
+            "description": "second curve; it is the one that moves so the curvature matches where they meet",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.equal": {
       "canonicalId": "sketch.constraint.equal",
@@ -1552,9 +1579,97 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "center",
+          "major"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "minor"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "minor_radius"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "minor_radius"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "minor"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "center": {
+            "$ref": "#/$defs/vec2",
+            "description": "ellipse centre"
+          },
+          "major": {
+            "$ref": "#/$defs/vec2",
+            "description": "end of the major axis; its distance from the centre is the major radius, so it must differ from the centre"
+          },
+          "minor": {
+            "$ref": "#/$defs/vec2",
+            "description": "a point the ellipse passes through, which sets the minor radius; give minor or minor_radius, not both"
+          },
+          "minor_radius": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm, the half-axis across the major axis; give minor or minor_radius, not both"
+          },
+          "axes": {
+            "type": "boolean",
+            "description": "default true: also draw the major and minor axes as construction lines through the centre, held to the ellipse"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.export_dxf": {
       "canonicalId": "sketch.export_dxf",
@@ -2136,9 +2251,72 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/pointArg"
+            },
+            "minItems": 2,
+            "maxItems": 500,
+            "description": "2 to 500 control points of the cubic B-spline, in order; it starts and ends on the first and last; consecutive points must differ"
+          },
+          "periodic": {
+            "type": "boolean",
+            "const": false,
+            "description": "only false: a control point spline cannot close smoothly (use sketch.spline.fit_point)"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.spline.fit_point": {
       "canonicalId": "sketch.spline.fit_point",
@@ -2150,9 +2328,71 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/pointArg"
+            },
+            "minItems": 2,
+            "maxItems": 500,
+            "description": "2 to 500 fit points the cubic spline passes through, in order; consecutive points must differ"
+          },
+          "periodic": {
+            "type": "boolean",
+            "description": "default false: close the spline smoothly back to its first point (3 or more points; a last point on the first is dropped)"
+          },
+          "construction": {
+            "type": "boolean",
+            "description": "default false: draw the new curves as construction geometry"
+          },
+          "connect": {
+            "type": "boolean",
+            "description": "default true: tie a new point landing exactly on an existing point to it"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "pointArg": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+              }
+            ],
+            "description": "a new point at [x, y], or a point reference the shape ties to"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.text": {
       "canonicalId": "sketch.text",
