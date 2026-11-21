@@ -3146,12 +3146,13 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
+        "plane: {face: {step, role|index}} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face)",
+        "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
         "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
-        "plane: {face, body, index, path, fixed} (face attachment: a later unit)",
+        "plane: {face: {body, path, fixed}} and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
-        "flip",
         "project_edges",
         "construction plane by name or id (needs construct.* first)",
         "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)",

@@ -95,7 +95,9 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). References resolve by `role` when given, else by `index`.
+reference geometry reads). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
+which an amend of that step moves, so a projection source, a sketch's face and a rebind of either refuse them
+(`BadParams`, 2026-11-21). References resolve by `role` when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
@@ -145,7 +147,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-21 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
 + 6 non-catalogue), 70 authored params schemas, 114 of 184 fell back to a draft from the params doc (131
-params were opaque and carry only a description; every draft validates as JSON Schema), 211,613 bytes of
+params were opaque and carry only a description; every draft validates as JSON Schema), 211,669 bytes of
 serialised tool definitions (169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at `122f1135`,
 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run

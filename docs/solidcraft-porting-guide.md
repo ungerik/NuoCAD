@@ -284,16 +284,26 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   when the extent variants (to-object, two-sided) are ported.
 - **Corners** (2026-11-19, owner decision): an extrude names a vertex by the roles of the faces that meet there,
   sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
-  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`.
+  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`, numbered by position, which
+  reference geometry refuses (below).
 - **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
-  source is `{edge|face|vertex: {step, role}}` or `{body: {step}}`, an earlier sketch's `{sketch, curve}` or
-  `{sketch, point}`; the origin, its axes and planes need no step. Upstream's point-in-space lookup is not ported. A
-  source whose step left the path or whose role is gone makes the projecting step a `conflict` keyed
-  `owner:producer:role` (a sketch curve's role is its curve id), answered by a rebind or a retract as a fillet's is.
-  Geometry that no longer follows its source (made with `projection_link: false`, or whose every link a later Break
-  Link on the path frees) keeps what its step recorded when the source goes, with no conflict. A step that reads a body
-  reads it as it stood at the step's own place in the log, even when replay runs the step later. A
-  sketch on a face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict.
+  source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
+  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner of any
+  other step (a fillet's `face:<k>`, numbered by position, which an amend of the fillet moves) is refused (`BadParams`,
+  2026-11-21) as a source, as a sketch's face and as a rebind: name the extrude's role, which reads the body as it
+  stands after the fillet. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
+  role is gone, or which a step between its producer and the projection took off the body (a fillet that rounded the
+  edge away; a live call is refused, saying so) makes the projecting step a `conflict` keyed `owner:producer:role` (a
+  sketch curve's role is its curve id), answered by a rebind to the same kind of source or a retract, as a fillet's is.
+  An amend of the step gives each link the id of the earlier link with the same source, so a later Break Link by id
+  still finds its link. Geometry that no longer follows its source (made with `projection_link: false`, or whose every
+  link a later Break Link on the path frees) keeps what its step recorded when the source goes, with no conflict; should
+  that Break Link not succeed on replay, the step is the conflict, skip or failure it would have been. A step that reads
+  a body reads it as it stood at the step's own place in the log, even when replay runs the step later. A sketch on a
+  face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict: a face picked by index is
+  recorded by its role, `flip` is refused (by the call and on replay), and an amend of the sketch's `plane` or `flip` is
+  checked and tried as `sketch.redefine` is (the face on a body built before the sketch, every step of the sketch that
+  built still building there).
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
   `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
   roles are the next unit to port.
@@ -312,7 +322,8 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
   replayer defers a step until its declared producers have run, so the dependency graph, not the
   log order, decides execution (design.md "Replay": each op declares the entity set it consumes;
-  `Replayer.producersOf`).
+  `Replayer.producersOf`). A rebind of a projection or of a sketch's face is tried before it lands and refused when the
+  step would fail or be skipped there (a sketch rebound onto a curved face; 2026-11-21).
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
