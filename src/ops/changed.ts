@@ -1,0 +1,159 @@
+// The change report on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c): what an
+// entry changed, as a diff of the document before and after it. An edit that moves points the agent did not name, splits
+// a region or breaks a later step answers `ok` like any other; the report says what moved, so the agent can decide.
+// Computed once, in PilotCadOps.appendEntry, for every entry that lands; no command computes its own.
+
+import type { Vec2 } from "../kernel/types.js";
+import type { Entry } from "../log/document.js";
+import { dist } from "../sketch/model.js";
+import type { Replayer, ReplayState, SketchState, StepStatus } from "./replay.js";
+import { constraintRows, type ConstraintRow } from "./rows.js";
+import { isSketchDecision } from "./sketchops.js";
+
+/** A length that changed by more than this (mm) moved; an area by more than this (mm²) changed. */
+export const MOVED_MM = 1e-6;
+/** Rows one list of a sketch's report holds; the rest are counted. */
+export const CHANGED_LIMIT = 20;
+
+export interface SketchChange {
+  readonly id: string;
+  /** "created" or "removed": the sketch is on one side only, and the row has no other field. */
+  readonly change: "created" | "changed" | "removed";
+  /** Points in both, moved more than MOVED_MM, largest move first (rounded to MOVED_MM), then by id. */
+  readonly moved?: { point: string; from: Vec2; to: Vec2 }[];
+  readonly moved_omitted?: number;
+  /** Circles in both whose radius changed more than MOVED_MM, ordered as `moved`. */
+  readonly resized?: { curve: string; from: number; to: number }[];
+  readonly resized_omitted?: number;
+  /** Ids in the sketch before and gone after. */
+  readonly deleted?: { points: string[]; curves: string[]; constraints: string[] };
+  /** Constraints this entry created that its params did not ask for (ties to points it landed on, what a line
+   *  inferred): only on an op entry whose recorded decision lists them as incidental. */
+  readonly inferred?: ConstraintRow[];
+  /** When they differ. */
+  readonly dof?: { before: number; after: number };
+  /** When the count differs, or the total area by more than MOVED_MM. */
+  readonly profiles?: { before: number; after: number; area_before: number; area_after: number };
+}
+
+export interface BodyChange {
+  readonly name: string;
+  readonly change: "created" | "changed" | "removed";
+  readonly volume_mm3: { before?: number; after?: number };
+  readonly faces: { before?: number; after?: number };
+  readonly edges: { before?: number; after?: number };
+}
+
+export interface StepChange {
+  readonly step: string;
+  readonly command: string;
+  readonly before: StepStatus;
+  readonly after: StepStatus;
+  readonly error?: string;
+}
+
+export interface Changed {
+  /** Sketches whose content differs between the document before and after this entry. */
+  readonly sketches?: SketchChange[];
+  /** Bodies created, removed, or rebuilt as another shape. */
+  readonly bodies?: BodyChange[];
+  /** Steps in the state before and after, other than this entry's own, whose status differs. A step on one side only
+   *  is not listed. */
+  readonly steps?: StepChange[];
+}
+
+/** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a
+ *  resolution have none. */
+export function ownStep(entry: Entry): string | null {
+  return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
+}
+
+/** What `entry` changed between the replay states `before` and `after`. */
+export function diffStates(before: ReplayState, after: ReplayState, entry: Entry, replayer: Pick<Replayer, "profiles" | "measure">): Changed {
+  const sketches: SketchChange[] = [];
+  for (const [id, a] of after.sketches) {
+    const b = before.sketches.get(id);
+    if (!b) sketches.push({ id, change: "created" });
+    else if (b.hash !== a.hash) {
+      const row = sketchChange(b, a, entry, replayer);
+      if (Object.keys(row).length > 2) sketches.push(row); // a finish changes the hash and nothing listed here
+    }
+  }
+  for (const id of before.sketches.keys()) if (!after.sketches.has(id)) sketches.push({ id, change: "removed" });
+
+  const bodies: BodyChange[] = [];
+  const measured = (body: { body: unknown } | undefined) => (body ? replayer.measure(body.body as never) : undefined);
+  const side = (m: ReturnType<typeof measured>, key: "volume_mm3" | "faces" | "edges", when: "before" | "after") => (m ? { [when]: m[key] } : {});
+  for (const name of new Set([...after.bodies.keys(), ...before.bodies.keys()])) {
+    const b = before.bodies.get(name), a = after.bodies.get(name);
+    if (b && a && b.body === a.body) continue;
+    const mb = measured(b), ma = measured(a);
+    bodies.push({
+      name,
+      change: !b ? "created" : !a ? "removed" : "changed",
+      volume_mm3: { ...side(mb, "volume_mm3", "before"), ...side(ma, "volume_mm3", "after") },
+      faces: { ...side(mb, "faces", "before"), ...side(ma, "faces", "after") },
+      edges: { ...side(mb, "edges", "before"), ...side(ma, "edges", "after") },
+    });
+  }
+
+  const own = ownStep(entry);
+  const was = new Map(before.steps.map((s) => [s.stepId, s]));
+  const steps: StepChange[] = [];
+  for (const s of after.steps) {
+    const b = was.get(s.stepId);
+    if (!b || s.stepId === own || b.status === s.status) continue;
+    steps.push({ step: s.stepId, command: s.command, before: b.status, after: s.status, ...(s.error ? { error: s.error } : {}) });
+  }
+  return { ...(sketches.length ? { sketches } : {}), ...(bodies.length ? { bodies } : {}), ...(steps.length ? { steps } : {}) };
+}
+
+function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry: Entry, replayer: Pick<Replayer, "profiles">): SketchChange & { -readonly [K in keyof SketchChange]: SketchChange[K] } {
+  const row: { -readonly [K in keyof SketchChange]: SketchChange[K] } = { id: a.stepId, change: "changed" };
+  const was = new Map(b.model.points.map((p) => [p.id, p.pos]));
+  const moved = a.model.points.flatMap((p) => {
+    const from = was.get(p.id);
+    const d = from ? dist(from, p.pos) : 0;
+    return from && d > MOVED_MM ? [{ point: p.id, from: [from[0], from[1]] as Vec2, to: [p.pos[0], p.pos[1]] as Vec2, d }] : [];
+  });
+  const [m, mOmitted] = largestFirst(moved, (x) => x.point);
+  if (m.length) {
+    row.moved = m.map(({ point, from, to }) => ({ point, from, to }));
+    if (mOmitted) row.moved_omitted = mOmitted;
+  }
+  const radii = new Map(b.model.curves.flatMap((c) => (c.type === "circle" ? [[c.id, c.r] as const] : [])));
+  const resized = a.model.curves.flatMap((c) => {
+    const from = c.type === "circle" ? radii.get(c.id) : undefined;
+    return c.type === "circle" && from !== undefined && Math.abs(from - c.r) > MOVED_MM ? [{ curve: c.id, from, to: c.r, d: Math.abs(from - c.r) }] : [];
+  });
+  const [r, rOmitted] = largestFirst(resized, (x) => x.curve);
+  if (r.length) {
+    row.resized = r.map(({ curve, from, to }) => ({ curve, from, to }));
+    if (rOmitted) row.resized_omitted = rOmitted;
+  }
+  const gone = <T extends { id: string }>(xs: readonly T[], ys: readonly T[]) => {
+    const now = new Set(ys.map((y) => y.id));
+    return xs.filter((x) => !now.has(x.id)).map((x) => x.id);
+  };
+  const deleted = { points: gone(b.model.points, a.model.points), curves: gone(b.model.curves, a.model.curves), constraints: gone(b.model.constraints, a.model.constraints) };
+  if (deleted.points.length || deleted.curves.length || deleted.constraints.length) row.deleted = deleted;
+  const decision = entry.kind === "op" && entry.params["sketch"] === a.stepId ? entry.decided?.["sketch"] : undefined;
+  if (isSketchDecision(decision) && decision.incidental?.length) {
+    const inferred = constraintRows(a.model.constraints, decision.incidental, a.report.redundant, CHANGED_LIMIT);
+    if (inferred.length) row.inferred = inferred;
+  }
+  if (b.report.dof !== a.report.dof) row.dof = { before: b.report.dof, after: a.report.dof };
+  const pb = replayer.profiles(b).profiles, pa = replayer.profiles(a).profiles;
+  const area = (ps: typeof pa) => ps.reduce((s, p) => s + p.area, 0);
+  const [ab, aa] = [area(pb), area(pa)];
+  if (pb.length !== pa.length || Math.abs(ab - aa) > MOVED_MM) row.profiles = { before: pb.length, after: pa.length, area_before: ab, area_after: aa };
+  return row;
+}
+
+/** The first CHANGED_LIMIT rows by `d` rounded to MOVED_MM, largest first, then by key as strings compare; and how many
+ *  were left out. */
+function largestFirst<T extends { d: number }>(rows: T[], key: (r: T) => string): [T[], number] {
+  const round = (d: number) => Math.round(d / MOVED_MM);
+  rows.sort((x, y) => round(y.d) - round(x.d) || (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0));
+  return [rows.slice(0, CHANGED_LIMIT), Math.max(0, rows.length - CHANGED_LIMIT)];
+}

@@ -29,6 +29,8 @@ import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
+import { diffStates, type Changed } from "./changed.js";
+import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { resolveReferences, type ReadContext } from "./registry.js";
@@ -79,6 +81,11 @@ export interface OpResult {
   };
   readonly warnings: readonly string[];
   readonly operationId: string;
+  /** What the entry changed (src/ops/changed.ts): sketches, bodies and other steps' statuses, before and after. Absent
+   *  when nothing listed there changed, and on a preview. */
+  readonly changed?: Changed;
+  /** What the change may not have meant (src/ops/notices.ts); never a refusal. Absent when there is none. */
+  readonly notices?: readonly Notice[];
 }
 
 export interface State {
@@ -1656,6 +1663,7 @@ export class PilotCadOps implements CadOps {
     const beforeHashes = new Map([...this.state.bodies].map(([n, b]) => [n, b.body]));
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
     const log = this.draft ? this.log.clone() : this.log;
+    const prior = this.state;
     const rec = log.append(entry);
     const folded = log.fold();
     const state = this.replayer.replay(folded);
@@ -1713,7 +1721,16 @@ export class PilotCadOps implements CadOps {
       evaluation,
       warnings,
       operationId: meta.operationId,
+      ...this.changeReport(prior, state, entry),
     });
+  }
+
+  /** The change report and notices of an entry that landed (none for a draft: a preview or a sketch edit's trial). */
+  private changeReport(before: ReplayState, after: ReplayState, entry: Entry): { changed?: Changed; notices?: Notice[] } {
+    if (this.draft) return {};
+    const changed = diffStates(before, after, entry, this.replayer);
+    const notices = noticesOf(before, after, entry, changed, this.replayer);
+    return { ...(Object.keys(changed).length ? { changed } : {}), ...(notices.length ? { notices } : {}) };
   }
 }
 

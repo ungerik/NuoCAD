@@ -27,6 +27,13 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   (`free`, from solver probes through the new `SketchSolver.freedoms`, cached by the replayer; absent when #23's
   report says `determination: "skipped"`), each constraint's `redundant`, each profile's `material` and naming `pick`,
   `finished`, `profile_error` and the loose ends the sketch view marks.
+- **Every mutation result reports what it changed** (`changed`, `src/ops/changed.ts`): per sketch the points it moved,
+  the circles it resized, the ids it deleted, the constraints it made unasked (`inferred`), and its degrees of freedom
+  and profiles before and after; per body its volume and face and edge counts; and the other steps whose status
+  changed. **`notices`** (`src/ops/notices.ts`) point at what was likely not meant: `profiles_changed` (a dimension
+  pulled an outline through itself), `open_ends` and `not_fully_constrained` on `sketch.finish`, and `steps_broke`.
+  Neither refuses anything; a preview carries neither. The new session `tests/sessions/sketch-distort` records the
+  dimension that splits an L into three regions.
 - `sketchesOf` and `profileViewParts` moved unchanged from `src/ops/cadops.ts` to `src/ops/views.ts`.
 
 ## Unreleased: the sketch packages, made to work together (2026-11-22)

@@ -1,0 +1,49 @@
+// Notices on a mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c): rules over the document
+// before and after an entry and its change report that point at what an agent likely did not mean. A notice never
+// refuses and never changes evaluation.status; `warnings` keeps its meaning (open problems elsewhere on the path).
+
+import type { Entry } from "../log/document.js";
+import { looseEnds } from "../sketch/ends.js";
+import { outerCurves } from "../sketch/profiles.js";
+import type { Changed } from "./changed.js";
+import type { Replayer, ReplayState } from "./replay.js";
+
+export interface Notice {
+  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke";
+  readonly what: string;
+  readonly entities?: string[];
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The notices of `entry`, which changed `before` into `after` as `changed` reports. */
+export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry, changed: Changed, replayer: Pick<Replayer, "profiles">): Notice[] {
+  const out: Notice[] = [];
+  // profiles_changed: a sketch's regions differ as sets of curves although no curve was added or removed (a dimension
+  // pulled the outline through itself).
+  for (const [id, a] of after.sketches) {
+    const b = before.sketches.get(id);
+    if (!b || b.hash === a.hash) continue;
+    const ids = (s: typeof a) => s.model.curves.map((c) => c.id).sort().join("\u0000");
+    if (ids(a) !== ids(b)) continue;
+    const regions = (s: typeof a) => replayer.profiles(s).profiles.map((p) => [...new Set(outerCurves(p))].sort().join("\u0000"));
+    const rb = regions(b), ra = regions(a);
+    const same = new Set(rb).size === new Set(ra).size && ra.every((r) => rb.includes(r));
+    if (same) continue;
+    const curves = [...new Set(replayer.profiles(a).profiles.flatMap(outerCurves))];
+    out.push({ code: "profiles_changed", what: `the regions of the sketch changed although no curve was added or removed: ${rb.length} before, ${ra.length} after`, entities: curves });
+  }
+  // On sketch.finish: open ends and freedom left.
+  if (entry.kind === "op" && entry.command === "sketch.finish") {
+    const sk = after.sketches.get(String(entry.params["sketch"]));
+    if (sk) {
+      const open = looseEnds(sk.model).open;
+      if (open.length) out.push({ code: "open_ends", what: `the sketch closes with ${plural(open.length, "open end")}`, entities: open.map((e) => e.point) });
+      if (sk.report.dof > 0) out.push({ code: "not_fully_constrained", what: `the sketch closes with ${plural(sk.report.dof, "degree", "degrees")} of freedom: a later change can move it` });
+    }
+  }
+  // steps_broke: a later step that built before does not now.
+  const broke = (changed.steps ?? []).filter((s) => s.before === "ok" && (s.after === "failed" || s.after === "conflict" || s.after === "skipped"));
+  if (broke.length) out.push({ code: "steps_broke", what: `${plural(broke.length, "later step")} no longer ${broke.length === 1 ? "builds" : "build"}`, entities: broke.map((s) => s.step) });
+  return out;
+}

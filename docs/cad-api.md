@@ -88,6 +88,17 @@ the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warn
 conflicts and unbuildable steps elsewhere on the path, at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
 
+Every result of an entry that lands (an op, `amend`, `retract`, `resolve`, undo, redo, `sketch.cancel`) also carries,
+when not empty, `changed` and `notices` (`src/ops/changed.ts`, `src/ops/notices.ts`; stage 1 of
+`docs/plans/2026-11-21-agent-interface.md`). `changed` is a diff of the document before and after the entry:
+per sketch the points it moved (from, to; at most 20, largest move first, the rest counted), the circles it resized,
+the ids it deleted, the constraints it made unasked (`inferred`: the ties and inferred constraints its recorded
+decision lists), its degrees of freedom and its profiles (count and area) before and after; per body created, changed
+or removed its volume and face and edge counts; and the other steps whose status changed. `notices` are rules over that
+diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
+`not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does). A notice never
+refuses and never changes `evaluation.status`; a preview carries neither field, and a retry repeats the first answer's.
+
 Errors extend `ErrorBase { code, what, fix?, recovery, sideEffects, context, traceId? }` and are
 never thrown across the interface or the MCP boundary:
 

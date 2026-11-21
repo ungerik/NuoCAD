@@ -1,0 +1,159 @@
+// The change report and notices on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c,
+// criteria 17 to 26), through PilotCadOps as an agent calls it. Positions after a solve are the planegcs solver's.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
+
+const sketchRow = (r: OpResult) => r.changed!.sketches![0]!;
+
+describe("the change report of a sketch edit", () => {
+  // Value: protects=a dimension that drags the outline through itself is reported: the two points it moved, from and to,
+  // and the regions going from 1 to 3 with a profiles_changed notice (criterion 17, probe 1 of the plan); fails_when=the
+  // report lists only what the params named, or the notice fires on an edit that added a curve; why_new=the change
+  // report is new; seam=PilotCadOps.appendEntry; no_claim=that the agent fixes it (it decides).
+  it("reports the points a dimension moved and the regions it split", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    looseL(ops);
+    const r = must(ops.sketch.dimension({ entities: ["l4"], value: 99 }, meta(ops, "the inner leg is 99")));
+    expect(r.evaluation.status).toBe("ok");
+    const row = sketchRow(r);
+    expect(row.change).toBe("changed");
+    expect(row.moved!.map((m) => m.point)).toEqual(["l3.end", "l4.end"]);
+    expectClose([...row.moved![0]!.from, ...row.moved![0]!.to], [10, 10, 10, -33.261], 0.001);
+    expectClose([...row.moved![1]!.from, ...row.moved![1]!.to], [10, 40, 10, 65.739], 0.001);
+    expect(row.profiles).toMatchObject({ before: 1, after: 3 });
+    expect(row.dof).toEqual({ before: 10, after: 9 });
+    expect(r.notices).toEqual([expect.objectContaining({ code: "profiles_changed", what: "the regions of the sketch changed although no curve was added or removed: 1 before, 3 after" })]);
+    expect([...r.notices![0]!.entities!].sort()).toEqual(["l1", "l2", "l3", "l4", "l5", "l6"]);
+  });
+
+  // Value: protects=a new region from a new curve is reported without the profiles_changed notice, and a constraint that
+  // moves nothing reports only the freedom it took (criteria 18 and 19); fails_when=the notice fires whenever the count
+  // changes, or points are listed as moved by solver noise; why_new=the change report is new; seam=PilotCadOps;
+  // no_claim=none.
+  it("reports a new region without a notice, and a constraint that moved nothing by its dof alone", () => {
+    const a = new PilotCadOps(kernel, solver);
+    bracket(a, { circle: false });
+    const circle = must(a.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(a, "a bolt hole")));
+    expect(sketchRow(circle).profiles).toMatchObject({ before: 1, after: 2 });
+    expect(circle.notices).toBeUndefined();
+    const b = new PilotCadOps(kernel, solver);
+    looseL(b);
+    const h = must(b.sketch.constraintHorizontalVertical({ line: "l1" }, meta(b, "l1 is horizontal")));
+    expect(sketchRow(h)).toEqual({ id: h.changed!.sketches![0]!.id, change: "changed", dof: { before: 10, after: 9 } });
+  });
+
+  // Value: protects=a constraint the entry made that its params did not ask for (a second circle on the first one's
+  // centre is tied to it) is reported as a row equal to sketch.inspect's (criterion 20, probe 4); fails_when=inferred
+  // lists the edit's own primary constraint, or its rows differ from the read's; why_new=the change report is new;
+  // seam=PilotCadOps; no_claim=the edits that record no decision (Trim, Break, Extend, the corners), which report none.
+  it("lists the ties an edit made unasked, as sketch.inspect shows them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    const r = must(ops.sketch.circleCenter({ center: [45, 5], radius: 1.5 }, meta(ops, "a counterbore")));
+    const k10 = { id: "k10", name: "Coincident", type: "coincident", a: "c1.center", b: "c2.center", driven: false, redundant: false };
+    expect(sketchRow(r).inferred).toEqual([k10]);
+    expect(must(ops.sketch.inspect({})).constraints.find((k) => k.id === "k10")).toEqual(k10);
+  });
+
+  // Value: protects=a long move is cut at 20 rows, counted, and ordered by distance then id when every point moved alike
+  // (criterion 25); fails_when=the list is unbounded (a reply the size of the sketch) or its order depends on the
+  // model's; why_new=the change report is new; seam=PilotCadOps; no_claim=the 0.000001 mm rounding of the order.
+  it("cuts a long move at 20 points, in id order when all moved alike", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a grid")));
+    for (let i = 0; i < 12; i++) must(ops.sketch.rectangleTwoPoint({ p0: [10 + (i % 4) * 20, 10 + Math.floor(i / 4) * 20], p1: [20 + (i % 4) * 20, 20 + Math.floor(i / 4) * 20] }, meta(ops, `plate ${i}`)));
+    const lines = must(ops.sketch.inspect({})).curves.map((c) => c.id);
+    expect(lines).toHaveLength(48);
+    const r = must(ops.sketch.move({ entities: lines, translate: [5, 0] }, meta(ops, "shift the grid")));
+    const row = sketchRow(r);
+    expect([row.moved!.length, row.moved_omitted]).toEqual([20, 28]);
+    const ids = must(ops.sketch.inspect({})).points.map((q) => q.id).filter((id) => id !== "origin").sort();
+    expect(row.moved!.map((m) => m.point)).toEqual(ids.slice(0, 20));
+    for (const m of row.moved!) expectClose([m.to[0] - m.from[0], m.to[1] - m.from[1]], [5, 0], 1e-9);
+  });
+});
+
+describe("the change report of a solid edit, undo and amend", () => {
+  // Value: protects=bodies are reported created, changed and removed with their volumes and face and edge counts, through
+  // an extrude, a fillet, and undoing both (criterion 21); fails_when=a fillet's body is reported created (its name
+  // existed), or undo reports nothing; why_new=the change report is new; seam=PilotCadOps; no_claim=bodies renamed.
+  it("reports bodies created, changed and removed", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const ex = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "a 5 mm plate")));
+    const plate = 5 * (900 - Math.PI * 2.5 ** 2);
+    const created = ex.changed!.bodies!;
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ name: "Plate", change: "created", volume_mm3: {}, faces: {}, edges: {} });
+    expect(created[0]!.volume_mm3.before).toBeUndefined();
+    expectClose(created[0]!.volume_mm3.after!, plate, 1e-6);
+    const fillet = must(ops.solid.fillet({ edges: [{ step: ex.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "round the front edge")));
+    const changed = fillet.changed!.bodies![0]!;
+    expect(changed.change).toBe("changed");
+    expect(changed.volume_mm3.after!).toBeLessThan(changed.volume_mm3.before!);
+    const undo = must(ops.undo(meta(ops, "take the round back")));
+    expect(undo.changed!.bodies![0]!.change).toBe("changed");
+    expectClose(undo.changed!.bodies![0]!.volume_mm3.after!, plate, 1e-6);
+    const gone = must(ops.undo(meta(ops, "take the plate back")));
+    expect(gone.changed!.bodies).toEqual([expect.objectContaining({ name: "Plate", change: "removed", volume_mm3: { before: expect.any(Number) } })]);
+  });
+
+  // Value: protects=an amend that breaks a later step reports it, its body's change and a steps_broke notice, while the
+  // result's own evaluation stays ok (criterion 22); fails_when=only the amended step's status is reported (the fillet
+  // failing downstream is invisible), or the notice refuses the amend; why_new=the change report is new;
+  // seam=PilotCadOps.amend; no_claim=why the fillet fails (stage 3's diagnosis).
+  it("reports a later step an amend broke", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const ex = must(ops.solid.extrude({ distance: 5, name: "Plate" }, meta(ops, "a 5 mm plate")));
+    const fillet = must(ops.solid.fillet({ edges: [{ step: ex.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "round the front edge")));
+    const r = must(ops.amend(ex.feature, { distance: 1 }, meta(ops, "a 1 mm plate")));
+    expect(r.evaluation.status).toBe("ok");
+    expect(r.changed!.steps).toEqual([{ step: fillet.feature, command: "solid.fillet", before: "ok", after: "failed", error: expect.any(String) }]);
+    expect(r.changed!.bodies).toEqual([expect.objectContaining({ name: "Plate", change: "changed" })]);
+    expect(r.notices).toEqual([{ code: "steps_broke", what: "1 later step no longer builds", entities: [fillet.feature] }]);
+  });
+
+  // Value: protects=a preview carries no report (it is not an entry), and a retry answers the report it answered first
+  // (criteria 23 and 24); fails_when=the trial or preview computes a report (a cost every keystroke pays), or a retry
+  // recomputes it against the document as it is now (an empty report); why_new=the change report is new;
+  // seam=PilotCadOps.preview, mutate; no_claim=none.
+  it("leaves the report off a preview and repeats it on a retry", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    looseL(ops);
+    const p = must(ops.preview((m) => ops.sketch.dimension({ entities: ["l4"], value: 99 }, m)));
+    expect(["changed" in p.result, "notices" in p.result]).toEqual([false, false]);
+    const m = meta(ops, "the inner leg is 99");
+    const first = must(ops.sketch.dimension({ entities: ["l4"], value: 99 }, m));
+    const again = must(ops.sketch.dimension({ entities: ["l4"], value: 99 }, m));
+    expect(again.changed).toEqual(first.changed);
+    expect(again.notices).toEqual(first.notices);
+  });
+});
+
+describe("notices on sketch.finish", () => {
+  // Value: protects=closing a sketch with open ends or freedom left says so, and a fully dimensioned closed outline
+  // closes quietly (criterion 26); fails_when=the notices fire on every finish, or open ends are counted from another
+  // model than the finished one; why_new=notices are new; seam=PilotCadOps; no_claim=that finish refuses (it never does).
+  it("names open ends and freedom left, and nothing for a finished outline", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    looseL(ops);
+    must(ops.sketch.line({ points: [[70, 0], [80, 0]] }, meta(ops, "a stray line")));
+    const r = must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(r.notices!.map((n) => n.code)).toEqual(["open_ends", "not_fully_constrained"]);
+    expect([...r.notices![0]!.entities!].sort()).toEqual(["l7.end", "l7.start"]);
+    expect(r.notices![0]!.what).toBe("the sketch closes with 2 open ends");
+    expect(r.notices![1]!.what).toMatch(/^the sketch closes with \d+ degrees of freedom: a later change can move it$/);
+    const tidy = new PilotCadOps(kernel, solver);
+    must(tidy.sketch.create({ plane: "XY" }, meta(tidy, "a plate")));
+    must(tidy.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(tidy, "the outline")));
+    must(tidy.sketch.dimension({ entities: ["l1"], value: 40 }, meta(tidy, "width")));
+    must(tidy.sketch.dimension({ entities: ["l2"], value: 30 }, meta(tidy, "height")));
+    expect(must(tidy.sketch.solve({})).dof).toBe(0);
+    expect(must(tidy.sketch.finish({}, meta(tidy, "done"))).notices).toBeUndefined();
+  });
+});
