@@ -431,9 +431,9 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
       case "radius_gap": {
         // Along a radius, from one circle to the other (a released offset's arc or circle).
         const ca = sk.curves.find((x) => x.id === k.a), cb = sk.curves.find((x) => x.id === k.b);
-        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) continue;
+        if (!ca || !cb || (ca.type !== "arc" && ca.type !== "circle") || (cb.type !== "arc" && cb.type !== "circle")) return null;
         const ctr = P(ca.center);
-        if (!ctr) continue;
+        if (!ctr) return null;
         const ra = radiusOf(m, ca), rb = radiusOf(m, cb);
         let t = Math.PI / 4;
         if (ca.type === "arc") {
@@ -443,16 +443,18 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
         const u: P2 = [Math.cos(t), Math.sin(t)];
         const a: P2 = [ctr[0] + u[0] * ra, ctr[1] + u[1] * ra], b: P2 = [ctr[0] + u[0] * rb, ctr[1] + u[1] * rb];
         at ??= [(a[0] + b[0]) / 2 - u[1] * off * 0.5, (a[1] + b[1]) / 2 + u[0] * off * 0.5];
+        away = [-u[1], u[0]];
         seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
       case "offset_distance": {
         // From the middle of the offset's first source, square to it, to its copy (upstream offset_dimension_points).
         const ends = offsetDimensionPoints(m, k.curve);
-        if (!ends) continue;
+        if (!ends) return null;
         const [a, b] = ends;
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1;
         at ??= [(a[0] + b[0]) / 2 - (d[1] / l) * off * 0.5, (a[1] + b[1]) / 2 + (d[0] / l) * off * 0.5];
+        away = [-d[1] / l, d[0] / l];
         seg(a, b), arrow(a, b), arrow(b, a);
         break;
       }
