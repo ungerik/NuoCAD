@@ -113,6 +113,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     ring on the first pick (`midTools` in `ToolOverlay.tsx`).
   - **The parked UI commits whose features landed:** "Sketch-tool UI commits triaged at 578451de" below lists them
     under "To triage again".
+    - **Tangent Arc from a spline's end** (`sketch.arc.tangent`): `leavingDir` (`src/ops/sketchops.ts`) takes a line
+    or an arc only, and the command's ledger row still says splines "wait for their entities", which landed with #21.
+    Take a spline's end, or say in the row that it stays out.
   - **Sketch axes as constraint targets** (`x`/`y`; "Continue the UI port" (1)) and **model edges as constraint and
     dimension operands** (3bab870ae, 184d4720b, d7252f224): both waited for the link model of #27.
   - **The S box calls three ported commands not ported:** `sketch.export_dxf`, `sketch.toggle_driven` and
@@ -135,8 +138,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     tools preview through dry runs, not the store's preview"), `tests/sketch-wider.test.ts` ("package 7 sends this
     reference").
   - **File headers of the sketcher UI package (#28):** `ATTRIBUTION.md` got its row for these files on 2026-11-21, its
-    upstream files from their headers and its commit from the CHANGELOG entry of #28 (no header names a commit, and
-    ten of the files also match the older `src/ui/sketch/**` row at `e9b1a077`); `src/ui/selectAll.ts` and
+    upstream files from their headers and its commit from the CHANGELOG entry of #28 (headers cite the upstream commits
+    they port, none the commit the file was read at; ten of the files also match the older `src/ui/sketch/**` row at
+    `e9b1a077`); `src/ui/selectAll.ts` and
     `src/ui/sketch/IdleReadout.tsx` name no upstream file in theirs (`crates/engine/src/cmd/edit.rs` select_all;
     `sketch_cursor_readout.rs`), which guide §2.2 asks for.
 - **Why:** A branch that leaves work to another branch records it as waiting; once both have merged nobody owns it.
@@ -244,9 +248,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `578451de` triage (CHANGELOG "pin moved to 578451de") recorded a decision for every change to a ported
   unit. The sketch work that ran in parallel (eight packages, one Conductor workspace each, all reading upstream at
   `578451de`, all merged by 2026-11-21) took these. The packages, as CHANGELOG, this file, the ledger notes and test
-  names call them: 1 curves (splines and ellipses, #21); 2 offset (#20); 3 patterns (#25); 4 reference geometry (#27);
-  5 constraints, dimensions and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks
-  (#26).
+  names call them (two test comments name curves as package 1; patterns is 3 as the one number left): 1 curves
+  (splines and ellipses, #21); 2 offset (#20); 3 patterns (#25); 4 reference geometry (#27); 5 constraints, dimensions
+  and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks (#26).
   - **Done 2026-11-19, constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281),
     pending event cleared; upstream's four solver changes pinned with tests (`tests/solver-behaviour.test.ts`; two
     fixed, see "What planegcs moves least differs from upstream's solver" below for the one difference left).
