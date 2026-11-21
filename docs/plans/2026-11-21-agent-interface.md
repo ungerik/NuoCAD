@@ -149,8 +149,9 @@ export interface CommandDef<P = unknown, R = unknown> {
   /** A read: answers from the document, appends nothing. Stage 1. */
   readonly read?: (params: P, doc: ReadContext) => Result<R>;
   /** Stage 1 only, for the two reads that existed before the registry: the pipeline skips schema
-   *  validation and reference resolution, and `read` keeps its own checks. Stage 2 removes it. */
-  readonly ownChecks?: true;
+   *  validation and reference resolution, and the `PilotCadOps` handler of that name answers with
+   *  the checks it always had. Stage 2 removes it. */
+  readonly ownChecks?: "measureRead" | "exportDxfRead";
   /** A mutation. Stage 2 specifies these four; they replace rows 4 to 8 of the table above. */
   readonly available?: (doc: ReadContext) => ErrorBase | null; // Disabled, naming satisfiedBy
   readonly decide?: unknown;   // what the step records when it lands
@@ -363,7 +364,8 @@ Changes:
   from what the builders give: an unknown body is `BadParams` at `/body` listing the bodies; an
   unknown sketch is `BadParams` at `/sketch`; `sketch.export_dxf` treats a `null` param as absent,
   reads `units` in any case and answers `Disabled` from its gate before it looks the sketch up. So
-  these two definitions set `ownChecks: true`: `read` skips `validate` and reference resolution for
+  these two definitions set `ownChecks` to the name of their handler in `PilotCadOps`
+  (`measureRead`, `exportDxfRead`): `read` skips `validate` and reference resolution for
   them, and their code stays in `PilotCadOps` (`paramsError`, `exportDxfOptions`,
   `exportGateError`, `sketchByKey` and the body lookup are private to `cadops.ts`, and a command
   file importing it would be a cycle). Their definition files hold the id, summary, schemas,
@@ -401,6 +403,9 @@ on the path, in path order, its name when it has one and else its step id. The o
 ignores ASCII case) is not settled here.
 
 ### 1b. `sketch.solve` and `sketch.inspect`
+
+**Superseded in part (owner, 2026-11-21, see "Decisions"):** #23's `sketch.inspect` and `sketch.solve` stand. This
+section now specifies the fields stage 1 adds to #23's report and the registry definitions that read it.
 
 Both are upstream commands in the ledger's scope (`not_started`). They are ported at `578451de`
 from `crates/engine/src/schema/sketch_session.rs` (`SolveResult`) and
@@ -808,6 +813,7 @@ generated entries are restored by `git revert` with the rest.
 | 2026-11-21 | Plans and specs live as markdown under `docs/` and are referenced from `TODOS.md`. | Owner |
 | 2026-11-21 | The schema builder is NuoCAD's own code (`src/ops/schema.ts`, about 300 lines), not a library. The param meanings are NuoCAD's own, refusals keep the wording of `badParams`, and the browser bundle gets no validator that compiles code at run time. ajv stays a test dependency that checks the emitted schemas. | Owner |
 | 2026-11-21 | The MCP server exposes a few generic tools, not one tool per command. This replaces gate decision d1a (`docs/cad-api.md` §6: every catalogue entry a tool, 189 tools, about 170 KB of definitions). | Owner |
+| 2026-11-21 | `sketch.inspect` and `sketch.solve` are #23's (sketch package 5, `src/sketch/inspect.ts`, its Sketch Report window and runtime request), not stage 1's own port. Stage 1 rebases onto #23 once it lands: #23's report becomes the read behind the registry definitions, and stage 1 adds only its own fields on top (`free`, `loose_ends`, each profile's `material` and `pick`, `open`, `finished`, each constraint's `redundant`). Reason: #23 had them first, is in review, and main's package 8 tests expect its shape. | Owner |
 
 ## Open decisions, with a recommendation each
 
