@@ -80,7 +80,7 @@ describe("the overlay's paramsSchema", () => {
 
   it("takes every call the oracle cases make", () => {
     const sent: { id: string; params: unknown }[] = [];
-    for (const name of ["19-l-bracket-constrained", "20-slot-constrained", "25-sketch-triangle", "27-sketch-trapezoid", "64-sketch-tangent-arc-chain", "65-sketch-gear-tooth", "66-sketch-linkage"]) {
+    for (const name of ["19-l-bracket-constrained", "20-slot-constrained", "25-sketch-triangle", "26-sketch-belt", "27-sketch-trapezoid", "64-sketch-tangent-arc-chain", "65-sketch-gear-tooth", "66-sketch-linkage"]) {
       const ops = new PilotCadOps(kernel, solver);
       const execute = ops.execute.bind(ops);
       ops.execute = (id, params, meta) => {

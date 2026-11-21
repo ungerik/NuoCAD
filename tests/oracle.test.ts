@@ -97,6 +97,118 @@ describe("the recipe translator", () => {
     expect(() => toScript({})).toThrow(/features/);
   });
 
+  // Value: protects=recipe.rs's rules for what no oracle case draws: parameters, a frame that is no origin plane, the
+  // `arc` entity's two forms, `point`, construction, a curve-first coincident, `fix`, a dimension's `entities` and
+  // `text_at`; fails_when=a rule drifts from upstream's (a plane named that is not that plane, an arc form swapped, a
+  // shared point sent by coordinates); why_new=the eight cases use XY, lines, circles and the two arc_* forms only;
+  // seam=none; no_claim=that NuoCAD takes these steps (the run below sends the point and the arc).
+  it("writes upstream's script for the entities, planes and parameters the cases do not use", () => {
+    const sketch = (plane: unknown, more: Record<string, unknown> = {}) => toScript({ features: [{ op: "sketch", plane, ...more }] });
+    const XZ = { x_dir: [1, 0, 0], y_dir: [0, 0, -1] };
+    // An origin plane by name (any case, an omitted origin is the origin); any other frame as the frame.
+    expect(sketch({ ref: "xz", ...XZ })[0]!.params["plane"]).toBe("XZ");
+    expect(sketch({ ref: "XY", origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] })[0]!.params["plane"]).toEqual({ origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
+    expect(sketch({ ref: "XZ", x_dir: [1, 0, 0], y_dir: [0, 0, 1] })[0]!.params["plane"]).toEqual({ origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] });
+    const s = sketch({ ref: "XY" }, {
+      entities: [
+        { type: "arc", id: "a1", center: { at: [0, 0] }, start: { at: [5, 0] }, end: { ref: "l1.end" } },
+        { type: "arc", id: "a2", start: { at: [0, 0] }, end: { at: [4, 0] }, through: { ref: "pt" } },
+        { type: "arc", id: "a3", start: { at: [0, 0] }, end: { at: [4, 0] }, mid: { at: [2, 1] } },
+        { type: "point", id: "pt", at: [3, 4] },
+        { type: "point", id: "pu", ref: "l1.start" },
+        { type: "circle", id: "c1", center: { at: [9, 9] }, radius: 2, construction: true },
+      ],
+      constraints: [{ type: "point_on_curve", refs: ["c1", "pt"] }, { type: "fix", refs: ["pt"] }],
+      dimensions: [{ entities: ["c1"], type: "radius", value: 2, text_at: [1, 2] }],
+    });
+    expect(s.slice(1)).toEqual([
+      { command: "sketch.arc.center_point", params: { center: [0, 0], start: [5, 0], end: "l1.end", id: "a1" } },
+      { command: "sketch.arc.three_point", params: { start: [0, 0], end: [4, 0], through: "pt", id: "a2" } },
+      { command: "sketch.arc.three_point", params: { start: [0, 0], end: [4, 0], through: [2, 1], id: "a3" } },
+      { command: "sketch.point", params: { point: [3, 4], id: "pt" } },
+      { command: "sketch.point", params: { point: "l1.start", id: "pu" } },
+      { command: "sketch.circle.center", params: { center: [9, 9], radius: 2, id: "c1", construction: true } },
+      { command: "sketch.constraint.coincident", params: { a: "pt", b: "c1" } },
+      { command: "sketch.constraint.fix", params: { entity: "pt", fixed: true } },
+      { command: "sketch.dimension", params: { entities: ["c1"], type: "radius", value: 2, text_at: [1, 2] } },
+      { command: "sketch.finish", params: {} },
+    ]);
+    expect(() => sketch({ ref: "XY" }, { entities: [{ id: "x" }] })).toThrow(/without type/);
+    // Parameters come first, an expression or a value, in mm unless the recipe says otherwise.
+    const p = toScript({ parameters: [{ name: "w", value: 20 }, { name: "h", expression: "w / 2", unit: "in" }], features: [] });
+    expect(p).toEqual([
+      { command: "parameters.change", params: { name: "w", expression: 20, unit: "mm" } },
+      { command: "parameters.change", params: { name: "h", expression: "w / 2", unit: "in" } },
+    ]);
+  });
+
+  // Value: protects=recipe.rs extent and profiles_of for the extents no case uses: symmetric (full length or doubled),
+  // two_sides, through_all, taper, a single `profile`, no profile (all); fails_when=a branch drifts (a symmetric half
+  // length not doubled, side2 read before side2_opposite) or a thin extrude is translated instead of refused;
+  // why_new=every case extrudes a distance, positive; seam=none; no_claim=that NuoCAD builds these (milestone 2).
+  it("writes upstream's extent keys for every extent type", () => {
+    const extrude = (f: Record<string, unknown>) => toScript({ features: [{ op: "extrude", sketch: "S", ...f }] })[0]!.params;
+    const base = { sketch: "S", profiles: "all", operation: "new", name: null, body_names: [] };
+    expect(extrude({ distance: 7 })).toEqual({ ...base, distance: 7, direction: "positive" });
+    expect(extrude({ extent: { type: "symmetric", distance: 10, is_full_length: true } })).toEqual({ ...base, direction: "symmetric", distance: 10 });
+    expect(extrude({ extent: { type: "symmetric", distance: 10 } })).toMatchObject({ direction: "symmetric", distance: "(10) * 2" });
+    expect(extrude({ extent: { type: "symmetric", distance: "w + 1" } })).toMatchObject({ distance: "(w + 1) * 2" });
+    expect(extrude({ extent: { type: "two_sides", side1: 3, side2_opposite: 4, side2: 9 } })).toEqual({ ...base, distance: 3, distance2: 4 });
+    expect(extrude({ extent: { type: "two_sides", side1: 3, side2: 9 } })).toMatchObject({ distance: 3, distance2: 9 });
+    expect(extrude({ extent: { type: "through_all" } })).toEqual({ ...base, through_all: true, direction: "positive" });
+    expect(extrude({ extent: { type: "through_all", direction: "negative" } })).toMatchObject({ through_all: true, direction: "negative" });
+    expect(extrude({ extent: { distance: 2, taper_deg: 5 } })).toMatchObject({ distance: 2, taper: 5 });
+    const profile = { sketch: "S2", loops: [] };
+    expect(extrude({ profile })).toMatchObject({ sketch: "S2", profiles: [profile] });
+    expect(() => extrude({ distance: 1, thin: { thickness: 1 } })).toThrow(RecipeUnsupported);
+  });
+
+  // Value: protects=an extrude input NuoCAD has not ported (join/cut/intersect, through_all, a second side, a taper) is
+  // refused before it is sent, and no body is made; fails_when=adapt drops the input and NuoCAD builds a plain distance
+  // extrude (the case would then measure a different part, or pass for the wrong reason); why_new=every case extrudes
+  // `new` by a distance; seam=none; no_claim=what NuoCAD does with these once milestone 2 ports them.
+  it("refuses the extrude inputs NuoCAD does not take yet, building nothing", () => {
+    const recipe = read("25-sketch-triangle", "recipe.json") as { features: Record<string, unknown>[] };
+    const variants: [Record<string, unknown>, RegExp][] = [
+      [{ operation: "join" }, /join/],
+      [{ extent: { type: "through_all" } }, /through_all/],
+      [{ extent: { type: "two_sides", side1: 2, side2: 3 } }, /distance2/],
+      [{ extent: { type: "distance", distance: 5, taper_deg: 3 } }, /taper/],
+    ];
+    for (const [change, why] of variants) {
+      const ops = new PilotCadOps(kernel, solver);
+      const script = toScript({ ...recipe, features: [recipe.features[0], { ...recipe.features[1], ...change }] });
+      expect(() => runScript(ops, script), why.source).toThrow(RecipeUnsupported);
+      expect(() => runScript(new PilotCadOps(kernel, solver), script), why.source).toThrow(why);
+      expect(ops.getState().bodies, why.source).toEqual([]);
+    }
+  });
+
+  // Value: protects=a recipe's point id names the point NuoCAD mints for sketch.point (created.points, not curves), so a
+  // later constraint on it reaches that point; and NuoCAD takes the `arc` entity's centre form as translated;
+  // fails_when=runScript maps a point command's ids from its curves (the constraint is refused as unresolved or lands
+  // on another point); why_new=no case draws a point or an `arc`; seam=none; no_claim=other point snaps (mid:, on:).
+  it("names a recipe's point by the point NuoCAD mints, and sends the arc entity as NuoCAD takes it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const results = runScript(ops, toScript({
+      features: [{
+        op: "sketch", plane: { ref: "XY", x_dir: [1, 0, 0], y_dir: [0, 1, 0] },
+        entities: [
+          { type: "line", id: "l1", start: { at: [0, 0] }, end: { at: [10, 0] } },
+          { type: "arc", id: "a1", center: { at: [20, 0] }, start: { at: [25, 0] }, end: { at: [20, 5] } },
+          { type: "point", id: "pt", at: [5, 3] },
+        ],
+        constraints: [{ type: "coincident", refs: ["pt", "l1.end"] }],
+      }],
+    }));
+    const [, line, arc, point, coincident] = results;
+    expect(arc!.created?.curves).toHaveLength(1);
+    expect(point!.created?.points).toHaveLength(1);
+    // The point is free (2 DOF) until the coincident pins it to the line's end: the solve loses exactly those two.
+    expect(coincident!.evaluation.sketch!.dof).toBe(point!.evaluation.sketch!.dof! - 2);
+    expect(line!.created?.points).not.toContain(point!.created!.points[0]);
+  });
+
   // Value: protects=a step NuoCAD refuses stops the run naming the step and the refusal; fails_when=runScript goes on
   // past a refusal (the totals would be of a different part); why_new=the passing cases never refuse; seam=none;
   // no_claim=none beyond protects.
