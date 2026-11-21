@@ -153,8 +153,8 @@ function tie(m: SketchModel, pieces: readonly string[]): void {
 }
 
 /** What measured the whole of curve `id` would stretch the piece that keeps its id back to the old size (upstream
- *  release_extent): a line's length becomes the distance between its old ends; an equal length with another line and a
- *  midpoint on it go. */
+ *  release_extent): a line's length becomes the distance between its old ends; an equal length with another line, a
+ *  midpoint on it and an arc's length go. */
 function releaseExtent(m: SketchModel, id: string): void {
   const c = curveById(m, id);
   m.constraints = m.constraints.flatMap((k) => {
@@ -162,6 +162,8 @@ function releaseExtent(m: SketchModel, id: string): void {
     if (kind.kind === "length" && kind.curve === id) return c.type === "line" ? [{ ...k, kind: { kind: "distance" as const, a: c.start, b: c.end, value: kind.value } }] : [];
     if (kind.kind === "equal" && c.type === "line" && (kind.a === id || kind.b === id)) return [];
     if (kind.kind === "midpoint" && kind.curve === id) return [];
+    // An arc's length measures the whole arc: on the shorter piece it would stretch the cut back (upstream drops ArcLength).
+    if (kind.kind === "arc_length" && kind.curve === id) return [];
     return [k];
   });
 }

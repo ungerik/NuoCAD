@@ -584,6 +584,31 @@ describe("dimensions to a circle's edge and an arc's length (#4064, #1803, #754)
     refused(o.sketch.dimension({ entities: ["l1"], type: "arc_length" }, meta(o, "a line's arc length")), "BadParams");
   });
 
+  // Value: protects=Trim and Break release an arc's length dimension from the piece that keeps the arc's id, as upstream's
+  // release_extent drops ArcLength, so the kept piece stays where the cut put it; fails_when=the dimension stays on the
+  // shorter piece and the solve stretches it back to the old length, moving and resizing the arc while the step reports ok
+  // (the /ship pass-4 Red Team finding); why_new=arc_length is new on this branch and no test cut a dimensioned arc;
+  // seam=none (sketch.trim and sketch.break through PilotCadOps); no_claim=which piece keeps the id.
+  it("drops an arc's length dimension when Trim or Break cuts the arc", () => {
+    for (const cut of ["trim", "break"] as const) {
+      const ops = open();
+      must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [-10, 0] }, meta(ops, "a half circle")));
+      must(ops.sketch.line({ points: [[0, -20], [0, 20]], infer: false, connect: false }, meta(ops, "a line through its middle")));
+      must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold the line")));
+      must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 10 * Math.PI }, meta(ops, "its length")));
+      if (cut === "trim") must(ops.sketch.trim({ curve: "a1", at: [-7.07, 7.07] }, meta(ops, "trim the left quarter")));
+      else must(ops.sketch.break({ curve: "a1", points: [[0, 10]] }, meta(ops, "break it at the top")));
+      expect(view(ops).constraints.filter((k) => k.kind.kind === "arc_length"), cut).toEqual([]);
+      // Every arc left keeps radius 10 about the origin, its ends where the cut and the drawing put them.
+      for (const c of view(ops).curves.filter((x) => x.type === "arc")) {
+        const ctr = pos(ops, `${c.id}.center`), s = pos(ops, `${c.id}.start`), e = pos(ops, `${c.id}.end`);
+        expect(near(ctr, [0, 0], 1e-6), `${cut} ${c.id} centre`).toBe(true);
+        for (const p of [s, e]) expect(Math.sqrt(p[0] ** 2 + p[1] ** 2), `${cut} ${c.id} radius`).toBeCloseTo(10, 6);
+        for (const p of [s, e]) expect([[10, 0], [0, 10], [-10, 0]].some((q) => near(p, q as [number, number], 1e-6)), `${cut} ${c.id} end ${p}`).toBe(true);
+      }
+    }
+  });
+
   // Value: protects=a slot's two caps dimension centre to centre, the slot's length (upstream #7464), and a new value
   // stretches the slot, while two arcs that are no slot measure between their edges; fails_when=slotCaps stops finding
   // the two tangent sides through NuoCAD's coincident ties, so the caps read as a 20 mm edge gap; why_new=the slot rule
