@@ -129,11 +129,13 @@ export const ACTIVE_PICK_BONUS_PX = 2;
 /** The sketch entity under (x, y): the nearest point within POINT_PICK_PX, else the nearest curve within CURVE_PICK_PX
  *  (each ACTIVE_PICK_BONUS_PX more on the sketch being edited, viewport.rs pick). `points: false` leaves points out
  *  (curve-only picks). */
-export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean; preferMovable?: boolean } = {}): SketchHit | null {
+/** `skipLinked`: linked reference geometry is not picked (Projected Geometries off, tools.ts hidesLinked). */
+export function pickSketch(sk: SketchView, project: Projector, x: number, y: number, opts: { active?: boolean; points?: boolean; curves?: boolean; preferMovable?: boolean; skipLinked?: boolean } = {}): SketchHit | null {
   const bonus = opts.active === false ? 0 : ACTIVE_PICK_BONUS_PX;
   if (opts.points !== false) {
     let best: { id: string; d: number; fixed: boolean } | null = null;
     for (const p of sk.points) {
+      if (opts.skipLinked && p.link !== undefined) continue;
       const s = project(p.pos);
       if (!s) continue;
       const d = Math.hypot(s.x - x, s.y - y);
@@ -148,6 +150,7 @@ export function pickSketch(sk: SketchView, project: Projector, x: number, y: num
   if (opts.curves !== false) {
     let best: { id: string; d: number } | null = null;
     for (const c of sk.curves) {
+      if (opts.skipLinked && c.link !== undefined) continue;
       const d = polylineDistance(curvePolyline(sk, c), project, x, y);
       if (d <= CURVE_PICK_PX + bonus && (!best || d < best.d)) best = { id: c.id, d };
     }

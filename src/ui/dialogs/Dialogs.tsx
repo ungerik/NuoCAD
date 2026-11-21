@@ -11,6 +11,7 @@ import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall, offsetCall } from "./calls";
+import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
@@ -135,9 +136,9 @@ function CreateSketchDialog() {
   return (
     <Frame title="CREATE SKETCH">
       <span className="lbl">Plane</span>
-      <Chip text="Select" filled={false} active title="click an origin plane in the viewport or the browser (planar faces are not ported yet)" />
+      <Chip text="Select" filled={false} active title="click an origin plane or a flat face in the viewport, or a plane in the browser" />
       <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
-        Pick an origin plane to sketch on.
+        Pick an origin plane or a flat face to sketch on.
       </span>
       <PlaneButtons />
     </Frame>
@@ -343,6 +344,110 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
   );
 }
 
+// ---- INTERSECT (dialogs.rs SketchIntersect, dialogs_dense.rs): the geometry or bodies cut by the sketch plane ---------
+
+/** The call Intersect makes, or what it still needs (dialogs.rs: "geometry or bodies"). */
+export function intersectCall(d: Extract<Dialog, { kind: "intersect" }>): OpCall | string {
+  if (!d.items.length) return d.bodies ? "pick the bodies to cut with the sketch plane" : "pick the faces, edges or sketch curves to cut with the sketch plane";
+  return { op: "sketch.edit", command: "sketch.intersect", params: { refs: d.items.map((i) => i.ref), projection_link: d.projectionLink } };
+}
+
+function IntersectDialog({ d }: { d: Extract<Dialog, { kind: "intersect" }> }) {
+  const s = useStore.getState();
+  const call = intersectCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, `intersect ${d.items.map((i) => i.label).join(", ")} with the sketch plane`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title="INTERSECT" ok={ok}>
+      <span className="lbl">{d.bodies ? "Bodies" : "Geometry"}</span>
+      <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title={d.bodies ? "click bodies in the viewport (click again to remove)" : "click faces, edges or other sketches' curves in the viewport (click again to remove)"} onClear={() => s.patchDialog({ items: [] })} />
+      <span className="lbl">Selection Filter</span>
+      <select value={d.bodies ? "bodies" : "geometry"} onChange={(e) => s.patchDialog({ bodies: e.target.value === "bodies", items: [] })}>
+        <option value="geometry">Geometry</option>
+        <option value="bodies">Bodies</option>
+      </select>
+      <span className="lbl">Projection Link</span>
+      <input type="checkbox" checked={d.projectionLink} onChange={(e) => s.patchDialog({ projectionLink: e.target.checked })} style={{ justifySelf: "start" }} />
+    </Frame>
+  );
+}
+
+// ---- REDEFINE SKETCH PLANE (sketch_attachment_ui.rs panel): a plane or flat face picked in the view, previewed ----------
+
+/** The call Redefine Sketch Plane makes, or what it still needs. */
+export function redefineCall(d: Extract<Dialog, { kind: "redefine" }>): OpCall | string {
+  if (d.plane === null) return "pick an origin plane or a flat face for the sketch";
+  const face = typeof d.plane === "object" && d.plane !== null && "face" in d.plane;
+  const flip = face || d.flip === "keep" ? {} : { flip: d.flip === "plane" ? false : d.flip };
+  return { op: "execute", id: "sketch.redefine", params: { sketch: d.sketch, plane: d.plane, ...flip } };
+}
+
+/** What a sketch's plane is, for the panel: an origin plane, a face, or a plane given by its frame (plane_description). */
+export function planeDescription(plane: unknown, flip: unknown): string {
+  const turned = flip === "x" || flip === "y" ? `, turned about ${flip}` : "";
+  if (typeof plane === "string") return `${plane} plane${turned}`;
+  if (plane && typeof plane === "object" && "face" in plane) {
+    const f = (plane as { face: { step: string; role?: string } }).face;
+    return `face ${f.role ?? "?"} of step ${f.step.slice(-6)}`;
+  }
+  return `a fixed plane${turned}`;
+}
+
+function RedefineDialog({ d }: { d: Extract<Dialog, { kind: "redefine" }> }) {
+  const s = useStore.getState();
+  const call = redefineCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  const step = useStore((x) => x.snapshot?.steps.find((k) => k.stepId === d.sketch));
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, `move ${name} onto ${d.planeLabel ?? "another plane"}`);
+    if (r.ok && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  const face = typeof d.plane === "object" && d.plane !== null && "face" in d.plane;
+  const snap = useStore((x) => x.snapshot);
+  const name = typeof step?.params["name"] === "string" ? step.params["name"] : ((snap && featureList(snap).find((f) => f.step === d.sketch)?.name) ?? "Sketch");
+  return (
+    <Frame title="REDEFINE SKETCH PLANE" ok={ok}>
+      <span className="lbl">Sketch</span>
+      <span>{name}</span>
+      <span className="lbl">Now on</span>
+      <span style={{ color: "var(--text_dim)" }}>{planeDescription(step?.params["plane"], step?.params["flip"])}</span>
+      <span className="lbl">Plane</span>
+      <Chip text={d.planeLabel ?? "Select"} filled={d.plane !== null} active title="click an origin plane or a flat face in the viewport" onClear={() => s.patchDialog({ plane: null, planeLabel: null })} />
+      <span className="lbl">Facing</span>
+      <select value={face ? "keep" : d.flip} disabled={face} title={face ? "a face already faces outward" : "which side of the new plane the sketch faces"} onChange={(e) => s.patchDialog({ flip: e.target.value as "keep" })}>
+        <option value="keep">Keep facing</option>
+        <option value="plane">Plane's own side</option>
+        <option value="x">Turned about X</option>
+        <option value="y">Turned about Y</option>
+      </select>
+      <div className="full" style={{ display: "flex", gap: 6 }}>
+        {(["XY", "XZ", "YZ"] as const).map((p) => (
+          <button key={p} className="btn" style={{ minWidth: 40 }} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
+            {p}
+          </button>
+        ))}
+      </div>
+    </Frame>
+  );
+}
+
 // ---- sketch palette (sketch_palette.rs): options, status and Finish Sketch while a sketch is open ----------------------
 // Options: the Line Type row (sketch/lineType.ts), Snap, Sketch Grid and Look At.
 
@@ -351,6 +456,7 @@ export function SketchPalette() {
   const snapOn = useStore((s) => s.snap);
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
+  const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -362,6 +468,10 @@ export function SketchPalette() {
         <label>
           Snap
           <input type="checkbox" checked={snapOn} onChange={(e) => useStore.getState().setSnap(e.target.checked)} />
+        </label>
+        <label title="linked reference geometry: projected, intersected and included curves and points">
+          Projected Geometries
+          <input type="checkbox" checked={!projectedHidden} onChange={() => useStore.getState().toggleProjected(active)} />
         </label>
         <label title="hiding the grid is ignored upstream too (viewport.rs:750)">
           Sketch Grid
@@ -432,6 +542,8 @@ export function DialogDock() {
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
+    case "redefine": return <RedefineDialog key={gen} d={d} />;
+    case "intersect": return <IntersectDialog key={gen} d={d} />;
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
   }

@@ -4,6 +4,82 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: reference geometry in the sketcher, ported from 578451de (2026-11-19)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), with 4e6c69e0d (#17751), 64444c14a
+(#18297), 5c64b2e84 (#17933), 1818f1a63 (#17765), 76eb8bfc9 (#18414) and 89fb5afb5 (#12705).
+
+- **Project** (`sketch.project`, P): a sketch takes model edges, faces (their loops), corners and a body's outline,
+  curves and points of an earlier sketch, and the origin, its axes and planes (a plane lands on its trace, #17765),
+  as fixed, linked reference geometry drawn in purple. A pick names its source by step and role, as a fillet's does:
+  when an earlier step is amended the projection follows it, keeping its ids and its construction switch (#17751);
+  when the source is gone the step is a conflict a rebind or a retract answers. A corner is named by the faces that
+  meet there (`side:l1|side:l2|top`). A later sketch's geometry is refused with how to fix it (#17933). A projection
+  holds lines, circles and arcs: a circle at an angle (an ellipse), a free-form edge (a spline), and an earlier
+  sketch's spline or ellipse are refused with cause `not_ported`.
+- **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it,
+  from its dialog: Geometry (faces, edges, other sketches' curves) or Bodies, Projection Link, a live preview, and a
+  selected body or face as its first item.
+- **Include 3D Geometry** (`sketch.include_3d`): edges and curves in the sketch plane as they are; an edge or curve
+  that leaves the plane is refused (3D sketch curves are not ported). Faces, vertices, bodies and sketch points are
+  projected onto the plane, as upstream's Include does.
+- **Break Link** (`sketch.break_link`, added to the scope by the owner): linked geometry becomes normal geometry, from
+  the sketch's right-click menu. Trim, Extend, Break, fillets, chamfers, Move and Mirror refuse linked curves until
+  then, naming Break Link.
+- **A sketch on a face**: Create Sketch takes a flat face (`plane: {face: {step, role}}`), and the sketch moves with
+  the face. A face that is gone (its step retracted, or a fillet before the sketch took it) is a conflict: the sketch
+  is not built until it is moved onto a face still there or taken off the path. `sketch.create` gained `flip`.
+- **Redefine Sketch Plane** (`sketch.redefine`): moves a sketch, and what is built from it, to another plane or a flat
+  face, from the timeline's sketch menu, with a live preview. It is recorded as an amend of the sketch's
+  `sketch.create`, so Undo takes it back and the timeline gets no new item. A plane facing the other way is turned so
+  the sketch keeps facing the way it did (#12705); one where the sketch would not build is refused.
+- The kernel seam gained `edgeCurve`, `faceGeometry`, `section` and `silhouette` (OCCT's hidden-line removal), and
+  topologies list their corners. In a sketch, a curve over a body edge takes the right-click menu.
+- A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the
+  nearest one it had, so what is drawn on it stays, and a new piece is named after its link (`j1.c2`), so a later
+  step's ids never move it. What a step drew on
+  linked geometry moves with it when the link moves all alike, so it keeps its side (upstream's tab on a projected
+  face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit Sketch session further down
+  the log included: replay defers the projecting sketch's session until then.
+- An extrude's picked region that projected curves cut out of a drawn profile takes the whole drawn profile
+  (16286249, #5302): a tab drawn across the border of the face a sketch is on extrudes whole from either piece. The
+  step records every piece it took.
+- Geometry Break Link frees stays where it was when the link was broken, as upstream's: the step records the freed
+  points and radii, so an earlier amend of the source no longer moves them.
+- The sketch palette's **Projected Geometries** switch hides a sketch's linked curves and points while you draw, and
+  a Project or Intersect whose result it hides says so in the status line.
+- A conflict over a projected face, corner, body or sketch curve, or over the face a sketch sits on, is answered by a
+  rebind to the same kind of thing (Resolve Conflict checked every rebind as an edge before), and may name a sketch by
+  its name. A retract answering the conflict over a sketch's face takes the sketch's own steps off with it (they
+  failed before).
+- Merged with Offset (#20) and splines and ellipses (#21): an offset of projected geometry follows the projection
+  when its source is amended. Merged with patterns (#25) and the acceptance checks (#26): a pattern of projected
+  geometry makes ordinary copies that follow the projection; the five commands carry authored `paramsSchema`s
+  (`sketch.create`'s gains `flip` and `plane: {face}`) and hostile-params seeds (the richer design gets a projected
+  YZ trace, link `j1`). Replay makes its cached kernel reads on first use, so ops built before the kernel loads list
+  their commands.
+- Pre-landing review fixes: a projection whose source is gone keeps its geometry when no link follows the source any
+  more (`projection_link: false`, or a later Break Link frees it), so retracting the body no longer takes it, or the
+  Break Link, with it; a projection or a sketch on a face reads the body as it stood at its place in the log, even when
+  replay runs its session later (after an Edit Sketch of a sketch it projects); a projected corner a fillet removed is
+  refused, as an edge or face is; with Projected Geometries off, hidden linked geometry is neither picked nor snapped
+  to; an amended link step keeps its link ids; `flip: true` on an amended sketch replays; and the kernel's reads free
+  the OCCT objects they make.
+- Code review fixes: an amended link step gives each link the id of the earlier link with the same source (by its
+  reference's index only when a rebind changed the source), so an amend that drops a reference no longer hands a
+  later Break Link the wrong link; a projected corner, edge or face a step before the projection removed is a
+  conflict on replay, naming what is still on the body, which a rebind or a retract answers (a live call is still
+  refused); Intersect of such a face says it is gone, not that it misses the plane; replay refuses `flip` on a sketch
+  on a face, as the call does; Project picks the nearest curve across every earlier sketch, not the first sketch's;
+  the kernel frees the faces and edges its corner roles, inside points and corners read, and reads each extrude's
+  face edges once; replay's cached kernel forwards every kernel method it does not cache.
+- Ship review fixes: an amend that moves a sketch's plane is checked and tried as Redefine Sketch Plane is (a face of
+  a body built after the sketch is refused, a face picked by index is recorded by its role); a fillet's faces, edges and
+  corners, which it numbers by position, are refused as references (name the extrude's role); a rebind of a projection
+  or of a sketch's face is tried first, so a curved face is refused rather than failing the sketch; and a projection
+  that kept its geometry because a later Break Link frees it becomes a conflict again when that Break Link fails.
+- What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
+
 ## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the pin move

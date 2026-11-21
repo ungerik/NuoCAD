@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 814 commands at the pin)
-filtered by the ledger's `scope` block (183 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (184 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
@@ -94,7 +94,10 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 ## 4. Entities: `(stepId, index, role?)`
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
-its edges (`<roleA>|<roleB>`, sorted). References resolve by `role` when given, else by `index`.
+its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
+reference geometry reads). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
+which an amend of that step moves, so a projection source, a sketch's face and a rebind of either refuse them
+(`BadParams`, 2026-11-21). References resolve by `role` when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
@@ -141,22 +144,23 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-18 with `--dry-run`
-at the `578451de` pin (no API key was available in the implementation session): 189 tools (183 catalogue
-+ 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (203
-params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
-serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`; 198,624 on 2026-11-21 with the
-sketch vocabulary's schemas authored: 61 authored, 122 drafts, 136 opaque params). The `messages.count_tokens`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-21 with `--dry-run`
+at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
++ 6 non-catalogue), 70 authored params schemas, 114 of 184 fell back to a draft from the params doc (131
+params were opaque and carry only a description; every draft validates as JSON Schema), 211,669 bytes of
+serialised tool definitions (169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at `122f1135`,
+142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 170 KB of
+paste the `tokens` value here with its date. Expect the order of 46,000 input tokens for 212 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 ## 7. Seams
 
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
-  draft, offsetFaces, split, transform, section, measure, tessellate, topology. Degrees and mm on
+  draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
+  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
@@ -300,7 +304,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (118 of 183; the schemas of the ported
+Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no

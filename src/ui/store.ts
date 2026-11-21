@@ -29,6 +29,11 @@ export type Sel =
   | { readonly kind: "edge"; readonly body: string; readonly index: number }
   | { readonly kind: "feature"; readonly step: string }
   | { readonly kind: "plane"; readonly name: PlaneName }
+  /** A body's corner (Project's model vertices). */
+  | { readonly kind: "vertex"; readonly body: string; readonly index: number }
+  /** The origin point and its axes (browser rows), which Project takes. */
+  | { readonly kind: "origin" }
+  | { readonly kind: "axis"; readonly name: "X" | "Y" | "Z" }
   | { readonly kind: "sketch"; readonly step: string }
   /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
   | { readonly kind: "skpoint"; readonly id: string }
@@ -80,6 +85,12 @@ export type Dialog =
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
+   *  selection filter (Geometry or Bodies) and Projection Link. */
+  | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
+  /** Redefine Sketch Plane (sketch_attachment_ui.rs): the sketch, the plane picked for it (null: none yet) and how it
+   *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
+  | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" }
   | PatternDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
@@ -165,6 +176,9 @@ export interface AppState {
   readonly busy: boolean;
   readonly showOrigin: boolean;
   readonly hiddenBodies: ReadonlySet<string>;
+  /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
+   *  state, kept out of the log as a body's eye is. */
+  readonly hiddenProjected: ReadonlySet<string>;
   readonly sbox: { readonly x: number; readonly y: number } | null;
   /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
   readonly menus: number;
@@ -192,6 +206,7 @@ export interface AppState {
   setDialogError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
+  toggleProjected(sketch: string): void;
   setShowOrigin(v: boolean): void;
   openSBox(at: { x: number; y: number } | null): void;
   /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
@@ -272,7 +287,7 @@ export const useStore = create<AppState>()((set, get) => {
       tool: sketching ? s.tool : null,
       selection: s.selection.filter((x) =>
         x.kind === "body" ? bodies.has(x.body)
-        : x.kind === "face" || x.kind === "edge" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
+        : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
         : true,
@@ -346,6 +361,7 @@ export const useStore = create<AppState>()((set, get) => {
     busy: false,
     showOrigin: true,
     hiddenBodies: new Set(),
+    hiddenProjected: new Set(),
     sbox: null,
     menus: 0,
     recent: [],
@@ -471,6 +487,13 @@ export const useStore = create<AppState>()((set, get) => {
       set({ hiddenBodies: next });
     },
 
+    toggleProjected(sketch) {
+      const next = new Set(get().hiddenProjected);
+      if (next.has(sketch)) next.delete(sketch);
+      else next.add(sketch);
+      set({ hiddenProjected: next });
+    },
+
     setShowOrigin(v) {
       set({ showOrigin: v });
     },
@@ -521,7 +544,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error };
         }
         get().openDialog(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), meshes: new Map(), sketchReport: null });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };

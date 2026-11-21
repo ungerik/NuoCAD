@@ -11,7 +11,7 @@ import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../sr
 import type { SketchDecision } from "../src/ops/sketchops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
 import { addCircle, addPoint, emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
-import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
 
 const expectArea = (a: number, e: number) => expect(Math.abs(a - e) / e).toBeLessThan(5e-3); // a circle traced as a 0.01 mm polyline
 const status = (ops: PilotCadOps, stepId: string) => ops.getState().steps.find((s) => s.stepId === stepId)!.status;
@@ -419,7 +419,7 @@ describe("replay rules at the Replayer seam", () => {
   // seam=a GeometryKernel that records what fillet receives; no_claim=the API refusal (tests/cadops-edges.test.ts).
   it("passes each edge to the kernel once", () => {
     let received = 0;
-    const recording: GeometryKernel = { extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
+    const recording: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
     const corner = statusOf(run(plate("a", [0, 0, 0], "A")), "ae").topology!.edges.find((e) => e.role === CORNER)!.index;
     const twice = { edges: [{ step: "ae", role: CORNER }, { step: "ae", role: CORNER }, { step: "ae", index: corner }, { step: "ae", role: "side:l3|side:l4" }], radius: 2 };
     const s = new Replayer(recording, solver).replay({ steps: [...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", twice)], retracted: new Set(), resolutions: new Map() });
@@ -449,7 +449,7 @@ describe("memo keys and bound", () => {
   // released by replicad's finalizers, not asserted).
   const counting = () => {
     const calls = { extrude: 0, fillet: 0 };
-    const k: GeometryKernel = { extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t) };
+    const k: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t) };
     return { k, calls };
   };
 
@@ -594,6 +594,7 @@ describe("memo keys and bound", () => {
   it("keeps what a long path uses and trims what it no longer uses", () => {
     let extrudes = 0;
     const stub: GeometryKernel = {
+      ...kernelReads(kernel),
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
       fillet: (b) => b,
       measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),

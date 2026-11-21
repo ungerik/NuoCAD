@@ -1425,6 +1425,66 @@
       "resultSchema": null,
       "authored": true
     },
+    "sketch.break_link": {
+      "canonicalId": "sketch.break_link",
+      "toolName": "sketch_break_link",
+      "method": "ops.sketch.breakLink",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "link"
+            ]
+          },
+          {
+            "required": [
+              "entities"
+            ]
+          }
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a link id (j1): all of its geometry becomes normal geometry"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "linked curves or points: their links' geometry becomes normal geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
     "sketch.cancel": {
       "canonicalId": "sketch.cancel",
       "toolName": "sketch_cancel",
@@ -3086,12 +3146,13 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
+        "plane: {face: {step, role|index}} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face)",
+        "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
         "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
-        "plane: {face, body, index, path, fixed} (face attachment: a later unit)",
+        "plane: {face: {body, path, fixed}} and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
-        "flip",
         "project_edges",
         "construction plane by name or id (needs construct.* first)",
         "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)",
@@ -3133,6 +3194,19 @@
                     "$ref": "#/$defs/vec3"
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
               }
             ]
           },
@@ -3140,6 +3214,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "flip": {
+            "enum": [
+              true,
+              false,
+              "x",
+              "y"
+            ],
+            "default": false,
+            "description": "true turns the plane to face the other way, \"x\" or \"y\" turns it about that axis; absent or false on a face, which already faces outward"
           }
         },
         "$defs": {
@@ -3161,6 +3245,64 @@
             "minItems": 3,
             "maxItems": 3,
             "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          }
+        },
+        "if": {
+          "required": [
+            "plane"
+          ],
+          "properties": {
+            "plane": {
+              "type": "object",
+              "required": [
+                "face"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "flip": {
+              "const": false
+            }
           }
         }
       },
@@ -4588,9 +4730,255 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refs"
+        ],
+        "properties": {
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ref_origin"
+                },
+                {
+                  "$ref": "#/$defs/ref_axis"
+                },
+                {
+                  "$ref": "#/$defs/ref_plane"
+                },
+                {
+                  "$ref": "#/$defs/ref_edge"
+                },
+                {
+                  "$ref": "#/$defs/ref_face"
+                },
+                {
+                  "$ref": "#/$defs/ref_vertex"
+                },
+                {
+                  "$ref": "#/$defs/ref_body"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchCurve"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchPoint"
+                }
+              ]
+            },
+            "description": "edges, corners and curves lying in the sketch plane, taken as they are (one that leaves the plane is refused)"
+          },
+          "construction": {
+            "type": "boolean",
+            "default": false,
+            "description": "make the curves construction geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "ref_origin": {
+            "enum": [
+              "origin",
+              "X",
+              "Y",
+              "Z"
+            ],
+            "description": "the origin point, or an origin axis"
+          },
+          "ref_axis": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "axis"
+            ],
+            "properties": {
+              "axis": {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              }
+            }
+          },
+          "ref_plane": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "plane"
+            ],
+            "properties": {
+              "plane": {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ],
+                "description": "an origin plane; it lands on its trace"
+              }
+            }
+          },
+          "ref_edge": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edge"
+            ],
+            "properties": {
+              "edge": {
+                "$ref": "#/$defs/entity",
+                "description": "a model edge"
+              }
+            }
+          },
+          "ref_face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "face"
+            ],
+            "properties": {
+              "face": {
+                "$ref": "#/$defs/entity",
+                "description": "a model face: its loops"
+              }
+            }
+          },
+          "ref_vertex": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "vertex"
+            ],
+            "properties": {
+              "vertex": {
+                "$ref": "#/$defs/entity",
+                "description": "a model corner, named by the faces that meet there"
+              }
+            }
+          },
+          "ref_body": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the step that built the body (its stepId)"
+                  }
+                },
+                "description": "a body: its outline seen along the sketch normal"
+              }
+            }
+          },
+          "ref_sketchCurve": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "curve"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "curve": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "ref_sketchPoint": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "point"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "point": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.inspect": {
       "canonicalId": "sketch.inspect",
@@ -4627,9 +5015,223 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refs"
+        ],
+        "properties": {
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ref_axisName"
+                },
+                {
+                  "$ref": "#/$defs/ref_axis"
+                },
+                {
+                  "$ref": "#/$defs/ref_edge"
+                },
+                {
+                  "$ref": "#/$defs/ref_face"
+                },
+                {
+                  "$ref": "#/$defs/ref_body"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchCurve"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchPoint"
+                }
+              ]
+            },
+            "description": "what crosses the sketch plane: bodies and faces (their section), edges, other sketches' curves and points, and axes (where they cross it)"
+          },
+          "projection_link": {
+            "type": "boolean",
+            "default": true,
+            "description": "linked: the geometry follows its source and stays fixed; false makes plain copies"
+          },
+          "construction": {
+            "type": "boolean",
+            "default": false,
+            "description": "make the curves construction geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "ref_axis": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "axis"
+            ],
+            "properties": {
+              "axis": {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              }
+            }
+          },
+          "ref_edge": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edge"
+            ],
+            "properties": {
+              "edge": {
+                "$ref": "#/$defs/entity",
+                "description": "a model edge"
+              }
+            }
+          },
+          "ref_face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "face"
+            ],
+            "properties": {
+              "face": {
+                "$ref": "#/$defs/entity",
+                "description": "a model face: its loops"
+              }
+            }
+          },
+          "ref_body": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the step that built the body (its stepId)"
+                  }
+                },
+                "description": "a body: its outline seen along the sketch normal"
+              }
+            }
+          },
+          "ref_sketchCurve": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "curve"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "curve": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "ref_axisName": {
+            "enum": [
+              "X",
+              "Y",
+              "Z"
+            ],
+            "description": "an origin axis: where it crosses the sketch plane"
+          },
+          "ref_sketchPoint": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "point"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "point": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.line": {
       "canonicalId": "sketch.line",
@@ -5708,9 +6310,260 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refs"
+        ],
+        "properties": {
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ref_origin"
+                },
+                {
+                  "$ref": "#/$defs/ref_axis"
+                },
+                {
+                  "$ref": "#/$defs/ref_plane"
+                },
+                {
+                  "$ref": "#/$defs/ref_edge"
+                },
+                {
+                  "$ref": "#/$defs/ref_face"
+                },
+                {
+                  "$ref": "#/$defs/ref_vertex"
+                },
+                {
+                  "$ref": "#/$defs/ref_body"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchCurve"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchPoint"
+                }
+              ]
+            },
+            "description": "what to project into the sketch: model edges, faces, corners, a body's outline, earlier sketches' curves and points, the origin, its axes and planes"
+          },
+          "projection_link": {
+            "type": "boolean",
+            "default": true,
+            "description": "linked: the geometry follows its source and stays fixed; false makes plain copies"
+          },
+          "construction": {
+            "type": "boolean",
+            "default": false,
+            "description": "make the curves construction geometry"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "ref_origin": {
+            "enum": [
+              "origin",
+              "X",
+              "Y",
+              "Z"
+            ],
+            "description": "the origin point, or an origin axis"
+          },
+          "ref_axis": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "axis"
+            ],
+            "properties": {
+              "axis": {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              }
+            }
+          },
+          "ref_plane": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "plane"
+            ],
+            "properties": {
+              "plane": {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ],
+                "description": "an origin plane; it lands on its trace"
+              }
+            }
+          },
+          "ref_edge": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "edge"
+            ],
+            "properties": {
+              "edge": {
+                "$ref": "#/$defs/entity",
+                "description": "a model edge"
+              }
+            }
+          },
+          "ref_face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "face"
+            ],
+            "properties": {
+              "face": {
+                "$ref": "#/$defs/entity",
+                "description": "a model face: its loops"
+              }
+            }
+          },
+          "ref_vertex": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "vertex"
+            ],
+            "properties": {
+              "vertex": {
+                "$ref": "#/$defs/entity",
+                "description": "a model corner, named by the faces that meet there"
+              }
+            }
+          },
+          "ref_body": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "the step that built the body (its stepId)"
+                  }
+                },
+                "description": "a body: its outline seen along the sketch normal"
+              }
+            }
+          },
+          "ref_sketchCurve": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "curve"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "curve": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "ref_sketchPoint": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "point"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "point": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.rectangle.center": {
       "canonicalId": "sketch.rectangle.center",
@@ -6014,9 +6867,155 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sketch",
+          "plane"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch to move: its sketch.create stepId or its name"
+          },
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/point3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
+              }
+            ]
+          },
+          "flip": {
+            "enum": [
+              true,
+              false,
+              "x",
+              "y"
+            ],
+            "description": "true or false: which side the plane faces (default: the turn that keeps the sketch facing as it did); \"x\" or \"y\" turns it about that axis; absent or false on a face"
+          }
+        },
+        "$defs": {
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          }
+        },
+        "if": {
+          "required": [
+            "plane"
+          ],
+          "properties": {
+            "plane": {
+              "type": "object",
+              "required": [
+                "face"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "flip": {
+              "const": false
+            }
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.slot.center_point": {
       "canonicalId": "sketch.slot.center_point",

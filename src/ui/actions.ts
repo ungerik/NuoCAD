@@ -5,8 +5,10 @@ import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
+import type { EntityRef } from "../log/document";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
+import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
@@ -17,7 +19,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -91,6 +93,10 @@ export function disabledReason(id: string): string | null {
       return sketching ? null : "no sketch is being edited";
     case "edit.undo":
       return state.head >= 0 ? null : "nothing to undo";
+    case "sketch.redefine":
+      return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
+    case "sketch.intersect":
+      return sketching ? null : "no sketch is being edited";
     default:
       return null;
   }
@@ -120,7 +126,7 @@ export async function start(id: string): Promise<void> {
     }
     if (s.dialog) s.openDialog(null);
     // A complete preselection applies at once (tools.rs constraint_preselection).
-    const pre = preselectionCall(id, s.selection);
+    const pre = preselectionCall(id, s.selection) ?? referencePreselection(id, s.selection);
     if (pre) {
       s.select(null);
       await s.mutate(pre, `${label(id)} on the selection`);
@@ -205,6 +211,26 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "measure", items });
       return;
     }
+    case "sketch.intersect": {
+      // Upstream start_hook: Intersect opens its dialog, the selection its first items (Bodies when a body is selected).
+      const bodies = s.selection.some((x) => x.kind === "body");
+      const items = s.selection.filter((x) => (bodies ? x.kind === "body" : x.kind === "edge" || x.kind === "face")).flatMap((x) => {
+        const found = modelRef(x);
+        return found && !("refused" in found) ? [{ ref: found.ref, label: found.label }] : [];
+      });
+      s.select(null);
+      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true });
+      return;
+    }
+    case "sketch.redefine": {
+      // The selected sketch (its browser row or timeline item), else the open one, else the last (sketch_attachment_ui.rs).
+      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      const sketches = s.snapshot!.sketches;
+      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : (state.activeSketch ?? sketches.at(-1)?.stepId);
+      if (!target) return s.say("Redefine Sketch Plane: there is no sketch to redefine", true);
+      openRedefine(target);
+      return;
+    }
     case "sketch.inspect":
       useStore.setState({ sketchReport: state.activeSketch });
       return;
@@ -236,17 +262,36 @@ function preselectedEdges(): EdgePick[] {
   return out;
 }
 
-/** Create Sketch on an origin plane: runs at once and turns the camera to face it (dialogs.rs:3245-3258, 3611-3625). */
-export async function createSketchOn(plane: "XY" | "XZ" | "YZ"): Promise<void> {
+/** Create Sketch on an origin plane or a flat face: runs at once and turns the camera to face it (dialogs.rs:3245-3258,
+ *  3611-3625; a face is named by its step and role, sketch_face.rs). */
+export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face: EntityRef }, what?: string): Promise<void> {
   const s = useStore.getState();
   const gen = s.dialogGen;
-  const r = await s.mutate({ op: "sketch.create", params: { plane } }, `sketch on the ${plane} plane`);
+  // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
+  const fromDialog = s.dialog?.kind === "createSketch";
+  const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  if (r.ok && !fromDialog) return useStore.getState().requestLookAtSketch();
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
   if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
   const tool = toolAfterSketch;
   s.openDialog(null);
   s.requestLookAtSketch();
   if (tool) startTool(tool);
+}
+
+/** Opens Redefine Sketch Plane for a sketch (sketch_attachment_ui.rs panel): the Plane field takes an origin plane or a
+ *  flat face picked in the view; the sketch's present plane is described until one is picked. */
+export function openRedefine(sketch: string): void {
+  const s = useStore.getState();
+  s.select(null);
+  s.openDialog({ kind: "redefine", sketch, plane: null, planeLabel: null, flip: "keep" });
+}
+
+/** Upstream Break Link from the sketch's right-click menu (context_menu.rs:1321): the links of the selected linked curves
+ *  and points become normal geometry. */
+export async function breakLinks(entities: readonly string[]): Promise<void> {
+  if (!entities.length) return;
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.break_link", params: { entities: [...entities] } }, `break the link of ${entities.join(", ")}`);
 }
 
 /** Finish Sketch. Leaving a sketch, however it is left, keeps the camera where it is (upstream #4909); entering one

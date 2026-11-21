@@ -56,8 +56,8 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 183 of upstream's 814
-command ids at `578451de` (sketch 66, solid 34 incl. `face.delete` and `body.rename`, construction 23,
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 184 of upstream's 814
+command ids at `578451de` (sketch 67 incl. `sketch.break_link`, added 2026-11-19, solid 34 incl. `face.delete` and `body.rename`, construction 23,
 parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 80 `FeatureKind`
 variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
 configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
@@ -282,6 +282,28 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `side:l1|top`. Upstream's cap rule (`start|top|bottom` chosen by cap height,
   `crates/doc/src/lineage.rs:414-425`) is **not** adopted yet: the pilot has two cap roles. Decide
   when the extent variants (to-object, two-sided) are ported.
+- **Corners** (2026-11-19, owner decision): an extrude names a vertex by the roles of the faces that meet there,
+  sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
+  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`, numbered by position, which
+  reference geometry refuses (below).
+- **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
+  source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
+  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner of any
+  other step (a fillet's `face:<k>`, numbered by position, which an amend of the fillet moves) is refused (`BadParams`,
+  2026-11-21) as a source, as a sketch's face and as a rebind: name the extrude's role, which reads the body as it
+  stands after the fillet. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
+  role is gone, or which a step between its producer and the projection took off the body (a fillet that rounded the
+  edge away; a live call is refused, saying so) makes the projecting step a `conflict` keyed `owner:producer:role` (a
+  sketch curve's role is its curve id), answered by a rebind to the same kind of source or a retract, as a fillet's is.
+  An amend of the step gives each link the id of the earlier link with the same source, so a later Break Link by id
+  still finds its link. Geometry that no longer follows its source (made with `projection_link: false`, or whose every
+  link a later Break Link on the path frees) keeps what its step recorded when the source goes, with no conflict; should
+  that Break Link not succeed on replay, the step is the conflict, skip or failure it would have been. A step that reads
+  a body reads it as it stood at the step's own place in the log, even when replay runs the step later. A sketch on a
+  face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict: a face picked by index is
+  recorded by its role, `flip` is refused (by the call and on replay), and an amend of the sketch's `plane` or `flip` is
+  checked and tried as `sketch.redefine` is (the face on a body built before the sketch, every step of the sketch that
+  built still building there).
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
   `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
   roles are the next unit to port.
@@ -300,7 +322,8 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
   replayer defers a step until its declared producers have run, so the dependency graph, not the
   log order, decides execution (design.md "Replay": each op declares the entity set it consumes;
-  `Replayer.producersOf`).
+  `Replayer.producersOf`). A rebind of a projection or of a sketch's face is tried before it lands and refused when the
+  step would fail or be skipped there (a sketch rebound onto a curved face; 2026-11-21).
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
@@ -350,11 +373,11 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 14 dimension kinds (the distances to a circle's edge, the arc length, `offset_distance` and `radius_gap`, all since 2026-11-18), the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); conics, point expressions, `param` (dimension values are numbers in the step), links and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 14 dimension kinds (the distances to a circle's edge, the arc length, `offset_distance` and `radius_gap`, all since 2026-11-18), the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); since 2026-11-19 the sketch's `links` (`SketchLink`) and the `link` each linked point and curve carries (row `link.rs` below); conics, point expressions, `param` (dimension values are numbers in the step) and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; since 2026-11-18 it takes splines and ellipses as exact Bézier pieces, cut where they cross lines, circles, arcs, each other and themselves, the exact curve kept up to each crossing (#18415; `src/sketch/profiles-freeform.ts`) |
-| `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
+| `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | **partly ported** (2026-11-19): `src/sketch/link.ts` has `layout`, `add_link`, `break_link`, `prune_links`, `link_geometry_present`, `saved_halves` and `update_link` for a link whose shape is the same (it moves, ids kept), and rebuilds a link whose shape changed (`link_rebuild.rs`, 2026-11-19: each curve keeps the id of the nearest one of its kind); not ported: the closed-boundary identity analysis (`link_loops.rs`), lost links, conics, ellipses, splines, 3D wires and text |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
 | `pattern.rs` | 293 | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
 | `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,779 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: dimension placement, thin walls, 3D wires, conics, text |

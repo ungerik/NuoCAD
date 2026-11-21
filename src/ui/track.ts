@@ -85,13 +85,21 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.chain ? [] : ([["Chain", "off"]] as [string, string][])),
         ["Curves", String(d.curves.length)],
       ];
+    case "intersect":
+      return [
+        ["Select", d.bodies ? "Bodies" : "Geometry"],
+        ["Items", d.items.map((i) => i.label).join(", ") || "none"],
+        ...(d.projectionLink ? [] : ([["Projection Link", "off"]] as [string, string][])),
+      ];
+    case "redefine":
+      return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
       return [];
   }
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -161,7 +169,7 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "feature", "plane", "sketch", "skpoint", "skcurve", "skcons", "skmid"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -206,6 +214,10 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "redefine":
+      return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
+    case "intersect":
+      return list(d["items"]) && (d["items"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200) && typeof d["bodies"] === "boolean" && typeof d["projectionLink"] === "boolean";
     case "sketchPattern":
       return (d["command"] === "sketch.pattern.rectangular" || d["command"] === "sketch.pattern.circular") && list(d["entities"]) && (d["entities"] as unknown[]).every(str)
         && ["count", "spacing", "count2", "spacing2", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)

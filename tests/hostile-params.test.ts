@@ -31,11 +31,12 @@ const TYPED: readonly ErrorCode[] = ["UnknownCommand", "Disabled", "BadParams", 
 let n = 0;
 const meta = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `hostile-${++n}` });
 
-/** The design a hostile call starts from: a 40 × 30 × 20 body, an open sketch on XY and a rectangle in it. */
+/** The design a hostile call starts from: a 40 × 30 × 20 body, an open sketch on XY (named, so sketch.redefine can
+ *  name it) and a rectangle in it. */
 function start(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
   box(ops);
-  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+  must(ops.sketch.create({ plane: "XY", name: "Hostile" }, meta(ops, "a sketch")));
   must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5] }, meta(ops, "a rectangle")));
   return ops;
 }
@@ -50,7 +51,8 @@ const design = (ops: PilotCadOps) => {
 const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
- *  an arc, and two free lines meeting at an end (for the curvature constraint). */
+ *  an arc, two free lines meeting at an end (for the curvature constraint), and last the YZ plane's trace projected as
+ *  construction geometry (link j1, for sketch.break_link; last, so no other seed's ids move). */
 function richer(): { ops: PilotCadOps; dimension: string } {
   const ops = start();
   must(ops.sketch.line({ points: [[10, 10], [20, 20]] }, meta(ops, "a free line, l5")));
@@ -58,6 +60,7 @@ function richer(): { ops: PilotCadOps; dimension: string } {
   must(ops.sketch.arcThreePoint({ start: [40, 10], end: [50, 10], through: [45, 13] }, meta(ops, "an arc, a1")));
   must(ops.sketch.line({ points: [[120, 0], [130, 0], [138, 6]] }, meta(ops, "two free lines meeting at an end, l6 and l7")));
   const d = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 2 }, meta(ops, "R2")));
+  must(ops.sketch.project({ refs: [{ plane: "YZ" }], construction: true }, meta(ops, "the YZ trace, link j1")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -117,6 +120,12 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.offset": () => ({ curves: ["l5"], distance: 2 }),
   "sketch.pattern.rectangular": () => ({ entities: ["c1"], count: 2, spacing: 10 }),
   "sketch.pattern.circular": () => ({ entities: ["c1"], center: [30, 40], count: 3 }),
+  // Reference geometry (package 4): references that need no step id, so they land on any design.
+  "sketch.project": () => ({ refs: ["origin"] }),
+  "sketch.intersect": () => ({ refs: ["Z"] }),
+  "sketch.include_3d": () => ({ refs: ["X"] }),
+  "sketch.break_link": () => ({ link: "j1" }),
+  "sketch.redefine": () => ({ sketch: "Hostile", plane: "XZ" }),
   // Package 5 (#23); sketch.inspect and sketch.solve are reads (agent-call.ts).
   "sketch.constraint.polygon": () => ({ lines: ["l1", "l2", "l3", "l4"] }),
   "sketch.auto_constrain": () => ({}),

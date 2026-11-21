@@ -31,8 +31,9 @@ import { layoutDimensions } from "./annotate";
 import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
+import { referenceClick, referenceMove } from "./reference";
 
-export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" };
+export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
 
 /** The ported tools (tools.rs Tool::for_command); `n` points complete a shape, 0 chains until finished. */
 export const TOOLS: Readonly<Record<string, ToolKind>> = {
@@ -86,6 +87,9 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   // The selection, mirrored about the line clicked; moved from the first click to the second.
   "sketch.mirror": { kind: "at" },
   "sketch.move": { kind: "draw", n: 2 },
+  // A click on model geometry, another sketch's curve or point, or an origin plane (sketch_tools.rs Mode::ModelRef).
+  "sketch.project": { kind: "reference" },
+  "sketch.include_3d": { kind: "reference" },
 };
 
 /** The open sketch's selected curves and points, as Mirror and Move take them. */
@@ -126,6 +130,9 @@ export function hint(id: string): string {
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
     case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
     case "sketch.point": return "Point: click where it goes";
+    case "sketch.project": return "Project: click edges, faces, vertices, other sketches' curves, axes or planes";
+    case "sketch.intersect": return "Intersect: click bodies, faces or edges that cross the sketch plane";
+    case "sketch.include_3d": return "Include 3D Geometry: click edges or vertices";
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
     case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
@@ -271,15 +278,23 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
   });
 }
 
+/** With Projected Geometries off (the sketch palette), the open sketch's linked curves and points are neither picked nor
+ *  snapped to, as upstream's SnapPoints.takes drops them (dialogs.rs, "whose curves aren't picked either"). */
+export function hidesLinked(sk: SketchView): boolean {
+  return useStore.getState().hiddenProjected.has(sk.stepId);
+}
+
 /** The snapped sketch point under (x, y) (viewport.rs sketch_point_at). */
 export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, prev: P2 | null): Snapped | null {
   const raw = toSketch(sk, x, y);
   if (!raw) return null;
+  const hide = hidesLinked(sk);
+  const linked = new Set(hide ? sk.curves.filter((c) => c.link !== undefined).map((c) => c.id) : []);
   return snapPoint({
     cursor: raw,
     px: pixelSize(camera.get()),
-    points: sk.points,
-    curves: snapCurves(sk),
+    points: hide ? sk.points.filter((p) => p.link === undefined) : sk.points,
+    curves: snapCurves(sk).filter((c) => !linked.has(c.id)),
     prev,
     minor: gridStep(halfHeight(camera.get())).minor,
     snapOn: useStore.getState().snap,
@@ -360,7 +375,7 @@ export function rejoinLineChain(): void {
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
  *  line under (x, y), when its midpoint is within `radius` px of it (the hover takes any distance, a click 12 px). */
 export function midpointAt(sk: SketchView, x: number, y: number, radius: number): { line: string; at: P2 } | null {
-  const hit = pickSketch(sk, projector(sk), x, y, { points: false });
+  const hit = pickSketch(sk, projector(sk), x, y, { points: false, skipLinked: hidesLinked(sk) });
   const c = hit ? sk.curves.find((k) => k.id === hit.id) : undefined;
   if (c?.type !== "line") return null;
   const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
@@ -462,8 +477,9 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   const kind = toolKind();
   if (!sk || !cmd || !kind) return;
   const st = useTool.getState();
+  if (kind.kind === "reference") return referenceMove(x, y, cmd);
   if (kind.kind !== "draw") {
-    const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+    const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
     const offered = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
@@ -630,6 +646,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const sk = activeSketch();
   // While an edit is in flight the sketch on screen is the one before it: a click would build on stale geometry.
   if (!cmd || !kind || !sk || useStore.getState().busy) return;
+  if (kind.kind === "reference") return released ? undefined : referenceClick(x, y, cmd);
   const twoPoint = kind.kind === "draw" && kind.n === 2;
   if (released && (!twoPoint || !press || Math.hypot(x - press.x, y - press.y) < 24)) return;
   if (kind.kind === "draw") {
@@ -646,7 +663,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     if (isSplineTool(cmd) && last && last.pos[0] === p.pos[0] && last.pos[1] === p.pos[1]) return;
     return place(p);
   }
-  const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+  const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
   if (kind.kind === "corner") {
     // A corner point: the values to apply appear beside the first, and Enter (enterBoxes) applies them. More corners
     // clicked are cut alike in the same step, and a corner clicked again is let go (upstream 8be56316f, #8998).

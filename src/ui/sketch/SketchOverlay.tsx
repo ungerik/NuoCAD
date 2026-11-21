@@ -24,7 +24,7 @@ import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
 import { parseAngle, parseLength } from "./snap";
-import { activeSketch, projector, useTool } from "./tools";
+import { activeSketch, hidesLinked, projector, useTool } from "./tools";
 
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
 export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
@@ -51,13 +51,15 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
-  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
+  // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
+  const skipLinked = hidesLinked(sk);
+  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
   const s = at ? projector(sk)(at) : null;
   const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
-  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y, skipLinked);
   const mid = near && !(pointPx + 1 < near.d) ? near : null;
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };
@@ -291,6 +293,7 @@ export function SketchOverlay() {
     if (edit.id) editor.current?.select();
   }, [edit.id]);
   void theme;
+  const hiddenProjected = useStore((x) => x.hiddenProjected);
   const preview = useStore((s) => s.preview);
   const sk = shownSketch(activeSketch(), preview?.snapshot.sketches);
   if (!snap) return null;
@@ -307,6 +310,7 @@ export function SketchOverlay() {
   const lit = (sel: SkSel) => selection.some((x) => sameSel(x, sel)) || (sel.kind !== "skcons" && picks.includes(sel.id));
   const hovered = (sel: SkSel) => (hover ? sameSel(hover, sel) : false) || (hoverHit !== null && sel.kind !== "skcons" && hoverHit.id === sel.id);
   const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
+  const hideLinked = hiddenProjected.has(sk.stepId);
   const determined = new Set(sk.determined?.points ?? []);
   const conflicting = new Set(sk.report.conflicting);
   // Points a conflicting constraint holds, in the conflict colour (#7244).
@@ -345,6 +349,7 @@ export function SketchOverlay() {
           if (!s) return null;
           const sel = { kind: "skpoint" as const, id: pt.id };
           const ring = lit(sel) ? FIXED.sel_edge : hovered(sel) ? FIXED.hover_profile_edge : null;
+          if (pt.link !== undefined && hideLinked) return null;
           if (pt.id === ORIGIN)
             return (
               <g key={pt.id}>
@@ -352,7 +357,8 @@ export function SketchOverlay() {
                 {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
               </g>
             );
-          const fill = held.has(pt.id) ? "var(--error)" : locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
+          // What a conflicting constraint holds shows the conflict first; linked reference geometry is drawn purple.
+          const fill = held.has(pt.id) ? "var(--error)" : pt.link !== undefined ? "var(--sketch_projected)" : locked.has(pt.id) || pt.fixed ? "var(--sketch_locked)" : determined.has(pt.id) || sk.report.dof === 0 ? "var(--sketch_point)" : "var(--sketch)";
           return (
             <g key={pt.id}>
               <rect x={s.x - 2.5} y={s.y - 2.5} width={5} height={5} fill={fill} />

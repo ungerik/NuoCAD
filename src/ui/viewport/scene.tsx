@@ -321,6 +321,7 @@ export interface SketchLit {
  */
 export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
   const t = useTokens();
+  const hiddenProjected = useStore((s) => s.hiddenProjected);
   const built = useMemo(() => {
     const determined = new Set(sketch.determined?.curves ?? []);
     const style = new Map<string, number[]>();
@@ -332,12 +333,16 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       }
       style.set(key, segs);
     };
+    const hideLinked = hiddenProjected.has(sketch.stepId);
     // While the constraints conflict, what a failing constraint holds is drawn in the conflict colour (#7244).
     const conflict = active ? conflictHeld(sketch).curves : new Set<string>();
     for (const c of sketch.curves) {
+      if (hideLinked && c.link !== undefined) continue;
       const poly = curvePolyline(sketch, c);
       const failing = conflict.has(c.id) ? (c.construction ? "conflictConstruction" : "conflict") : null;
-      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
+      // Linked reference geometry in sketch_projected (view.rs), dashed when it is construction.
+      const projected = c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : null;
+      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
       add(key, poly);
     }
     const minor = gridStep(halfHeight(camera.get())).minor;
@@ -346,6 +351,8 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       free: { color: t.sketch, width: 2 },
       fixed: { color: t.sketch_fixed, width: 2 },
       construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      projected: { color: t.sketch_projected, width: 2 },
+      projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       conflict: { color: t.error, width: 2 },
       conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       hover: { color: FIXED.hover_profile_edge, width: 3 },
@@ -376,7 +383,7 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       fills.push(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide, depthWrite: false })));
     });
     return { lines, fills };
-  }, [sketch, active, t, lit]);
+  }, [sketch, active, t, lit, hiddenProjected]);
   useEffect(
     () => () => {
       built.lines.forEach(disposeLine);

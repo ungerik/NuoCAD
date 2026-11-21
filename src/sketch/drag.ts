@@ -379,7 +379,8 @@ function place(m: SketchModel, path: Path, s: number): void {
   }
   for (const [id, r] of radii) {
     const c = curveById(m, id);
-    if (c.type === "circle") c.r = r;
+    // A linked circle keeps its source's radius, as a fixed point keeps its place.
+    if (c.type === "circle" && c.link === undefined) c.r = r;
   }
 }
 

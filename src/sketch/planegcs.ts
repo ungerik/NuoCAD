@@ -365,6 +365,8 @@ export class PlanegcsSolver implements SketchSolver {
     const { out } = plan;
     for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
     for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims));
+    // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
+    for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
     for (const c of model.constraints) {
       if (out.has(c.id) || terms.ignored.has(c.id)) continue;
       prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : constraintPrims(model, c, L)));

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DETERMINED_PROBES } from "../src/ops/replay.js";
 import type { Mutation, OpCall, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime, onPolyline } from "../src/runtime/runtime.js";
-import { kernel, solver } from "./support.js";
+import { kernel, solver, kernelReads } from "./support.js";
 
 const CORNER = "side:l1|side:l2";
 
@@ -106,7 +106,7 @@ describe("CadRuntime", () => {
       throw new Error("snapshot defect");
     };
     expect(broken.handle({ kind: "snapshot" })).toMatchObject({ kind: "failed", error: { code: "Internal" } });
-    const meshless = new CadRuntime({ ...kernel, extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), measure: kernel.measure.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: () => { throw new Error("no mesh"); } }, solver);
+    const meshless = new CadRuntime({ ...kernelReads(kernel), extrude: kernel.extrude.bind(kernel), fillet: kernel.fillet.bind(kernel), measure: kernel.measure.bind(kernel), topology: kernel.topology.bind(kernel), tessellate: () => { throw new Error("no mesh"); } }, solver);
     const s = plate(meshless);
     expect(s.bodies).toHaveLength(1);
     expect(s.meshes[s.bodies[0]!.meshId]!.positions).toHaveLength(0);

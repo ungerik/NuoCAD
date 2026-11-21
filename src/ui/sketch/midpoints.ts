@@ -25,9 +25,10 @@ function midpointOf(sk: SketchView, c: SketchCurve): P2 | null {
 }
 
 /** The line whose midpoint is nearest (x, y) within MID_PICK_PX, with where the midpoint is and how far (px). */
-export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: number): { line: string; at: P2; d: number } | null {
+export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: number, skipLinked = false): { line: string; at: P2; d: number } | null {
   let best: { line: string; at: P2; d: number } | null = null;
   for (const c of sk.curves) {
+    if (skipLinked && c.link !== undefined) continue;
     const at = midpointOf(sk, c);
     const s = at && p(at);
     if (!at || !s) continue;
