@@ -797,6 +797,40 @@ describe("Fillet and Chamfer on several corners", () => {
     expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ radius: 2 });
     expect(activeSketch()!.curves.filter((c) => c.type === "arc")).toHaveLength(2);
   });
+
+  // Value: protects=the merge of the several-corner picks (#8998) with the two-curve pick (#1824): a curve clicked
+  // while corner points are picked starts a curve pair, a corner point clicked while a curve is picked starts a corner
+  // list, and Enter sends whichever pick is current; fails_when=a curve click is ignored or keeps the corners picked, or
+  // Enter sends a corner list instead of the pair; why_new=merge of origin/main into package 7; seam=toolClick and enterBoxes.
+  it("switches between corner points and a corner's two curves", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    startTool("sketch.fillet");
+    const click = async (c: readonly [number, number]) => {
+      const s = screenOf(c);
+      await toolClick(s.x, s.y, false);
+    };
+    await click([15, 5]); // a curve first
+    await click([25, 5]); // then a corner point: a corner list of one
+    expect(useTool.getState().pts.map((q) => q.ref)).toEqual(useTool.getState().picks);
+    expect(useTool.getState().pts).toHaveLength(1);
+    await click([5, 5]);
+    expect(useTool.getState().pts).toHaveLength(2);
+    await click([5, 10]); // a curve while corners are picked starts a pair
+    expect([useTool.getState().pts, useTool.getState().boxes]).toEqual([[], []]);
+    await click([15, 5]);
+    const [a, b] = useTool.getState().picks;
+    expect([a, b].every((id) => id && activeSketch()!.curves.some((c) => c.id === id))).toBe(true);
+    setBox(0, "2");
+    const steps = rt.ops.foldedSteps().length;
+    await enterBoxes();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const params = rt.ops.foldedSteps().at(-1)!.params as Record<string, unknown>;
+    expect(params).toMatchObject({ a, b, radius: 2 });
+    expect([params["point"], params["points"]]).toEqual([undefined, undefined]);
+    expect(activeSketch()!.curves.filter((c) => c.type === "arc")).toHaveLength(1);
+  });
 });
 
 describe("typing a new dimension's value", () => {
