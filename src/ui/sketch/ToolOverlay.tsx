@@ -26,11 +26,8 @@ import { lineBoxPositions, polygonBoxPositions } from "./boxPlacement";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState, clickThroughBox, sketchPointAt } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension } from "./tools";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState } from "./tools";
-import { activeSketch, clickThroughBox, sketchPointAt, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */

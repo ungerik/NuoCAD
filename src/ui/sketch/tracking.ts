@@ -29,12 +29,13 @@ export interface Tracking {
 
 export const EMPTY_TRACKING: Tracking = { sketch: null, anchor: null, previous: null };
 
-/** Where a reference is: a line's midpoint, a circle's or arc's centre, or a point. */
+/** Where a reference is: a line's midpoint, a circle's, arc's or ellipse's centre, or a point (a spline has none). */
 export function referencePoint(sk: SketchView, r: TrackRef): P2 | null {
   if (r.kind === "point") return r.id === ORIGIN ? null : (sk.points.find((p) => p.id === r.id)?.pos ?? null);
   const c = sk.curves.find((k) => k.id === r.id);
   if (!c) return null;
   if (c.type === "line") return lineMidpoint(sk, c.id);
+  if (c.type === "spline") return null;
   return sk.points.find((p) => p.id === c.center)?.pos ?? null;
 }
 

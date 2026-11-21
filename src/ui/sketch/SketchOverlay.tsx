@@ -17,7 +17,6 @@ import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
-import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { LooseEndMarkers } from "./LooseEnds";
 import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";

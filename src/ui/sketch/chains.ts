@@ -2,11 +2,12 @@
 // every curve joined to it end to end (a circle is its own); a profile's curves are its outer loop's and its holes'.
 
 import type { SketchView } from "../../ops/cadops";
+import { curveEnds } from "../../sketch/model";
 import { profileAt, type P2 } from "./geom";
 
-/** The ends of a curve that join it to others (a line's or an arc's start and end; a circle has none). */
+/** The ends of a curve that join it to others (a line's, an arc's or an open spline's; a closed curve has none). */
 function ends(c: SketchView["curves"][number]): string[] {
-  return c.type === "circle" ? [] : [c.start, c.end];
+  return curveEnds(c) ?? [];
 }
 
 /** The curves joined to `id` end to end, `id` first. */
