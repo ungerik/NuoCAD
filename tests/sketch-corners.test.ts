@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import type { SketchCurve, SketchModel } from "../src/sketch/model.js";
+import { weldCorner } from "../src/sketch/corners.js";
+import { addArc, addConstraint, addLineAt, emptySketch, type SketchCurve, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -316,5 +317,68 @@ describe("sketch.fillet of a corner with an arc", () => {
     const why = refused(s.sketch.fillet({ a: b, b: m, radius: 5 }, meta(s, "no corner")), "BadParams").what;
     expect(why.includes("smoothly") || why.includes("does not fit"), why).toBe(true);
     expect(view(s).curves).toHaveLength(k);
+  });
+});
+
+describe("sketch.fillet and the chamfers: corners from the code review", () => {
+  // Value: protects=a fillet of a line–arc corner where a construction line (a diagonal) also ends is rounded between
+  // the drawn line and the arc, the construction line left as it was; fails_when=the two lines there are taken as the
+  // corner (the visible line rounded into an invisible diagonal, upstream corner() picks them too); why_new=/code-review
+  // finding 1 (2026-11-21, reproduced); seam=solver; no_claim=two drawn lines and a drawn arc at one point (still the
+  // lines' corner, as upstream).
+  it("rounds a line–arc corner, not the construction line ending there too", () => {
+    const ops = open();
+    const l = created(must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: false }, meta(ops, "a line"))))[0]!;
+    const a = created(must(ops.sketch.arcCenterPoint({ center: [10, 0], start: `${l}.end`, end: [10, -10] }, meta(ops, "an arc from its end"))))[0]!;
+    const d = created(must(ops.sketch.line({ points: [`${l}.end`, [5, 5]], construction: true, infer: false }, meta(ops, "a construction diagonal"))))[0]!;
+    const diagonal = JSON.stringify(curve(ops, d));
+    const f = must(ops.sketch.fillet({ point: `${l}.end`, radius: 2 }, meta(ops, "round the line–arc corner")));
+    const arc = created(f).find((id) => id !== l && id !== a && id !== d && curve(ops, id)?.type === "arc")!;
+    const tangents = view(ops).constraints.flatMap((k) => (k.kind.kind === "tangent" && (k.kind.a === arc || k.kind.b === arc) ? [k.kind.a === arc ? k.kind.b : k.kind.a] : []));
+    expect(tangents.sort()).toEqual([a, l].sort());
+    expect(JSON.stringify(curve(ops, d)), "the construction line is untouched").toBe(diagonal);
+  });
+
+  // Value: protects=two nearly parallel lines whose meeting point lies outside the model range (±1e6 mm per coordinate,
+  // which extend and drag keep to) are refused, changing nothing; fails_when=meetLines moves an end kilometres out (up
+  // to upstream's 1e7 mm from the origin) and a later DXF export fails on it; why_new=/code-review finding 2; seam=none;
+  // no_claim=none.
+  it("refuses two lines that meet outside the model range", () => {
+    const ops = open();
+    const [la, lb] = ([[[0, 0], [10, 0]], [[20, 1], [30, 1 + 2e-6]]] as Vec2[][]).map((pts) => created(must(ops.sketch.line({ points: pts, connect: false, infer: false }, meta(ops, "a line"))))[0]!);
+    const before = JSON.stringify(view(ops));
+    expect(refused(ops.sketch.fillet({ a: la!, b: lb!, radius: 1 }, meta(ops, "meet 5 km away")), "BadParams").what).toContain("model range");
+    expect(JSON.stringify(view(ops))).toBe(before);
+  });
+
+  // Value: protects=a fillet that needs all but a sliver (within upstream's 1e-7·(1+len) tolerance, more than 1e-9 mm
+  // short) of a line whose next curve turns away is cut as before #2500, leaving the sliver; fails_when=the widened
+  // used-up-line tolerance refuses it as too large; why_new=/code-review finding 5; seam=solver; no_claim=none.
+  it("leaves a sliver of a line the radius nearly uses up, where the next curve turns away", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 2000], [0, 0], [1000, 0], [1000, 500]], infer: false }, meta(ops, "a long L with a hook")));
+    must(ops.sketch.fillet({ point: "l1.end", radius: 999.99995 }, meta(ops, "a radius just short of the bottom's length")));
+    const [a, b] = lineEnds(ops, "l2");
+    expectClose(Math.hypot(b[0] - a[0], b[1] - a[1]), 5e-5, 1e-6);
+  });
+});
+
+describe("weldCorner", () => {
+  // Value: protects=welding a corner's coincident partner into it says a constraint the merge makes identical once
+  // (both ends held on one line), as meetLines does; fails_when=the weld leaves two identical point-on-curve
+  // constraints, which the solver reports as redundant; why_new=/code-review finding 7 (one weldPoint for the three
+  // welds); seam=none; no_claim=the fix flag (weldPoint copies it, covered by the meetLines case above).
+  it("says once a constraint the weld makes identical", () => {
+    const m = emptySketch();
+    const l = addLineAt(m, { pos: [0, 0] }, { pos: [10, 0] });
+    const a = addArc(m, { pos: [20, 0] }, { pos: [10, 0] }, { pos: [20, -10] });
+    const wall = addLineAt(m, { pos: [10, -5] }, { pos: [10, 5] });
+    addConstraint(m, { kind: "coincident", a: l.end, b: a.start });
+    addConstraint(m, { kind: "point_on_curve", point: l.end, curve: wall.id });
+    addConstraint(m, { kind: "point_on_curve", point: a.start, curve: wall.id });
+    weldCorner(m, { point: l.end });
+    expect(m.points.some((q) => q.id === a.start), "the partner point is gone").toBe(false);
+    const kinds = m.constraints.map((k) => JSON.stringify(k.kind));
+    expect(kinds).toEqual([JSON.stringify({ kind: "point_on_curve", point: l.end, curve: wall.id })]);
   });
 });

@@ -36,6 +36,11 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   tools take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers (reconciled at `578451de` by #19)
   still list meet_lines, a radius that needs a whole line (#2500) and corners with an arc as not ported; a note
   through `ledger.ts reconcile` corrects them in a follow-up. The new session `tests/sessions/sketch-corners` records them.
+- **Where the corner port differs from upstream on purpose:** at a corner where a line meets an arc and a construction
+  line also ends, the line and the arc are rounded (upstream takes the two lines, rounding the drawn line into the
+  construction one); two lines are brought together only where they meet inside the model range (±1e6 mm per
+  coordinate, as extend and drag; upstream allows up to 1e7 mm from the origin); and a fillet that needs all but a
+  sliver of a line whose next curve turns away leaves the sliver, as before #2500, rather than being refused.
 - **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
   `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
   untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).

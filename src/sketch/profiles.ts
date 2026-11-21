@@ -11,7 +11,7 @@
 // 1e-4 mm apart, or up to 1e-3 mm where each lies on the other curve), and the curves are made to meet there.
 
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, lineEnds, pointById, type SketchCurve, type SketchModel } from "./model.js";
+import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
 
 export type { Profile, ProfileLoop, ProfileSegment };
@@ -92,22 +92,33 @@ export const MAX_PIECES = 50_000;
 
 const tooManyPieces = `the sketch is too large to find its profiles (its curves cut each other into more than ${MAX_PIECES} pieces)`;
 
-export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
+/** The vertices profile finding puts points at: one per coincidence group, and groups (or crossings) at one place, within
+ *  MERGE, are one vertex too, as the coincident constraints that would tie them would make them. `pos` looks a point up
+ *  (loose-end markers pass a map's; model.ts's pointById scans the list). */
+export interface ProfileVertices {
+  /** The vertex of a sketch point. */
+  readonly vertex: (pid: string) => string;
+  /** The vertex at `pos`, a new one named `id` when none is there yet. */
+  readonly vertexAt: (pos: Vec2, id: string) => string;
+  /** Where each vertex is. */
+  readonly at: Map<string, Vec2>;
+  readonly grid: Map<string, string[]>;
+  readonly cell: (x: number) => number;
+}
+
+export function profileVertices(m: SketchModel, pos: (pid: string) => Vec2 = (pid) => pointById(m, pid).pos): ProfileVertices {
   const groups = coincidentGroups(m);
-  const curves = m.curves.filter((c) => !c.construction);
-  // Points at the same place are one vertex, as the coincident constraints that tie them would make them; so are the
-  // cuts where curves cross.
   const at = new Map<string, Vec2>();
   const grid = new Map<string, string[]>();
   const cell = (x: number) => Math.floor(x / (MERGE * 100));
-  const vertexAt = (pos: Vec2, id: string): string => {
-    const cx = cell(pos[0]), cy = cell(pos[1]);
+  const vertexAt = (p: Vec2, id: string): string => {
+    const cx = cell(p[0]), cy = cell(p[1]);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const w of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (dist(at.get(w)!, pos) < MERGE) return w;
+        for (const w of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (dist(at.get(w)!, p) < MERGE) return w;
       }
     }
-    at.set(id, pos);
+    at.set(id, p);
     const key = `${cx},${cy}`;
     grid.set(key, [...(grid.get(key) ?? []), id]);
     return id;
@@ -116,9 +127,38 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   const vertex = (pid: string): string => {
     const g = groups.get(pid) ?? pid;
     let id = vertexOf.get(g);
-    if (!id) vertexOf.set(g, (id = vertexAt(pointById(m, pid).pos, g)));
+    if (!id) vertexOf.set(g, (id = vertexAt(pos(pid), g)));
     return id;
   };
+  return { vertex, vertexAt, at, grid, cell };
+}
+
+/** Both ends of each line and arc among `curves`, at their vertices, as profile-joins.ts joins them: a curve whose ends
+ *  are one vertex has none to join, and a line too short to have a direction joins without a carrier. */
+export function curveEnds(curves: readonly SketchCurve[], vertex: (pid: string) => string, pos: (pid: string) => Vec2): CurveEnd[] {
+  const ends: CurveEnd[] = [];
+  for (const c of curves) {
+    if (c.type === "circle") continue;
+    const u = vertex(c.start), v = vertex(c.end);
+    if (u === v) continue;
+    let carrier: JoinCarrier | null;
+    if (c.type === "line") {
+      const a = pos(c.start), b = pos(c.end);
+      carrier = dist(a, b) > MERGE ? { kind: "line", a, b } : null;
+    } else {
+      const ctr = pos(c.center);
+      carrier = { kind: "circle", c: ctr, r: dist(pos(c.start), ctr) };
+    }
+    ends.push({ vertex: u, curve: c.id, carrier, other: v }, { vertex: v, curve: c.id, carrier, other: u });
+  }
+  return ends;
+}
+
+export function findProfiles(m: SketchModel, opts: { readonly work?: number } = {}): ProfileResult {
+  const curves = m.curves.filter((c) => !c.construction);
+  // Points at the same place are one vertex, as the coincident constraints that tie them would make them; so are the
+  // cuts where curves cross.
+  const { vertex, vertexAt, at, grid, cell } = profileVertices(m);
   let crossings = 0;
   const crossing = (pos: Vec2) => vertexAt(pos, `#x${++crossings}`);
 
@@ -629,21 +669,7 @@ function inside(p: Vec2, poly: readonly Vec2[]): boolean {
 /** The joins of the profile curves' ends (profile-joins.ts), with the vertex grid moved to match: a joined vertex is
  *  its corner's root, at the corner. */
 function joinedEnds(m: SketchModel, curves: readonly SketchCurve[], vertex: (pid: string) => string, at: Map<string, Vec2>, grid: Map<string, string[]>, cell: (x: number) => number): Joins {
-  const ends: CurveEnd[] = [];
-  for (const c of curves) {
-    if (c.type === "circle") continue;
-    const u = vertex(c.start), v = vertex(c.end);
-    if (u === v) continue;
-    let carrier: JoinCarrier | null;
-    if (c.type === "line") {
-      const [a, b] = lineEnds(m, c);
-      carrier = dist(a, b) > MERGE ? { kind: "line", a, b } : null;
-    } else {
-      const ctr = pointById(m, c.center).pos;
-      carrier = { kind: "circle", c: ctr, r: dist(pointById(m, c.start).pos, ctr) };
-    }
-    ends.push({ vertex: u, curve: c.id, carrier, other: v }, { vertex: v, curve: c.id, carrier, other: u });
-  }
+  const ends = curveEnds(curves, vertex, (pid) => pointById(m, pid).pos);
   const joins = joinEnds(ends, (v) => at.get(v)!, 16 * MAX_PIECES);
   if (!joins) return { root: (v) => v, corners: new Map() };
   const key = (p: Vec2) => `${cell(p[0])},${cell(p[1])}`;

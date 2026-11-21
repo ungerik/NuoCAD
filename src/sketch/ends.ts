@@ -8,9 +8,9 @@
 // (point on curve, midpoint).
 
 import type { Vec2 } from "../kernel/types.js";
-import { arcAngles, coincidentGroups, dist, type SketchCurve, type SketchModel, type SketchPoint } from "./model.js";
-import { joinEnds, TANGENT_JOIN_TOL, type Carrier, type CurveEnd } from "./profile-joins.js";
-import { MAX_PIECES } from "./profiles.js";
+import { arcAngles, coincidentGroups, endsOf, dist, type SketchCurve, type SketchModel, type SketchPoint } from "./model.js";
+import { joinEnds, TANGENT_JOIN_TOL } from "./profile-joins.js";
+import { curveEnds, MAX_PIECES, profileVertices } from "./profiles.js";
 
 /** How close (mm) an end has to be to another curve to touch it: the distance at which profile finding cuts curves.
  *  Ends farther apart touch only where profile finding joins them into one corner (profile-joins.ts: up to 1e-4 mm as
@@ -40,12 +40,13 @@ export interface EndReport {
 
 const TAU = 2 * Math.PI;
 
-/** A sketch's points by id, built once per model: the checks below look points up many times per end, and model.ts's
- *  pointById scans the list (a sketch of 10,000 lines took seconds on the UI thread). */
-const byId = new WeakMap<SketchModel, Map<string, SketchPoint>>();
+/** A sketch's points by id, built once per points list: the checks below look points up many times per end, and
+ *  model.ts's pointById scans the list (a sketch of 10,000 lines took seconds on the UI thread). Keyed on the list, so a
+ *  model given a new one (an edit's immutable update) is looked up afresh; the size check catches points pushed onto it. */
+const byId = new WeakMap<readonly SketchPoint[], Map<string, SketchPoint>>();
 function pointById(m: SketchModel, id: string): SketchPoint {
-  let map = byId.get(m);
-  if (!map || map.size !== m.points.length) byId.set(m, (map = new Map(m.points.map((p) => [p.id, p]))));
+  let map = byId.get(m.points);
+  if (!map || map.size !== m.points.length) byId.set(m.points, (map = new Map(m.points.map((p) => [p.id, p]))));
   const p = map.get(id);
   if (!p) throw new RangeError(`no sketch point ${id}`);
   return p;
@@ -67,8 +68,6 @@ function curveDistance(m: SketchModel, c: SketchCurve, p: Vec2): number {
   if (th <= a1 - a0) return Math.abs(dist(p, ctr) - r);
   return Math.min(dist(p, s), dist(p, [ctr[0] + r * Math.cos(a1), ctr[1] + r * Math.sin(a1)]));
 }
-
-const endsOf = (c: SketchCurve): string[] => (c.type === "circle" ? [] : [c.start, c.end]);
 
 /** The open and untied ends of the drawn profile curves (lines and arcs that are not construction). Positions are the
  *  sketch's current ones. */
@@ -94,7 +93,7 @@ export function looseEnds(m: SketchModel): EndReport {
   const free = ends.filter((e) => (endsAt.get(group(e.point)) ?? 0) < 2 && !held.has(group(e.point))).map((e) => ({ ...e, at: pointById(m, e.point).pos }));
   if (!free.length) return { open: [], untied: [] };
   free.sort((a, b) => a.at[0] - b.at[0]);
-  const corner = joinedCorners(m, profile, group);
+  const corner = joinedCorners(m, profile);
   // What each free end touches: another curve's end first, else another curve's span.
   const touch: (EndTouch | null)[] = free.map(() => null);
   for (const c of profile) {
@@ -141,27 +140,15 @@ export function looseEnds(m: SketchModel): EndReport {
   return { open: once(open), untied: once(untied) };
 }
 
-/** The corner each curve end is joined into by profile finding (joinEnds over the same lines and arcs, their ends at
- *  their coincidence groups): ends with the same corner are one corner of a profile. Each end is its own corner when
- *  the joiner gives up (too many ends close together), as profile finding then joins none. */
-function joinedCorners(m: SketchModel, profile: readonly SketchCurve[], group: (p: string) => string): (p: string) => string {
-  const ends: CurveEnd[] = [];
-  for (const c of profile) {
-    if (c.type === "circle") continue;
-    const u = group(c.start), v = group(c.end);
-    if (u === v) continue;
-    let carrier: Carrier | null;
-    if (c.type === "line") {
-      const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
-      carrier = dist(a, b) > 1e-6 ? { kind: "line", a, b } : null;
-    } else {
-      const ctr = pointById(m, c.center).pos;
-      carrier = { kind: "circle", c: ctr, r: dist(pointById(m, c.start).pos, ctr) };
-    }
-    ends.push({ vertex: u, curve: c.id, carrier, other: v }, { vertex: v, curve: c.id, carrier, other: u });
-  }
-  const joins = joinEnds(ends, (v) => pointById(m, v).pos, 16 * MAX_PIECES);
-  return joins ? (p) => joins.root(group(p)) : group;
+/** The corner each curve end is joined into by profile finding: its vertices (points of one coincidence group, or at
+ *  one place) and joinEnds over the same curve ends (profiles.ts profileVertices and curveEnds), so ends with the same
+ *  corner are one corner of a profile. Each vertex is its own corner when the joiner gives up (too many ends close
+ *  together), as profile finding then joins none. */
+function joinedCorners(m: SketchModel, profile: readonly SketchCurve[]): (p: string) => string {
+  const pos = (p: string) => pointById(m, p).pos;
+  const { vertex, at } = profileVertices(m, pos);
+  const joins = joinEnds(curveEnds(profile, vertex, pos), (v) => at.get(v)!, 16 * MAX_PIECES);
+  return joins ? (p) => joins.root(vertex(p)) : vertex;
 }
 
 function curveBox(m: SketchModel, c: SketchCurve): [number, number, number, number] {

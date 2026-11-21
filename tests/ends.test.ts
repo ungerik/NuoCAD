@@ -172,4 +172,18 @@ describe("loose ends", () => {
     // One untied place, reported once: the arc's start tied to the line's end.
     expect(u.untied.find((x) => x.point === s)?.touches).toEqual({ point: line.end });
   });
+
+  // Value: protects=a model given a new points list of the same length (an edit's immutable update) is looked up afresh:
+  // the moved end is reported where it is now; fails_when=the per-model point cache, invalidated only by a size change,
+  // answers from the old positions; why_new=/code-review finding 6; seam=none; no_claim=points edited in place in the
+  // same list (their objects are the cache's, so the move shows).
+  it("reads points moved by an immutable update", () => {
+    const m = emptySketch();
+    const [a, b] = [addLineAt(m, at([0, 0]), at([10, 0])), addLineAt(m, at([10, 0]), at([10, 10]))];
+    expect(looseEnds(m).untied.map((e) => e.point)).toEqual([b.start]);
+    m.points = m.points.map((q) => (q.id === b.start ? { ...q, pos: [10, 3] as Vec2 } : q));
+    const r = looseEnds(m);
+    expect(r.untied).toEqual([]);
+    expect(r.open.map((e) => e.point).sort()).toEqual([a.start, a.end, b.start, b.end].sort());
+  });
 });

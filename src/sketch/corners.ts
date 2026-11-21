@@ -5,8 +5,8 @@
 // an arc tangent to both (round_corner).
 
 import type { Vec2 } from "../kernel/types.js";
-import { cornerOf, crossings, filletCorner, keepCorner, onBounded, replaceCurve, retargetPoint, shapeOf, type Shape } from "./modify.js";
-import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, ORIGIN, pointById, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
+import { cornerOf, crossings, filletCorner, keepCorner, onBounded, replaceCurve, shapeOf, weldPoint, type Shape } from "./modify.js";
+import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A corner as sketch.fillet and the chamfers take it: a point two curves end at, or the two curves. */
 export interface CornerPick {
@@ -19,7 +19,6 @@ export interface CornerPick {
  *  TOL * 10). */
 const NEAR = 1e-6;
 
-const endsOf = (c: SketchCurve): string[] => (c.type === "circle" ? [] : [c.start, c.end]);
 const curveOf = (m: SketchModel, id: string | undefined): SketchCurve | undefined => (id === undefined ? undefined : m.curves.find((c) => c.id === id));
 
 /**
@@ -49,9 +48,7 @@ export function weldCorner(m: SketchModel, p: CornerPick): void {
     const at: string = q;
     const partner = m.constraints.flatMap((k) => (k.kind.kind !== "coincident" ? [] : k.kind.a === at && k.kind.b !== at ? [k.kind.b] : k.kind.b === at && k.kind.a !== at ? [k.kind.a] : [])).find((o) => o !== ORIGIN && !m.constraints.some((k) => k.kind.kind !== "coincident" && constraintRefs(k.kind).points.includes(o) && constraintRefs(k.kind).points.includes(at)));
     if (partner === undefined) return;
-    retargetPoint(m, partner, at);
-    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && k.kind.a === k.kind.b));
-    m.points = m.points.filter((x) => x.id !== partner);
+    weldPoint(m, partner, at);
   }
 }
 
@@ -77,7 +74,8 @@ export function meetLines(m: SketchModel, p: CornerPick): void {
   const w: Vec2 = [q0[0] - p0[0], q0[1] - p0[1]];
   const t = cross(w, db) / den, u = cross(w, da) / den;
   const meet: Vec2 = [p0[0] + da[0] * t, p0[1] + da[1] * t];
-  if (!(Number.isFinite(meet[0]) && Number.isFinite(meet[1]) && Math.hypot(...meet) < 1e7)) throw new RangeError("the lines meet too far away");
+  // Within the model range extend and drag keep to (upstream's 1e7 mm by distance from the origin is wider).
+  if (!meet.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) throw new RangeError(`the lines meet outside the model range (±${MODEL_RANGE_MM} mm)`);
   const na = t >= 0.5 ? A.end : A.start, nb = u >= 0.5 ? B.end : B.start;
   const atMeet = (e: string) => dist(pointById(m, e).pos, meet) <= 1e-9 * (1 + Math.hypot(...meet));
   for (const [l, e] of [[A, na], [B, nb]] as const) {
@@ -92,13 +90,7 @@ export function meetLines(m: SketchModel, p: CornerPick): void {
   for (const e of [na, nb]) pointById(m, e).pos = [meet[0], meet[1]];
   // One corner point: b's moved end becomes a's, and what held b's end holds the corner. The origin stays the corner.
   const [keep, gone] = nb === ORIGIN ? [nb, na] : [na, nb];
-  if (pointById(m, gone).fixed) m.points = m.points.map((x) => (x.id === keep ? { ...x, fixed: true } : x));
-  const before = m.constraints.map((k) => JSON.stringify(k.kind));
-  retargetPoint(m, gone, keep);
-  // Only a constraint the merge changed can now repeat another: such a repeat is said once.
-  const after = m.constraints.map((k) => JSON.stringify(k.kind));
-  m.constraints = m.constraints.filter((_, i) => !(after[i] !== before[i] && after.some((x, j) => j !== i && x === after[i] && (j < i || after[j] === before[j]))));
-  m.points = m.points.filter((x) => x.id !== gone);
+  weldPoint(m, gone, keep);
 }
 
 /** The point of a line's or circle's carrier nearest `q`. */
@@ -138,7 +130,9 @@ export function roundCorner(m: SketchModel, p: CornerPick, r: number): string | 
   if (p.point !== undefined) {
     const at = resolvePoint(m, p.point);
     if (at === null) return null;
-    const cs = m.curves.filter((c): c is typeof ca => rounded(c) && endsOf(c).includes(at));
+    const all = m.curves.filter((c): c is typeof ca => rounded(c) && endsOf(c).includes(at));
+    // A construction curve ending there too is not a side (as cornerOf, #1026).
+    const cs = all.length === 2 ? all : all.filter((c) => !c.construction);
     if (cs.length !== 2) return null;
     [ca, cb, q] = [cs[0]!, cs[1]!, at];
   } else {

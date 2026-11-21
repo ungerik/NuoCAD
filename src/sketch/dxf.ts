@@ -24,6 +24,10 @@ export interface DxfOptions {
 /** Layer roles or joined loops asked of a sketch whose profiles cannot be found (findProfiles' error). */
 export class DxfProfileError extends Error {}
 
+/** A length a DXF file cannot hold (not finite, or past MAX_LENGTH in the asked units). A RangeError, as the
+ *  sketch's other range refusals are. */
+export class DxfRangeError extends RangeError {}
+
 export interface DxfExport {
   readonly dxf: string;
   /** How many entities the file holds. */
@@ -185,7 +189,7 @@ const MAX_LENGTH = 9_000_000;
 
 /** A length on the 1e-9 grid of the file's unit (upstream length_decimal): at least one decimal, no trailing zeros. */
 function len(v: number): string {
-  if (!Number.isFinite(v) || Math.abs(v) > MAX_LENGTH) throw new RangeError(`a coordinate of ${v} is beyond what a DXF file holds (±${MAX_LENGTH})`);
+  if (!Number.isFinite(v) || Math.abs(v) > MAX_LENGTH) throw new DxfRangeError(`a coordinate of ${v} is beyond what a DXF file holds (±${MAX_LENGTH})`);
   const ticks = Math.round(Math.abs(v) * 1e9);
   if (ticks === 0) return "0.0";
   const whole = Math.floor(ticks / 1e9), frac = String(ticks - whole * 1e9).padStart(9, "0").replace(/0+$/, "");

@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -94,11 +94,6 @@ export function crossings(p: Shape, q: Shape, tol = CUT_TOL): Vec2[] {
   if (h2 <= tol * Math.max(p.r, 1)) return [base];
   const h = Math.sqrt(h2);
   return [[base[0] - u[1] * h, base[1] + u[0] * h], [base[0] + u[1] * h, base[1] - u[0] * h]];
-}
-
-/** A curve's end points: a line's or an arc's (a circle has none). */
-function endsOf(c: SketchCurve): string[] {
-  return c.type === "circle" ? [] : [c.start, c.end];
 }
 
 export interface Cut {
@@ -987,9 +982,12 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
   let la: string, lb: string;
   if (p.point !== undefined) {
     const q = resolvePointOf(m, p.point);
-    const at = lines.filter((l) => root(l.start) === root(q) || root(l.end) === root(q));
-    // A construction line ending there too (a diagonal) is not one of the corner's sides (#1026).
-    const sides = at.length === 2 ? at : at.filter((l) => !l.construction);
+    const here = (c: SketchCurve) => endsOf(c).some((e) => root(e) === root(q));
+    const at = lines.filter(here);
+    // A construction line ending there too (a diagonal) is not one of the corner's sides (#1026), nor is one beside a
+    // drawn line and a drawn arc: that corner is the line's and the arc's (corners.ts roundCorner).
+    const arcThere = m.curves.some((c) => c.type === "arc" && !c.construction && here(c));
+    const sides = at.length === 2 && !arcThere ? at : at.filter((l) => !l.construction);
     if (sides.length !== 2) throw new RangeError("the corner must join exactly two lines (or give the two lines as a and b)");
     [la, lb] = [sides[0]!.id, sides[1]!.id];
   } else {
@@ -1010,9 +1008,7 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
     if (m.constraints.some((k) => k.kind.kind !== "coincident" && constraintRefs(k.kind).points.includes(keep) && constraintRefs(k.kind).points.includes(gone))) {
       throw new RangeError("a constraint measures between the corner's two ends: delete it, or join the lines first");
     }
-    retargetPoint(m, gone, keep);
-    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && k.kind.a === k.kind.b));
-    m.points = m.points.filter((q) => q.id !== gone);
+    weldPoint(m, gone, keep);
     shared = keep;
   }
   const a2 = curveById(m, la) as typeof A, b2 = curveById(m, lb) as typeof B;
@@ -1037,6 +1033,21 @@ export function retargetPoint(m: SketchModel, from: string, to: string): void {
   // Curves that do not name it stay the same objects (a trim along a path keeps their traced polylines by object).
   m.curves = m.curves.map((c) => (!curvePoints(c).includes(from) ? c : c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
   m.constraints = m.constraints.map((k) => ({ ...k, kind: mapConstraintRefs(k.kind, r, (c) => c) }));
+}
+
+/** Point `gone` welded into point `keep` (a corner's two ends becoming one): everything that named `gone` names `keep`,
+ *  `keep` is fixed if `gone` was, and the point goes. The coincidences that now join `keep` to itself go, and a constraint
+ *  the merge made the same as another is said once (only one the merge changed can repeat another). */
+export function weldPoint(m: SketchModel, gone: string, keep: string): void {
+  if (pointById(m, gone).fixed) m.points = m.points.map((x) => (x.id === keep ? { ...x, fixed: true } : x));
+  const before = m.constraints.map((k) => JSON.stringify(k.kind));
+  retargetPoint(m, gone, keep);
+  const after = m.constraints.map((k) => JSON.stringify(k.kind));
+  m.constraints = m.constraints.filter((k, i) => {
+    if (k.kind.kind === "coincident" && k.kind.a === k.kind.b) return false;
+    return !(after[i] !== before[i] && after.some((x, j) => j !== i && x === after[i] && (j < i || after[j] === before[j])));
+  });
+  m.points = m.points.filter((x) => x.id !== gone);
 }
 
 /** Equal lengths and midpoints describe the whole side, not its shortened piece: they move to a construction line over
@@ -1118,12 +1129,15 @@ export function filletCorner(m: SketchModel, k: Corner, r: number): string {
   const pc = pointById(m, k.c).pos, pa = pointById(m, k.fa).pos, pb = pointById(m, k.fb).pos;
   const lenA = dist(pc, pa), lenB = dist(pc, pb), tol = 1e-7 * (1 + Math.max(lenA, lenB));
   if (d > lenA + tol || d > lenB + tol) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
-  const spentA = d >= lenA - tol, spentB = d >= lenB - tol;
   // The arc ends at a spent line's far end along that line's direction: only a curve going on that way there (or none)
-  // can be held tangent to it; any other is refused as too large, as before #2500, and nothing moves.
-  for (const [spent, line, far] of [[spentA, k.la, k.fa], [spentB, k.lb, k.fb]] as const) {
-    if (spent && !continuesFrom(m, line, far, k.c)) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
-  }
+  // can be held tangent to it. With any other, a line the radius leaves more than 1e-9 mm of is cut as before #2500
+  // (a stub stays); one it needs all of is refused as too large, and nothing moves.
+  const spent = (len: number, line: string, far: string): boolean => {
+    if (d < len - tol || continuesFrom(m, line, far, k.c)) return d >= len - tol;
+    if (d < len - 1e-9) return false;
+    throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  };
+  const spentA = spent(lenA, k.la, k.fa), spentB = spent(lenB, k.lb, k.fb);
   // A spent line is cut just short of its far end, and the stub is removed below.
   const short = (len: number) => len - Math.max(len * 1e-6, 1e-6);
   const u = sub(pa, pc), v = sub(pb, pc), lu = Math.hypot(...u), lv = Math.hypot(...v);

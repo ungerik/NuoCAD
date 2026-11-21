@@ -164,6 +164,11 @@ export function constraintRefs(kind: ConstraintKind): { points: string[]; curves
   return { points, curves };
 }
 
+/** A curve's end points: a line's or an arc's (a circle has none). */
+export function endsOf(c: SketchCurve): string[] {
+  return c.type === "circle" ? [] : [c.start, c.end];
+}
+
 /** The points a curve is built on. */
 export function curvePoints(c: SketchCurve): string[] {
   switch (c.type) {

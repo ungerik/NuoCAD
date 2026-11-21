@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { exportDxf } from "../src/ops/dxfops.js";
-import { addLineAt, emptySketch } from "../src/sketch/model.js";
+import { addLine, addLineAt, addPoint, emptySketch } from "../src/sketch/model.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -254,6 +254,23 @@ describe("sketch.export_dxf", () => {
       if (!r.ok) expect(r.error.what).toContain("too large");
     }
     expect(exportDxf(m, {}).ok).toBe(true); // every curve as itself needs no profiles
+  });
+
+  // Value: protects=only a length a DXF file cannot hold is refused as a /units problem; any other RangeError (a
+  // dangling point reference) is thrown on, not dressed as a unit to change; fails_when=exportDxf maps every RangeError
+  // to /units; why_new=/code-review finding 10; seam=none; no_claim=none.
+  it("refuses only a length too large for DXF as a units problem", () => {
+    // A joined triangle 10 km across: the AutoCAD 2000 writer refuses lengths past 9e6 in the file's unit.
+    const far = emptySketch();
+    const p = ([[0, 0], [1e7, 0], [1e7, 1e7]] as const).map((q) => addPoint(far, [q[0], q[1]]).id);
+    p.forEach((q, i) => addLine(far, q, p[(i + 1) % 3]!));
+    const r = exportDxf(far, { join: true });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain("/units");
+    const dangling = emptySketch();
+    const l = addLineAt(dangling, { pos: [0, 0] }, { pos: [10, 0] });
+    dangling.points = dangling.points.filter((q) => q.id !== l.end);
+    expect(() => exportDxf(dangling, {})).toThrow(/no sketch point/);
   });
 
   // Value: protects=docs/design.md's export gate (failure table; open question 7, "export is gated"): a sketch's DXF

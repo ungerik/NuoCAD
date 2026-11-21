@@ -4,7 +4,7 @@
 // is absent.
 
 import type { SketchModel } from "../sketch/model.js";
-import { DXF_UNITS, DxfProfileError, sketchDxf, type DxfExport, type DxfOptions, type DxfUnits } from "../sketch/dxf.js";
+import { DXF_UNITS, DxfProfileError, DxfRangeError, sketchDxf, type DxfExport, type DxfOptions, type DxfUnits } from "../sketch/dxf.js";
 import { badParams, disabled, fail, ok, type ErrorBase, type Result } from "./errors.js";
 import type { StepStatus } from "./replay.js";
 
@@ -72,7 +72,7 @@ export function exportDxf(model: SketchModel, opts: DxfOptions): Result<DxfExpor
     return ok(sketchDxf(model, opts));
   } catch (e) {
     if (e instanceof DxfProfileError) return fail(badParams(ID, opts.join ? "/join" : "/layers", `absent on this sketch: ${e.message}`, opts.join ?? opts.layers));
-    if (e instanceof RangeError) return fail(badParams(ID, "/units", `a unit in which the sketch fits a DXF file (${e.message})`, opts.units ?? "mm"));
+    if (e instanceof DxfRangeError) return fail(badParams(ID, "/units", `a unit in which the sketch fits a DXF file (${e.message})`, opts.units ?? "mm"));
     throw e;
   }
 }

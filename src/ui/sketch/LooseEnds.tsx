@@ -6,20 +6,29 @@ import type { SketchView } from "../../ops/cadops";
 import { looseEnds, type EndReport } from "../../sketch/ends";
 import { asModel, type Projector } from "./geom";
 
-/** The report of a sketch view, computed once per view (a camera move redraws the overlay with the same view). */
-const reports = new WeakMap<SketchView, EndReport>();
+/** The report of a sketch view and where each marked point is, computed once per view (a camera move redraws the
+ *  overlay with the same view). */
+const reports = new WeakMap<SketchView, { readonly report: EndReport; readonly at: ReadonlyMap<string, SketchView["points"][number]["pos"]> }>();
 
-export function endsOf(sk: SketchView): EndReport {
+function markedEnds(sk: SketchView) {
   let r = reports.get(sk);
-  if (!r) reports.set(sk, (r = looseEnds(asModel(sk))));
+  if (!r) {
+    const report = looseEnds(asModel(sk));
+    const marked = new Set([...report.open, ...report.untied].map((e) => e.point));
+    reports.set(sk, (r = { report, at: new Map(sk.points.filter((q) => marked.has(q.id)).map((q) => [q.id, q.pos])) }));
+  }
   return r;
 }
 
+export function endsOf(sk: SketchView): EndReport {
+  return markedEnds(sk).report;
+}
+
 export function LooseEndMarkers({ sk, project }: { readonly sk: SketchView; readonly project: Projector }) {
-  const ends = endsOf(sk);
+  const { report: ends, at } = markedEnds(sk);
   const screen = (id: string) => {
-    const pt = sk.points.find((q) => q.id === id);
-    return pt ? project(pt.pos) : null;
+    const pos = at.get(id);
+    return pos ? project(pos) : null;
   };
   const r = 7.5;
   return (

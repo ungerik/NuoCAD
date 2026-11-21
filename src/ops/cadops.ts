@@ -453,7 +453,9 @@ export class PilotCadOps implements CadOps {
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
       const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
       if (!opts.ok) return opts;
-      const gate = exportGateError(this.getState().steps);
+      // The steps' statuses and intents only: getState would deep-copy every step and measure every body.
+      const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
+      const gate = exportGateError(this.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })));
       if (gate) return fail(gate);
       const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
       const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
