@@ -250,6 +250,32 @@ describe("reference geometry in the UI", () => {
     endTool();
   });
 
+  // Value: protects=reference.ts sketchAt takes the nearest curve across every source sketch: with two earlier sketches'
+  // lines both within reach, the click projects the one under the pointer, whatever order the sketches came in;
+  // fails_when=a hit in an earlier sketch stops the curve search, so the farther line of the first sketch is taken;
+  // why_new=/code-review finding; seam=reference.ts sketchAt; no_claim=points (a point under the pointer still wins).
+  it("projects the nearest curve across overlapping earlier sketches", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY", name: "Near" } }, "a first sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10.4], [30, 10.4]] } }, "a line just off the pointer");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "sketch.create", params: { plane: "XY", name: "Under" } }, "a second sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [30, 10]] } }, "a line under the pointer");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const under = useStore.getState().snapshot!.sketches[1]!.stepId;
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "5 up");
+    // Both lines are within the curve reach of the pointer, the first sketch's farther away.
+    const at = project([20, 10, 0]), off = project([20, 10.4, 0]);
+    const gap = Math.hypot(at.x - off.x, at.y - off.y);
+    expect(gap).toBeGreaterThan(0.5);
+    expect(gap).toBeLessThan(6);
+    startTool("sketch.project");
+    await toolClick(at.x, at.y, false);
+    await useStore.getState().settled();
+    expect(useStore.getState().snapshot!.steps.at(-1)!.params["refs"]).toEqual([{ sketch: under, curve: "l1" }]);
+    endTool();
+  });
+
   // Value: protects=the Project command starts as a tool inside a sketch and Create Sketch first outside one (the tools'
   // rule); fails_when=it is disabled as not ported; why_new=port; seam=actions.start; no_claim=none.
   it("starts Project as a sketch tool", async () => {

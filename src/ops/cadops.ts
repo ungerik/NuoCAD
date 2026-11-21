@@ -948,7 +948,16 @@ export class PilotCadOps implements CadOps {
       const cause = e.error?.context["cause"];
       if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
       // A reference whose source is gone or did not build is refused as it lands; on replay it is a conflict or a skip.
-      if (e.status === "conflict" && e.conflict) return { error: unresolvedReference(e.conflict.ref, e.conflict.ref.step, e.conflict.candidates) };
+      if (e.status === "conflict" && e.conflict) {
+        // A projection's corner, edge or face its step built but a later step took off the body (links.ts gone) is
+        // refused with why, as upstream refuses it; a role the step never had is an unresolved reference.
+        const ref = e.conflict.ref;
+        const built = isLinkCommand(command) ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
+        const names = built ? [...built.faces, ...built.edges, ...(built.vertices ?? [])].some((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index)) : false;
+        const why = this.draft.state.steps.find((s) => s.stepId === stepId)?.error;
+        if (names && why) return { error: sketchRefused(command, why) };
+        return { error: unresolvedReference(ref, ref.step, e.conflict.candidates) };
+      }
       if (e.status === "skipped") return { error: disabled(command, e.reason ?? "a step it reads did not build", "an amend or retract of that step") };
       if (solves && e.sketch?.solver === "error") return { error: sketchRefused(command, "the solver aborted while solving the typed values") };
       // A drag that moves nothing is refused as it lands, rather than logged as a step that changes nothing; on replay

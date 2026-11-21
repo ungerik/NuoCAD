@@ -369,7 +369,8 @@ export class ReplicadKernel implements GeometryKernel {
     const faces: FaceInfo[] = raw;
     const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
     // Edge roles from the two faces that contain the edge (matched by a point on it).
-    const faceEdgeMids = shape.faces.map((f) => f.edges.map((e) => tuple(e.pointAt(0.5))));
+    const faceEdges = faceEdgePoints(shape);
+    const faceEdgeMids = faceEdges.map((es) => es.map((e) => e.mid));
     const edgesRaw = shape.edges.map((e) => tuple(e.pointAt(0.5)));
     const edges: EdgeInfo[] = edgesRaw
       .map((midpoint, k) => {
@@ -380,7 +381,8 @@ export class ReplicadKernel implements GeometryKernel {
       })
       .sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0))
       .map((e, index) => ({ ...e, index }));
-    return { faces, edges, vertices: vertexRoles(shape, (fi) => faceRoles.get(fi)!) };
+    const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
+    return { faces, edges, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };
   }
 
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body {
@@ -478,8 +480,13 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("faceInside");
     const { shape } = body as ReplicadBody;
     try {
-      const face = shape.faces[index];
-      return face ? insidePoint(face) : null;
+      const faces = shape.faces;
+      try {
+        const face = faces[index];
+        return face ? insidePoint(face) : null;
+      } finally {
+        free(...faces);
+      }
     } catch (e) {
       throw explain("faceInside", e, `face ${index}`);
     }
@@ -687,8 +694,10 @@ function insidePoint(f: ReplicadFace): Vec3 {
   const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
   for (const [u, v] of samples) {
     const p = tuple(f.pointOnSurface(u, v));
-    // A finder run on a face frees it (replicad): it runs on a copy.
-    if ((new FaceFinder().containsPoint([...p]).find(f.clone() as never) as unknown[]).length) return p;
+    // A finder run on a face frees it (replicad): it runs on a copy. What it finds is freed here.
+    const found = new FaceFinder().containsPoint([...p]).find(f.clone() as never) as unknown[];
+    free(...found);
+    if (found.length) return p;
   }
   return tuple(f.center);
 }
@@ -696,16 +705,39 @@ function insidePoint(f: ReplicadFace): Vec3 {
 /** The distinct corner points of a shape: its edges' ends. */
 function cornersOf(shape: Shape3D): Vec3[] {
   const out: Vec3[] = [];
-  for (const e of shape.edges) {
-    for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
+  const edges = shape.edges;
+  try {
+    for (const e of edges) {
+      for (const p of [tuple(e.startPoint), tuple(e.endPoint)]) if (!out.some((q) => dist(p, q) < EPS)) out.push(p);
+    }
+  } finally {
+    free(...edges);
   }
   return out;
 }
 
+/** Per face of `shape`, in face order, the middle and ends of each of its edges; the face and edge wrappers read are
+ *  freed. One pass serves an extrude's edge roles and its corner roles. */
+function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[][] {
+  const faces = shape.faces;
+  try {
+    return faces.map((f) => {
+      const edges = f.edges;
+      try {
+        return edges.map((e) => ({ mid: tuple(e.pointAt(0.5)), start: tuple(e.startPoint), end: tuple(e.endPoint) }));
+      } finally {
+        free(...edges);
+      }
+    });
+  } finally {
+    free(...faces);
+  }
+}
+
 /** An extrude's corners, each named by the roles of the faces that meet there (sorted, joined with `|`); a name two
- *  corners would share is numbered `#2`, `#3`… in position order, as faces are. */
-function vertexRoles(shape: Shape3D, roleOf: (face: number) => string): VertexInfo[] {
-  const faceEnds = shape.faces.map((f) => f.edges.flatMap((e) => [tuple(e.startPoint), tuple(e.endPoint)]));
+ *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
+ *  ends (faceEdgePoints). */
+function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string): VertexInfo[] {
   const raw = cornersOf(shape).map((point) => {
     const owners = faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])).sort();
     return { role: owners.join("|"), point };

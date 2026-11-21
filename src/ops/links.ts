@@ -400,10 +400,16 @@ function role<T extends { readonly index: number; readonly role: string }>(items
   return hit;
 }
 
+/** The conflict of a corner, edge or face the producer built that a later step took off its body (a fillet): a rebind
+ *  to one of `still` (the producer's items still on the body) or a retract answers it, as for a sketch on such a face. */
+function gone(ref: EntityRef, what: string, role: string, body: string, still: () => readonly { readonly role: string }[]): LinkConflict {
+  return new LinkConflict(ref, still().map((x) => x.role), `${what} ${role} of step ${ref.step} is no longer on ${body}: a later step changed it`);
+}
+
 /**
  * What reference `r` gives the sketch as link geometry of `kind` (upstream resolve_uncached), read against the design as
  * replay has built it up to the step. Throws LinkConflict for a source that is gone (its step off the path, its role
- * gone), LinkSkipped for a producer that did not build, NotPorted for a curve the sketch cannot hold yet, and RangeError
+ * gone, or the corner, edge or face taken off the body by a later step), LinkSkipped for a producer that did not build, NotPorted for a curve the sketch cannot hold yet, and RangeError
  * for anything else the step is refused for.
  */
 export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
@@ -429,7 +435,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         // Read from the body as it stands, as an edge or a face is: a corner a later step removed (a fillet) has no edge
         // through it any more.
         const now = w.current(b.name) ?? b.body;
-        if (now !== b.body && !w.kernel.edgeCurve(now, v.point)) throw new RangeError(`vertex ${v.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
+        if (now !== b.body && !w.kernel.edgeCurve(now, v.point)) throw gone(r.ref, "vertex", v.role, b.name, () => (b.topology.vertices ?? []).filter((x) => x !== v && w.kernel.edgeCurve(now, x.point)));
         return [{ kind: "point", p: toLocal(f, v.point) }];
       }
       case "edge": {
@@ -439,7 +445,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         // Read from the body as it stands: an edge a later step removed (a fillet) is gone, not projected from the body
         // it was on.
         const curve = w.kernel.edgeCurve(now, e.midpoint);
-        if (!curve) throw new RangeError(`edge ${e.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
+        if (!curve) throw gone(r.ref, "edge", e.role, b.name, () => b.topology.edges.filter((x) => x !== e && w.kernel.edgeCurve(now, x.midpoint)));
         if (kind === "intersect") return crossings(f, curve);
         if (kind === "include" && !inPlane(f, curve)) refuseOffPlane(what);
         return projectCurve(f, curve, what);
@@ -449,12 +455,11 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const face = role(b.topology.faces, r.ref, "face");
         const now = w.current(b.name) ?? b.body;
         const inside = w.kernel.faceInside(b.body, face.index) ?? face.center;
-        if (kind === "intersect") {
-          const section = w.kernel.section(now, f, inside);
-          return section.flatMap((c) => projectCurve(f, c, what));
-        }
+        // Read from the body as it stands, for Intersect too: a face a later step removed is gone, not a face that misses
+        // the plane.
         const g = w.kernel.faceGeometry(now, inside);
-        if (!g) throw new RangeError(`face ${face.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
+        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.faceGeometry(now, w.kernel.faceInside(b.body, x.index) ?? x.center)));
+        if (kind === "intersect") return w.kernel.section(now, f, inside).flatMap((c) => projectCurve(f, c, what));
         return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
       }
       case "body": {

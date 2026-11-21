@@ -176,19 +176,22 @@ export class Replayer {
       m.set(k, structuredClone(r));
       return r;
     };
-    this.readsMade = {
-      ...kernel,
-      extrude: kernel.extrude.bind(kernel),
-      fillet: kernel.fillet.bind(kernel),
-      measure: kernel.measure.bind(kernel),
-      topology: kernel.topology.bind(kernel),
-      tessellate: kernel.tessellate.bind(kernel),
+    const reads: Partial<Record<keyof GeometryKernel, unknown>> = {
       edgeCurve: cached("edge", kernel.edgeCurve.bind(kernel)),
       faceInside: cached("inside", kernel.faceInside.bind(kernel)),
       faceGeometry: cached("face", kernel.faceGeometry.bind(kernel)),
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
     };
+    // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
+    // the class instance would miss its prototype's methods).
+    this.readsMade = new Proxy(kernel, {
+      get: (target, key, receiver) => {
+        if (typeof key === "string" && key in reads) return reads[key as keyof GeometryKernel];
+        const v: unknown = Reflect.get(target, key, receiver);
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
     return this.readsMade;
   }
 
@@ -731,6 +734,11 @@ export class Replayer {
       frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
     } else frame = resolveFrame(p["plane"]);
     if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
+    // Upstream flip_param, as paramsError refuses it: a face already faces outward, so a log or amend carrying a flip on
+    // one is refused rather than built into the material.
+    if (face && p["flip"] !== undefined && p["flip"] !== null && p["flip"] !== false) {
+      return { result: { ...base, status: "failed", error: "`flip` is for origin, construction and explicit planes; a face already faces outward", memoHit: false } };
+    }
     // `true` turns about the axis the typed call would have recorded (flipAxis): an amend or a log written by hand may
     // carry it as sent.
     let axis: "x" | "y" | null;
@@ -753,7 +761,6 @@ export class Replayer {
     const base = { stepId: step.stepId, command: step.command };
     const list = step.params["refs"];
     if (!Array.isArray(list) || !list.length) return { result: { ...base, status: "failed", error: "refs must list what to project", memoHit: false } };
-    const order = new Map(folded.steps.map((s, i) => [s.stepId, i]));
     const world: LinkWorld = {
       kernel: this.reads,
       frame: target.frame,
@@ -768,7 +775,7 @@ export class Replayer {
         const create = folded.steps.find((s) => s.stepId === sk.stepId);
         return { stepId: sk.stepId, name: typeof create?.params["name"] === "string" ? create.params["name"] : sk.stepId, frame: sk.frame, model: sk.model };
       },
-      order: (id) => order.get(id) ?? Infinity,
+      order: (id) => ctx.order.get(id) ?? Infinity,
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];

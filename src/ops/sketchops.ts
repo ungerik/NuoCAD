@@ -581,23 +581,32 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
 }
 
 /** adoptIds for links: renames the links the re-run minted (past `counters`) to the ids of the prior decision's links,
- *  position by position, with the curves and points they own. Returns the ids of the re-run's links as they now stand. */
+ *  with the curves and points they own. A link takes the id of the prior link with the same source first (an amend that
+ *  drops or reorders references, or skips one whose geometry the sketch already shows, moves the `ref` indices), then
+ *  of the prior link at its `ref` index (a rebind changed its source). Returns the ids of the re-run's links as they now
+ *  stand. */
 function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<Record<string, number>>): string[] {
   const minted = (x: string) => {
     const n = /^j(\d+)$/.exec(x);
     return n !== null && Number(n[1]) > (counters["j"] ?? 0);
   };
-  const fresh = linksOf(m).filter((l) => minted(l.id)).map((l) => l.id);
+  const made = linksOf(m).filter((l) => minted(l.id));
+  const fresh = made.map((l) => l.id);
   if (!fresh.length) return [];
   const held = new Set(linksOf(m).map((l) => l.id).filter((x) => !minted(x)));
   const map = new Map<string, string>();
   const given = new Set<string>();
-  fresh.forEach((from, i) => {
-    const to = prior.links?.[i]?.id;
-    if (typeof to !== "string" || held.has(to) || given.has(to)) return;
-    map.set(from, to);
-    given.add(to);
-  });
+  const was = (prior.links ?? []).filter((l) => typeof l.id === "string" && !held.has(l.id));
+  const take = (from: SketchLink, match: (l: SketchLink) => boolean) => {
+    if (map.has(from.id)) return;
+    const to = was.find((l) => !given.has(l.id) && match(l));
+    if (!to) return;
+    map.set(from.id, to.id);
+    given.add(to.id);
+  };
+  const key = (x: unknown) => JSON.stringify(x);
+  for (const l of made) take(l, (p) => key(p.source) === key(l.source));
+  for (const l of made) take(l, (p) => p.ref === l.ref);
   if (map.size) {
     const id = (x: string) => map.get(x) ?? x;
     m.links = linksOf(m).map((l) => (map.has(l.id) ? { ...l, id: id(l.id) } : l));

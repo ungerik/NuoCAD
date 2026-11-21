@@ -24,7 +24,7 @@ import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
 import { parseAngle, parseLength } from "./snap";
-import { activeSketch, projector, useTool } from "./tools";
+import { activeSketch, hidesLinked, projector, useTool } from "./tools";
 
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
 export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
@@ -52,7 +52,7 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
   // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
-  const skipLinked = useStore.getState().hiddenProjected.has(sk.stepId);
+  const skipLinked = hidesLinked(sk);
   const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.

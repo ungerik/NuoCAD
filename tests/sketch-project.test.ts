@@ -585,6 +585,28 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(linked(view(ops)).map((c) => c.link)).toEqual(["j2"]);
   });
 
+  // Value: protects=an amend that drops a reference keeps each remaining link's own id (matched by its source, not its
+  // position), so a later Break Link by id still frees the geometry it named; fails_when=adoptLinkIds renames by position,
+  // Y's link becomes j1, and the Break Link of j2 fails with "no link j2"; why_new=/code-review finding; seam=sketchops
+  // adoptLinkIds; no_claim=a rebind (it keeps the id at the reference's index).
+  it("keeps each link's id when an amend drops a reference before it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.sketch.project({ refs: ["X", "Y"] }, meta(ops, "both axes")));
+    expect(linked(view(ops)).map((c) => c.link)).toEqual(["j1", "j2"]);
+    must(ops.sketch.breakLink({ link: "j2" }, meta(ops, "free the Y axis")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(r.feature, { refs: ["Y"] }, meta(ops, "only the Y axis")));
+    expect(ops.getState().steps.filter((x) => x.status !== "ok").map((x) => `${x.command} ${x.status} ${x.error}`)).toEqual([]);
+    // The Y axis's line is the one Break Link freed: nothing is linked any more, and the one line runs along x = 0.
+    expect(linked(view(ops, sk.feature))).toEqual([]);
+    const lines = view(ops, sk.feature).curves.filter((c) => c.type === "line");
+    expect(lines).toHaveLength(1);
+    for (const p of geom(view(ops, sk.feature), lines[0]!.id).ends!) expectClose(p[0], 0, 1e-9);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
   // Value: protects=a corner is read from the body as it stands, as an edge and a face are: one a fillet before the
   // projection rounded away is refused, a corner the fillet left is still projected; fails_when=the vertex is read from
   // the producer's topology alone and a point lands where there is no material; why_new=/ship Red Team finding;
@@ -645,9 +667,16 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(ops.getState().steps.find((x) => x.stepId === p.feature)!.status).toBe("ok");
     const key = ops.getState().conflicts.find((c) => c.ownerStep === fa.feature)!.conflictKey;
     must(ops.resolve(key, { rebind: { step: e2.feature, role: corner } }, meta(ops, "the corner onto e2")));
-    // The rebound fillet now stands right after e2, before the projection: the corner edge is rounded away.
+    // The rebound fillet now stands right after e2, before the projection: the corner edge is rounded away, and the
+    // projection is a conflict a rebind or a retract answers.
     expect(ops.getState().steps.find((x) => x.stepId === fa.feature)!.status).toBe("ok");
-    expect(ops.getState().steps.find((x) => x.stepId === p.feature)).toMatchObject({ status: "failed", error: expect.stringContaining("no longer on Box") });
+    expect(ops.getState().steps.find((x) => x.stepId === p.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining("no longer on Box") });
+    // The conflict names the edges still on the body, and a rebind to one of them answers it.
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === p.feature)!;
+    expect(c.candidates).not.toContain(corner);
+    expect(c.candidates).toContain("side:l3|top");
+    must(ops.resolve(c.conflictKey, { rebind: { step: e2.feature, role: "side:l3|top" } }, meta(ops, "the back top edge instead")));
+    expect(ops.getState().steps.find((x) => x.stepId === p.feature)!.status).toBe("ok");
   });
 
   // Value: protects=geometry that no longer follows its source survives the source going: a projection made with
@@ -870,6 +899,31 @@ describe("sketch.intersect and sketch.include_3d", () => {
     expect(miss.what).toContain("does not meet");
   });
 
+  // Value: protects=Intersect reads a face from the body as it stands, as Project does: a face a step before the sketch
+  // took off the body is refused as gone, not as missing the plane; fails_when=Intersect sections the producer's face
+  // without checking it is still there and says "does not meet this sketch plane"; why_new=/code-review finding;
+  // seam=links.ts readLink face; no_claim=a real kernel removing a face (a stub kernel stands in, as for a sketch on one).
+  it("refuses to intersect a face a step before it removed, as gone", () => {
+    const filleted = new WeakSet<object>();
+    const gone: GeometryKernel = {
+      ...kernelReads(kernel),
+      extrude: (...a) => kernel.extrude(...a),
+      fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
+      measure: (b) => kernel.measure(b),
+      topology: (b) => kernel.topology(b),
+      tessellate: (b, t) => kernel.tessellate(b, t),
+      // The front face (y = 0) is gone from a filleted body.
+      faceGeometry: (b, at) => (filleted.has(b) && Math.abs(at[1]) < 1e-9 ? null : kernel.faceGeometry(b, at)),
+    };
+    const ops = new PilotCadOps(gone, solver);
+    const { extrude } = plate(ops);
+    must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l3|top" }], radius: 2 }, meta(ops, "round the back top edge")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 12], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "12 up")));
+    const e = refused(ops.sketch.intersect({ refs: [{ face: { step: extrude.feature, role: "side:l1" } }] }, meta(ops, "the front face's section")), "BadParams");
+    expect(e.what).toContain("no longer on");
+    expect(e.what).not.toContain("does not meet");
+  });
+
   // Value: protects=Include 3D takes an edge in the sketch plane as itself and refuses one that leaves the plane with a
   // typed error (3D curves are not ported); fails_when=an off-plane edge is flattened silently; why_new=port;
   // seam=links.ts readLink include; no_claim=3D wires.
@@ -1083,6 +1137,19 @@ describe("a sketch on a face, and sketch.redefine", () => {
     expectClose([...f.xDir, ...f.yDir, ...f.normal], [1, 0, 0, 0, -1, 0, 0, 0, -1]);
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(fresh.getState().steps.map((s) => s.status)).toEqual(["ok", "ok", "ok"]);
+  });
+
+  // Value: protects=replay refuses a flip on a face as the typed call does (upstream flip_param: a face already faces
+  // outward), so a log written by hand never builds a sketch facing into the material; fails_when=sketchPlane applies the
+  // flip and the sketch builds upside down; why_new=/code-review finding; seam=replay sketchPlane; no_claim=none.
+  it("refuses a flip on a face when a log carries one", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "on the top")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const entries = ops.entries().map((e) => e.entry).map((e) => ("stepId" in e && e.stepId === sk.feature && "params" in e ? { ...e, params: { ...e.params, flip: true } } : e));
+    const fresh = PilotCadOps.fromEntries(kernel, solver, entries);
+    expect(fresh.getState().steps.find((x) => x.stepId === sk.feature)).toMatchObject({ status: "failed", error: expect.stringContaining("a face already faces outward") });
   });
 
   // Value: protects=upstream redefined_sketch_keeps_facing_the_way_it_did (#12705, #11467): a sketch drawn facing the viewer

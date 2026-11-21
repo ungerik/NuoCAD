@@ -47,8 +47,8 @@ export function flipFrame(f: Frame, aboutY: boolean): Frame {
   return aboutY ? { ...f, xDir: neg(f.xDir), normal: neg(f.normal) } : { ...f, yDir: neg(f.yDir), normal: neg(f.normal) };
 }
 
-/** Upstream flip_param: `true` turns about the axis the plane's y axis climbs along (x when y points up, else y), `"x"` and
- *  `"y"` name the axis, false or absent does not flip. Returns the axis (`"x"`, `"y"`) or null. */
+/** Upstream flip_param: `true` turns about y (x reversed) when the plane's y axis climbs (points up, +z), else about x
+ *  (y reversed); `"x"` and `"y"` name the axis, false or absent does not flip. Returns the axis (`"x"`, `"y"`) or null. */
 export function flipAxis(flip: unknown, plane: Frame): "x" | "y" | null {
   if (flip === undefined || flip === null || flip === false) return null;
   if (flip === "x" || flip === "X") return "x";

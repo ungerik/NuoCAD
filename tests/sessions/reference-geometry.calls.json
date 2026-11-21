@@ -1,5 +1,5 @@
 {
-  "description": "Reference geometry: a sketch on a plate's top face with the face's border projected and a hole dimensioned to it, a projected corner made free by Break Link, a section of the plate and a corner included on a plane through it with an earlier sketch's edge, the origin, the Z axis and XY's trace projected, Redefine Sketch Plane, and the plate widened by an amend that every projection follows. Then a tab drawn across the plate's front border, extruded from one of the pieces the border cuts it into (the whole tab is taken).",
+  "description": "Reference geometry: a sketch on a plate's top face with the face's border projected and a hole dimensioned to it, a projected corner made free by Break Link, a section of the plate and a corner included on a plane through it with an earlier sketch's edge, the origin, the Z axis and XY's trace projected, Redefine Sketch Plane, and the plate widened by an amend that every projection follows. Then a tab drawn across the plate's front border, extruded from one of the pieces the border cuts it into (the whole tab is taken). Last, both axes projected, the Y axis's link broken by its id, and the projection amended to the Y axis alone: the Break Link still finds the Y axis's link.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
     { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -29,6 +29,11 @@
     { "intent": "the front's border", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$3", "role": "side:l1" } }] } } },
     { "intent": "a tab over the top edge", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, 10], "p1": [20, 30] } } },
     { "intent": "done with the tab", "call": { "op": "sketch.finish", "params": { } } },
-    { "intent": "the tab, picked by its lower piece", "call": { "op": "solid.extrude", "params": { "distance": 5, "profiles": [{ "point": [15, 15] }], "name": "Tab" } } }
+    { "intent": "the tab, picked by its lower piece", "call": { "op": "solid.extrude", "params": { "distance": 5, "profiles": [{ "point": [15, 15] }], "name": "Tab" } } },
+    { "intent": "a sketch for the axes", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Axes" } } },
+    { "intent": "the X and Y axes", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "axis": "X" }, { "axis": "Y" }] } } },
+    { "intent": "free the Y axis", "call": { "op": "sketch.edit", "command": "sketch.break_link", "params": { "link": "j2" } } },
+    { "intent": "done with the axes", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "only the Y axis: Break Link still frees it", "call": { "op": "amend", "stepId": "$30", "params": { "refs": [{ "axis": "Y" }] } } }
   ]
 }

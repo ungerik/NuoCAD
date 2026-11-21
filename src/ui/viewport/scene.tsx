@@ -333,7 +333,7 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       }
       style.set(key, segs);
     };
-    const hideLinked = useStore.getState().hiddenProjected.has(sketch.stepId);
+    const hideLinked = hiddenProjected.has(sketch.stepId);
     // While the constraints conflict, what a failing constraint holds is drawn in the conflict colour (#7244).
     const conflict = active ? conflictHeld(sketch).curves : new Set<string>();
     for (const c of sketch.curves) {

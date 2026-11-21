@@ -65,6 +65,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   refused, as an edge or face is; with Projected Geometries off, hidden linked geometry is neither picked nor snapped
   to; an amended link step keeps its link ids; `flip: true` on an amended sketch replays; and the kernel's reads free
   the OCCT objects they make.
+- Code review fixes: an amended link step gives each link the id of the earlier link with the same source (by its
+  reference's index only when a rebind changed the source), so an amend that drops a reference no longer hands a
+  later Break Link the wrong link; a projected corner, edge or face a step before the projection removed is a
+  conflict on replay, naming what is still on the body, which a rebind or a retract answers (a live call is still
+  refused); Intersect of such a face says it is gone, not that it misses the plane; replay refuses `flip` on a sketch
+  on a face, as the call does; Project picks the nearest curve across every earlier sketch, not the first sketch's;
+  the kernel frees the faces and edges its corner roles, inside points and corners read, and reads each extrude's
+  face edges once; replay's cached kernel forwards every kernel method it does not cache.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)

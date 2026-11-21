@@ -89,12 +89,13 @@ function sketchName(stepId: string): string {
   return snap ? (featureList(snap).find((f) => f.step === stepId)?.name ?? "a sketch") : "a sketch";
 }
 
-/** Another sketch's point or curve under (x, y), nearest first. */
+/** Another sketch's point or curve under (x, y): the nearest point of any source sketch, else the nearest curve. */
 function sketchAt(x: number, y: number, cmd: string): Found | null {
   let best: (Found & { px: number }) | null = null;
-  for (const sk of sourceSketches()) {
-    const name = sketchName(sk.stepId);
-    if (cmd !== "sketch.intersect") {
+  const sketches = sourceSketches();
+  if (cmd !== "sketch.intersect") {
+    for (const sk of sketches) {
+      const name = sketchName(sk.stepId);
       for (const p of sk.points) {
         if (p.id === "origin") continue;
         const q = project(toWorld(sk.frame, p.pos).toArray() as [number, number, number]);
@@ -102,7 +103,11 @@ function sketchAt(x: number, y: number, cmd: string): Found | null {
         if (px <= POINT_PX && (!best || px < best.px)) best = { px, ref: { sketch: sk.stepId, point: p.id }, label: `point ${p.id} of ${name}`, hover: { x: q.x, y: q.y, label: `point ${p.id} of ${name}` } };
       }
     }
-    if (best) continue;
+  }
+  // A point under the pointer wins over any curve: a curve ends at its points.
+  if (best) return best;
+  for (const sk of sketches) {
+    const name = sketchName(sk.stepId);
     for (const c of sk.curves) {
       const pts = curvePolyline(sk, c).map((p) => project(toWorld(sk.frame, p).toArray() as [number, number, number]));
       for (let i = 1; i < pts.length; i++) {
