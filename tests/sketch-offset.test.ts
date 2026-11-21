@@ -2,12 +2,20 @@
 // chain, chain_side) and crates/sketch/src/offset.rs (refresh_offsets), called through PilotCadOps as an agent would.
 // Expected values are upstream's, from crates/engine/src/cmd/sketch_modify_tests.rs at 578451de (test names cited).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as offsetModule from "../src/sketch/offset.js";
 import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
+
+// offsetValueEdit as it is, watched: an amend that reaches it is a value edit (cadops amendDecision), one that does not
+// runs the step again.
+vi.mock("../src/sketch/offset.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/sketch/offset.js")>();
+  return { ...actual, offsetValueEdit: vi.fn(actual.offsetValueEdit) };
+});
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -879,9 +887,11 @@ describe("pre-landing review fixes", () => {
   });
 
   // Value: protects=a source change that would retire a corner arc whose centre a constraint names is held back, the arc
-  // and its centre kept; fails_when=the retire check reads only the arc curve's references; why_new=red team probe;
-  // seam=none; no_claim=an amend of an earlier step replays before later steps exist (their failure is reported then)
-  it("holds back a drag that would retire a corner arc whose centre a dimension measures", () => {
+  // and its centre kept, and the refresh names why; fails_when=the retire check reads only the arc curve's references
+  // (the drag alone would still be held, by the next solve failing on the removed centre); why_new=red team probe, the
+  // refresh assertion /code-review round 2; seam=refreshOffsets on the sketch's model; no_claim=an amend of an earlier
+  // step replays before later steps exist (their failure is reported then)
+  it("holds back a drag that would retire a corner arc whose centre a dimension measures", async () => {
     const ops = open();
     must(ops.sketch.rectangleRounded({ p0: [-38, -33], p1: [38, 33], radius: 3 }, meta(ops, "rounded")));
     const inner = must(ops.sketch.offset({ curves: ["l1"], distance: 1, side: [0, 0] }, meta(ops, "1 in")));
@@ -901,6 +911,11 @@ describe("pre-landing review fixes", () => {
     expect(v.curves.some((x) => x.id === copyArc)).toBe(true);
     expect(Math.hypot(at(v, s2.start)[0] - at(v, s2.center)[0], at(v, s2.start)[1] - at(v, s2.center)[1])).toBeGreaterThan(1);
     expect(inner.created!.curves).toContain(copyArc);
+    // The refresh itself refuses: deeper than the corners, every arc would retire, the measured one with them.
+    const { refreshOffsets } = await import("../src/sketch/offset.js");
+    const m = structuredClone({ points: v.points, curves: v.curves, constraints: v.constraints, counters: {}, offsets: v.offsets }) as unknown as import("../src/sketch/model.js").SketchModel;
+    (m.constraints.find((x) => x.kind.kind === "offset_distance")!.kind as { value: number }).value = 3.5;
+    expect(() => refreshOffsets(m)).toThrow(`corner arc ${copyArc} would vanish, and a constraint holds it or its centre`);
   });
 });
 
@@ -1133,5 +1148,130 @@ describe("code-review fixes", () => {
     const { order, closed } = chainOf(m, b.id, [...noise, a.id, b.id, c.id]);
     expect(closed).toBe(false);
     expect(order).toEqual([{ curve: a.id, forward: true }, { curve: b.id, forward: true }, { curve: c.id, forward: true }]);
+  });
+});
+
+describe("code-review fixes, round 2", () => {
+  /** A 76 × 66 rounded outline with corners of radius 3, its copy 1 in, the radius dimension deleted, and the drag that
+   *  takes the first source corner arc to a tenth of its radius. */
+  function shrinkCorner(ops: PilotCadOps) {
+    const roles = view(ops).offsets![0]!.roles!;
+    const k = roles.findIndex((r) => r.kind === "arc");
+    const copyArc = roles[k]!.output, source = view(ops).offsets![0]!.sources[k]!.curve;
+    const radiusDim = view(ops).constraints.find((c) => c.kind.kind === "radius")!.id;
+    must(ops.sketch.delete({ entities: [radiusDim] }, meta(ops, "free the corner radius")));
+    const src = curveOf(view(ops), source) as { center: string; start: string; end: string };
+    const c = at(view(ops), src.center), a = at(view(ops), src.start), b = at(view(ops), src.end);
+    const mid: [number, number] = [c[0] + ((a[0] + b[0]) / 2 - c[0]) * 1.4142, c[1] + ((a[1] + b[1]) / 2 - c[1]) * 1.4142];
+    const r = ops.sketch.drag({ entity: source, from: mid, to: [c[0] + (mid[0] - c[0]) * 0.1, c[1] + (mid[1] - c[1]) * 0.1] }, meta(ops, "shrink the corner"));
+    const s = curveOf(view(ops), source) as { center: string; start: string };
+    return { r, copyArc, radius: dist(at(view(ops), s.start), at(view(ops), s.center)) };
+  }
+
+  // Value: protects=a drag that takes a source corner below the offset's depth retires the copy's corner arc and goes on;
+  // fails_when=the drag's shrink guard reads the retired arc's missing radius as a shrink and undoes every such step;
+  // why_new=/code-review round 2 (finding 1); seam=none; no_claim=the drag's frame count
+  it("lets a drag retire a rounded copy's corner arc", () => {
+    const ops = open();
+    must(ops.sketch.rectangleRounded({ p0: [-38, -33], p1: [38, 33], radius: 3 }, meta(ops, "rounded")));
+    must(ops.sketch.offset({ curves: ["l1"], distance: 1, side: [0, 0] }, meta(ops, "1 in")));
+    const { r, copyArc, radius } = shrinkCorner(ops);
+    expect(r.ok).toBe(true);
+    expect(radius).toBeLessThan(1);
+    expect(view(ops).curves.some((x) => x.id === copyArc)).toBe(false);
+    expect(view(ops).offsets![0]!.roles!.filter((x) => x.retired)).toHaveLength(4);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=an arc that starts on a copy's corner (the point shared, no constraint) is solved again once the copy
+  // has moved, so it stays an arc; fails_when=only constraints count as geometry attached to a copy; why_new=/code-review
+  // round 2 (finding 2); seam=none; no_claim=none beyond protects
+  it("solves an arc drawn from a copy's corner again after the copy moves", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    must(ops.sketch.constraintFix({ entity: "p1" }, meta(ops, "hold a corner")));
+    must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [-5, -5] }, meta(ops, "2 out")));
+    const corner = view(ops).points.find((p) => dist(p.pos, [42, 32]) < 1e-9)!.id;
+    const arc = must(ops.sketch.arcThreePoint({ start: corner, end: [42, 52], through: [52, 42] }, meta(ops, "an arc from the copy's corner")));
+    expect(arc.created!.constraints).toEqual([]);
+    const id = arc.created!.curves[0]!;
+    expect((curveOf(view(ops), id) as { start: string; end: string }).start === corner || (curveOf(view(ops), id) as { end: string }).end === corner).toBe(true);
+    must(ops.sketch.dimension({ entities: ["l1"], type: "length", value: 50 }, meta(ops, "wider")));
+    const v = view(ops), c = curveOf(v, id) as { center: string; start: string; end: string };
+    expect(v.report.status).toBe("ok");
+    expectClose(at(v, corner), [52, 32], 1e-7);
+    expect(Math.abs(dist(at(v, c.start), at(v, c.center)) - dist(at(v, c.end), at(v, c.center)))).toBeLessThan(1e-7);
+  });
+
+  // Value: protects=a released copy's corner that a line drawn from it shares is let go, so it can move again;
+  // fails_when=unfixPoints keeps every point another curve uses fixed, with no constraint to show or delete;
+  // why_new=/code-review round 2 (finding 3); seam=none; no_claim=none beyond protects
+  it("lets go of a released copy's corner that a line drawn from it shares", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [-5, -5] }, meta(ops, "2 out")));
+    const corner = view(ops).points.find((p) => dist(p.pos, [42, 32]) < 1e-9)!.id;
+    const tail = must(ops.sketch.line({ points: [corner, [60, 40]] }, meta(ops, "a line from the copy's corner")));
+    expect((curveOf(view(ops), tail.created!.curves[0]!) as { start: string }).start).toBe(corner);
+    const away = o.created!.curves.find((id) => { const c = curveOf(view(ops), id) as { start: string; end: string }; return c.start !== corner && c.end !== corner; })!;
+    must(ops.sketch.delete({ entities: [away] }, meta(ops, "delete a copy side: the offset goes")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+    expect(view(ops).points.filter((p) => p.fixed && p.id !== "origin")).toEqual([]);
+    must(ops.sketch.drag({ entity: corner, to: [45, 35] }, meta(ops, "the corner moves now")));
+    expectClose(at(view(ops), corner), [45, 35], 1e-6);
+  });
+
+  // Value: protects=an amend that resends an offset's default keys (as an editor sends every field) is the value edit its
+  // distance alone is: the copies keep their ids and the side they went; fails_when=the amend's defaults table reads an
+  // offset's `direction` as extrude's "positive" or lacks `chain`, `flip`, `symmetric` and `instances`, so the step runs
+  // again; why_new=/code-review round 2 (finding 4); seam=none; no_claim=keys that do change (decided afresh).
+  it("takes an amend that resends the offset's default keys as a value edit", () => {
+    const valueEdit = vi.mocked(offsetModule.offsetValueEdit);
+    /** Whether an amend of a rectangle's 2 mm offset to 4 mm, with `more` sent too, was a value edit. */
+    const editedInPlace = (more: Record<string, unknown>) => {
+      const ops = open();
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+      const r = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [20, -10] }, meta(ops, "2 mm out")));
+      valueEdit.mockClear();
+      must(ops.amend(r.feature, { distance: 4, ...more }, meta(ops, "4 mm out")));
+      expectBox(view(ops), r.created!.curves, [-4, -4], [44, 34], 1e-7);
+      return valueEdit.mock.results.some((x) => x.type === "return" && x.value !== undefined);
+    };
+    expect(editedInPlace({})).toBe(true);
+    expect(editedInPlace({ direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 })).toBe(true);
+    expect(editedInPlace({ side: [20, -11] })).toBe(false); // another side point: the step runs again
+  });
+
+  // Value: protects=a fillet named at an offset circle's centre gets the corner's own refusal, not the offset's;
+  // fails_when=cornerCurves counts a curve whose centre is the point as meeting there; why_new=/code-review round 2
+  // (finding 9); seam=none; no_claim=none beyond protects
+  it("refuses a fillet at an offset circle's centre as no corner", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+    must(ops.sketch.offset({ curves: ["c1"], distance: 2, side: [20, 0] }, meta(ops, "2 out")));
+    const centre = (curveOf(view(ops), "c1") as { center: string }).center;
+    const r = ops.sketch.fillet({ point: centre, radius: 1 }, meta(ops, "a fillet at the centre"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.what).not.toContain("is an offset");
+      expect(r.error.what).toContain("the corner must join exactly two lines");
+    }
+  });
+
+  // Value: protects=an amend's reply lists the sides the amended offset step made, whatever later steps did to them;
+  // fails_when=the reply reads the sides off the sketch after the whole replay, where a later Trim released the offset
+  // (`sides: []`); why_new=/code-review round 2 (finding 10); seam=none; no_claim=the sketch's own offsets list
+  it("replies to an amend with the sides its step made, though a later trim released them", () => {
+    const ops = open();
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a rectangle")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [-5, -5] }, meta(ops, "2 out")));
+    must(ops.sketch.line({ points: [[20, -10], [20, 5]] }, meta(ops, "a cutter")));
+    must(ops.sketch.trim({ curve: o.created!.curves[0]!, at: [10, -2] }, meta(ops, "cut the copy: released")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+    const a = must(ops.amend(o.feature, { distance: 3 }, meta(ops, "3 out")));
+    expect(a.sides).toHaveLength(1);
+    expect(Math.abs(a.sides![0]!.distance)).toBeCloseTo(3, 9);
+    expect(a.sides![0]!.curves).toEqual(o.created!.curves);
+    expect(a.sides![0]!.dimension).toBe(o.sides![0]!.dimension);
   });
 });

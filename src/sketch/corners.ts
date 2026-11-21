@@ -5,7 +5,8 @@
 // an arc tangent to both (round_corner).
 
 import type { Vec2 } from "../kernel/types.js";
-import { cornerOf, crossings, filletCorner, keepCorner, onBounded, replaceCurve, shapeOf, weldPoint, type Shape } from "./modify.js";
+import { cornerOf, filletCorner, keepCorner, replaceCurve, weldPoint } from "./modify.js";
+import { intersectionsWithin, onBounded, shapeOf, type Shape } from "./shape.js";
 import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A corner as sketch.fillet and the chamfers take it: a point two curves end at, or the two curves. */
@@ -121,7 +122,7 @@ function offsets(sh: LineOrRound, r: number): LineOrRound[] {
     const n: Vec2 = [-d[1] / l, d[0] / l];
     return [1, -1].map((s) => ({ kind: "line", a: [sh.a[0] + n[0] * r * s, sh.a[1] + n[1] * r * s], b: [sh.b[0] + n[0] * r * s, sh.b[1] + n[1] * r * s] }));
   }
-  const full = (rr: number): LineOrRound => ({ kind: "round", c: sh.c, r: rr, a0: 0, sweep: 2 * Math.PI });
+  const full = (rr: number): LineOrRound => ({ kind: "round", c: sh.c, r: rr, start: 0, sweep: 2 * Math.PI });
   return sh.r - r > 1e-9 ? [full(sh.r + r), full(sh.r - r)] : [full(sh.r + r)];
 }
 
@@ -158,7 +159,7 @@ export function roundCorner(m: SketchModel, p: CornerPick, r: number): string | 
   let best: { score: number; cen: Vec2; ta: Vec2; tb: Vec2 } | null = null;
   for (const oa of offsets(sa, r)) {
     for (const ob of offsets(sb, r)) {
-      for (const cen of crossings(oa, ob, 0)) {
+      for (const cen of intersectionsWithin(oa, ob, 0)) {
         const ta = project(sa, cen), tb = project(sb, cen);
         if (onBounded(sa, ta) === null || onBounded(sb, tb) === null) continue;
         // Where the curves meet smoothly (a line along an arc's end, off by rounding) the round's tangent points fall on

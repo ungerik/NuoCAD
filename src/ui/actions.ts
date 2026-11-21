@@ -72,9 +72,7 @@ export function disabledReason(id: string): string | null {
   if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
   switch (id) {
     case "sketch.construction":
-      return sketching ? null : "no sketch is being edited";
     case "sketch.offset":
-      return sketching ? null : "no sketch is being edited";
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
     case "sketch.edit":

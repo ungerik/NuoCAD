@@ -14,6 +14,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
+import { intersections, paramOn, type AnalyticShape } from "./shape.js";
 import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
@@ -112,17 +113,14 @@ export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
 /** The points of the copies (an offset arc's own centre included): the refresh moves them after every solve, whatever
  *  the solve held. */
 export function outputPoints(m: Pick<SketchModel, "offsets" | "curves">): Set<string> {
-  const out = new Set<string>();
-  if (!m.offsets?.length) return out;
+  if (!m.offsets?.length) return new Set();
   const byId = new Map(m.curves.map((c) => [c.id, c]));
-  for (const o of m.offsets) {
-    for (const id of o.outputs) {
-      const c = byId.get(id);
-      if (c?.type === "line") out.add(c.start).add(c.end);
-      else if (c?.type === "arc") out.add(c.center).add(c.start).add(c.end);
-    }
-  }
-  return out;
+  return new Set(m.offsets.flatMap((o) => o.outputs.flatMap((id) => ownPoints(byId.get(id)))));
+}
+
+/** A copy's own points (a line's ends, an arc's centre and ends; a circle's centre is its source's). */
+function ownPoints(c: SketchCurve | undefined): string[] {
+  return c === undefined || c.type === "circle" ? [] : curvePoints(c);
 }
 
 /**
@@ -137,11 +135,14 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
   const outputs = new Set(m.offsets!.flatMap((o) => o.outputs));
   const pts = outputPoints(m);
   const { ignored } = offsetSolveTerms(m);
-  const attached = m.constraints.some((c) => {
-    if (ignored.has(c.id)) return false;
-    const k = c.kind as unknown as Record<string, unknown>;
-    return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
-  });
+  // Attached: a constraint on a copy or its points, or a curve of another kind drawn on a copy's point (an arc started
+  // on a copy's corner keeps its own condition only once it is solved with the corner where it now is).
+  const attached =
+    m.constraints.some((c) => {
+      if (ignored.has(c.id)) return false;
+      const k = c.kind as unknown as Record<string, unknown>;
+      return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
+    }) || m.curves.some((c) => !outputs.has(c.id) && curvePoints(c).some((p) => pts.has(p)));
   const failed = (solver: string): SolveReport => {
     restoreSolveState(m, saved);
     return { status: "failed", dof: -1, redundant: [], conflicting: m.constraints.filter((c) => c.kind.kind === "offset_distance").map((c) => c.id), solver };
@@ -217,7 +218,7 @@ export function offsetDetermination(m: SketchModel, d: { points: Set<string>; cu
     for (const id of o.outputs) {
       const c = m.curves.find((x) => x.id === id);
       if (!c) continue;
-      const own = c.type === "line" ? [c.start, c.end] : c.type === "arc" ? [c.center, c.start, c.end] : [];
+      const own = ownPoints(c);
       if (known) {
         d.curves.add(id);
         for (const p of own) d.points.add(p);
@@ -233,55 +234,16 @@ export function offsetDetermination(m: SketchModel, d: { points: Set<string>; cu
 // ------------------------------------------------------------------------------------------------------------------
 // Refresh: the copies rebuilt from their sources (upstream refresh_offsets, refresh_analytic_offsets).
 
-/** A carrier and its bounded part as upstream's Shape: a segment, or a circle from `start` counter-clockwise by `sweep`. */
-type Shape = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 } | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly start: number; readonly sweep: number };
-
-/** Where two carriers meet (upstream intersections: whole lines and circles; callers pick by range). */
-function intersections(x: Shape, y: Shape): Vec2[] {
-  if (x.kind === "line" && y.kind === "line") {
-    const r = sub(x.b, x.a), s = sub(y.b, y.a), den = cross(r, s);
-    if (Math.abs(den) < 1e-12 * Math.hypot(...r) * Math.hypot(...s)) return [];
-    return [add(x.a, scale(r, cross(sub(y.a, x.a), s) / den))];
-  }
-  if (x.kind === "round" && y.kind === "round") {
-    const dv = sub(y.c, x.c), d = Math.hypot(...dv);
-    if (d < 1e-12 || d > x.r + y.r || d < Math.abs(x.r - y.r)) return [];
-    const a = (x.r * x.r - y.r * y.r + d * d) / (2 * d), h = Math.sqrt(Math.max(0, x.r * x.r - a * a));
-    const mid = add(x.c, scale(dv, a / d)), n = scale(perp(dv), 1 / d);
-    return [add(mid, scale(n, h)), sub(mid, scale(n, h))];
-  }
-  const [l, c] = x.kind === "line" ? [x, y as Extract<Shape, { kind: "round" }>] : [y as Extract<Shape, { kind: "line" }>, x];
-  const d = sub(l.b, l.a), f = sub(l.a, c.c);
-  const qa = dot(d, d), qb = 2 * dot(f, d), qc = dot(f, f) - c.r * c.r, disc = qb * qb - 4 * qa * qc;
-  if (qa < 1e-24 || disc < 0) return [];
-  const sq = Math.sqrt(disc);
-  return [add(l.a, scale(d, (-qb - sq) / (2 * qa))), add(l.a, scale(d, (-qb + sq) / (2 * qa)))];
-}
-
-/** The parameter of `p` strictly inside a shape, `tol` from its ends (upstream Shape::param_on); null off it. */
-function paramOn(sh: Shape, p: Vec2, tol: number): number | null {
-  if (sh.kind === "line") {
-    const d = sub(sh.b, sh.a), l2 = dot(d, d);
-    if (l2 < 1e-24) return null;
-    const t = dot(sub(p, sh.a), d) / l2, q = add(sh.a, scale(d, t)), l = Math.sqrt(l2);
-    return dist(q, p) <= tol && t * l > tol && (1 - t) * l > tol ? t : null;
-  }
-  if (Math.abs(dist(p, sh.c) - sh.r) > tol) return null;
-  const off = remTau(angle(sub(p, sh.c)) - sh.start), angTol = tol / Math.max(sh.r, 1e-12);
-  if (sh.sweep >= TAU - 1e-12) return off;
-  return off > angTol && off < sh.sweep - angTol ? off : null;
-}
-
 /** An offset piece: its whole carrier, and its ends in walk order. */
 interface Piece {
-  readonly shape: Shape;
+  readonly shape: AnalyticShape;
   readonly a: Vec2;
   readonly b: Vec2;
 }
 
 /** A piece of a closed outline: its shape, its two ends, and for an arc whether the chain follows it forward. */
 interface Outline {
-  readonly shape: Shape;
+  readonly shape: AnalyticShape;
   readonly a: Vec2;
   readonly b: Vec2;
   readonly ccw: boolean | null;
@@ -290,6 +252,13 @@ interface Outline {
 const fail = (why: string): never => {
   throw new RangeError(why);
 };
+
+/** The sketch's curves and point positions by id, read once per refresh or offset (a chain plans every source and copy). */
+interface Lookup {
+  readonly curves: ReadonlyMap<string, SketchCurve>;
+  readonly points: ReadonlyMap<string, Vec2>;
+}
+const lookupOf = (m: Pick<SketchModel, "curves" | "points">): Lookup => ({ curves: new Map(m.curves.map((c) => [c.id, c])), points: new Map(m.points.map((p) => [p.id, p.pos])) });
 
 /**
  * Rebuilds every offset's copies from their sources as the sketch now stands (upstream refresh_offsets): each offset's
@@ -317,8 +286,9 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
   }
   const writes: { point: Map<string, Vec2>; radius: Map<string, number> } = { point: new Map(), radius: new Map() };
   const topologies: ConvexPlan[] = [];
+  const lk = lookupOf(m);
   all.forEach((o, i) => {
-    if (picked(o)) o.roles ? topologies.push(planConvex(m, o, distances[i]!, writes)) : planOffset(m, o, distances[i]!, writes);
+    if (picked(o)) o.roles ? topologies.push(planConvex(m, lk, o, distances[i]!, writes)) : planOffset(lk, o, distances[i]!, writes);
   });
   // A copy a source change or a new distance would take past the modelling range is refused, as making it there is.
   for (const q of writes.point.values()) if (!q.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
@@ -345,11 +315,11 @@ export function refreshOffsets(m: SketchModel, only?: OffsetChain): boolean {
 }
 
 /** Where one offset's copies go (upstream refresh_analytic_offsets for one chain), written into `writes`. */
-function planOffset(m: SketchModel, o: OffsetChain, d: number, writes: { point: Map<string, Vec2>; radius: Map<string, number> }): void {
+function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<string, Vec2>; radius: Map<string, number> }): void {
   if (o.sources.length !== o.outputs.length || o.sources.length > 10_000 || !Number.isFinite(d)) fail("damaged offset chain");
   const bad = () => fail("an offset source vanished or changed shape");
-  const curve = (id: string): SketchCurve => m.curves.find((c) => c.id === id) ?? bad();
-  const at = (id: string): Vec2 => m.points.find((p) => p.id === id)?.pos ?? bad();
+  const curve = (id: string): SketchCurve => lk.curves.get(id) ?? bad();
+  const at = (id: string): Vec2 => lk.points.get(id) ?? bad();
   const pieces: Piece[] = [], outline: Outline[] = [];
   for (const [k, s] of o.sources.entries()) {
     const c = curve(s.curve);
@@ -371,13 +341,13 @@ function planOffset(m: SketchModel, o: OffsetChain, d: number, writes: { point: 
       const out = curve(o.outputs[k]!);
       if (out.type !== "arc") bad();
       writes.point.set((out as Extract<SketchCurve, { type: "arc" }>).center, ctr);
-    } else {
+    } else if (c.type === "circle") {
       const nr = c.r - d;
       if (!(nr > 1e-9)) fail("the offset collapses a circle");
       const out = curve(o.outputs[k]!);
       if (out.type !== "circle") bad();
       writes.radius.set(out.id, nr);
-    }
+    } else bad();
   }
   if (!pieces.length) return;
   // Which way a piece runs at `p`: a line along itself, an arc anticlockwise round its centre when followed forward.
@@ -450,7 +420,7 @@ function crossesItself(outline: readonly Outline[], touching: boolean): boolean 
   const reach = ends.reduce((r, p) => Math.max(r, Math.abs(p[0]), Math.abs(p[1])), 0);
   const extent = Math.max(hi[0] - lo[0], hi[1] - lo[1], 1e-9);
   const tol = 1e-9 * extent + 1e-12 * reach, near = 1e-6 * extent + 1e-12 * reach;
-  const bounds = (s: Shape): [number, number, number, number] =>
+  const bounds = (s: AnalyticShape): [number, number, number, number] =>
     s.kind === "line" ? [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.max(s.a[0], s.b[0]), Math.max(s.a[1], s.b[1])] : [s.c[0] - s.r, s.c[1] - s.r, s.c[0] + s.r, s.c[1] + s.r];
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
@@ -887,11 +857,12 @@ function offsetGroup(m: SketchModel, ids: readonly string[], eligible: readonly 
     d = left ? Math.abs(d) : -Math.abs(d);
   }
   const made: OffsetSide[] = [];
-  // A rounded convex outline's copy keeps its corner arcs' ids while a deep offset retires them.
-  const convex = closed && convexSupported(m, order);
+  // A rounded convex outline's copy keeps its corner arcs' ids while a deep offset retires them (upstream
+  // convex_offset_supported). Its boundary is the sources', which no side changes.
+  const convex = closed ? convexBoundary(lookupOf(m), order) : null;
   for (const dd of offsetRuns(d, o.symmetric, o.distance2)) {
     if (convex) {
-      const { curves, anchor } = offsetConvexSide(m, order, dd);
+      const { curves, anchor } = offsetConvexSide(m, order, convex, dd);
       made.push({ distance: dd, curves, dimension: dimension([anchor], dd), instance: 1 });
       continue;
     }
@@ -901,8 +872,8 @@ function offsetGroup(m: SketchModel, ids: readonly string[], eligible: readonly 
   return { made, sources: order.map((w) => w.curve) };
 }
 
-/** The sides of the offsets whose copies are among `curves` (an offset step's reply), from the sketch as it stands. */
-export function offsetSides(m: Pick<SketchModel, "offsets" | "constraints">, curves: readonly string[]): OffsetSide[] {
+/** The sides of the offsets whose copies are among `curves` (an offset step's reply), from a sketch or a step's record. */
+export function offsetSides(m: { readonly offsets?: readonly OffsetChain[]; readonly constraints: readonly SketchConstraint[] }, curves: readonly string[]): OffsetSide[] {
   const made = new Set(curves);
   return (m.offsets ?? [])
     .filter((o) => o.outputs.some((id) => made.has(id)))
@@ -958,16 +929,13 @@ const family = (m: SketchModel, id: string) => {
   return t === "line" ? "line" : t === "arc" || t === "circle" ? "round" : null;
 };
 
-/** A copy's own points (a line's ends, an arc's centre and ends; a circle's centre is its source's). */
-function ownPoints(c: SketchCurve | undefined): string[] {
-  return c?.type === "line" ? [c.start, c.end] : c?.type === "arc" ? [c.center, c.start, c.end] : [];
-}
-
-/** Lets go of points the offset held: each copy point no curve outside the released copies uses. */
+/** Lets go of points the released copies held (called once their offsets are out of `m.offsets`): each copy point no
+ *  copy of an offset still in the sketch owns. Only offsets fix points this way (a user's fix is a constraint), so a
+ *  point another curve shares is let go too. */
 function unfixPoints(m: SketchModel, outputs: ReadonlySet<string>): void {
   const pts = new Set(m.curves.filter((c) => outputs.has(c.id)).flatMap(ownPoints));
-  const elsewhere = new Set(m.curves.filter((c) => !outputs.has(c.id)).flatMap((c) => (c.type === "circle" ? [c.center] : c.type === "line" ? [c.start, c.end] : [c.center, c.start, c.end])));
-  m.points = m.points.map((p) => (pts.has(p.id) && p.id !== "origin" && !elsewhere.has(p.id) && p.fixed ? { ...p, fixed: false } : p));
+  const held = outputPoints(m);
+  m.points = m.points.map((p) => (pts.has(p.id) && p.id !== "origin" && !held.has(p.id) && p.fixed ? { ...p, fixed: false } : p));
 }
 
 /**
@@ -1083,14 +1051,15 @@ export function refuseMovingCopies(m: SketchModel, curves: readonly string[], po
   }
 }
 
-/** The curves meeting at fillet or chamfer corners, each a point (the curves on it) or `a` and `b`, as upstream's
+/** The curves meeting at fillet or chamfer corners, each a point (the curves ending on it) or `a` and `b`, as upstream's
  *  release_corner_offsets reads them; unknown references are left to the corner's own checks. */
 export function cornerCurves(m: SketchModel, corners: readonly { point?: string; a?: string; b?: string }[]): string[] {
   const out: string[] = [];
   for (const q of corners) {
     if (q.point !== undefined) {
       const p = resolvePoint(m, q.point);
-      if (p) out.push(...m.curves.filter((c) => ownPoints(c).includes(p) || (c.type === "circle" && c.center === p)).map((c) => c.id));
+      // The curves ending there: a centre on the point is no corner (an offset circle shares its source's).
+      if (p) out.push(...m.curves.filter((c) => endsOf(c)?.includes(p)).map((c) => c.id));
     } else out.push(...[q.a, q.b].filter((x): x is string => typeof x === "string"));
   }
   return out;
@@ -1180,13 +1149,13 @@ function arcAgainstArc(output: SrcArc, source: SrcArc): number {
  * A closed chain that is a rounded convex outline (upstream convex_boundary): 3 to 512 lines and arcs, at least three
  * lines, each arc turning the loop's own way, tangent at every joint, turning once round in all. Null for any other chain.
  */
-function convexBoundary(m: SketchModel, sources: readonly OffsetSource[]): Boundary | null {
+function convexBoundary(lk: Lookup, sources: readonly OffsetSource[]): Boundary | null {
   if (sources.length < 3 || sources.length > 512) return null;
   if (new Set(sources.map((s) => s.curve)).size !== sources.length) fail("duplicate convex offset source");
   const src: Src[] = [];
+  const at = (id: string) => lk.points.get(id) ?? fail("an offset source vanished or changed shape");
   for (const s of sources) {
-    const c = m.curves.find((x) => x.id === s.curve) ?? fail("an offset source vanished or changed shape");
-    const at = (id: string) => pointById(m, id).pos;
+    const c = lk.curves.get(s.curve) ?? fail("an offset source vanished or changed shape");
     let piece: Src;
     if (c.type === "line") {
       const a = at(c.start), b = at(c.end);
@@ -1289,16 +1258,10 @@ function buildConvex(bd: Boundary, d: number): Span[] {
   return spans;
 }
 
-/** Whether a closed chain gets a convex boundary's copy (upstream convex_offset_supported). */
-function convexSupported(m: SketchModel, order: readonly Walk[]): boolean {
-  return convexBoundary(m, order) !== null;
-}
-
-/** One side of a rounded convex outline's offset (upstream add_convex_offset): a fixed point per joint, a curve per role
- *  not retired (a retired arc's id is minted and kept), Parallels from source lines to their copies. Returns the copies
- *  and the first line, which carries the offset's dimension (a line never retires). */
-function offsetConvexSide(m: SketchModel, order: readonly Walk[], d: number): { curves: string[]; anchor: string } {
-  const bd = convexBoundary(m, order) ?? fail("offset source is not a closed convex outline tangent at every corner");
+/** One side of a rounded convex outline's offset (upstream add_convex_offset) from the outline's boundary: a fixed point
+ *  per joint, a curve per role not retired (a retired arc's id is minted and kept), Parallels from source lines to their
+ *  copies. Returns the copies and the first line, which carries the offset's dimension (a line never retires). */
+function offsetConvexSide(m: SketchModel, order: readonly Walk[], bd: Boundary, d: number): { curves: string[]; anchor: string } {
   const spans = buildConvex(bd, d);
   for (const s of spans) if (![...s.a, ...s.b].every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM)) fail("the offset leaves the modelling range");
   const nodes = spans.map((s) => fixedPoint(m, s.a));
@@ -1339,16 +1302,16 @@ interface ConvexPlan {
   readonly reviving: readonly OffsetRole[];
 }
 
-function planConvex(m: SketchModel, o: OffsetChain, d: number, writes: { point: Map<string, Vec2> }): ConvexPlan {
-  const bd = convexBoundary(m, o.sources) ?? fail("the offset's rounded outline is no longer convex and tangent at every corner");
+function planConvex(m: SketchModel, lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<string, Vec2> }): ConvexPlan {
+  const bd = convexBoundary(lk, o.sources) ?? fail("the offset's rounded outline is no longer convex and tangent at every corner");
   const spans = buildConvex(bd, d);
   const roles = o.roles!;
   if (roles.length !== spans.length) fail("damaged convex offset role count");
-  const has = (id: string) => m.curves.some((c) => c.id === id);
-  const retiring = roles.filter((r, i) => spans[i]!.retired && has(r.output));
-  const reviving = roles.filter((r, i) => !spans[i]!.retired && !has(r.output));
+  const retiring = roles.filter((r, i) => spans[i]!.retired && lk.curves.has(r.output));
+  const reviving = roles.filter((r, i) => !spans[i]!.retired && !lk.curves.has(r.output));
   for (const r of retiring) {
-    const centre = m.curves.find((c) => c.id === r.output && c.type === "arc") as Extract<SketchCurve, { type: "arc" }> | undefined;
+    const arc = lk.curves.get(r.output);
+    const centre = arc?.type === "arc" ? arc : undefined;
     const holds = (c: SketchConstraint) => {
       const refs = constraintRefs(c.kind);
       return refs.curves.includes(r.output) || (centre !== undefined && refs.points.includes(centre.center));
@@ -1357,12 +1320,12 @@ function planConvex(m: SketchModel, o: OffsetChain, d: number, writes: { point: 
     if (centre && m.curves.some((c) => c.id !== r.output && curvePoints(c).includes(centre.center))) fail(`the offset's corner arc ${r.output} would vanish, and another curve is drawn on its centre`);
     if (m.offsets!.some((x) => x.sources.some((s) => s.curve === r.output))) fail(`the offset's corner arc ${r.output} would vanish, and another offset follows it`);
   }
-  for (const r of reviving) if (!r.retired || m.points.some((p) => p.id === r.output) || m.constraints.some((c) => c.id === r.output)) fail(`the offset's corner ${r.output} is missing from the sketch`);
+  for (const r of reviving) if (!r.retired || lk.points.has(r.output) || m.constraints.some((c) => c.id === r.output)) fail(`the offset's corner ${r.output} is missing from the sketch`);
   roles.forEach((r, i) => {
     const s = spans[i]!;
     writes.point.set(r.start, s.a);
     writes.point.set(r.end, s.b);
-    const c = m.curves.find((x) => x.id === r.output);
+    const c = lk.curves.get(r.output);
     if (c?.type === "arc" && !s.retired) writes.point.set(c.center, s.arc!.c);
   });
   return { o, spans, retiring, reviving };
@@ -1376,7 +1339,7 @@ function commitConvex(m: SketchModel, p: ConvexPlan): boolean {
   if (gone.size) {
     const centres = new Set(m.curves.flatMap((c) => (gone.has(c.id) && c.type === "arc" ? [c.center] : [])));
     m.curves = m.curves.filter((c) => !gone.has(c.id));
-    const used = new Set(m.curves.flatMap((c) => (c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end])));
+    const used = new Set(m.curves.flatMap(curvePoints));
     m.points = m.points.filter((q) => !centres.has(q.id) || used.has(q.id));
   }
   roles.forEach((r, i) => {

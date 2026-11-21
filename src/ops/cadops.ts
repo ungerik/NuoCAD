@@ -949,7 +949,8 @@ export class PilotCadOps implements CadOps {
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const meaning = (v: unknown, key: string) => v ?? KEY_DEFAULTS[key] ?? null;
+    const defaults = step.command === "sketch.offset" ? OFFSET_KEY_DEFAULTS : KEY_DEFAULTS;
+    const meaning = (v: unknown, key: string) => v ?? defaults[key] ?? null;
     const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
       case "solid.extrude":
@@ -1262,7 +1263,8 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
-      ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(state.sketches.get(String(op.params["sketch"]))?.model ?? { constraints: [] }, created.curves) } : {}),
+      // The sides the step made, as it recorded them: a later step may have released them since.
+      ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1739,6 +1741,8 @@ function sketchDecision(step: FoldedStep): SketchDecision | undefined {
 
 /** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
 const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, closed: false, infer: false, extent: "distance", direction: "positive" };
+/** sketch.offset's: its `direction` is not an extrude's. */
+const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 };
 
 /** A dimensioned shape's typed values as it recorded them: each role but sweep, in the order it was typed, to the dimension
  *  it placed (driven when the sketch already determined it). Null when the record does not line up with the params. */

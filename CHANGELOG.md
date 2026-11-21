@@ -48,6 +48,15 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
 - **Saved designs stay sound:** a design file's recorded offset may name only copies its own step made, so a file
   edited by hand cannot make an offset rewrite other curves; a solve whose copies never settle fails rather than
   report copies their sources have left.
+- **Fixed after the second code review:** a drag that takes a rounded outline's corner below the offset's depth now
+  goes on and drops the copy's corner arc, where before it stopped just short. A curve drawn from a copy's corner
+  (sharing the point, no constraint) is solved again once the copy moves, so an arc started there stays an arc. A
+  released copy's corner that another curve shares is no longer left fixed. An amend that sends an offset's defaults
+  back (`direction: "one_side"`, `chain: true`, `flip: false`) edits the distance in place instead of running the step
+  again. A fillet named at an offset circle's centre gets the corner's own refusal. An amend's reply lists the sides
+  its step made even when a later Trim released them. Trim, Break, Extend and the offsets share one module for curve
+  shapes and their crossings (`src/sketch/shape.ts`, upstream's `shape.rs`), and a refresh reads each curve and point
+  by id once instead of searching the sketch for each.
 
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
