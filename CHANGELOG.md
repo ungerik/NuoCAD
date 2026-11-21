@@ -79,7 +79,9 @@ merged from main). Each unit below landed in its own commit.
   order.
 - **The solver tries harder before it fails:** when planegcs's DogLeg does not converge and no constraint conflicts,
   Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg,
-  started from it, converges too. A sketch with redundant constraints (a symmetry that already levels a rectangle's
+  started from it, converges too. Since the merge with sketch patterns (#25), this holds for sketches without pattern
+  copies and of at most 150 points (Levenberg-Marquardt's matrices exhaust the solver's fixed memory past that), inside
+  #25's out-of-memory recovery; a sketch holding pattern copies keeps #25's own Levenberg-Marquardt retry. A sketch with redundant constraints (a symmetry that already levels a rectangle's
   sides, #4030) used to stall DogLeg and be refused.
 - **AutoConstrain (`sketch.auto_constrain`):** infers the constraints a drawing nearly has (points within 0.01 mm
   coincident, lines within 1° horizontal or vertical, tangent joints of lines and arcs), then dimensions it until
@@ -114,6 +116,84 @@ merged from main). Each unit below landed in its own commit.
 - **Parameter schemas for the four new commands:** `sketch.inspect`, `sketch.solve`, `sketch.auto_constrain` and
   `sketch.constraint.polygon` have authored `paramsSchema` entries in `docs/cad-catalogue.overlay.json` naming exactly
   the keys each takes, so an agent's tool list describes them (`docs/generated/cad-tools.md` regenerated).
+
+## Unreleased: milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the
+pin move below). Package 8 of the milestone-1 sketch split: the checks that say "Sketch by hand" is done.
+
+- **The recipe translator** (`tests/oracle/translate.ts`, guide §10): upstream's rules for turning an oracle case's
+  `recipe.json` into commands (`recipe.rs`), run through `ops.execute` as an agent would, and the measured totals
+  compared with `expected.json` as upstream's runner does (`oracle.rs`), to the guide's 1e-6. Where NuoCAD names an
+  input differently, one table (`DIALECT`) rewrites it and names who closes the gap.
+- **The eight sketch-focused cases** (`tests/oracle.test.ts`, data in `tests/oracle/<case>/`): all eight pass, each
+  sketch fully constrained. `26-sketch-belt` passes since package 6's profile finder joins tangent lines held on a
+  circle by point-on-curve constraints (upstream #14256): before, the solve left each line's end 3.4e-5 mm along the
+  circle from the touching point, and the discs were lost.
+- **A `paramsSchema` for each of the 49 sketch commands ported before it** in `docs/cad-catalogue.overlay.json` (46 new),
+  so an agent reads each command's keys, types, ranges and defaults from the catalogue. `tests/params-schema.test.ts`
+  holds each schema to exactly the keys its command takes, and checks that every call the recorded sessions and the
+  oracle cases make validates against it; a sketch command the ledger shows ported without a schema fails it.
+- **The hostile-params test** (`tests/hostile-params.test.ts`, guide §10): every command whose overlay entry has a
+  `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and
+  bare, answers with a typed result (NuoCAD's own `sketch.draw.dimensioned`, which has no catalogue entry, too); a refusal commits nothing. A read goes through the method `execute` names
+  (`tests/agent-call.ts`), as an agent would call it, so `sketch.export_dxf` and later reads need no edit. Beyond upstream, each sketch command also gets a call
+  that lands with one key at a time made hostile, so the value reaches the command's own checks.
+- **Milestone 1's second clause, DOF and redundancy reported** (`tests/sketch-dof.test.ts`): the eight oracle sketches,
+  read back with `sketch.inspect` as an agent reads them, are fully constrained with nothing redundant or failing; with
+  their last dimension left out each has freedom left; a constraint added twice is named redundant. It runs once
+  package 5's `sketch.inspect` (#23) lands, and passes against #23's branch.
+- **Schemas for `sketch.pattern.rectangular` and `sketch.pattern.circular`** (ported by #25 without one), with
+  hostile-params seeds. The schema test now reads the recorded sessions' logs, where `$N` placeholders in the calls
+  files are resolved.
+- **The port checklist** (porting guide §2.7) now asks a command's port for its authored `paramsSchema` and, for a
+  sketch command, a hostile-params seed.
+- **`bun scripts/ledger.ts add`** makes the `not_started` row of a new fixture or skill for `port` to fill.
+
+## Unreleased: rectangular and circular patterns in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+Ported: `sketch.pattern.rectangular` and `sketch.pattern.circular` (`crates/sketch/src/pattern.rs`,
+`crates/engine/src/cmd/sketch_pattern.rs`, the PATTERN dialogs of `crates/ui-egui/src/sketch_modify_ui.rs`, and the
+quantity field's Up and Down keys of #18585).
+
+- **Rectangular Pattern** copies the selected curves and points in rows along the sketch's x axis or a picked line, and
+  optionally in a second direction (square to the first by default, or along a second picked line). **Circular
+  Pattern** turns copies about a picked point over a full turn or part of one. Quantities count the original, 500
+  instances at most. Center spreads the copies to both sides of the original, and Flip turns the direction.
+- **The copies stay associative:** move, resize or drag the seed, the centre or a direction line and the copies follow.
+  Drag a copy or dimension one and the seed follows. Double-click the pattern's glyph, or use Edit Pattern from the
+  right-click menu, to change it: the copies that keep their place keep their ids. Deleting or trimming away a seed, a
+  copy or one of its relations ends the pattern and leaves the geometry.
+- **For agents:** `ops.sketch.patternRectangular` and `ops.sketch.patternCircular` (`count`, `spacing`, `count2`,
+  `spacing2`, `dir`, `dir2`, `direction`, `direction2`, `center`, `angle`, `alignment`, `alignment2`, `reversed`,
+  `reversed2`, and `pattern` to edit one); the reply names the `pattern` and a circular pattern's `center` point.
+  Counts, spacings and angles are numbers: an expression is refused until parameters are ported.
+- **Solver:** copies that nothing else refers to are placed from their seeds after each solve rather than solved, so a
+  500-instance grid solves in about half a second within planegcs's fixed memory. A small solve that holds pattern
+  copies retries with Levenberg–Marquardt when DogLeg does not converge, as FreeCAD's sketcher does. The first dimension
+  of a sketch with a pattern sizes it without scaling the drawing.
+- **Review fixes (2026-11-21):** a pattern steered by a later pattern's copy now follows that copy in the same solve,
+  and an edit that makes patterns steer each other in a loop is refused. `sketch.move` of a pattern copy without its
+  seed is refused instead of being recorded as a move that moves nothing. Extend treats a copy's end as held and adds a
+  new line from it, which is also what upstream's test solve ends with. The solver's size check now counts lines tied by
+  equal, parallel or point-on-line constraints as one group, so a sketch that is too large gets a clear refusal instead
+  of an out-of-memory restart. An out-of-memory abort during the Levenberg–Marquardt retry now restarts the solver, and
+  a restart whose module fails to load is tried again by the next solve instead of leaving the solver stuck. Pattern
+  ids now come from the sketch's shared id counter, which counts patterns as upstream's `id_taken` does.
+- **With offsets, splines and ellipses (2026-11-21, after merging main):** a copied ellipse keeps its seed's radius
+  across, as upstream's PatternRadius does. A pattern steered by an offset's copy line follows that line when the
+  offset's source turns. Moving a seed together with its copies is accepted, the copies going where the seed takes
+  them; a copy moved while its seed stays is refused.
+- **Nothing lands out of range:** any change that would carry a pattern copy past ±1,000,000 mm is refused, saying so,
+  whether it moves the seed directly, moves an offset source the pattern copies, or extends, trims or dimensions. Before,
+  such a change could land and leave every later solve of the sketch failing.
+- **Recorded logs:** a hand-edited pattern record with malformed settings or relation directions is refused with a
+  message naming the problem, and the range check counts the copies the relations hold, not those a record lists.
+- **One instance:** a rectangular pattern of 1 × 1 is refused by the command, as the dialog and a circular pattern
+  already refuse one instance (upstream accepts it; a recorded one still replays).
+- **Known gap:** turning a seed and its copies together about one of the seed's own points (for example a line's start)
+  is still refused; turn about another point, or move the seed alone.
 
 ## Unreleased: Offset in the sketcher (2026-11-18)
 

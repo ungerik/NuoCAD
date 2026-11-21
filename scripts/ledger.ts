@@ -15,6 +15,10 @@
 //   advance <unit>... --head <sha> --repo <path>       lastReconciled <sha> for units whose source file has no
 //                                                      commit since their lastReconciled; refuses any that has one
 //   port <unit> --head <sha> --repo <path> --target <path> --note <text>   a not_started row becomes ported
+//   add <fixture|skill>:<id> --source <path> --head <sha> --repo <path>
+//                                                      a new not_started row for a unit gen-ledger-units does not
+//                                                      generate (an oracle case, a skill), placed in its sorted spot;
+//                                                      --source must exist at --head in --repo
 // --head must be a commit in --repo, and for reconcile and advance a descendant of the row's lastReconciled.
 //   pending add <events.json>                          append new events (sync --keep writes the file); duplicates skipped
 //   pending clear <unit> [--match <text>]              drop a unit's events (those whose `what` contains <text>)
@@ -36,6 +40,7 @@ const USAGE = `usage: bun scripts/ledger.ts status
        bun scripts/ledger.ts reconcile <unit>... --head <sha> --repo <path> --note <text>
        bun scripts/ledger.ts advance <unit>... --head <sha> --repo <path>
        bun scripts/ledger.ts port <unit> --head <sha> --repo <path> --target <path[#anchor]> --note <text>
+       bun scripts/ledger.ts add <fixture|skill>:<id> --source <path> --head <sha> --repo <path>
        bun scripts/ledger.ts pending add <events.json>
        bun scripts/ledger.ts pending clear <unit> [--match <text>]
 <unit> is kind:id (command:solid.extrude) or a bare id naming one row.
@@ -238,6 +243,27 @@ switch (cmd) {
     if (!fs.existsSync(path.join(ROOT, target.split("#")[0]!))) refuse(`target ${target.split("#")[0]} does not exist`, "point --target at the file the port lives in");
     u.status = "ported"; u.lastReconciled = head; u.target = target; appendNote(u, head, note);
     write(`ported ${u.kind}:${u.id} at ${head.slice(0, 12)}`);
+    break;
+  }
+  case "add": {
+    const { pos, flags } = parse(rest, ["source", "head", "repo"]);
+    if (pos.length !== 1) usage("add takes one kind:id");
+    const m = /^(fixture|skill):(.+)$/.exec(pos[0]!);
+    if (!m) usage(`add makes fixture and skill rows only (gen-ledger-units.ts makes the others): ${pos[0]}`);
+    const [, kind, id] = m as unknown as [string, string, string];
+    const source = need(flags, "source");
+    const head = sha(need(flags, "head"), "--head");
+    const repo = need(flags, "repo");
+    headCommit(repo, head);
+    if (ledger.units.some((u) => u.kind === kind && u.id === id)) refuse(`${kind}:${id} already has a row`, "a row is added once; change it with `port` or `reconcile`");
+    if (!git(repo, "cat-file", "-e", `${head}:${source}`).ok) refuse(`source ${source} does not exist at ${head.slice(0, 12)} in ${repo}`, "name the upstream file the unit is taken from");
+    // The order gen-ledger-units.ts sorts by: kind, then id.
+    const order: Record<string, number> = { command: 0, featureKind: 1, sketchModule: 2, fixture: 3, skill: 4 };
+    const after = (u: Unit) => (order[u.kind] ?? 9) > order[kind]! || (u.kind === kind && u.id > id);
+    const at = ledger.units.findIndex(after);
+    const row: Unit = { id, kind, source, target: null, status: "not_started", lastReconciled: null, workflowTag: "unresolved", notes: "" };
+    ledger.units.splice(at < 0 ? ledger.units.length : at, 0, row);
+    write(`added ${kind}:${id} (not_started)`);
     break;
   }
   case "pending": {

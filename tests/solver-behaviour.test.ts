@@ -118,3 +118,32 @@ describe("planegcs against upstream's solver fixes since the pin", () => {
     expect(level.si.points.find((p) => p.id === level.t)!.fully_constrained, "the point follows the line, which can move in").toBe(false);
   });
 });
+
+describe("the solver tries harder before it refuses (FreeCAD's fallback)", () => {
+  // Value: protects=a valid edit DogLeg alone gives up on lands through Levenberg-Marquardt or BFGS, the answer checked by
+  // DogLeg, and a real conflict is still refused; fails_when=the fallback is dropped or capped away (the 355 mm side is
+  // refused as over-constraining the sketch, as it was with the fallback switched off), or its least-squares answer is
+  // taken unchecked (the 100 mm side that contradicts Equal lands); why_new=no test needed the fallback before (a fuzz of
+  // 2,356 edits on redundantly constrained polygons found three that only it lands; this is one); seam=none (sketch.dimension
+  // through PilotCadOps); no_claim=which of the two algorithms answers, or the exact pose.
+  it("lands a large dimension change on a constrained triangle that DogLeg alone refuses", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[37, 10], [-26, 25], [-7, -29]], closed: true, infer: false }, meta(ops, "a triangle")));
+    must(ops.sketch.dimension({ entities: ["l1", "l3"], type: "angle", value: 61 }, meta(ops, "61 degrees between two sides")));
+    must(ops.sketch.constraintEqual({ a: "l2", b: "l3" }, meta(ops, "two sides equal")));
+    must(ops.sketch.dimension({ entities: ["l3"], value: 355 }, meta(ops, "one equal side from about 60 to 355 mm")));
+    const side = (id: string) => {
+      const c = view(ops).curves.find((x) => x.id === id) as unknown as { start: string; end: string };
+      const [s, e] = [at(ops, c.start), at(ops, c.end)];
+      return { len: Math.sqrt((e[0] - s[0]) ** 2 + (e[1] - s[1]) ** 2), dir: Math.atan2(e[1] - s[1], e[0] - s[0]) };
+    };
+    expect(side("l3").len).toBeCloseTo(355, 6);
+    expect(side("l2").len).toBeCloseTo(355, 6);
+    const angle = ((Math.abs(side("l1").dir - side("l3").dir) * 180) / Math.PI) % 180;
+    expect(Math.min(angle, 180 - angle)).toBeCloseTo(61, 6);
+    // A side that contradicts Equal is still refused, and changes nothing.
+    const rev = ops.getState().revision;
+    expect(ops.sketch.dimension({ entities: ["l2"], value: 100 }, meta(ops, "the other equal side at 100 mm")).ok).toBe(false);
+    expect(ops.getState().revision).toBe(rev);
+  });
+});

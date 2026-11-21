@@ -70,6 +70,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.rectangle.rounded",
   "sketch.mirror",
   "sketch.move",
+  "sketch.pattern.rectangular",
+  "sketch.pattern.circular",
   "sketch.offset",
   "sketch.finish",
   "sketch.edit",

@@ -16,6 +16,7 @@ import type { Dragged } from "../sketch/drag.js";
 import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { sha256 } from "./sha256.js";
 
@@ -61,7 +62,7 @@ export interface StepResult {
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed"> };
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade };
   readonly memoHit: boolean;
 }
 
@@ -496,6 +497,10 @@ export class Replayer {
     }
     const flat = degenerateCurve(target.model);
     if (flat) return failed(flat);
+    // A change that would put a pattern copy out of range (moving a seed, or an offset source a pattern copies) is refused
+    // like a strict one: landed, it would fail every later solve of the sketch.
+    // A strict edit is refused below anyway, after its reference-dimension fallback (if_redundant) is tried.
+    if (!edit.strict && !aborted && report.status !== "ok" && report.reason && target.report.status === "ok") return failed(report.reason);
     // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
     // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
     if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
@@ -525,7 +530,7 @@ export class Replayer {
           return failed(describe(e));
         }
       } else if (conflicts) {
-        return failed(conflictsWith(report.conflicting, edit.constraint));
+        return failed(report.reason ?? conflictsWith(report.conflicting, edit.constraint));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
@@ -551,7 +556,7 @@ export class Replayer {
     if (path) ctx.removed.set(step.stepId, path.removed);
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
-    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}) }, memoHit: false }, trim);
+    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}) }, memoHit: false }, trim);
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
@@ -914,7 +919,9 @@ function asVec3(v: unknown): Vec3 | null {
 }
 
 function serialiseSketch(m: SketchModel): unknown {
-  return { points: m.points, curves: m.curves, constraints: m.constraints };
+  // The pattern records too: a step can change a pattern's settings alone, and a cache keyed without them would restore
+  // the old ones (absent for a sketch with none, so its key is as it always was).
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.patterns?.length ? { patterns: m.patterns } : {}) };
 }
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,

@@ -12,7 +12,7 @@ import type { Transport } from "../src/runtime/client.js";
 import { UNTITLED, unsaved, useStore } from "../src/ui/store.js";
 import { endTool } from "../src/ui/sketch/tools.js";
 import { holdForAudio } from "../src/ui/pacing.js";
-import { clipsAt, setAudioBackend, useNarration, type AudioBackend } from "../src/ui/narration.js";
+import { clearReplayAudio, clipsAt, setAudioBackend, setReplayAudio, useNarration, type AudioBackend } from "../src/ui/narration.js";
 import { DEFAULT_VOICE, installVoice, MIC_IDLE_MS, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
 import { kernel, solver } from "./support.js";
 
@@ -968,5 +968,40 @@ describe("replaying voice notes", () => {
     expect([ok, log]).toEqual([true, ["track audio", "video/webm;codecs=vp8,opus"]]);
     await stopReplay();
     setPace({ mode: "recorded", grow: true });
+  });
+
+  // Value: protects=the Web Audio backend decodes each clip once and keeps it, but a decoding that finishes after the
+  // replay ended keeps nothing (it would never be freed, and the next replay would play the old decoding);
+  // fails_when=load caches a buffer whose decoding a clear overtook, or stops caching decoded clips at all;
+  // why_new=every other test replaces the backend with a stand-in, so the Web Audio backend's cache was never run;
+  // seam=none (a stand-in AudioContext global; the backend is chosen again by resetting it to "not chosen yet");
+  // no_claim=the browser's decoding and scheduling.
+  it("keeps no clip whose decoding outlived the end of the replay", async () => {
+    const decodings: ((b: { duration: number }) => void)[] = [];
+    class FakeContext {
+      decodeAudioData() {
+        return new Promise((resolve) => decodings.push(resolve));
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeContext);
+    try {
+      setAudioBackend(undefined as unknown as null); // choose the browser's backend again: the stand-in context
+      const project = withClips({ rev: 0, ms: 100, byte: 1 });
+      const settle = () => new Promise((r) => setTimeout(r, 0));
+      setReplayAudio(project);
+      expect(decodings.length).toBe(1);
+      clearReplayAudio(); // the replay ended while the clip decoded
+      decodings[0]!({ duration: 0.1 });
+      await settle();
+      setReplayAudio(project); // the next replay decodes it again: the late decoding was not kept
+      expect(decodings.length).toBe(2);
+      decodings[1]!({ duration: 0.1 });
+      await settle();
+      setReplayAudio(project); // a decoding nothing overtook is kept
+      expect(decodings.length).toBe(2);
+      clearReplayAudio();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

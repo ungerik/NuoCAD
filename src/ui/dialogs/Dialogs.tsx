@@ -11,6 +11,7 @@ import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall, offsetCall } from "./calls";
+import { PatternDialog } from "./PatternDialog";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
  *  these fields on this design has answered with an error; `current` once that preview has answered. */
@@ -21,7 +22,7 @@ export function okState(key: string | null, previewFor: string | null, hasPrevie
 
 /** OK for a dialog: pressed (or Enter) while the preview of the current fields is still out, it applies once that preview
  *  lands without an error, so an Enter typed straight after a field is neither lost nor commits what nothing previewed. */
-function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; waiting: boolean; run: () => void } {
+export function useApply(call: OpCall | string, apply: () => void): { enabled: boolean; current: boolean; waiting: boolean; run: () => void } {
   const revision = useStore((x) => x.snapshot?.state.revision);
   const previewFor = useStore((x) => x.previewFor);
   const previewError = useStore((x) => x.previewError);
@@ -40,7 +41,7 @@ function useApply(call: OpCall | string, apply: () => void): { enabled: boolean;
   return { ...state, waiting: waiting !== null && waiting === key, run: () => (state.current ? apply() : setWaiting(key)) };
 }
 
-function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
+export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   const left = useStore((s) => s.snapshot?.state.activeSketch != null);
@@ -391,6 +392,7 @@ export function DialogDock() {
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
+    case "sketchPattern": return <PatternDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
   }
 }

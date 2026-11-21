@@ -243,3 +243,10 @@ input { font: inherit; }
 .dialog .sketch-report .k { width: auto; }
 .dialog .sketch-report summary { cursor: pointer; color: var(--text_dim); margin-top: 4px; }
 .dialog.report-window { top: auto; bottom: 48px; max-height: calc(100% - 300px); overflow-y: auto; z-index: 18; }
+/* Sketch pattern dialogs (sketch_modify_ui.rs): a quantity's step buttons, and the Flip and Center toggles. */
+.dialog button.step { width: 16px; height: 10px; padding: 0; border: 1px solid var(--border); border-radius: 2px; background: var(--field); color: var(--text_dim); font-size: 7px; line-height: 8px; }
+.dialog button.icon-toggle { min-width: 0; padding: 1px 3px; display: flex; align-items: center; }
+.dialog button.icon-toggle.on { border-color: var(--accent); background: var(--accent_soft); }
+.dialog .chip button.x { border: none; background: none; color: inherit; padding: 0 2px; margin-left: auto; }
+.dialog .chip:focus-visible, .dialog .chip button.x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dialog button.step:hover { background: var(--hover); color: var(--text); }

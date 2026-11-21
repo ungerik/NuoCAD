@@ -108,7 +108,9 @@ named. Trim, Break, Extend, the sketch fillet and chamfers and the rounded recta
 (2026-11-16): they change and remove what is there, so they record no decision and cut again on every
 replay from the sketch as it then stands, minting their ids past every id the steps before them recorded.
 A trim along a path (`sketch.trim.path`, 2026-11-18) also records the drawn curves it trimmed, and fails on a
-replay that would trim others.
+replay that would trim others. An edit of a sketch pattern (`sketch.pattern.rectangular` or `sketch.pattern.circular`
+with `pattern`, 2026-11-18) records no decision either and runs again on every replay; a new pattern records its copies
+and its pattern id, which an amend of its step keeps.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -143,7 +145,8 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `578451de` pin (no API key was available in the implementation session): 189 tools (183 catalogue
 + 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (203
 params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
-serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
+serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`; 198,624 on 2026-11-21 with the
+sketch vocabulary's schemas authored: 61 authored, 122 drafts, 136 opaque params). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 170 KB of
@@ -218,7 +221,7 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
 2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
-point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key) until parameters are ported, a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
@@ -293,8 +296,9 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (176 of 183; the sketch vocabulary
-ported 2026-10-20 is pinned by `tests/sketch.test.ts` but its schemas are not authored yet), the cap-role
+Draft until their units are ported: every `paramsSchema: null` entry (122 of 183; the schemas of the ported
+sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
+command takes and to every call the recorded sessions and oracle cases make), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
 reader yet), `parameters.*` and the `ExpressionEvaluator`, the
 `to`/`through_all` extents.

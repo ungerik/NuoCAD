@@ -7,6 +7,7 @@ import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
+import { newPatternDialog } from "./dialogs/pattern";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
@@ -15,7 +16,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.offset"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -72,6 +73,9 @@ export function disabledReason(id: string): string | null {
   if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
   switch (id) {
     case "sketch.construction":
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular":
+      return sketching ? null : "no sketch is being edited";
     case "sketch.offset":
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
@@ -165,6 +169,14 @@ export async function start(id: string): Promise<void> {
       const edges = preselectedEdges();
       s.select(null);
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      return;
+    }
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular": {
+      // What is selected becomes the pattern's entities (dialogs.rs:1-3); clicks in the sketch then fill its inputs.
+      const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
+      s.select(null);
+      s.openDialog(newPatternDialog(id, entities));
       return;
     }
     case "sketch.offset": {

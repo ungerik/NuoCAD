@@ -50,7 +50,9 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
     else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic);
     else {
       const [s, e] = flips ? [image(c.end), image(c.start)] : [image(c.start), image(c.end)];
-      n = addArc(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, s).pos, ref: s }, { pos: pointById(m, e).pos, ref: e });
+      // A copy that keeps orientation keeps the arc's direction too, so `<copy>.start` names the image of the seed's
+      // start (upstream copy_through keeps `reversed`); a reflection already swapped the ends above.
+      n = addArc(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, s).pos, ref: s }, { pos: pointById(m, e).pos, ref: e }, flips ? false : c.reversed);
     }
     n.construction = construction ?? c.construction;
     made.push(n.id);
