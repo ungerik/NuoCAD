@@ -115,7 +115,17 @@ merged from main). Each unit below landed in its own commit.
   recorded (no recorded session moved).
 - **Parameter schemas for the four new commands:** `sketch.inspect`, `sketch.solve`, `sketch.auto_constrain` and
   `sketch.constraint.polygon` have authored `paramsSchema` entries in `docs/cad-catalogue.overlay.json` naming exactly
-  the keys each takes, so an agent's tool list describes them (`docs/generated/cad-tools.md` regenerated).
+  the keys each takes, so an agent's tool list describes them (`docs/generated/cad-tools.md` regenerated). The existing
+  schemas take this package's wider inputs: `"x:<a>+<b>:x,y"` wherever a point is taken, `{midpoint: <line>}` in
+  Coincident, a negative `value` for a distance with sides and type `arc_length` in `sketch.dimension`, and `clockwise`
+  on `sketch.arc.center_point`.
+- **Trim and Break release an arc's length dimension**, as upstream drops ArcLength: it stayed on the piece that keeps
+  the arc's id, and the solve stretched that piece back to the old length, moving the arc.
+- **A negative amend of a flipped distance reads its sign the same way** whether it is sent alone or with a new text
+  place, as long as the reading stays (the same type, an automatic reading's text unmoved): from the side the point is
+  on now. An amend that changes the reading is decided from the drawing, as the first placement is.
+- **The Dimension tool previews a typed negative distance** (the flip) instead of clearing the sketch preview, and a
+  dimension whose text move turns a length into a horizontal or vertical distance takes a negative value.
 
 ## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
 
