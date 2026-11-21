@@ -697,6 +697,7 @@ export class PilotCadOps implements CadOps {
       const sent =
         step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
         : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
+        : step.command === "sketch.dimension" ? this.flippedValueOnReDecide(step, params)
         : params;
       const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
@@ -1052,6 +1053,22 @@ export class PilotCadOps implements CadOps {
    * and changes the value only; so are new typed values of a dimensioned shape for the same roles. A reference's value
    * amend never gets here: referenceValueError refuses it first.
    */
+  /**
+   * A dimension amend decided afresh (another key changes with the value, such as text_at) reads a typed value's sign
+   * as a value edit does: from the side the point is on now, a negative value turning it over. The fresh decision reads
+   * the params' sign against the drawing before the step, so the value is recorded signed as the side it ends on: the
+   * step's recorded flip, turned over by a negative value. Not when the entities change (a new measurement, its sign
+   * read from the drawing) or for a kind that never flips (a negative length stays refused).
+   */
+  private flippedValueOnReDecide(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
+    const v = params["value"], d = sketchDecision(step);
+    const k = d?.constraints.find((c) => c.id === d.primary);
+    if (typeof v !== "number" || !d || !k || k.driven || !isDimension(k.kind) || isAngle(k.kind) || !flipsWhenNegative(k.kind)) return params;
+    if ("entities" in params && canonical(params["entities"]) !== canonical(step.params["entities"])) return params;
+    const flip = (d.flip === true) !== v < 0;
+    return { ...params, value: flip ? -Math.abs(v) : Math.abs(v) };
+  }
+
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];

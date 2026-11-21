@@ -747,6 +747,30 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     expect(fresh.sketches().at(-1)!.points.find((x) => x.id === p)!.pos[0]).toBeCloseTo(10, 6);
   });
 
+  // Value: protects=a value amend reads its sign from the side the point is on now whether or not another key changes
+  // with it, so an agent sending the value with the text place gets the same side; fails_when=an amend of value and
+  // text_at together is decided afresh with the typed sign read against the geometry before the step, landing on the
+  // mirror side (the /ship pass-4 adversarial finding); why_new=the tests above send the value alone; seam=PilotCadOps.amend's
+  // recorded params; no_claim=an amend of the entities (a new measurement, decided from the drawing).
+  it("puts a negative value amend on the same side with or without a text move", () => {
+    const x = (withText: boolean, value: number) => {
+      const ops = open();
+      const p = must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point"))).created!.points[0]!;
+      const r = must(ops.sketch.dimension({ entities: ["origin", p], type: "horizontal", value: -10 }, meta(ops, "flipped: x = -10")));
+      must(ops.amend(r.feature, { value, ...(withText ? { text_at: [3, 9] } : {}) }, meta(ops, "a new value")));
+      const live = pos(ops, p)[0];
+      const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      return [live, fresh.sketches().at(-1)!.points.find((q) => q.id === p)!.pos[0]];
+    };
+    for (const v of [-15, 15]) {
+      const [alone, aloneReplayed] = x(false, v), [moved, movedReplayed] = x(true, v);
+      expect(alone, `${v} alone`).toBeCloseTo(v < 0 ? 15 : -15, 6);
+      expect(moved, `${v} with the text`).toBeCloseTo(alone!, 6);
+      expect(aloneReplayed).toBeCloseTo(alone!, 6);
+      expect(movedReplayed).toBeCloseTo(alone!, 6);
+    }
+  });
+
   // Value: protects=a negative first dimension scales the drawing by its magnitude and then flips, like a positive one
   // scales it, live and on replay; fails_when=the scale factor is taken after the flip (always 1), so only one corner
   // moves (the /ship Red Team finding); why_new=the other flip tests send no scale_sketch; seam=none.
