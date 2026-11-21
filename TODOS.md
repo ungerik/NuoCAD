@@ -38,6 +38,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev <the pin then>` (2741cd9a8b0b now), then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
 
+## P1 — The crossing-grid timing test fails the full suite on a busy machine
+
+`tests/profiles.test.ts` "traces a large crossing grid quickly and refuses one past the piece cap" takes 1.3 s alone
+but timed out in `scripts/test.sh --all` at 5 s and then at 12 s while the other Conductor workspaces kept the Mac at
+load 10 to 14 (main fails it alike; found shipping the reference-geometry branch, 2026-11-21). A wall-clock timeout
+cannot tell a slow machine from the regressions it guards (~15 s for the 150 x 150 grid, 18 s for the 2,000-circle
+crowd). Fix: time the trace inside the test and assert a bound relative to a calibration run, or move the grid and the
+crowd into a performance lane that runs alone (`vitest --no-file-parallelism` on that file), and put the timeout back.
+
 ## P2 — Reference geometry: what the 2026-11-19 port left
 
 - **What:** `sketch.project`, `sketch.intersect`, `sketch.include_3d`, `sketch.break_link`, `sketch.redefine` and a
