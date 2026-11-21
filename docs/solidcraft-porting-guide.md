@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: seven upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: twelve upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -163,7 +163,15 @@ means an asset.
 2. If any code was adapted: file header per §2.2, a row in `ATTRIBUTION.md`, the chain per §2.3.
 3. If any fixture was copied from `tests/oracle` or `tests/robustness`: a row in `ATTRIBUTION.md`
    naming the case folder and commit; `source` fields in `expected.json` left intact.
-4. No file from the §2.6 list.
+4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
+   (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
+   their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
+   checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
+   cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
+   sketch command also adds a call that lands to `SEEDS` in `tests/hostile-params.test.ts`, so the hostile
+   values reach its own checks.
+5. No file from the §2.6 list.
 
 ## 3. Layer map
 
@@ -467,21 +475,28 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 - **Oracle recipes as fixtures.** Copy `tests/oracle/<case>/recipe.json` and `expected.json` as
   data (a row in `ATTRIBUTION.md` per case or batch of cases, `source` fields kept). Translate the
-  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:288-568`:
+  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:8-163,286-605` at `578451de`:
   `parameters[]` → `parameters.change`; feature `op` → command, thirty ops known; sketch entities
   `line | circle | arc_three_point | arc_center_start_sweep | arc | point`; sixteen constraint types;
   each sketch ends with `sketch.dimension` steps then `sketch.finish`). The pilot wrote the three
-  rectangle cases by hand (`tests/pilot.test.ts`); the translator is the next test unit and is the
-  gate for the other 80. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
-  `body_count` with `tolerance.rel` (default 1e-6) and `tolerance.abs_mm` from the case
-  (`apps/solidcraft-cli/src/oracle.rs:108-136`).
+  rectangle cases by hand (`tests/pilot.test.ts`); the translator landed 2026-11-18
+  (`tests/oracle/translate.ts`, adapted at `578451de`, for parameters, sketches and extrudes) and is the
+  gate for the other cases: copy a case into `tests/oracle/<case>/` and name it in `tests/oracle.test.ts`.
+  Where NuoCAD names an input differently, the translator's `DIALECT` table rewrites it and names who
+  closes the gap. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
+  `body_count` with `tolerance.rel` (default 1e-6; upstream's runner defaults to 1e-3) and
+  `tolerance.abs_mm` from the case (default 1e-6 of the box's diagonal; `apps/solidcraft-cli/src/oracle.rs:140-170`).
 - **FreeCAD-computed values are data.** 21 of 83 cases carry `"source": "freecad 1.1.4"`; reuse
   the numbers, keep the field, never run or read FreeCAD (§2.4).
-- **The hostile-params pattern** (`crates/engine/src/tests.rs:672-854`): for every in-scope command,
+- **The hostile-params pattern** (`crates/engine/src/tests.rs:992-1280` at `578451de`): for every in-scope command,
   for every key the schema names, for every hostile value (`null`, `±1e308`, `"1/0"`,
   `"((((((((((1"`, `[]`, `{}`), on a session with a box, an open sketch and a rectangle, send
   `{key: value}` and the bare value; the result must be a typed error, never a throw and never
-  `Internal`. Write it once over the catalogue; it runs for every unit as it lands.
+  `Internal`. Written once over the catalogue (`tests/hostile-params.test.ts`, with upstream's 28 values):
+  it runs for every command whose overlay entry has a `paramsSchema`, so a unit's schema brings its
+  command under it. A refusal must commit nothing; a call that lands is undone. Each sketch command also
+  has a seed, a call that lands, sent again with one key at a time hostile so the value reaches the
+  command's own checks; a new sketch command adds its seed there.
 - **The action-matrix idea as a ratchet**: every applicable command on every exposed face, edge
   and body of a corpus of designs, through the same ops the UI sends; a baseline JSON of passes;
   a run that fails something the baseline passed is a regression. Upstream is at 85.9% with faces
@@ -622,9 +637,10 @@ paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose
 `paths` were last triaged; the UI moves on its own clock, since a pin move may leave its UI commits for later),
 `renames` (old id → new id, hand-maintained: upstream keeps no alias table), `pending[]` (unresolved
 compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`, `set-pin`,
-`set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
+`set-ui-baseline`, `reconcile`, `advance`, `port`, `add`, `pending add|clear`), which keeps the formatting,
 appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
-for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
+for rows whose source file has no commit since, and refuses the others; `add` makes the `not_started` row of a
+fixture or skill (the rows `gen-ledger-units.ts` does not generate) for `port` to fill. `reconcile`, `advance`, `port` and `add`
 take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for `reconcile` and
 `advance`, not a descendant of the row's `lastReconciled`). A write is validated and rendered under a lock and
 refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.
