@@ -7,7 +7,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
 import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
-import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
+import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
@@ -324,6 +324,42 @@ export class PlanegcsSolver implements SketchSolver {
     const there = this.determinedAt(near);
     if (there.base !== here.base) return offsetDetermination(model, here);
     return offsetDetermination(model, { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) });
+  }
+
+  /** A coordinate is free when pinning it where it is removes a degree of freedom (`coordinate_x`, `coordinate_y`), a
+   *  circle's or an ellipse's radius likewise, at this pose; only what `determined` (when given) left open is probed. */
+  freedoms(model: SketchModel, determined?: Determination): Freedoms {
+    return this.guarded(() => {
+      prunePatterns(model);
+      const aims = aimsOf(model, {});
+      const L = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
+      const terms = offsetSolveTerms(model);
+      const dofWith = (extra: Primitive[]): number => {
+        const s = this.system(model, extra, L, aims, terms);
+        try {
+          s.gcs.solve();
+          return s.system.dof();
+        } finally {
+          s.gcs.destroy_gcs_module();
+        }
+      };
+      const base = dofWith([]);
+      const points = new Map<string, ("x" | "y")[]>();
+      const radii = new Set<string>();
+      if (base === 0) return { points, radii };
+      for (const p of model.points) {
+        if (p.fixed || determined?.points.has(p.id)) continue;
+        const free: ("x" | "y")[] = [];
+        if (dofWith([{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: p.pos[0] }]) < base) free.push("x");
+        if (dofWith([{ id: "#probe.y", type: "coordinate_y", p_id: p.id, y: p.pos[1] }]) < base) free.push("y");
+        if (free.length) points.set(p.id, free);
+      }
+      for (const c of model.curves) {
+        if ((c.type !== "circle" && c.type !== "ellipse") || determined?.curves.has(c.id)) continue;
+        if (dofWith(pinRadius(model, L, "#probe", c, c.r)) < base) radii.add(c.id);
+      }
+      return { points, radii };
+    });
   }
 
   /** What holding each point (and each circle's or ellipse's radius) in turn reads at this pose, and the dof (`base`). */

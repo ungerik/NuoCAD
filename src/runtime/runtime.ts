@@ -96,6 +96,10 @@ export class CadRuntime {
         const r = this.view.sketch.inspect(req.sketch ? { sketch: req.sketch } : {});
         return r.ok ? { kind: "sketch.inspected", ok: true, report: r.value } : { kind: "sketch.inspected", ok: false, error: r.error };
       }
+      case "read": {
+        const r = this.view.read(req.id, req.params);
+        return r.ok ? { kind: "read", ok: true, value: r.value } : { kind: "read", ok: false, error: r.error };
+      }
       case "log":
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
       case "open": {
@@ -152,7 +156,7 @@ export class CadRuntime {
         this.held.clear();
         return { kind: "snapshot", snapshot: this.snapshot() };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview, measure, log, open, new or replay.*", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview, measure, read, log, open, new or replay.*", (req as { kind?: unknown }).kind) };
     }
   }
 

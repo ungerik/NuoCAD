@@ -63,3 +63,26 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
 export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette"> {
   return { edgeCurve: k.edgeCurve.bind(k), faceInside: k.faceInside.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k) };
 }
+
+/** The outline of the plan's bracket fixture (docs/plans/2026-11-21-agent-interface.md, stage 1 acceptance): an L of six
+ *  points, 60 × 40 with legs 10 wide. */
+export const L_OUTLINE: [number, number][] = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
+
+/** The plan's "loose L": a sketch named Bracket on XY holding the L as one closed sketch.line, no constraints inferred. */
+export function looseL(ops: PilotCadOps): { sketch: OpResult; line: OpResult } {
+  const sketch = must(ops.sketch.create({ plane: "XY", name: "Bracket" }, meta(ops, "the bracket's sketch")));
+  const line = must(ops.sketch.line({ points: L_OUTLINE, closed: true }, meta(ops, "the L outline")));
+  return { sketch, line };
+}
+
+/** The plan's "bracket": the L drawn with `infer: true` (horizontals, verticals and the tie to the origin, k1 to k7),
+ *  l1 dimensioned to 60 (k8) and l5 to 10 (k9), and, unless `circle` is false, a circle of radius 2.5 at (45, 5). The
+ *  sketch stays open. */
+export function bracket(ops: PilotCadOps, o: { circle?: boolean } = {}): { sketch: OpResult } {
+  const sketch = must(ops.sketch.create({ plane: "XY", name: "Bracket" }, meta(ops, "the bracket's sketch")));
+  must(ops.sketch.line({ points: L_OUTLINE, closed: true, infer: true }, meta(ops, "the L outline")));
+  must(ops.sketch.dimension({ entities: ["l1"], value: 60 }, meta(ops, "the long leg is 60")));
+  must(ops.sketch.dimension({ entities: ["l5"], value: 10 }, meta(ops, "the short leg's end is 10")));
+  if (o.circle !== false) must(ops.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(ops, "a bolt hole")));
+  return { sketch };
+}

@@ -24,6 +24,7 @@ filtered by the ledger's `scope` block (184 ids), with the overlay on top. From 
 - the generic `execute(id, params, meta)` for every id without a typed method, validated against
   the overlay's `paramsSchema` once authored (`null` until its port unit authors it; upstream's
   prose `params` doc is documentation, never the contract);
+- the generic `read(id, params)` for the read-only commands of the registry;
 - `batch(steps)` for batchable commands only.
 
 `upstreamId` and `canonicalId` are separate fields so a later divergence is a mapping change, not a
@@ -31,6 +32,17 @@ rename. They are equal for every entry today, and the tooling still assumes it: 
 checks a `canonicalId` against the upstream id union, and `gen-catalogue.ts` derives `method` and
 `toolName` from the upstream id. The first divergence therefore also adds a canonical id union to the
 generator and points both at it.
+
+**The command registry** (`src/ops/commands/`, since 2026-11-21; `docs/plans/2026-11-21-agent-interface.md`): a
+command defined there holds its id, effects, params and result schemas (built with `src/ops/schema.ts`, each param
+saying what it means: a length, a sketch, a body), variants and the function that answers it. Its overlay fields
+(`paramsSchema`, `resultSchema`, `effects`, `supportedVariants`, `rejectedModes`) are generated from the definition by
+`scripts/gen-catalogue.ts` and marked `"registry": true`; a hand edit makes `--check` fail. Its params are validated
+against that schema (a refusal is `BadParams` at the JSON pointer of the bad value) and its references resolved (a
+sketch by step id or name, the open sketch when absent; an unknown one is `UnresolvedReference` listing the sketches on
+the path) before it runs. Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
+`sketch.export_dxf`; the last two keep the checks they had before, until stage 2 unifies the refusals); the mutating
+commands move there in stage 2.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -62,8 +74,9 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`inspect.measure`, `sketch.inspect`, `sketch.solve`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
-`list_commands`) take no `Meta` and append nothing.
+Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf` through `read(id, params)` or
+their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
+nothing; `execute` refuses a read with `BadParams` at `/`.
 
 ## 3. Results and errors are values
 
@@ -84,7 +97,7 @@ never thrown across the interface or the MCP boundary:
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
 | `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema` |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
-| `UnresolvedReference` | a reference names no entity of that step at call time | none | `ref`, `step`, `candidates` (the roles that exist) |
+| `UnresolvedReference` | a reference names no entity of that step, no sketch or no body at call time | none | `ref`, `step`, `candidates` (the roles, sketches or bodies that exist) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
@@ -138,7 +151,9 @@ checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
 effect class, `batch`, and the tools about the document), not a tool per catalogue entry; a
 command's schema is read with `describe_command`. The design is stage 4 of
 `docs/plans/2026-11-21-agent-interface.md`. The rest of this section, the tool names in §1 and the
-tool calls in §8 describe the earlier decision and are rewritten when that stage is built.
+tool calls in §8 describe the earlier decision and are rewritten when that stage is built. A registry command's schemas
+(§1, `src/ops/commands/`) are generated into the overlay from its definition, so the tool schema an MCP server sends
+for it and the check the runtime applies are one rule.
 
 Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
 from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the

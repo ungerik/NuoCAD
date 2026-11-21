@@ -105,12 +105,15 @@ export function conflict(expectedRevision: number, currentRevision: number, chan
   };
 }
 
-/** `noun` names what the candidates are: the roles a step exposes (default), or the sketches a reference may name. */
-export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" = "roles"): ErrorBase {
+/** `noun` names what the candidates are: the roles a step exposes (default), the sketches a reference may name, or the
+ *  bodies. */
+export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" | "bodies" = "roles"): ErrorBase {
+  const what = noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : noun === "sketches" ? `${show(ref)} names no sketch on the path that built` : `${show(ref)} names no body`;
+  const none = noun === "roles" ? "the step exposes no entities" : noun === "sketches" ? "create and finish a sketch first" : "build a body first";
   return {
     code: "UnresolvedReference",
-    what: noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : `${show(ref)} names no sketch on the path that built`,
-    fix: candidates.length ? `use one of the ${noun} ${candidates.join(", ")}` : noun === "roles" ? "the step exposes no entities" : "create and finish a sketch first",
+    what,
+    fix: candidates.length ? `use one of the ${noun} ${candidates.join(", ")}` : none,
     recovery: "pick a reference from get_state and retry; nothing was changed",
     sideEffects: "none",
     context: { ref: preview(ref), step: clip(step), candidates },

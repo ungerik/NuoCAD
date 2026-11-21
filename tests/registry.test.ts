@@ -1,0 +1,105 @@
+// The registry's read path through PilotCadOps (docs/plans/2026-11-21-agent-interface.md, stage 1, criteria 1 and 4):
+// read(id, params) looks a command up, refuses an unknown id with the nearest and a mutation at /id, validates against
+// the definition's schema, resolves the sketch reference, and answers; execute refuses a read; listCommands lists the
+// new reads; the overlay carries the generated schemas.
+
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
+import { ok } from "../src/ops/errors.js";
+import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
+import { object, optional, sketchRef, text, toJsonSchema } from "../src/ops/schema.js";
+import { bracket, box, kernel, meta, must, refused, solver } from "./support.js";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+
+describe("read(id, params)", () => {
+  // Value: protects=read answers the four registry reads, an unknown id is UnknownCommand naming the nearest, a mutating
+  // id is BadParams at /id, and reads append nothing; fails_when=read falls through to execute (a mutation without meta),
+  // or a typo is answered as BadParams without the nearest id; why_new=read is new; seam=PilotCadOps.read;
+  // no_claim=what each read answers (tests/sketch-inspect.test.ts).
+  it("answers the four reads and refuses the rest", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "Plate" });
+    const revision = ops.getState().revision;
+    expect(must(ops.read("inspect.measure", { body: "Plate" }))).toMatchObject({ bodies: [{ name: "Plate" }] });
+    const sketchId = ops.foldedSteps()[0]!.stepId;
+    expect(must(ops.read("sketch.export_dxf", { sketch: sketchId }))).toMatchObject({ entities: 4 });
+    expect(must(ops.read("sketch.solve", { sketch: sketchId }))).toMatchObject({ status: "solved", profiles: 1 });
+    expect(must(ops.read("sketch.inspect", { sketch: sketchId }))).toMatchObject({ open: false, finished: true });
+    const typo = refused(ops.read("sketch.lin", {}), "UnknownCommand");
+    expect(typo.fix).toBe("did you mean sketch.line?");
+    expect(refused(ops.read("sketch.line", {}), "BadParams").context).toMatchObject({ pointer: "/id", got: "sketch.line" });
+    expect(refused(ops.read("", {}), "BadParams").context["pointer"]).toBe("/id");
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  // Value: protects=the registry's reads are refused by execute with the generic text and listed once each;
+  // fails_when=execute runs a read as a mutation, or a read is listed twice (once from KEYS, once from the registry);
+  // why_new=the registry is new; seam=execute, listCommands; no_claim=the MCP tool list (stage 4).
+  it("keeps reads out of execute and lists each once", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const id of ["sketch.inspect", "sketch.solve", "inspect.measure", "sketch.export_dxf"]) {
+      const e = refused(ops.execute(id, {}, meta(ops, "a read through execute")), "BadParams");
+      expect(e.context).toMatchObject({ pointer: "/", expected: "a read: call read(id, params); it takes no meta" });
+    }
+    const ids = ops.listCommands().map((c) => c.id);
+    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(1);
+    expect(ops.listCommands().find((c) => c.id === "sketch.solve")).toEqual({ id: "sketch.solve", method: "ops.sketch.solve", toolName: "sketch_solve" });
+  });
+
+  // Value: protects=a definition without ownChecks has its params refused by its schema alone, at the pointer of the bad
+  // key, and its sketch reference resolved by step id or name with the open sketch as the default, an unknown one
+  // refused with the sketches on the path (criteria 3 and 13); fails_when=read() skips validate or resolveReferences, an
+  // unknown sketch is answered with another one, or the candidates leave out a sketch on the path; why_new=reference
+  // resolution is new, and the four stage 1 reads all keep their own checks (#23's for sketch.inspect and sketch.solve),
+  // so a test definition drives the pipeline; seam=PilotCadOps.read; no_claim=sketch names that differ in case only.
+  it("validates params by schema and resolves the sketch reference", () => {
+    const registry = REGISTRY as Map<string, AnyCommandDef>;
+    const probe = defineCommand({
+      id: "sketch.probe",
+      effects: "read-only",
+      summary: "A test read: answers the sketch reference as the pipeline resolved it.",
+      params: object({ sketch: optional(sketchRef()) }),
+      result: object({ sketch: text() }),
+      read: (p) => ok({ sketch: p.sketch! }),
+    });
+    registry.set(probe.id, probe);
+    try {
+      const ops = new PilotCadOps(kernel, solver);
+      expect(refused(ops.read("sketch.probe", {}), "UnresolvedReference").context).toEqual({ ref: null, step: "", candidates: [] });
+      const { sketch } = bracket(ops);
+      expect(refused(ops.read("sketch.probe", { skech: "x" }), "BadParams").context).toMatchObject({ pointer: "/skech", expected: "absent: sketch.probe takes sketch" });
+      expect(refused(ops.read("sketch.probe", { sketch: 7 }), "BadParams").context["pointer"]).toBe("/sketch");
+      for (const params of [{}, { sketch: "Bracket" }, { sketch: sketch.feature }]) expect(must(ops.read("sketch.probe", params))).toEqual({ sketch: sketch.feature });
+      expect(refused(ops.read("sketch.probe", { sketch: "nope" }), "UnresolvedReference").context).toEqual({ ref: "nope", step: "nope", candidates: ["Bracket"] });
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      expect(refused(ops.read("sketch.probe", {}), "UnresolvedReference").context["candidates"]).toEqual(["Bracket"]);
+    } finally {
+      registry.delete(probe.id);
+    }
+  });
+});
+
+describe("the catalogue overlay", () => {
+  // Value: protects=the overlay's entries for the registry's commands carry the schemas, effects and variants of their
+  // definitions, marked registry and not authored (criterion 4); fails_when=the overlay is not regenerated after a
+  // definition changes, or a registry entry keeps a hand-written schema; why_new=the registry is new; seam=the overlay
+  // file; no_claim=that --check fails on a hand edit (scripts/tests/run.sh asserts that).
+  it("carries the generated fields of every definition", () => {
+    const overlay = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/cad-catalogue.overlay.json"), "utf8")) as { entries: Record<string, Record<string, unknown>> };
+    for (const d of DEFINITIONS) {
+      expect(overlay.entries[d.id], d.id).toMatchObject({
+        effects: d.effects,
+        registry: true,
+        authored: false,
+        paramsSchema: toJsonSchema(d.params),
+        resultSchema: toJsonSchema(d.result),
+        supportedVariants: [...(d.supported ?? [])],
+        rejectedModes: [...(d.rejected ?? [])],
+      });
+    }
+  });
+});

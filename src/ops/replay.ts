@@ -13,7 +13,7 @@
 import { dist, emptySketch, isDimension, lineEnds, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
-import type { Determination, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
+import type { Determination, Freedoms, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -154,6 +154,8 @@ export class Replayer {
   private readonly measures = new WeakMap<Body, Measures>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
+  /** Which coordinates are free, by sketch content (reads only, so a small cache). */
+  private readonly freedomCache = new Map<string, Freedoms | null>();
   private readonly profileCache = new Map<string, ProfileResult>();
 
   /** The kernel's reads of a body (an edge's curve, a face, a section, an outline), cached per body: bodies are
@@ -981,6 +983,28 @@ export class Replayer {
       if (this.determinations.size > DISPLAY_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
     }
     return d;
+  }
+
+  /** Which coordinates and radii of a sketch are free (sketch.inspect), cached by content beside `determined`, whose
+   *  answer it reuses so only what that left undetermined is probed again. Null past DETERMINED_PROBES, without a solver
+   *  that answers it, or when the solver throws. */
+  freedoms(model: SketchModel): Freedoms | null {
+    const probes = model.points.length + model.curves.filter((c) => c.type === "circle").length;
+    if (!this.solver.freedoms || probes > DETERMINED_PROBES) return null;
+    const determined = this.determined(model);
+    if (!determined) return null;
+    const key = hash(serialiseSketch(model));
+    let f = this.freedomCache.get(key);
+    if (f === undefined) {
+      try {
+        f = this.solver.freedoms(structuredClone(model), determined);
+      } catch {
+        f = null;
+      }
+      this.freedomCache.set(key, f);
+      if (this.freedomCache.size > DISPLAY_CACHE_LIMIT) this.freedomCache.delete(this.freedomCache.keys().next().value!);
+    }
+    return f;
   }
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape. */

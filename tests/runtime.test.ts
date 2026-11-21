@@ -240,3 +240,31 @@ describe("CadRuntime", () => {
     expect(onPolyline([10, 5, 0], lines, 0, 2, 1e-4)).toBe(false);
   });
 });
+
+describe("the runtime's read request", () => {
+  // Value: protects=the runtime answers {kind: "read"} with what ops.read answers, values and refusals alike (criterion
+  // 7); fails_when=the request is routed to another document or loses the refusal's code; why_new=the read request is
+  // new; seam=CadRuntime.handle; no_claim=the worker transport.
+  it("answers a read as ops.read does", () => {
+    const rt = new CadRuntime(kernel, solver);
+    mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
+    const r = rt.handle({ kind: "read", id: "sketch.solve", params: {} });
+    expect(r).toEqual({ kind: "read", ok: true, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "planegcs", profiles: 1 } });
+    const v = rt.ops.read("sketch.solve", {});
+    expect(v.ok && v.value).toEqual(r.kind === "read" && r.ok ? r.value : null);
+    expect(rt.handle({ kind: "read", id: "sketch.lin", params: {} })).toMatchObject({ kind: "read", ok: false, error: { code: "UnknownCommand" } });
+  });
+
+  // Value: protects=during a replay a read answers for the prefix shown, as snapshot and measure do; fails_when=the read
+  // answers the open document while the user watches an earlier prefix; why_new=the read request is new;
+  // seam=CadRuntime.handle; no_claim=none.
+  it("answers for the prefix a replay shows", () => {
+    const rt = new CadRuntime(kernel, solver);
+    plate(rt);
+    expect(rt.handle({ kind: "read", id: "sketch.solve", params: {} })).toMatchObject({ ok: false, error: { code: "Disabled" } }); // finished: no open sketch
+    expect(rt.handle({ kind: "replay.begin" }).kind).toBe("replay.begun");
+    expect(rt.handle({ kind: "replay.show", history: "path", upTo: 2 })).toMatchObject({ ok: true });
+    expect(rt.handle({ kind: "read", id: "sketch.inspect", params: {} })).toMatchObject({ kind: "read", ok: true, value: { open: true, finished: false, dof: 2 } });
+  });
+});

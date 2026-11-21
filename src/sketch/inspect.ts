@@ -210,7 +210,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
   };
 }
 
-function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
+export function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
   const { kind, ...fields } = c.kind as { kind: string } & Record<string, unknown>;
   const out: Record<string, unknown> = { id: c.id, name: constraintName(c.kind), type: kind, driven: c.driven };
   for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? [...v] : v;

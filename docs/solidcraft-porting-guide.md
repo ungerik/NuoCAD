@@ -213,7 +213,12 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
    `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
    string`). The contract is the overlay's `paramsSchema`; upstream's one-line `params` doc is
-   documentation and the source of the draft schema until a unit authors the real one.
+   documentation and the source of the draft schema until a unit authors the real one. A command
+   defined in the registry (`src/ops/commands/`, one file per command: id, effects, params and result
+   schemas, variants, and the function that answers it) has its schemas, `effects` and variants
+   generated into the overlay from that definition (`"registry": true`); its params are validated
+   against the schema and never by hand. Port a new read into the registry; the mutating commands
+   move there in stage 2 of `docs/plans/2026-11-21-agent-interface.md`.
 5. **Replies keep upstream's field names** (`feature`, `name`, `created_bodies`, `changed_bodies`,
    `removed_bodies`, `created.{points, curves, constraints, dimensions}`) and add NuoCAD's
    `revision`, `head`, `operationId`, `faces[]`/`edges[]` by role, `evaluation`, `warnings[]`.

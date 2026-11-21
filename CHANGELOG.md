@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: an agent can read a sketch (2026-11-21)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin). Stage 1 of
+`docs/plans/2026-11-21-agent-interface.md` (reads and change reports, with a command registry).
+
+- **A command registry** (`src/ops/registry.ts`, `src/ops/commands/`): one definition per command holds its id,
+  effects, params and result schemas, variants and the function that answers it. The schemas are built with
+  `src/ops/schema.ts`, NuoCAD's own builder, where a param says what it means (a length, a point, a sketch, a body):
+  from one schema come the TypeScript type, the check of what an agent sends (`BadParams` at the JSON pointer, unknown
+  keys refused as before) and JSON Schema 2020-12. `scripts/gen-catalogue.ts` writes a registry command's overlay
+  fields from its definition (`"registry": true`); a hand edit makes `--check` fail. The registry holds the four reads;
+  the mutating commands move there in stage 2.
+- **`read(id, params)`** answers a read-only command of the registry: a definition's params are validated against its
+  schema and its sketch reference resolved (step id or name; the open sketch when absent; an unknown one is
+  `UnresolvedReference` listing the sketches on the path), unless it keeps the checks it had (`ownChecks`), as all four
+  reads do in stage 1. `execute` refuses a read with `BadParams` at `/`. The runtime answers `{kind: "read", id,
+  params}`, for the prefix shown during a replay. `sketch.export_dxf` is `read-only` in the catalogue now: NuoCAD's
+  returns the text and writes no file.
+- **`sketch.inspect` and `sketch.solve` are package 5's (#23)**, defined in the registry and answered by #23's report
+  with #23's refusals. Stage 1 adds to `sketch.inspect`: which coordinates are still free per point, circle and ellipse
+  (`free`, from solver probes through the new `SketchSolver.freedoms`, cached by the replayer; absent when #23's
+  report says `determination: "skipped"`), each constraint's `redundant`, each profile's `material` and naming `pick`,
+  `finished`, `profile_error` and the loose ends the sketch view marks.
+- `sketchesOf` and `profileViewParts` moved unchanged from `src/ops/cadops.ts` to `src/ops/views.ts`.
+
 ## Unreleased: the sketch packages, made to work together (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), the pin, unchanged. Ported from it:
@@ -88,6 +113,7 @@ collide", "what the parallel merges left"). Each fix started as a failing test; 
   amended under it), `sketch-axes-edges`, `sketch-dimension-orientation`, `sketch-faults`, `dimension-edits` and
   `sketch-ported-small`.
 - **The ledger:** the 25 rows these touch carry a note through `ledger.ts reconcile`; no pin moved.
+
 
 ## Unreleased: the sketch docs after the eight sketch packages merged (2026-11-21)
 
