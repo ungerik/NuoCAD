@@ -105,19 +105,14 @@ export function snapPoint(s: SnapInput): Snapped {
     }
     if (best) return { pos: best.pos, label: "On", ref: `on:${best.id}:${best.pos[0]},${best.pos[1]}` };
   }
-  const grid = (v: number) => {
-    // Divide by the inverse step: 33 / 10 is exactly 3.3, while 33 × 0.1 is not, and snapped values land in the log.
-    const inv = 10 / s.minor;
-    return s.snapOn ? Math.round(v * inv) / inv : v;
-  };
   if (s.prev) {
     const dx = s.cursor[0] - s.prev[0], dy = s.cursor[1] - s.prev[1];
     if (Math.abs(dy) < tol && Math.abs(dx) > tol) {
-      const pos: P2 = [grid(s.cursor[0]), s.prev[1]];
+      const pos: P2 = [s.snapOn ? gridFree(s.cursor[0], s.prev[1], s.minor) : s.cursor[0], s.prev[1]];
       return { pos, label: "H", guide: [s.prev, pos] };
     }
     if (Math.abs(dx) < tol && Math.abs(dy) > tol) {
-      const pos: P2 = [s.prev[0], grid(s.cursor[1])];
+      const pos: P2 = [s.prev[0], s.snapOn ? gridFree(s.cursor[1], s.prev[0], s.minor) : s.cursor[1]];
       return { pos, label: "V", guide: [s.prev, pos] };
     }
   }
@@ -125,7 +120,44 @@ export function snapPoint(s: SnapInput): Snapped {
   const straight = infer && inferred(lineInferences(infer.curves, infer.prev, s.cursor, tol));
   if (straight) return straight;
   if (!s.snapOn) return { pos: s.cursor, label: null };
-  return { pos: [grid(s.cursor[0]), grid(s.cursor[1])], label: null };
+  return { pos: gridPoint(s.cursor, s.minor), label: null };
+}
+
+// The grid a point lands on (engine view.rs sketch_grid_point, upstream cf9706890 #7114, #9843): the crossing of the
+// drawn grid's lines (step `minor`) when the pointer means it, else the finer lattice between them (minor / 10).
+
+/** A lattice coordinate: divided by the inverse step, so 33 / 10 is exactly 3.3 where 33 × 0.1 is not (snapped values
+ *  land in the log). */
+function onStep(v: number, step: number, per: number): number {
+  const inv = per / step;
+  return Math.round(v * inv) / inv;
+}
+
+/** Whether the crossing `d` away takes the pointer, the lattice point being `l` away (sketch_grid_takes_crossing): a
+ *  pointer exactly on a lattice point keeps it; within one fine step the crossing takes it; past that only when the
+ *  lattice cannot hold it (over a quarter step off) and the crossing is no more than two fine steps away. */
+function takesCrossing(d: number, l: number, fine: number): boolean {
+  if (l <= fine * 1e-3 && d > fine * 1e-3) return false;
+  return d <= fine || (l > fine / 4 && d <= fine * 2);
+}
+
+/** The grid point a free sketch point lands on. */
+export function gridPoint(p: P2, minor: number): P2 {
+  const fine = minor / 10;
+  const crossing: P2 = [onStep(p[0], minor, 1), onStep(p[1], minor, 1)];
+  const lattice: P2 = [onStep(p[0], minor, 10), onStep(p[1], minor, 10)];
+  const d = Math.hypot(crossing[0] - p[0], crossing[1] - p[1]), l = Math.hypot(lattice[0] - p[0], lattice[1] - p[1]);
+  return takesCrossing(d, l, fine) ? crossing : lattice;
+}
+
+/** The free coordinate of a point lined up with `fixed` on the other axis: the crossing only when the line it lines up
+ *  with is a drawn grid line, else the finer lattice (sketch_grid_free). */
+export function gridFree(free: number, fixed: number, minor: number): number {
+  const fine = minor / 10;
+  const lattice = onStep(free, minor, 10);
+  if (Math.abs(onStep(fixed, minor, 1) - fixed) > minor * 1e-6) return lattice;
+  const crossing = onStep(free, minor, 1);
+  return takesCrossing(Math.abs(crossing - free), Math.abs(lattice - free), fine) ? crossing : lattice;
 }
 
 /** The nearest point of a curve to `q` (an arc's: within its span; null off it). */

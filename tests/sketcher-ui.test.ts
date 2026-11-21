@@ -30,7 +30,7 @@ import { connected, mutated, screenOf, sketchOnXY, standInKeys } from "./ui-supp
 import { expectClose } from "./support.js";
 import { inferenceConstraint, lines, tangent, throughCenter } from "../src/ui/sketch/inference.js";
 import { chooseLineType, drawingLineType } from "../src/ui/sketch/lineType.js";
-import { snapPoint, type P2, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
+import { gridFree, gridPoint, snapPoint, type P2, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 
 /** The params of a call, or undefined for none. */
 function paramsOf(call: unknown): unknown {
@@ -1097,5 +1097,24 @@ describe("Edit Sketch with no one sketch picked", () => {
     for (let i = 0; i < 50 && useStore.getState().snapshot?.state.activeSketch == null; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useChoiceMenu.getState()).toBeNull();
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(second);
+  });
+});
+
+describe("the grid a point lands on", () => {
+  // Value: protects=upstream cf9706890 (#7114, #9843, view.rs sketch_grid_point/sketch_grid_free) with a 10 mm drawn
+  // grid and its 1 mm lattice: a pointer within one fine step of a crossing lands on it; a pointer exactly on a lattice
+  // point keeps that value; past a fine step the crossing takes it only when the lattice cannot hold it and it is no
+  // more than two steps away; a lined-up point takes a crossing only on a drawn line; fails_when=everything lands on the
+  // 1 mm lattice (the crossing the user aims at is missed) or exact values are carried off; why_new=package 7;
+  // seam=gridPoint, gridFree.
+  it("is a crossing of the drawn grid when the pointer means it", () => {
+    expect(gridPoint([19.4, 30.6], 10)).toEqual([20, 30]); // within a fine step of (20, 30)
+    expect(gridPoint([19, 30], 10)).toEqual([19, 30]); // exactly on the lattice: kept
+    expect(gridPoint([18.6, 31.4], 10)).toEqual([20, 30]); // lattice 0.57 mm off (over a quarter step), crossing 1.98 mm: taken
+    expect(gridPoint([18.5, 31.5], 10)).toEqual([19, 32]); // crossing 2.12 mm away, past two fine steps: the lattice
+    expect(gridPoint([18.1, 31.9], 10)).toEqual([18, 32]); // lattice 0.14 mm off holds it, crossing 2.69 mm
+    expect(gridFree(19.4, 30, 10)).toBe(20); // lined up with a drawn line
+    expect(gridFree(19.4, 31, 10)).toBe(19); // lined up off the drawn grid: the lattice
+    expect(gridPoint([3.3004, 0.1], 1)).toEqual([3.3, 0.1]); // a 1 mm grid: its 0.1 mm lattice, exact decimals
   });
 });
