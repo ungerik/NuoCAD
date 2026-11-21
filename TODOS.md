@@ -37,9 +37,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     no warning. A parallel plane or the top face keeps it inside. The offset's side seems to follow the direction the
     chain is walked, which a mirrored projection reverses (read, not proven).
   - **`sketch.inspect` and the Sketch Report × the newer geometry (#23 with #25, #21, #27, #20):**
-    (a) an ellipse (`axes: false`) fixed at its centre, then `sketch.pattern.rectangular` with `count: 2`: the
-    measurement throws inside ("sketch object e2 not found"), the report says `determination: "skipped"` and the
-    view's `determined` is gone; with a circle the same calls report 1 degree of freedom.
+    (a) an ellipse (`axes: false`) fixed whole (`sketch.constraint.fix` on `e1`, so its centre and major end), then
+    `sketch.pattern.rectangular {entities: ["e1"], count: 2, spacing: 30}`: the measurement throws inside ("sketch
+    object e2 not found"), the report says `determination: "skipped"` and the view's `determined` is gone; with a
+    circle the same calls report 1 degree of freedom. With only the centre fixed the report measures, so the test must
+    fix the ellipse whole.
     (b) the report carries no `link` on curves and points and no `links` (upstream `inspect.rs` has them); projected
     geometry shows only as fixed. `src/sketch/inspect.ts`'s header still says NuoCAD has no links.
     (c) an arc with an `arc_length` dimension, offset with `chain: false`: `redundant` is `["a2"]`, the copy's curve
@@ -127,13 +129,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A Dimension draft stays drawn** when Redefine Sketch Plane or Edit Feature opens a dialog without going
     through `start()` (`actions.ts` `openRedefine`), which skips `resetToolPending()`.
   - **Comments that say a landed thing has not landed:** `src/sketch/inspect.ts` (header: no links),
-    `src/ui/sketch/tools.ts` ("NuoCAD selects no midpoints without a tool yet"; its unreachable
-    `case "sketch.constraint.fix"` in `preselectionCall`; the hint and `REFERENCE_TOOLS` entry of `sketch.intersect`,
-    a dialog), `src/ui/sketch/drag.ts` ("Sketch tools preview through dry runs, not the store's preview"),
-    `tests/sketch-wider.test.ts` ("package 7 sends this reference").
-  - **File headers of the sketcher UI package (#28):** `ATTRIBUTION.md` got its row for these files on 2026-11-21,
-    written from their headers; `src/ui/selectAll.ts` and `src/ui/sketch/IdleReadout.tsx` name no upstream file
-    in theirs (`crates/engine/src/cmd/edit.rs` select_all; `sketch_cursor_readout.rs`), which guide §2.2 asks for.
+    `src/ui/sketch/tools.ts` ("NuoCAD selects no midpoints without a tool yet"; its unreachable `case
+    "sketch.constraint.fix"` in `preselectionCall`; the hint of `sketch.intersect`, a dialog),
+    `src/ui/sketch/reference.ts` (the `REFERENCE_TOOLS` entry of `sketch.intersect`), `src/ui/sketch/drag.ts` ("Sketch
+    tools preview through dry runs, not the store's preview"), `tests/sketch-wider.test.ts` ("package 7 sends this
+    reference").
+  - **File headers of the sketcher UI package (#28):** `ATTRIBUTION.md` got its row for these files on 2026-11-21, its
+    upstream files from their headers and its commit from the CHANGELOG entry of #28 (no header names a commit, and
+    ten of the files also match the older `src/ui/sketch/**` row at `e9b1a077`); `src/ui/selectAll.ts` and
+    `src/ui/sketch/IdleReadout.tsx` name no upstream file in theirs (`crates/engine/src/cmd/edit.rs` select_all;
+    `sketch_cursor_readout.rs`), which guide §2.2 asks for.
 - **Why:** A branch that leaves work to another branch records it as waiting; once both have merged nobody owns it.
 - **Context:** Found by the 2026-11-21 review of the merged sketch packages; the docs were brought in line the same
   day (CHANGELOG "the sketch docs after the eight sketch packages merged").
@@ -204,7 +209,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** The 212 upstream commits from `ui.baseline` `2741cd9a8b0b` to `578451de9388` that touch the sketch tools (`tools.rs`, `dim_view*`, `drag_snap.rs`, `tool_modifiers.rs`, `snap_wake.rs`, `sketch_*`) were triaged on 2026-11-18 (package 7; the rest of the UI since `2741cd9a` is still untriaged and `ui.baseline` did not move). The CHANGELOG entry "Sketch tools as upstream's, from 578451de" lists what was ported. These remain:
   - **Found by the 2026-11-18 QA pass (minor):** a tool's shortcut letters go into a focused value box once a shape is started (upstream's boxes take parameter names, so this may stay); editing a placed dimension has no live redraw before Enter (only a new one has); after a value edit the text can land on its own extension line; X with a line midpoint selected switches the drawing mode, as upstream's does (a midpoint is no curve); the readout can cover a glyph or the nav bar, and the fillet box covers half the readout; after a wheel zoom the readout and a glyph's label keep their old place until the pointer moves; dimension text stays full size on a sketch zoomed far out, where the glyphs hide.
-  - **Unblocked, package 5's core inputs landed 2026-11-21 (#23); not ported, see "Sketch packages: what the parallel merges left":** the snap onto the crossing of two curves, "X", sent as `x:<a>+<b>:x,y` (43565cd33, #4967; 53941c82e, #15387); the Centre Point Arc following the cursor round either way, with `clockwise` on `sketch.arc.center_point` (a95f30f18, #6645); Tangent from a line's end point (6a1fe7468's second half, #12092; done 2026-11-21, package 5: the Tangent tool picks end points, which the core now takes).
+  - **Unblocked, package 5's core inputs landed 2026-11-21 (#23); not ported, see "Sketch packages: what the parallel merges left":** the snap onto the crossing of two curves, "X", sent as `x:<a>+<b>:x,y` (43565cd33, #4967; 53941c82e, #15387); the Centre Point Arc following the cursor round either way, with `clockwise` on `sketch.arc.center_point` (a95f30f18, #6645). Landed with package 5 (#23): Tangent from a line's end point (6a1fe7468's second half, #12092: the Tangent tool picks end points, which the core now takes).
   - **With Preferences (each off by default upstream, or a setting NuoCAD would need):** Shift drawing a Two-Point or Center Rectangle as a square with an Equal (502f725f9, #18146); angle labels with the Angle decimals preference (9c891e89e, #18253); dimension text size and colour (c1500382e); the quick double Esc preference (6f5894683); the line tool's tangent arc on a held key (8f259d5b8); scaling to the first dimension off (3bcd93e2c); model keys kept out of sketches (6be5be7f0); the view turned for Extrude and back (f0d47e1d2, 8ac4c0360, 94b399e98, 436ee9509); Preferences above the value boxes (18b00a419); aligning with other points while drawing (791abbd9b); press-and-drag drawing one line (a4274f9b5); dimensions as drawn (3a951bc8c); the Dimension value window (7bd66b7c0); hiding glyphs when zoomed out as a setting (8f67c7fb9); the OK/Cancel corner of the view (4a0d51972); viewport theme (ab80a410a); origin plane names (83ac98ac7).
   - **To triage again, their features landed 2026-11-21** (each package ported its feature's UI from upstream at `578451de`, which holds these commits, but none checked them off; no file names them): splines and ellipses (7e0e63504 tangent handles at every fit point; c58781c7c Trim showing the piece a click removes on a spline; 491687d4c the On snap on a spline or ellipse; 4d738cd21 D measuring an ellipse's half-axes; 80fb02f0b the Major and Minor radius boxes while drawing, not in `src/ui/sketch/dims.ts`); offset (21a1269d5, a137f2d45, b5d931ff4: Trim keeping the offset's distance; 2014e60ae `instances`, which waits for the scope decision; 1720c5684 drag arrows going negative); patterns (5bbfa5ea6 deleting a pattern keeps its geometry; 2e6e05bc9 the edit preview while dragging; 878339cac counts from parameters, with parameters); project, intersect and include (12cf0b295 a click inside a hole projects its rim; a6a55b256 construction points; ba45ae821 chain double-click and box select in the Project dialog; 9e3cf05c4 a line of another sketch; 07fa5e4f1 Project giving its curves the selected line type, not ported: see "Sketch packages: where the merged features collide"; 718d5a438, 2a410c2d7 Intersect taking sketch curves; 162b3cd4e Intersect's Faces/Bodies and Projection Link options); redefine (89fb5afb5 `flip`, ported; af9cc69b9, 10124c8cc the dialog naming the plane a sketch is on now); model edges in sketches (3bab870ae, 184d4720b, d7252f224: constraints and dimensions that take a model edge, projecting it first); Inspect Sketch's report window (bf14bf367, ported with package 5).
   - **With features NuoCAD has not ported:** conics and equation curves (a7048f41a, 5bb3b6717); text (4eaa0adb8, 420785b51, 2e22ff803, 634f0a230); the construction-line toolkit and its X-lines (81cbcef31, 682b547d9, ba341ccd7, 94663f8db, b557f22f9, e0c1b8adb); Centerline and Infinite line types (f87b657c8 keeps the dimension box focused after a line type click); the sketch Transform box (6848c7842, 7b31c0567, 5e4c52a7c); Divide Curve (a2218e8a8); 3D sketches (07b81af7c, 35601da3f, aee57875f, 2863b8057); sketch axes as references (15bf23036, b41c817b1, 1939adba6, abeb232f1, afe7dcd4e; unblocked, the link model landed with #27); snap points (0d7a0c621, 3abae284a, e68c50a21, 2fc2b6eae); a point placed on a midpoint guide held lined up with that midpoint (226a074cf), and the snap onto two guides' meeting (313d2bdb4's sketch_recent_snap, off by default upstream), with Preferences; the two-tangent circle (2cc6615c2); parameters and expressions (236c240ab, f595f38e1, c8c5c882d); design units (9d45fa6b3); the quick menu (4d92af667); tool families that remember their variant (9a7a75788); the tool's icon at the cursor (5dd881028); the docking system and the shell redesign (a30b34707, 90d9c6488, 9c7936498, 58ed90874, d8bf4c9be, 2434640f0, 8e53d5050, 67d505179, 5a477b777); per-sketch view tabs (2790650c2, #18295: cancelling a new sketch closes its view); components, assemblies and joints (31213045a, 280783a7e, 8af20b5e2, dfa9afd39, 2e3448f34); canvases and decals (18ee82f77, 3b3f406c6, 556b1aec6, c688054db, 59faca385); section view (2cc7b6664, f504c8221); construct (e063a7778).
@@ -239,16 +244,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `578451de` triage (CHANGELOG "pin moved to 578451de") recorded a decision for every change to a ported
   unit. The sketch work that ran in parallel (eight packages, one Conductor workspace each, all reading upstream at
   `578451de`, all merged by 2026-11-21) took these. The packages, as CHANGELOG, this file, the ledger notes and test
-  names call them: curves (splines and ellipses, #21) and patterns (#25), numbered 1 and 3 in an order the repository
-  does not record; 2 offset (#20); 4 reference geometry (#27); 5 constraints, dimensions and the Sketch Report (#23); 6
-  profiles (#22); 7 sketcher UI (#28); 8 acceptance checks (#26).
+  names call them: 1 curves (splines and ellipses, #21); 2 offset (#20); 3 patterns (#25); 4 reference geometry (#27);
+  5 constraints, dimensions and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks
+  (#26).
   - **Done 2026-11-19, constraints package (5):** Coincident on two lines makes them collinear (935fe72f8, #18281),
     pending event cleared; upstream's four solver changes pinned with tests (`tests/solver-behaviour.test.ts`; two
     fixed, see "What planegcs moves least differs from upstream's solver" below for the one difference left).
   - **Offset package (2):** Trim on a piece of an offset copy made from several curves, and on topology offsets,
     releases the offset first (3873257a0 #17953, b7368420c #19109): landed with Offset (#20;
     `tests/sketch-offset.test.ts` names #19109). Offset of a chain with arcs goes to the side of the whole chain the
-    point is on (1d09261a2, #18611): not checked, no test or source file names it.
+    point is on (1d09261a2, #18611, the fix for #18606): landed with Offset (#20; `tests/sketch-offset.test.ts`
+    ports its test under #18606).
   - **Profiles package (6):** profile fixes in `crates/sketch/src/profiles.rs` to check against
     `src/sketch/profiles.ts`, each as a failing test first if NuoCAD has the bug at all: a chorded curve touching
     another tangentially leaves no sliver region (106d0d2ab, #18755): not checked, no test names it; lines crossing a

@@ -9,9 +9,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
 
 The eight sketch packages of milestone 1 were built in parallel, one Conductor workspace each, and all merged on
-2026-11-21: curves (splines and ellipses, #21) and patterns (#25), numbered 1 and 3 in an order the
-repository does not record; 2 offset (#20); 4 reference geometry (#27); 5 constraints, dimensions and the Sketch Report
-(#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks (#26). A review of the merged result found the docs
+2026-11-21: 1 curves (splines and ellipses, #21); 2 offset (#20); 3 patterns (#25); 4 reference geometry (#27);
+5 constraints, dimensions and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks
+(#26). A review of the merged result found the docs
 describing each package as it stood before its neighbours landed:
 
 - **CHANGELOG:** the entries below no longer say that the pin stays `122f1135` (Offset, Sketch tools), that a test
@@ -25,10 +25,13 @@ describing each package as it stood before its neighbours landed:
   crossing, the Centre Point Arc drawn either way, Coincident with a selected midpoint, a recorded session that mixes
   the packages). Items that waited for a package that has landed say so, and the upstream UI commits parked under
   "features NuoCAD has not ported" whose features landed are listed to triage again, with their subjects.
-- **The ledger:** eleven rows of commands no package owned (`sketch.fillet`, `sketch.chamfer.equal_distance`,
-  `sketch.trim`, `sketch.extend`, `sketch.delete`, `sketch.mirror`, `sketch.drag`, `sketch.move`,
-  `sketch.constraint.equal`, `sketch.inspect`, `sketch.dimension`) still listed offsets, splines, links or projection
-  as not ported; each has a note through `ledger.ts reconcile` saying what holds now. No status or pin moved.
+- **The ledger:** twenty-four rows no package owned still listed offsets, splines, links, projection or "package 1"
+  as not landed: the modify commands (`sketch.fillet`, `sketch.chamfer.equal_distance`, `sketch.trim`,
+  `sketch.trim.path`, `sketch.extend`, `sketch.delete`, `sketch.mirror`, `sketch.drag`, `sketch.move`), nine
+  constraint commands (Equal, Parallel, Perpendicular, Collinear, Midpoint, Coincident, Symmetry, Tangent,
+  Concentric), `sketch.dimension`, `sketch.inspect`, `sketch.export_dxf`, `sketch.point`,
+  `sketch.circle.three_point` and the `Sketch` feature kind. Each has a note through `ledger.ts reconcile` saying
+  what holds now. No pin moved; `sketch.export_dxf` goes from `ported` to `reconciled`, as a reconciled row does.
 - **The porting guide:** §8 counts 15 dimension kinds (it said 14: two packages each added theirs), and §16's
   milestone 1 row names what landed with it and that its oracle and DOF checks pass.
 - **ATTRIBUTION.md:** a row for the files the sketcher UI package (#28) added, which read upstream at `578451de`.
