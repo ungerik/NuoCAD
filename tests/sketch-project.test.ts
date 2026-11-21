@@ -679,6 +679,84 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(ops.getState().steps.find((x) => x.stepId === p.feature)!.status).toBe("ok");
   });
 
+  // Value: protects=a Project step keeps geometry whose source is gone only while the Break Link it relies on frees it:
+  // when an amend makes that Break Link fail (what it names is deleted first), retracting the source makes the step a
+  // conflict again rather than leaving a stale link; fails_when=detachedRefs counts every later Break Link on the path as
+  // freeing, so the step stays ok with an orphaned link; why_new=/ship review (outside voice); seam=replay relied;
+  // no_claim=steps between the two that built on the kept geometry.
+  it("conflicts again when the Break Link a kept projection relied on fails", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const p = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back top edge")));
+    const projected = p.created!.curves[0]!;
+    const drawn = must(ops.sketch.line({ points: [[0, -10], [10, -10]] }, meta(ops, "a line"))).created!.curves[0]!;
+    const del = must(ops.sketch.delete({ entities: [drawn] }, meta(ops, "remove it")));
+    must(ops.sketch.breakLink({ entities: [projected] }, meta(ops, "free the edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    expect(ops.getState().conflicts).toEqual([]);
+    must(ops.amend(del.feature, { entities: [projected] }, meta(ops, "remove the projected edge instead")));
+    expect(ops.getState().steps.find((x) => x.command === "sketch.break_link")!.status).not.toBe("ok");
+    expect(ops.getState().conflicts.map((c) => c.ownerStep)).toEqual([p.feature]);
+  });
+
+  // Value: protects=a fillet's faces, edges and corners, which it numbers by position (`face:3`), are refused as a sketch
+  // plane, a projection reference and a rebind, since amending the fillet renumbers them; the extrude's role is taken;
+  // fails_when=a sketch on a fillet's face:N silently moves to another face when the fillet changes; why_new=/ship review
+  // (outside voice); seam=cadops positionalRoles; no_claim=upstream's blend roles (not ported).
+  it("refuses a fillet's positional faces and edges as references", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "round an edge")));
+    expect(refused(ops.sketch.create({ plane: { face: { step: f.feature, role: "face:0" } } }, meta(ops, "on the fillet's face:0")), "BadParams").what).toContain("by position");
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    expect(refused(ops.sketch.project({ refs: [{ edge: { step: f.feature, role: "edge:0" } }] }, meta(ops, "the fillet's edge:0")), "BadParams").what).toContain("by position");
+    // The extrude's role reads the filleted body as it stands.
+    must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "an edge the fillet left")));
+  });
+
+  // Value: protects=an amend of a sketch.create that moves its plane is checked and tried as Redefine Sketch Plane is: a
+  // face of the body the sketch itself builds is refused (no entry logged), and a face picked by index is recorded by its
+  // role; fails_when=the generic amend commits the plane and the sketch, its steps and its body drop out (a cycle);
+  // why_new=/ship review (Red Team); seam=cadops replane; no_claim=keepFacing (Redefine's own test).
+  it("checks an amend of a sketch's plane as Redefine Sketch Plane does", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    const sketch = ops.foldedSteps().find((x) => x.command === "sketch.create")!.stepId;
+    const entries = ops.entries().length;
+    expect(refused(ops.amend(sketch, { plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "onto its own body")), "BadParams").what).toContain("before sketch");
+    expect(ops.entries()).toHaveLength(entries);
+    expect(ops.getState().steps.every((x) => x.status === "ok")).toBe(true);
+    const top = ops.getState().steps.find((x) => x.stepId === extrude.feature)!.topology!.faces.find((x) => x.role === "top")!;
+    const sk2 = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a second sketch")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(sk2.feature, { plane: { face: { step: extrude.feature, index: top.index } } }, meta(ops, "onto the top, by index")));
+    expect(ops.foldedSteps().find((x) => x.stepId === sk2.feature)!.params["plane"]).toEqual({ face: { step: extrude.feature, role: "top" } });
+  });
+
+  // Value: protects=a rebind of a sketch's face conflict is tried before it lands: a curved face, which a sketch cannot
+  // sit on, is refused with no entry logged and the conflict left open; fails_when=resolve appends it untried, the sketch
+  // fails as curved and its steps are skipped with no conflict left to answer; why_new=/ship review (testing specialist);
+  // seam=cadops resolve trial; no_claim=a projection's rebind (same trial).
+  it("refuses to rebind a sketch's face conflict onto a curved face", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "on the plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [6, 6] }, meta(ops, "a boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    const key = ops.getState().conflicts[0]!.conflictKey;
+    const entries = ops.entries().length;
+    expect(refused(ops.resolve(key, { rebind: { step: disc.feature, role: "side:c1" } }, meta(ops, "the rim")), "BadParams").what).toContain("curved");
+    expect(ops.entries()).toHaveLength(entries);
+    expect(ops.getState().conflicts.map((c) => c.conflictKey)).toEqual([key]);
+  });
+
   // Value: protects=geometry that no longer follows its source survives the source going: a projection made with
   // projection_link: false, or whose link a later Break Link frees (by id or by an entity), keeps its recorded curve when
   // the body's extrude is retracted, and the Break Link still finds its link, live and on a fresh replay;

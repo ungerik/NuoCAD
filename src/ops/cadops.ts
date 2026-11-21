@@ -519,25 +519,7 @@ export class PilotCadOps implements CadOps {
         if (bad) return fail(bad);
         const id = this.sketchByKey(params.sketch);
         if (!id) return fail(badParams("sketch.redefine", "/sketch", "a sketch on the path: its sketch.create step id or its name", params.sketch));
-        const now = this.state.sketches.get(id)?.frame;
-        const placed = this.placedPlane("sketch.redefine", params.plane, params.flip, now, id);
-        if (!placed.ok) return placed;
-        const amended = { plane: placed.value.plane, flip: placed.value.flip ?? null };
-        const entry: Entry = { kind: "amend", stepId: id, params: json(amended), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
-        // Tried first (upstream redefine_sketch): refused when the sketch, or a step of it that built, would not build there.
-        const before = new Map(this.state.steps.map((x) => [x.stepId, x.status] as const));
-        const own = new Set([id, ...this.folded.steps.filter((x) => x.params["sketch"] === id).map((x) => x.stepId)]);
-        const outer = this.draft;
-        this.draft = { state: this.state };
-        try {
-          const r = this.appendEntry(entry, meta, id);
-          if (!r.ok) return r;
-          const broke = this.draft.state.steps.find((x) => own.has(x.stepId) && before.get(x.stepId) === "ok" && x.status !== "ok");
-          if (broke) return fail(sketchRefused("sketch.redefine", `on that plane ${broke.command} ${broke.stepId} would ${broke.status === "conflict" ? "lose its reference" : broke.status === "skipped" ? "be skipped" : "fail"}${broke.error ? `: ${broke.error}` : ""}`));
-        } finally {
-          this.draft = outer;
-        }
-        return this.appendEntry(entry, meta, id);
+        return this.replane("sketch.redefine", id, params.plane, params.flip, {}, meta);
       }),
     rectangleTwoPoint: this.editOp("sketch.rectangle.two_point"),
     line: this.editOp("sketch.line"),
@@ -756,6 +738,15 @@ export class PilotCadOps implements CadOps {
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      // A new plane or flip moves the sketch: checked and tried as Redefine Sketch Plane does (a face before the sketch,
+      // named by its role, and every step of the sketch still building there). An omitted flip keeps the recorded one.
+      if (step.command === "sketch.create" && ("plane" in params || "flip" in params)) {
+        const plane = "plane" in params ? params["plane"] : step.params["plane"];
+        const flip = "flip" in params ? (params["flip"] ?? false) : (step.params["flip"] ?? false);
+        const { plane: _p, flip: _f, ...extra } = params;
+        void _p, void _f;
+        return this.replane("amend", stepId, plane, flip, extra, meta);
+      }
       const reference = referenceValueError(step, params);
       if (reference) return fail(reference);
       const kept = this.amendDecision(step, params);
@@ -824,7 +815,22 @@ export class PilotCadOps implements CadOps {
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
         if (role) decided = { rebind: role };
       }
-      return this.appendEntry({ kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, c.ownerStep);
+      const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+      // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
+      // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
+      if ("rebind" in choice && linked) {
+        const outer = this.draft;
+        this.draft = { state: this.state };
+        try {
+          const r = this.appendEntry(entry, meta, c.ownerStep);
+          if (!r.ok) return r;
+          const after = this.draft.state.steps.find((x) => x.stepId === c.ownerStep);
+          if (after && after.status !== "ok" && after.status !== "conflict") return fail(sketchRefused("resolve", `rebound there, ${after.command} ${after.stepId} would ${after.status === "skipped" ? "be skipped" : "fail"}${after.error ? `: ${after.error}` : ""}`));
+        } finally {
+          this.draft = outer;
+        }
+      }
+      return this.appendEntry(entry, meta, c.ownerStep);
     });
   }
 
@@ -1027,6 +1033,8 @@ export class PilotCadOps implements CadOps {
     if (face) {
       const producer = this.state.steps.find((s) => s.stepId === face.step);
       if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      const unstable = positionalRoles(id, "/plane/face/step", producer, "face", face.step);
+      if (unstable) return fail(unstable);
       const hit = producer.topology.faces.find((f) => (face.role !== undefined ? f.role === face.role : f.index === face.index));
       if (!hit) return fail(unresolvedReference(face, face.step, producer.topology.faces.map((f) => f.role)));
       if (sketch !== undefined) {
@@ -1060,6 +1068,8 @@ export class PilotCadOps implements CadOps {
         const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
         if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
         if (r.kind !== "body") {
+          const unstable = positionalRoles(id, `/refs/${i}/${r.kind}/step`, producer, r.kind, r.ref.step);
+          if (unstable) return fail(unstable);
           const items: readonly { index: number; role: string }[] = r.kind === "edge" ? producer.topology.edges : r.kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
           const hit = items.find((x) => (r.ref.role !== undefined ? x.role === r.ref.role : x.index === r.ref.index));
           if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
@@ -1333,6 +1343,33 @@ export class PilotCadOps implements CadOps {
   }
 
   /** An amend must pass what the typed call checks, on the params the step will have after it. */
+  /**
+   * Moves sketch `id` to `plane` (Redefine Sketch Plane, and an amend of its sketch.create that changes its plane or flip):
+   * the plane checked as placedPlane checks it (a face before the sketch, named by its role; `flip` undefined keeps the
+   * sketch facing the way it did), recorded as an amend of the sketch.create with `extra` (an amend's other keys), and
+   * tried first (upstream redefine_sketch): refused when the sketch, or a step of it that built, would not build there.
+   */
+  private replane(id: KeyedCommand | "amend", sketch: string, plane: unknown, flip: unknown, extra: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const now = this.state.sketches.get(sketch)?.frame;
+    const placed = this.placedPlane(id, plane, flip, now, sketch);
+    if (!placed.ok) return placed;
+    const amended = { ...extra, plane: placed.value.plane, flip: placed.value.flip ?? null };
+    const entry: Entry = { kind: "amend", stepId: sketch, params: json(amended), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+    const before = new Map(this.state.steps.map((x) => [x.stepId, x.status] as const));
+    const own = new Set([sketch, ...this.folded.steps.filter((x) => x.params["sketch"] === sketch).map((x) => x.stepId)]);
+    const outer = this.draft;
+    this.draft = { state: this.state };
+    try {
+      const r = this.appendEntry(entry, meta, sketch);
+      if (!r.ok) return r;
+      const broke = this.draft.state.steps.find((x) => own.has(x.stepId) && before.get(x.stepId) === "ok" && x.status !== "ok");
+      if (broke) return fail(sketchRefused(id, `on that plane ${broke.command} ${broke.stepId} would ${broke.status === "conflict" ? "lose its reference" : broke.status === "skipped" ? "be skipped" : "fail"}${broke.error ? `: ${broke.error}` : ""}`));
+    } finally {
+      this.draft = outer;
+    }
+    return this.appendEntry(entry, meta, sketch);
+  }
+
   private amendError(command: string, stepId: string, params: Record<string, unknown>): ErrorBase | null {
     const shape = shapeError("amend", params);
     if (shape) return shape;
@@ -1469,6 +1506,8 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === to.step);
     if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches");
     if (kind === "body") return null;
+    const unstable = positionalRoles("resolve", "/choice/rebind/step", producer, kind, to.step);
+    if (unstable) return unstable;
     const items: readonly { index: number; role: string }[] = kind === "edge" ? producer.topology.edges : kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
     return items.some((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index)) ? null : unresolvedReference(to, to.step, items.map((x) => x.role));
   }
@@ -1638,6 +1677,17 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
     if (!allowed.includes(k)) return badParams(id, `/${k}`, `absent: ${id} takes ${allowed.join(", ") || "no params"}`, v);
   }
   return null;
+}
+
+/**
+ * A face, edge or corner of a step that names them only by position on its body (a fillet's `face:3`, upstream's blend
+ * roles not ported yet) is refused as a reference: the numbering moves when the step is amended, and the sketch or
+ * projection would silently move with it. An extrude's role still reads its body after a fillet where the item survives.
+ */
+function positionalRoles(id: string, path: string, producer: { readonly command: string }, kind: "face" | "edge" | "vertex" | string, step: string): ErrorBase | null {
+  if (producer.command === "solid.extrude") return null;
+  const what = kind === "vertex" ? "corner" : kind;
+  return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
 
 /** What a command's params must be, independent of the document's state (typed calls and amends share it). */

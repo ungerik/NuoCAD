@@ -141,6 +141,9 @@ interface Ctx {
   unstable: Map<string, Set<string>>;
   /** ReplayState.removed. */
   removed: Map<string, TrimmedPath["removed"]>;
+  /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
+   *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
+  relied: Map<string, { step: string; result: StepResult }[]>;
 }
 
 export class Replayer {
@@ -198,7 +201,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -211,6 +214,14 @@ export class Replayer {
       if (r.openSketch !== undefined) ctx.openSketch = r.openSketch;
       results.set(step.stepId, r.result);
       if (r.result.conflict) conflicts.push(r.result.conflict);
+      // A Break Link a Project step relied on to keep geometry whose source is gone did not free it: the step is what it
+      // would have been without it (a conflict, a skip or a failure), so the stale link does not pass silently.
+      if (r.result.status !== "ok") {
+        for (const x of ctx.relied.get(step.stepId) ?? []) {
+          results.set(x.step, x.result);
+          if (x.result.conflict) conflicts.push(x.result.conflict);
+        }
+      }
     };
     // Steps run in log order, except that a step whose declared producers (after resolutions) are on the
     // path and not built yet waits for them: a resolution may rebind a consumer to a producer appended
@@ -806,14 +817,20 @@ export class Replayer {
       } catch (e) {
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
-        if (detached.has(refs.length - 1)) {
+        const without: StepResult =
+          e instanceof LinkConflict && named
+            ? { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, named), ownerStep: step.stepId, ref: { ...named }, phrase: step.intent, reason: "orphan", candidates: e.candidates }, error: e.message, memoHit: false }
+            : e instanceof LinkSkipped
+              ? { ...base, status: "skipped", error: e.message, memoHit: false }
+              : { ...base, status: "failed", error: `${describe(e)} (the Break Link that would free it did not)`, memoHit: false };
+        const freeing = detached.get(refs.length - 1);
+        if (freeing) {
+          // Kept as recorded; should a Break Link it relies on fail, the step is `without` after all.
+          for (const b of freeing) ctx.relied.set(b, [...(ctx.relied.get(b) ?? []), { step: step.stepId, result: without }]);
           geom.push(null);
           continue;
         }
-        if (e instanceof LinkConflict && named) {
-          return { result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, named), ownerStep: step.stepId, ref: { ...named }, phrase: step.intent, reason: "orphan", candidates: e.candidates }, error: e.message, memoHit: false } };
-        }
-        if (e instanceof LinkSkipped) return { result: { ...base, status: "skipped", error: e.message, memoHit: false } };
+        if (without.status === "conflict" || without.status === "skipped") return { result: without };
         geom.push(e instanceof Error ? e : new RangeError(String(e)));
       }
     }
@@ -823,26 +840,31 @@ export class Replayer {
   /**
    * The references of a Project, Intersect or Include 3D step whose geometry no longer follows its source, by index:
    * with a recorded decision, a reference none of the step's links names (projection_link: false, or nothing new), or
-   * one whose every link a later Break Link on the path frees (by its id or by an entity it owns).
+   * one whose every link a later Break Link on the path frees (by its id or by an entity it owns), with those Break Link
+   * steps (none for a reference no link names).
    */
-  private detachedRefs(step: FoldedStep, folded: Folded, ctx: Ctx): Set<number> {
+  private detachedRefs(step: FoldedStep, folded: Folded, ctx: Ctx): Map<number, string[]> {
     const d = step.decided?.["sketch"];
     const list = step.params["refs"];
-    if (!isSketchDecision(d) || !Array.isArray(list)) return new Set();
+    if (!isSketchDecision(d) || !Array.isArray(list)) return new Map();
     const links = Array.isArray(d.links) ? d.links : [];
     const owner = new Map<string, string>();
     for (const x of [...d.curves, ...d.points] as { id: string; link?: unknown }[]) if (typeof x.link === "string") owner.set(x.id, x.link);
-    const broken = new Set<string>();
+    // Each link's first later Break Link on the path.
+    const broken = new Map<string, string>();
     const sketch = step.params["sketch"];
     for (const s of folded.steps.slice(folded.steps.indexOf(step) + 1)) {
       if (s.command !== "sketch.break_link" || s.params["sketch"] !== sketch || !ctx.onPath.has(s.stepId)) continue;
-      if (typeof s.params["link"] === "string") broken.add(s.params["link"]);
+      const freed = new Set<string>();
+      if (typeof s.params["link"] === "string") freed.add(s.params["link"]);
       const entities = s.params["entities"];
-      if (Array.isArray(entities)) for (const e of entities) if (typeof e === "string" && owner.has(e)) broken.add(owner.get(e)!);
+      if (Array.isArray(entities)) for (const e of entities) if (typeof e === "string" && owner.has(e)) freed.add(owner.get(e)!);
+      for (const l of freed) if (!broken.has(l)) broken.set(l, s.stepId);
     }
-    const out = new Set<number>();
+    const out = new Map<number, string[]>();
     list.forEach((_, i) => {
-      if (links.filter((l) => l.ref === i).every((l) => broken.has(l.id))) out.add(i);
+      const own = links.filter((l) => l.ref === i);
+      if (own.every((l) => broken.has(l.id))) out.set(i, [...new Set(own.map((l) => broken.get(l.id)!))]);
     });
     return out;
   }

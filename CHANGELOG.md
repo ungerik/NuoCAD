@@ -73,6 +73,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   on a face, as the call does; Project picks the nearest curve across every earlier sketch, not the first sketch's;
   the kernel frees the faces and edges its corner roles, inside points and corners read, and reads each extrude's
   face edges once; replay's cached kernel forwards every kernel method it does not cache.
+- Ship review fixes: an amend that moves a sketch's plane is checked and tried as Redefine Sketch Plane is (a face of
+  a body built after the sketch is refused, a face picked by index is recorded by its role); a fillet's faces, edges and
+  corners, which it numbers by position, are refused as references (name the extrude's role); a rebind of a projection
+  or of a sketch's face is tried first, so a curved face is refused rather than failing the sketch; and a projection
+  that kept its geometry because a later Break Link frees it becomes a conflict again when that Break Link fails.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
