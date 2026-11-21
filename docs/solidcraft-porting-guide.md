@@ -289,7 +289,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   source is `{edge|face|vertex: {step, role}}` or `{body: {step}}`, an earlier sketch's `{sketch, curve}` or
   `{sketch, point}`; the origin, its axes and planes need no step. Upstream's point-in-space lookup is not ported. A
   source whose step left the path or whose role is gone makes the projecting step a `conflict` keyed
-  `owner:producer:role` (a sketch curve's role is its curve id), answered by a rebind or a retract as a fillet's is. A
+  `owner:producer:role` (a sketch curve's role is its curve id), answered by a rebind or a retract as a fillet's is.
+  Geometry that no longer follows its source (made with `projection_link: false`, or whose every link a later Break
+  Link on the path frees) keeps what its step recorded when the source goes, with no conflict. A step that reads a body
+  reads it as it stood at the step's own place in the log, even when replay runs the step later. A
   sketch on a face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict.
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
   `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`

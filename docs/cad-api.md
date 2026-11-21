@@ -94,7 +94,8 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 ## 4. Entities: `(stepId, index, role?)`
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
-its edges (`<roleA>|<roleB>`, sorted). References resolve by `role` when given, else by `index`.
+its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
+reference geometry reads). References resolve by `role` when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
@@ -144,19 +145,20 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-21 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
 + 6 non-catalogue), 66 authored params schemas, 118 of 184 fell back to a draft from the params doc (132
-params were opaque and carry only a description; every draft validates as JSON Schema), 208,316 bytes of
+params were opaque and carry only a description; every draft validates as JSON Schema), 209,158 bytes of
 serialised tool definitions (169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at `122f1135`,
 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
-paste the `tokens` value here with its date. Expect the order of 45,000 input tokens for 208 KB of
+paste the `tokens` value here with its date. Expect the order of 45,000 input tokens for 209 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
 
 ## 7. Seams
 
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
-  draft, offsetFaces, split, transform, section, measure, tessellate, topology. Degrees and mm on
+  draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
+  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
