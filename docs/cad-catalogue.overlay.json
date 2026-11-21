@@ -3182,6 +3182,26 @@
               }
             ]
           }
+        },
+        "if": {
+          "required": [
+            "plane"
+          ],
+          "properties": {
+            "plane": {
+              "type": "object",
+              "required": [
+                "face"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "flip": {
+              "const": false
+            }
+          }
         }
       },
       "resultSchema": {
@@ -4891,10 +4911,10 @@
             "items": {
               "oneOf": [
                 {
-                  "$ref": "#/$defs/ref_axis"
+                  "$ref": "#/$defs/ref_axisName"
                 },
                 {
-                  "$ref": "#/$defs/ref_origin"
+                  "$ref": "#/$defs/ref_axis"
                 },
                 {
                   "$ref": "#/$defs/ref_edge"
@@ -4907,10 +4927,13 @@
                 },
                 {
                   "$ref": "#/$defs/ref_sketchCurve"
+                },
+                {
+                  "$ref": "#/$defs/ref_sketchPoint"
                 }
               ]
             },
-            "description": "what crosses the sketch plane: bodies and faces (their section), edges, other sketches' curves and axes (where they cross it)"
+            "description": "what crosses the sketch plane: bodies and faces (their section), edges, other sketches' curves and points, and axes (where they cross it)"
           },
           "projection_link": {
             "type": "boolean",
@@ -4990,15 +5013,6 @@
               }
             }
           },
-          "ref_origin": {
-            "enum": [
-              "origin",
-              "X",
-              "Y",
-              "Z"
-            ],
-            "description": "the origin point, or an origin axis"
-          },
           "ref_edge": {
             "type": "object",
             "additionalProperties": false,
@@ -5065,6 +5079,33 @@
                 "description": "an earlier sketch: its sketch.create stepId or its name"
               },
               "curve": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "ref_axisName": {
+            "enum": [
+              "X",
+              "Y",
+              "Z"
+            ],
+            "description": "an origin axis: where it crosses the sketch plane"
+          },
+          "ref_sketchPoint": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch",
+              "point"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "an earlier sketch: its sketch.create stepId or its name"
+              },
+              "point": {
                 "$ref": "#/$defs/id"
               }
             }
@@ -6832,6 +6873,26 @@
                 ]
               }
             ]
+          }
+        },
+        "if": {
+          "required": [
+            "plane"
+          ],
+          "properties": {
+            "plane": {
+              "type": "object",
+              "required": [
+                "face"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "flip": {
+              "const": false
+            }
           }
         }
       },

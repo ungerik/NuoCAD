@@ -4495,10 +4495,11 @@ describe("replay edge cases found in review", () => {
 
   // Value: protects=recorded vertex, origin and axis selections and the Redefine and Intersect dialogs survive a save and
   // reopen, and an Intersect item without a string label or a Redefine with an unknown flip is skipped; fails_when=
-  // dialogShapeOk or SEL_KINDS misses them (the replay drops them) or lets a malformed one through to the dialog;
+  // dialogShapeOk or SEL_KINDS misses them (the replay drops them) or lets a malformed one through to the dialog, or the
+  // replay card shows none of their fields;
   // why_new=/ship review (core checklist pass 1, adversarial reader); seam=parseTrack; no_claim=the dialogs' drawing.
   it("keeps recorded reference selections and the Redefine and Intersect dialogs", async () => {
-    const { parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
     const sel = { rev: 1, t: 0, kind: "selection", selection: [{ kind: "vertex", body: "B", index: 0 }, { kind: "origin" }, { kind: "axis", name: "X" }] };
     const redefine = { rev: 1, t: 0, kind: "dialog", dialog: { kind: "redefine", sketch: "s1", plane: null, planeLabel: null, flip: "keep" } };
     const intersect = { rev: 1, t: 0, kind: "dialog", dialog: { kind: "intersect", items: [{ ref: { body: { step: "e1" } }, label: "Body 1" }], bodies: true, projectionLink: true } };
@@ -4509,6 +4510,9 @@ describe("replay edge cases found in review", () => {
     ] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([sel, redefine, intersect]);
+    // The replay card names their fields.
+    expect(dialogFields(intersect.dialog as never)).toEqual([["Select", "Bodies"], ["Items", "Body 1"]]);
+    expect(dialogFields({ ...redefine.dialog, planeLabel: "XZ", flip: "x" } as never)).toEqual([["Plane", "XZ"], ["Facing", "turned about x"]]);
   });
 
   // Value: protects=a recorded Offset dialog survives a save and reopen and shows its fields on the replay card;

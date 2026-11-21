@@ -85,6 +85,14 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.chain ? [] : ([["Chain", "off"]] as [string, string][])),
         ["Curves", String(d.curves.length)],
       ];
+    case "intersect":
+      return [
+        ["Select", d.bodies ? "Bodies" : "Geometry"],
+        ["Items", d.items.map((i) => i.label).join(", ") || "none"],
+        ...(d.projectionLink ? [] : ([["Projection Link", "off"]] as [string, string][])),
+      ];
+    case "redefine":
+      return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
       return [];
   }
