@@ -4,6 +4,51 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: rectangular and circular patterns in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+Ported: `sketch.pattern.rectangular` and `sketch.pattern.circular` (`crates/sketch/src/pattern.rs`,
+`crates/engine/src/cmd/sketch_pattern.rs`, the PATTERN dialogs of `crates/ui-egui/src/sketch_modify_ui.rs`, and the
+quantity field's Up and Down keys of #18585).
+
+- **Rectangular Pattern** copies the selected curves and points in rows along the sketch's x axis or a picked line, and
+  optionally in a second direction (square to the first by default, or along a second picked line). **Circular
+  Pattern** turns copies about a picked point over a full turn or part of one. Quantities count the original, 500
+  instances at most. Center spreads the copies to both sides of the original, and Flip turns the direction.
+- **The copies stay associative:** move, resize or drag the seed, the centre or a direction line and the copies follow.
+  Drag a copy or dimension one and the seed follows. Double-click the pattern's glyph, or use Edit Pattern from the
+  right-click menu, to change it: the copies that keep their place keep their ids. Deleting or trimming away a seed, a
+  copy or one of its relations ends the pattern and leaves the geometry.
+- **For agents:** `ops.sketch.patternRectangular` and `ops.sketch.patternCircular` (`count`, `spacing`, `count2`,
+  `spacing2`, `dir`, `dir2`, `direction`, `direction2`, `center`, `angle`, `alignment`, `alignment2`, `reversed`,
+  `reversed2`, and `pattern` to edit one); the reply names the `pattern` and a circular pattern's `center` point.
+  Counts, spacings and angles are numbers: an expression is refused until parameters are ported.
+- **Solver:** copies that nothing else refers to are placed from their seeds after each solve rather than solved, so a
+  500-instance grid solves in about half a second within planegcs's fixed memory. A small solve that holds pattern
+  copies retries with Levenberg–Marquardt when DogLeg does not converge, as FreeCAD's sketcher does. The first dimension
+  of a sketch with a pattern sizes it without scaling the drawing.
+- **Review fixes (2026-11-21):** a pattern steered by a later pattern's copy now follows that copy in the same solve,
+  and an edit that makes patterns steer each other in a loop is refused. `sketch.move` of a pattern copy without its
+  seed is refused instead of being recorded as a move that moves nothing. Extend treats a copy's end as held and adds a
+  new line from it, which is also what upstream's test solve ends with. The solver's size check now counts lines tied by
+  equal, parallel or point-on-line constraints as one group, so a sketch that is too large gets a clear refusal instead
+  of an out-of-memory restart. An out-of-memory abort during the Levenberg–Marquardt retry now restarts the solver, and
+  a restart whose module fails to load is tried again by the next solve instead of leaving the solver stuck. Pattern
+  ids now come from the sketch's shared id counter, which counts patterns as upstream's `id_taken` does.
+- **With offsets, splines and ellipses (2026-11-21, after merging main):** a copied ellipse keeps its seed's radius
+  across, as upstream's PatternRadius does. A pattern steered by an offset's copy line follows that line when the
+  offset's source turns. Moving a seed together with its copies is accepted, the copies going where the seed takes
+  them; a copy moved while its seed stays is refused.
+- **Nothing lands out of range:** any change that would carry a pattern copy past ±1,000,000 mm is refused, saying so,
+  whether it moves the seed directly, moves an offset source the pattern copies, or extends, trims or dimensions. Before,
+  such a change could land and leave every later solve of the sketch failing.
+- **Recorded logs:** a hand-edited pattern record with malformed settings or relation directions is refused with a
+  message naming the problem, and the range check counts the copies the relations hold, not those a record lists.
+- **One instance:** a rectangular pattern of 1 × 1 is refused by the command, as the dialog and a circular pattern
+  already refuse one instance (upstream accepts it; a recorded one still replays).
+- **Known gap:** turning a seed and its copies together about one of the seed's own points (for example a line's start)
+  is still refused; turn about another point, or move the seed alone.
+
 ## Unreleased: Offset in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135` until

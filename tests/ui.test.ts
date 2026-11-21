@@ -12,6 +12,8 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
+import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
+import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
 import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -5018,6 +5020,140 @@ describe("replay review fixes, round 4", () => {
     } finally {
       vi.unstubAllGlobals();
       setFileIO(null);
+    }
+  });
+});
+
+describe("the sketch pattern dialogs", () => {
+  // Value: protects=Circular and Rectangular Pattern open with the selection as their entities, take the centre or the
+  // direction from a click in the sketch, preview and apply one call, open an existing pattern from its glyph with its
+  // settings, and step a quantity with Up and Down within its limits (#18585); fails_when=the selection is lost, a click
+  // lands in the wrong input, the call carries a string count or the wrong alignment, or an edit makes a new pattern;
+  // why_new=the dialogs are new; seam=an in-process runtime and the dialog's call; no_claim=the dialog's layout.
+  it("opens with the selection, takes the centre from a click, applies, and edits from the glyph", async () => {
+    await connected();
+    // Extended. Value: protects=the pattern commands wait for an open sketch, drop the origin from the selection they take,
+    // and are what Shift+R repeats; fails_when=disabledReason, start's origin filter or DIALOG_COMMANDS lose the pattern
+    // commands; why_new=no test started them outside the happy path; seam=none; no_claim=the toolbar's greyed look.
+    expect(disabledReason("sketch.pattern.circular")).toBe("no sketch is being edited");
+    expect(disabledReason("sketch.pattern.rectangular")).toBe("no sketch is being edited");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(disabledReason("sketch.pattern.circular")).toBeNull();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 0], radius: 2 } }, "a hole");
+    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
+    useStore.getState().select({ kind: "skpoint", id: "origin" } as never, "toggle");
+    await start("sketch.pattern.circular");
+    expect(lastCommand()).toBe("sketch.pattern.circular");
+    let d = useStore.getState().dialog as PatternDialogState;
+    expect(d.kind).toBe("sketchPattern");
+    expect(d.entities).toEqual(["c1"]);
+    expect(patternCall(d)).toContain("centre");
+    patternDialogClick(activeSketch()!, { kind: "skpoint", id: "origin" });
+    d = useStore.getState().dialog as PatternDialogState;
+    expect(patternCall(d)).toEqual({ op: "sketch.edit", command: "sketch.pattern.circular", params: { entities: ["c1"], center: "origin", count: 6, angle: 360, alignment: "right", reversed: false } });
+    useStore.getState().patchDialog({ count: "4", centered: true } as never);
+    const r = await useStore.getState().mutate(patternCall(useStore.getState().dialog as PatternDialogState) as OpCall, "four holes");
+    expect(r.ok).toBe(true);
+    const sk = activeSketch()!;
+    expect(sk.patterns).toHaveLength(1);
+    const glyph = sk.patterns![0]!.instances[0]!.constraints[0]!;
+    expect(patternGlyphs(sk).get(glyph)).toEqual({ at: "origin", icon: "sketch_circ_pattern" });
+    // Extended. Value: protects=one glyph per pattern however many relations it holds, and a click on it names the relation
+    // a double-click edits; fails_when=layoutGlyphs draws a glyph per pattern relation or none; why_new=only patternGlyphs
+    // was checked, not the layout that calls it; seam=none; no_claim=the glyph's look.
+    const patternRelations = sk.constraints.filter((c) => c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius");
+    expect(patternRelations).toHaveLength(6);
+    const glyphs = layoutGlyphs(sk, projector(sk)).filter((g) => patternRelations.some((c) => c.id === g.id));
+    expect(glyphs.map((g) => [g.id, g.icon])).toEqual([[glyph, "sketch_circ_pattern"]]);
+    expect(sketchSelAt(sk, glyphs[0]!.x, glyphs[0]!.y)).toEqual({ kind: "skcons", id: glyph });
+    expect(editPatternOf(sk, glyph)).toBe(true);
+    d = useStore.getState().dialog as PatternDialogState;
+    expect(d.editing).toBe(sk.patterns![0]!.id);
+    expect([d.count, d.centered, d.flip]).toEqual(["4", true, false]);
+    // A click on one of the edited pattern's own copies picks nothing (the preview may draw it elsewhere).
+    patternDialogClick(sk, { kind: "skcurve", id: sk.patterns![0]!.instances[0]!.curves[0]! });
+    expect((useStore.getState().dialog as PatternDialogState).entities).toEqual(d.entities);
+    useStore.getState().openDialog(null);
+  });
+
+  // Value: protects=a rectangular pattern's glyph sits on its seed, and its dialog maps alignment and reversal to Center and
+  // Flip so OK unchanged keeps every copy and id; fails_when=editPatternDialog drops the left-is-flipped rule or the
+  // centre flag, or patternGlyphs puts the glyph elsewhere; why_new=only the circular edit was opened; seam=none;
+  // no_claim=direction lines picked in the dialog.
+  it("opens a rectangular pattern with its Flip and Center, and OK unchanged moves nothing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 }, meta(ops, "a hole")));
+    must(ops.sketch.patternRectangular({ entities: ["c1"], count: 3, spacing: 10, alignment: "left", count2: 3, spacing2: 8, alignment2: "center", reversed2: true }, meta(ops, "a grid")));
+    const sk = ops.sketches().at(-1)!;
+    const p = sk.patterns![0]!;
+    const centres = () => {
+      const v = ops.sketches().at(-1)!;
+      return v.patterns![0]!.instances.map((i) => {
+        const c = v.curves.find((x) => x.id === i.curves[0]) as { center: string };
+        return v.points.find((q) => q.id === c.center)!.pos;
+      });
+    };
+    const before = centres();
+    const first = p.instances[0]!.constraints[0]!;
+    const seedCentre = (sk.curves.find((c) => c.id === "c1") as { center: string }).center;
+    expect(patternGlyphs(sk).get(first)).toEqual({ at: seedCentre, icon: "sketch_rect_pattern" });
+    expect(patternGlyphs(sk).get(p.instances[1]!.constraints[0]!)).toBeUndefined();
+    const d = editPatternDialog(p);
+    expect([d.editing, d.command, d.count, d.spacing, d.count2, d.spacing2]).toEqual([p.id, "sketch.pattern.rectangular", "3", "10 mm", "3", "8 mm"]);
+    expect([d.flip, d.centered, d.flip2, d.centered2]).toEqual([true, false, true, true]);
+    const call = patternCall(d) as OpCall & { command: string; params: Record<string, unknown> };
+    const r = must(ops.execute(call.command, call.params, meta(ops, "OK unchanged")));
+    expect(r.created!.curves).toEqual([]);
+    const after = centres();
+    expect(after).toHaveLength(8);
+    after.forEach((q, i) => expectClose(q, before[i]!, 1e-9));
+  });
+
+  it("builds the rectangular call, refuses expressions and too many instances, and steps quantities", () => {
+    const d = { ...newPatternDialog("sketch.pattern.rectangular", ["l1"]), direction: "l2", count: "3", spacing: "12.5 mm", count2: "2", flip2: true };
+    expect(patternCall(d)).toEqual({
+      op: "sketch.edit",
+      command: "sketch.pattern.rectangular",
+      params: { entities: ["l1"], count: 3, spacing: 12.5, count2: 2, spacing2: 20, direction: "l2", direction2: null, alignment: "right", alignment2: "right", reversed: false, reversed2: true },
+    });
+    expect(patternCall({ ...d, count: "n + 1" })).toContain("not ported");
+    expect(patternCall({ ...d, count: "30", count2: "20" })).toContain("at most 500");
+    expect(patternCall({ ...d, spacing: "0" })).toContain("non-zero");
+    expect(stepCount("5", 1, 1, 10)).toBe("6");
+    expect(stepCount("1", -1, 1, 10)).toBeNull();
+    expect(stepCount("10", 1, 1, 10)).toBeNull();
+    expect(quantityLimit("4")).toBe(125);
+    // A pick into Direction must be a line; a second click on it clears it.
+    const sk = { curves: [{ id: "l2", type: "line" }, { id: "c1", type: "circle" }] } as never;
+    expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "c1" })).toContain("straight");
+    expect(pickIntoPattern({ ...d, input: 1 }, sk, { kind: "skcurve", id: "l2" })).toEqual({ direction: null });
+    expect(pickIntoPattern({ ...d, input: 0 }, sk, { kind: "skcurve", id: "c1" })).toEqual({ entities: ["l1", "c1"] });
+    // A rectangular pattern of one instance is the original alone (it would leave no glyph to reopen it by).
+    expect(patternCall({ ...d, count: "1", count2: "1" })).toContain("at least 2");
+    // An edit opens with the exact values (OK sends every field: a rounded one would change the pattern).
+    const exact = editPatternDialog({ id: "pat1", entities: ["c1"], kind: { type: "circular", center: "origin", count: 7, angle: 360 / 7, alignment: "right", reversed: false }, instances: [] });
+    expect((patternCall(exact) as { params: { angle: number } }).params.angle).toBe(360 / 7);
+  });
+
+  // Value: protects=a recorded session track keeps the pattern dialog's events and the replay card names its values;
+  // fails_when=parseTrack drops a sketchPattern dialog (no case) or dialogFields returns nothing for it; why_new=/ship
+  // testing specialist; seam=parseTrack; no_claim=the card's look.
+  it("keeps a pattern dialog in a recorded track", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { ...newPatternDialog("sketch.pattern.circular", ["c1"]), center: "origin" };
+    const event = { rev: 1, t: 0, kind: "dialog", dialog };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [event] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([event]);
+    expect(dialogFields(dialog)).toEqual([["Quantity", "6"], ["Total angle", "360 deg"], ["Entities", "1"]]);
+    // A pattern dialog whose picks, active input or flags are the wrong shape is skipped, not opened (/code-review:
+    // dialogShapeOk checked the text fields alone).
+    for (const bad of [{ direction: 5 }, { center: ["origin"] }, { input: 9 }, { flip: "yes" }, { centered2: undefined }, { editing: 3 }]) {
+      const e = { rev: 1, t: 0, kind: "dialog", dialog: { ...dialog, ...bad } };
+      const t = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [e] as never);
+      const parsed = parseTrack(t, { first: "op-a", revision: 1 });
+      expect(parsed.ok && parsed.events).toEqual([]);
     }
   });
 });
