@@ -1,0 +1,21 @@
+{
+  "description": "Offset (sketch.offset, solidcraft 578451de): a rectangle offset outward toward a point, its copy following when a dimension widens the rectangle and taking a new distance when the offset is amended; a circle offset both ways; an open chain offset on one side and on two; a refused inward offset the rectangle cannot hold; the rings extruded; undo and redo.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "2 mm outside it", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 2, "side": [20, -10] } } },
+    { "intent": "the rectangle 50 wide: the copy follows", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "type": "length", "value": 50 } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [25, 15], "radius": 6 } } },
+    { "intent": "a ring round the hole, 1.5 each way", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$4.created.curves.0"], "distance": 1.5, "symmetric": true } } },
+    { "intent": "too far in for the rectangle", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 20, "symmetric": true } }, "refused": "BadParams" },
+    { "intent": "the outer wall 4 mm instead", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 4 } } },
+    { "intent": "done sketching", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a plate with a ring groove", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Plate" } } },
+    { "intent": "a second sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an open L", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 50], [30, 50], [30, 70]] } } },
+    { "intent": "1 mm to its left", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$11.created.curves.0"], "distance": 1 } } },
+    { "intent": "both sides of its first leg alone", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$11.created.curves.0"], "distance": -3, "distance2": 2, "chain": false } } },
+    { "intent": "not the two sides", "call": { "op": "undo" } },
+    { "intent": "the two sides again", "call": { "op": "redo" } }
+  ]
+}

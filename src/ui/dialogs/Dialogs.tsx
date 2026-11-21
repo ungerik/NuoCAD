@@ -10,7 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
-import { extrudeCall, filletCall } from "./calls";
+import { extrudeCall, filletCall, offsetCall } from "./calls";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
  *  these fields on this design has answered with an error; `current` once that preview has answered. */
@@ -246,6 +246,62 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   );
 }
 
+// ---- OFFSET (sketch_modify_ui.rs Mod::Offset: rows :618-635, build :1014-1040) ----------------------------------------
+
+function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
+  const s = useStore.getState();
+  const call = offsetCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(typeof call === "string" && d.curves.length ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const what = d.mode === "symmetric" ? `${d.distance} each way` : d.mode === "two" ? `${d.distance} and ${d.distance2} the other way` : d.distance;
+    const r = await s.mutate(call, `offset ${d.curves.join(", ")} by ${what}`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title="OFFSET" ok={ok}>
+      <span className="lbl">Curves</span>
+      <Chip
+        text={d.curves.length ? `${d.curves.length} selected` : "Select"}
+        filled={d.curves.length > 0}
+        active
+        title="click sketch curves in the viewport (click again to remove); with Chain the whole connected chain is offset"
+        onClear={() => s.patchDialog({ curves: [] })}
+      />
+      <span className="lbl">Direction</span>
+      <select value={d.mode} onChange={(e) => s.patchDialog({ mode: e.target.value as "one" | "two" | "symmetric" })}>
+        <option value="one">One Side</option>
+        <option value="two">Two Sides</option>
+        <option value="symmetric">Symmetric</option>
+      </select>
+      <span className="lbl">Distance</span>
+      <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+      {d.mode === "two" && (
+        <>
+          <span className="lbl">Distance 2</span>
+          <input type="text" value={d.distance2} onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      <span className="lbl">Instances</span>
+      <input type="text" disabled value="1" title="offsets stacked one behind another are not ported to NuoCAD yet" />
+      {d.mode !== "symmetric" && (
+        <>
+          <span className="lbl">Flip</span>
+          <input type="checkbox" checked={d.flip} onChange={(e) => s.patchDialog({ flip: e.target.checked })} style={{ justifySelf: "start" }} />
+        </>
+      )}
+      <span className="lbl">Chain</span>
+      <input type="checkbox" checked={d.chain} onChange={(e) => s.patchDialog({ chain: e.target.checked })} style={{ justifySelf: "start" }} />
+    </Frame>
+  );
+}
+
 // ---- MEASURE (dialogs.rs:633-636, 2107-2192): the measures of the bodies the picked items are on ------------------------
 
 function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
@@ -335,5 +391,6 @@ export function DialogDock() {
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
+    case "offset": return <OffsetDialog key={gen} d={d} />;
   }
 }

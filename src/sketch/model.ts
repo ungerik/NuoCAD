@@ -8,6 +8,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
+import type { OffsetChain } from "./offset.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -110,7 +111,13 @@ export type ConstraintKind =
   | { readonly kind: "diameter"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
    *  direction (upstream Angle::flip: the supplement of the angle the lines are drawn at). */
-  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean };
+  | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean }
+  /** The distance an offset's copy stands from its source (upstream OffsetDistance): `curve` is the copy's first curve,
+   *  `reverse` the side against the chain's left (offset.ts). It drives the offset, never the solver. */
+  | { readonly kind: "offset_distance"; readonly curve: string; readonly value: number; readonly reverse: boolean }
+  /** The gap between the radii of two circles or arcs (upstream CircleCircleDistance, nested, of concentric curves): what
+   *  holds an offset's arc or circle at its distance once the offset is released (offset.ts releaseOffsets). */
+  | { readonly kind: "radius_gap"; readonly a: string; readonly b: string; readonly value: number };
 
 export type DimensionKind = Extract<ConstraintKind, { readonly value: number }>;
 
@@ -128,6 +135,8 @@ export interface SketchModel {
   curves: SketchCurve[];
   constraints: SketchConstraint[];
   counters: Record<string, number>;
+  /** The offsets whose copies follow their source curves (offset.ts); absent when the sketch has none. */
+  offsets?: OffsetChain[];
 }
 
 export interface Created {
@@ -184,6 +193,8 @@ export function constraintName(kind: ConstraintKind): string {
     case "radius": return "Radius";
     case "diameter": return "Diameter";
     case "angle": return "Angle";
+    case "offset_distance": return "Offset";
+    case "radius_gap": return "Distance";
   }
 }
 
@@ -372,7 +383,8 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "length":
     case "line_angle":
     case "radius":
-    case "diameter": return { ...kind, curve: curve(kind.curve) };
+    case "diameter":
+    case "offset_distance": return { ...kind, curve: curve(kind.curve) };
     case "horizontal_points":
     case "vertical_points":
     case "coincident":
@@ -389,6 +401,7 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "equal":
     case "concentric":
     case "smooth":
+    case "radius_gap":
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
@@ -432,7 +445,8 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "perpendicular":
     case "collinear":
     case "angle": line(k.a, "a"); line(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct lines"); break;
-    case "concentric": round(k.a, "a"); round(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
+    case "concentric":
+    case "radius_gap": round(k.a, "a"); round(k.b, "b"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
     case "radius":
     case "diameter": round(k.curve, "curve"); break;
     case "equal": if ((type(k.a) === "line") !== (type(k.b) === "line")) throw new RangeError("equal needs two lines or two circles/arcs"); if (k.a === k.b) throw new RangeError("choose two distinct curves"); break;
@@ -747,6 +761,8 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
     // On an ellipse, a radius holds its minor radius (upstream).
     case "radius": return radiusOf(m, curveById(m, k.curve));
     case "diameter": return 2 * radiusOf(m, curveById(m, k.curve));
+    case "radius_gap": return Math.abs(radiusOf(m, curveById(m, k.b)) - radiusOf(m, curveById(m, k.a)));
+    case "offset_distance": return Math.abs(m.offsets?.find((o) => o.outputs.includes(k.curve))?.distance ?? k.value);
     case "angle": {
       const da = dir(k.a), d = dir(k.b), db: Vec2 = k.flip ? [-d[0], -d[1]] : d;
       const t = Math.atan2(da[0] * db[1] - da[1] * db[0], da[0] * db[0] + da[1] * db[1]);

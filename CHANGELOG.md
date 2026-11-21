@@ -4,6 +4,60 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Offset in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135` until
+the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
+
+- **Offset sketch curves** (SKETCH › MODIFY › Offset, or O): select curves, or click them while the dialog is open. The
+  connected chain each picked curve is in is offset as one (Chain off: the picked curves only). A corner is trimmed
+  back to where the copies cross, or extended until they meet. A circle gets a concentric circle.
+- **Which side:** the distance's sign (positive: left of the chain), toward a `side` point, or reversed with Flip.
+  Direction **Two Sides** adds an independent second distance the other way; **Symmetric** puts the same distance on
+  both. The reply lists each side (`sides`: its signed distance, copies and dimension).
+- **The copy follows its source.** Its points are held while the sketch solves and then rebuilt from where the source
+  is, so a dimension that moves or resizes the source moves the copy with it.
+- **Change the distance afterwards** by double-clicking the offset's dimension; a symmetric offset's two sides change
+  together. Agents amend the step's `distance` or `distance2`.
+- **Rounded outlines offset inward past their corners.** The copy of a convex outline of lines and tangent arcs (a
+  rounded rectangle) drops a corner arc where the offset is deeper than its radius, its lines meeting in a sharp corner,
+  and brings the arc back under the same id when the offset is shallower again. An offset that would leave no region
+  is refused.
+- **An amended distance keeps the copies' ids:** it edits the recorded offset, as upstream's parameter change does, so
+  the steps after it still find the copies.
+- **Other tools and an offset.** Trim on a copy, or on a source whose offset is all lines or all arcs and circles,
+  first releases the offset: the copies become ordinary curves, each line held parallel at the offset's distance by a
+  point-to-line dimension and each arc or circle held concentric by a new radius-gap dimension, the first of them
+  taking over the offset dimension's id, so an amended offset distance still moves them. A fillet or chamfer at a
+  copy's corner releases it the same way; a circle's copy refuses it. Extend and Break refuse a copy. Deleting a curve
+  of a copy releases the rest; deleting a source alone is refused. Move and Drag refuse a copy without its sources, and
+  a source moved or dragged takes its copy along.
+- **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
+  nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
+  above 1, splines and ellipses, and a chain that runs into one (offsets of free-form curves, upstream's `freeform_offset.rs`, are not ported yet), a chain of more than 500 curves, and a
+  distance or source change that would take a copy past the 1 km modelling range. A trim that would take a whole
+  offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
+  offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
+  Toggle Driven Dimension out for it. A source change that would make a rounded copy's corner arc vanish while a
+  constraint or another curve uses that arc or its centre is refused. Extend on a source lengthens it in place, its
+  copy following.
+- **A failed solve changes nothing:** a solve, a constraint's held try or a drag step that fails puts back the corner
+  arcs a rounded copy had dropped or brought back on the way, not only the positions. A new offset is placed by the
+  same rules every later solve uses, and leaves the sketch's other offsets as they are.
+- **Replays show the Offset dialog** with its fields, as they show Extrude's and Fillet's.
+- **Saved designs stay sound:** a design file's recorded offset may name only copies its own step made, so a file
+  edited by hand cannot make an offset rewrite other curves; a solve whose copies never settle fails rather than
+  report copies their sources have left.
+- **Fixed after the second code review:** a drag that takes a rounded outline's corner below the offset's depth now
+  goes on and drops the copy's corner arc, where before it stopped just short. A curve drawn from a copy's corner
+  (sharing the point, no constraint) is solved again once the copy moves, so an arc started there stays an arc. A
+  released copy's corner that another curve shares is no longer left fixed. An amend that sends an offset's defaults
+  back (`direction: "one_side"`, `chain: true`, `flip: false`) edits the distance in place instead of running the step
+  again. A fillet named at an offset circle's centre gets the corner's own refusal. An amend's reply lists the sides
+  its step made even when a later Trim released them. Trim, Break, Extend and the offsets share one module for curve
+  shapes and their crossings (`src/sketch/shape.ts`, upstream's `shape.rs`), and a refresh reads each curve and point
+  by id once instead of searching the sketch for each.
+
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).

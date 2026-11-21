@@ -998,6 +998,41 @@ describe("app state and sketch tools", () => {
     expect(dimensionAmend(w2.created!.dimensions[0]!, 9)!.stepId).toBe(w2.feature);
   });
 
+  // Value: protects=editing an offset's dimension in the viewport amends the offset step: the first side's value as
+  // `distance` with its sign kept (the side it went), the second side's as `distance2`, a symmetric offset's either as
+  // `distance`; fails_when=the sign is dropped (the amend reruns the offset on the other side) or the sides' params are
+  // swapped; why_new=dimensionAmend's sketch.offset branch is new and untested; seam=an in-process transport;
+  // no_claim=the editor's text entry (covered by the inline editor tests).
+  it("amends an offset step from its dimensions, each side's own distance", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    const o = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: -2, distance2: 3 } }, "2 out, 3 in");
+    const [outer, inner] = o.created!.dimensions;
+    expect(dimensionAmend(outer!, 4)).toEqual({ stepId: o.feature, params: { distance: -4 } });
+    expect(dimensionAmend(inner!, 5)).toEqual({ stepId: o.feature, params: { distance2: 5 } });
+    await mutated({ op: "amend", ...dimensionAmend(outer!, 4)! }, "4 out");
+    const box = (ids: readonly string[]) => {
+      const sk = activeSketch()!;
+      const pts = ids.flatMap((id) => {
+        const c = sk.curves.find((x) => x.id === id) as { start: string; end: string };
+        return [c.start, c.end].map((p) => sk.points.find((q) => q.id === p)!.pos);
+      });
+      return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+    };
+    // The outer side moved out to 4 under the same ids; the inner side kept its 3.
+    expectClose(box(o.sides![0]!.curves), [-4, -4, 44, 34], 1e-7);
+    expectClose(box(o.sides![1]!.curves), [3, 3, 37, 27], 1e-7);
+    const both = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 1, symmetric: true } }, "1 each way");
+    for (const k of both.created!.dimensions) expect(dimensionAmend(k, 1.5)).toEqual({ stepId: both.feature, params: { distance: 1.5 } });
+    // Several groups in one step: each group places its first side's dimension, then its second's.
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [100, 0], radius: 10 } }, "a circle apart");
+    const two = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "c1"], distance: 1, distance2: 2 } }, "two groups, two sides");
+    expect(two.created!.dimensions).toHaveLength(4);
+    expect(dimensionAmend(two.created!.dimensions[2]!, 3)).toEqual({ stepId: two.feature, params: { distance: 3 } });
+    expect(dimensionAmend(two.created!.dimensions[3]!, 4)).toEqual({ stepId: two.feature, params: { distance2: 4 } });
+  });
+
   // Value: protects=the inline dimension editor's Enter: changed text amends and closes the editor; unreadable or
   // non-positive text is refused in the status line and the editor stays; an Enter while another edit is in flight waits
   // for it and builds its amend from the snapshot that edit leaves (a dimensioned shape's other role keeps its new value),
@@ -4432,6 +4467,19 @@ describe("replay edge cases found in review", () => {
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([good]);
     expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
+  });
+
+  // Value: protects=a recorded Offset dialog survives a save and reopen and shows its fields on the replay card;
+  // fails_when=dialogShapeOk has no offset case and parseTrack drops the event; why_new=/code-review of the Offset
+  // branch; seam=parseTrack; no_claim=the dialog's drawing.
+  it("keeps a recorded Offset dialog and names its fields", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { kind: "offset", curves: ["l1", "l2"], mode: "two", distance: "2 mm", distance2: "3 mm", flip: true, chain: false } as const;
+    const ev = { rev: 1, t: 0, kind: "dialog", dialog };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-19T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [ev, { rev: 1, t: 0, kind: "dialog", dialog: { ...dialog, mode: "sideways" } }] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([ev]);
+    expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
   });
 
   // Value: protects=a growth answered after a pause, a seek or the end is dropped, and ending a replay clears its growth
