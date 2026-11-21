@@ -13,7 +13,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
-import { followPatternSeeds, patternsOf, placePattern, type SketchPattern } from "../sketch/pattern.js";
+import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
@@ -1023,15 +1023,23 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       }
       const moving = entitiesOf(m, names);
       refuseMovingCopies(m, moving.curves, moving.points);
+      const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
       const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
       const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
       // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
       followPatternSeeds(m);
-      // A copy moved without its seed goes back to its seed's image: say so rather than record a move that moves nothing
-      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead).
-      const copies = new Set(patternsOf(m).flatMap((x) => x.instances.flatMap((i) => i.points.map(([, q]) => q))));
+      // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
+      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
+      // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
+      // move does not commute with the pattern's turn.
+      const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
+      const still = (id: string) => {
+        const a = was.get(id), b = pointById(m, id).pos;
+        return a !== undefined && a[0] === b[0] && a[1] === b[1];
+      };
       const back = moved.find((q) => {
-        if (!copies.has(q)) return false;
+        const seed = seedOf.get(q);
+        if (seed === undefined || !still(seed)) return false;
         const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
         return Math.hypot(x - tx, y - ty) > 1e-6;
       });
@@ -1115,7 +1123,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(conflictsWith(report.conflicting, main));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, main));
     if (collapsed(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));

@@ -1142,3 +1142,44 @@ describe("sketch patterns, /ship run 3 review fixes", () => {
     expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 1, spacing: 5 }, meta(ops, "one")), "BadParams").what).toContain("at least 2 instances");
   });
 });
+
+describe("sketch patterns, /ship run 3 fix-check round", () => {
+  // Value: protects=moving a seed together with its copies is accepted, the copies going where the seed takes them, also
+  // when the move does not commute with the pattern's turn; fails_when=the copy check compares the copies with the move's
+  // own target (a translate of a circular pattern is refused, "move the seed"); why_new=Codex structured review [P1];
+  // seam=none; no_claim=a copy moved alone (refused, tested above).
+  it("moves a circular pattern's seed and copies together", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 2 }, meta(ops, "a hole")));
+    const copies = must(ops.sketch.patternCircular({ entities: ["c1"], center: [0, 0], count: 4 }, meta(ops, "four"))).created!.curves;
+    must(ops.sketch.move({ entities: ["c1", ...copies], translate: [3, 1] }, meta(ops, "shift them all")));
+    expectClose(pos(ops, "c1.center"), [23, 1]);
+    checkRelations(ops);
+  });
+
+  // Value: protects=the range check counts every copy the pattern relations hold, not the copies a record lists; fails_when=
+  // a hand-written record that leaves a copy point out of its instance lets the solve place it out of range and report ok;
+  // why_new=Codex adversarial review; seam=none; no_claim=other record inconsistencies (relations not matching the slots).
+  it("finds a copy out of range that a hand-written record leaves out of its instance", () => {
+    const m = emptySketch();
+    addPoint(m, [0, 0]);
+    applyPattern("sketch.pattern.rectangular", { entities: [m.points.at(-1)!.id], count: 2, spacing: 999_000 }, m);
+    m.patterns = [{ ...m.patterns![0]!, instances: m.patterns![0]!.instances.map((i) => ({ ...i, points: [] })) }];
+    m.points.find((q) => q.id === m.patterns![0]!.entities[0])!.pos = [5000, 0];
+    const report = solver.solve(m);
+    expect([report.status, report.reason]).toEqual(["failed", expect.stringContaining("out of range")]);
+  });
+
+  // Value: protects=a strict edit (a dimension) that would carry a copy out of range is refused naming the range, not as
+  // a conflict with nothing named; fails_when=the strict branch reports conflictsWith(...) for a range failure; why_new=
+  // native adversarial review; seam=none; no_claim=an if_redundant dimension's reference fallback (it runs before this).
+  it("refuses a dimension that would carry a copy out of range, naming the range", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a seed line")));
+    must(ops.sketch.constraintFix({ entity: "l1.start" } as never, meta(ops, "hold its start")));
+    must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 999_000 }, meta(ops, "a far copy")));
+    expect(refused(ops.sketch.dimension({ entities: ["l1"], value: 5000 }, meta(ops, "a long seed")), "BadParams").what).toContain("out of range");
+    expect(view(ops).report.status).toBe("ok");
+  });
+});
+

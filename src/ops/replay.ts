@@ -499,7 +499,8 @@ export class Replayer {
     if (flat) return failed(flat);
     // A change that would put a pattern copy out of range (moving a seed, or an offset source a pattern copies) is refused
     // like a strict one: landed, it would fail every later solve of the sketch.
-    if (!aborted && report.status !== "ok" && report.reason && target.report.status === "ok") return failed(report.reason);
+    // A strict edit is refused below anyway, after its reference-dimension fallback (if_redundant) is tried.
+    if (!edit.strict && !aborted && report.status !== "ok" && report.reason && target.report.status === "ok") return failed(report.reason);
     // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
     // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
     if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {
@@ -529,7 +530,7 @@ export class Replayer {
           return failed(describe(e));
         }
       } else if (conflicts) {
-        return failed(conflictsWith(report.conflicting, edit.constraint));
+        return failed(report.reason ?? conflictsWith(report.conflicting, edit.constraint));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }

@@ -152,11 +152,15 @@ export class PlanegcsSolver implements SketchSolver {
     if (first.status === "ok") return first;
     const reached = conflictReach(model, raw);
     const tries = reached ? retryOrder(model, options, layouts).filter((e) => reached.has(e)).slice(0, MAX_LAYOUT_RETRIES) : retryOrder(model, options, layouts).slice(0, MAX_BLIND_LAYOUT_RETRIES);
+    // A layout that meets every constraint but carries a pattern copy out of range says so (its reason), rather than the first
+    // layout's plain failure: the edit is then refused instead of landing unsolved.
+    let ranged = first.reason ? first : null;
     for (const id of tries) {
       const next = this.attempt(model, options, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims);
       if (next.status === "ok") return next;
+      ranged ??= next.reason ? next : null;
     }
-    return first;
+    return ranged ?? first;
   }
 
   /** One solve in layouts `L`; `raw` receives planegcs's conflicting ids as it gives them (hidden ones too). */
@@ -217,7 +221,8 @@ export class PlanegcsSolver implements SketchSolver {
         }
         for (const [c, r] of radii) c.r = r;
         followPatternSeeds(model);
-        const copies = new Set((model.patterns ?? []).flatMap((p) => p.instances.flatMap((i) => i.points.map(([, q]) => q))));
+        // The copies are what the pattern relations hold, not what a (possibly hand-written) record lists.
+        const copies = new Set(model.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [c.kind.q] : [])));
         if (before && copies.size && !model.points.every((p) => !copies.has(p.id) || p.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM))) {
           model.points.forEach((p, i) => (p.pos = before.points[i]!));
           model.curves.forEach((c, i) => {
