@@ -134,6 +134,12 @@ checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
 
 ## 6. MCP exposure (gate decision d1a)
 
+**2026-11-21, owner decision, replacing d1a:** the server will expose a few generic tools (one per
+effect class, `batch`, and the tools about the document), not a tool per catalogue entry; a
+command's schema is read with `describe_command`. The design is stage 4 of
+`docs/plans/2026-11-21-agent-interface.md`. The rest of this section, the tool names in §1 and the
+tool calls in §8 describe the earlier decision and are rewritten when that stage is built.
+
 Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
 from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
 non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_history`,
