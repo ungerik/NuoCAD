@@ -89,7 +89,10 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
   for (let i = 0; i < curveIds.length; i++) {
     for (let j = i + 1; j < curveIds.length; j++) {
       const ci = curveById(m, curveIds[i]!), cj = curveById(m, curveIds[j]!);
-      if (ci.type === "circle" || cj.type === "circle" || (ci.type !== "arc" && cj.type !== "arc")) continue;
+      // A line or an arc and an arc (an ellipse or a spline is not tried, as upstream's run_auto does not).
+      if (ci.type !== "line" && ci.type !== "arc") continue;
+      if (cj.type !== "line" && cj.type !== "arc") continue;
+      if (ci.type !== "arc" && cj.type !== "arc") continue;
       let ends: [string, string] | undefined;
       for (const p of [ci.start, ci.end]) for (const q of [cj.start, cj.end]) if (!ends && group(p) === group(q)) ends = [p, q];
       if (!ends) continue;
@@ -115,7 +118,7 @@ export function autoConstrain(m: SketchModel, p: Record<string, unknown>, solve:
       const c = curveById(m, id);
       if (c.type === "circle") attempt({ kind: "diameter", curve: id, value: 2 * c.r });
       else if (c.type === "arc") attempt({ kind: "radius", curve: id, value: radiusOf(m, c) });
-      else {
+      else if (c.type === "line") {
         const a = at(c.start), b = at(c.end);
         // sqrt, not Math.hypot: the value is recorded, and hypot's last bit differs between JavaScript engines.
         attempt({ kind: "length", curve: id, value: Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) });

@@ -72,13 +72,22 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "offset":
+      return [
+        ["Distance", d.distance],
+        ["Direction", d.mode === "symmetric" ? "Symmetric" : d.mode === "two" ? "Two Sides" : "One Side"],
+        ...(d.mode === "two" ? ([["Distance 2", d.distance2]] as [string, string][]) : []),
+        ...(d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.chain ? [] : ([["Chain", "off"]] as [string, string][])),
+        ["Curves", String(d.curves.length)],
+      ];
     default:
       return [];
   }
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", offset: "Offset" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -193,6 +202,8 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "offset":
+      return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:
       return false;
   }

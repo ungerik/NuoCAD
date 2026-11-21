@@ -733,6 +733,11 @@ describe("constraints and dimensions", () => {
     // A circle sharing its centre with the hold: the shared-point tries keep its radius, the fourth equals the third.
     expect(holdTries({ points: ["a", "c"], radii: [], mover: { points: ["c"], radii: ["k"], lines: [] } }).map((t) => [t.points, t.radii, t.sized])).toEqual([[["a", "c"], ["k"], true], [["a", "c"], [], false], [["a"], ["k"], true]]);
     expect(holdTries({ points: ["a"], radii: ["r"] })).toEqual([{ points: ["a"], radii: ["r"], keep: [], sized: false }]); // an older record: the hold alone
+    // Lines and a circle (a rectangle and a circle selected): upstream's two tries, no lengths-only try in between.
+    expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: ["k"], lines: ["l"] } }).map((t) => [t.radii, t.keep])).toEqual([[["k"], ["l"]], [[], []]]);
+    // An ellipse (under lines and radii) with a circle: the try between keeps the lengths and the circle's radius, and
+    // lets the ellipse's radius across go.
+    expect(holdTries({ points: ["a"], radii: [], mover: { points: ["b"], radii: ["e", "k"], lines: ["e"] } }).map((t) => [t.radii, t.keep])).toEqual([[["e", "k"], ["e"]], [["k"], ["e"]], [[], []]]);
   });
 
   // Value: protects=Horizontal/Vertical on two points aligns them along the axis they are nearer (the second moves),

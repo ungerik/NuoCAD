@@ -5,7 +5,7 @@
 // parameters and expressions). Angles are degrees, as every command takes and reports them.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
-import { constraintName, isAngle, isDimension, type SketchConstraint, type SketchModel } from "./model.js";
+import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchModel } from "./model.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
 
@@ -21,6 +21,10 @@ export type InspectedCurve = {
   | { readonly type: "line"; readonly start: string; readonly end: string; readonly start_at: Vec2; readonly end_at: Vec2 }
   | { readonly type: "circle"; readonly center: string; readonly center_at: Vec2; readonly radius: number }
   | { readonly type: "arc"; readonly center: string; readonly start: string; readonly end: string; readonly center_at: Vec2; readonly start_at: Vec2; readonly end_at: Vec2; readonly radius: number }
+  /** `major` the end of the axis as drawn, `radius` the radius across it (upstream's minor radius). */
+  | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly center_at: Vec2; readonly major_at: Vec2; readonly radius: number }
+  /** Fit points, or control points when `control`; a periodic spline's last point is its first. */
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean }
 );
 
 export interface InspectedPoint {
@@ -133,11 +137,12 @@ export function inspectSketch(s: InspectInput): SketchInspected {
   // A fixed point is determined whether or not the rest was measured.
   const pointDetermined = (id: string) => whole || fixedPoints.has(id) || (s.determined?.points.has(id) ?? false);
   const curves = m.curves.map((c): InspectedCurve => {
-    const own = c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
+    const own = curvePoints(c);
     const held = {
       id: c.id,
       construction: c.construction,
-      fixed: own.every((p) => fixedPoints.has(p)) && c.type !== "circle",
+      // A circle's or an ellipse's radius is free whatever holds its points.
+      fixed: own.every((p) => fixedPoints.has(p)) && c.type !== "circle" && c.type !== "ellipse",
       fully_constrained: whole || (s.determined?.curves.has(c.id) ?? false),
     };
     switch (c.type) {
@@ -151,6 +156,10 @@ export function inspectSketch(s: InspectInput): SketchInspected {
         const ctr = at(c.center), st = at(c.start);
         return { ...held, type: "arc", center: c.center, start, end, center_at: ctr, start_at: at(start), end_at: at(end), radius: Math.hypot(st[0] - ctr[0], st[1] - ctr[1]) };
       }
+      case "ellipse":
+        return { ...held, type: "ellipse", center: c.center, major: c.major, center_at: at(c.center), major_at: at(c.major), radius: c.r };
+      case "spline":
+        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic };
     }
   });
   const points = m.points.map((p): InspectedPoint => ({

@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { crossings, EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, onBounded, shapeOf, sharedEndAt, trimAlong, trimPath, trimPathRun, trimPiece } from "../src/sketch/modify.js";
+import { EXTEND_REACH, extendCurve, extendEndAt, extendPair, extendPreview, sharedEndAt, trimAlong, trimPath, trimPathRun, trimPiece } from "../src/sketch/modify.js";
+import { intersectionsWithin, onBounded, shapeOf } from "../src/sketch/shape.js";
 import { addArc, addCircle, addLine, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES, resolvePoint, type SketchModel } from "../src/sketch/model.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -29,8 +30,8 @@ describe("curve geometry", () => {
     const l = addLine(m, addPoint(m, [-10, 0]).id, addPoint(m, [10, 0]).id);
     const c = addCircle(m, { pos: [0, 0] }, 5);
     const t = addCircle(m, { pos: [0, 5 + 1e-8] }, 5 + 1e-8 - 1e-9);
-    expect(crossings(shapeOf(m, l), shapeOf(m, c)).map((q) => q.map((x) => Math.round(x * 1e9) / 1e9))).toEqual([[-5, 0], [5, 0]]);
-    expect(crossings(shapeOf(m, l), shapeOf(m, t))).toHaveLength(1); // tangent within rounding noise
+    expect(intersectionsWithin(shapeOf(m, l), shapeOf(m, c)).map((q) => q.map((x) => Math.round(x * 1e9) / 1e9))).toEqual([[-5, 0], [5, 0]]);
+    expect(intersectionsWithin(shapeOf(m, l), shapeOf(m, t))).toHaveLength(1); // tangent within rounding noise
     expect(onBounded(shapeOf(m, l), [11, 0])).toBeNull();
     expect(onBounded(shapeOf(m, l), [10, 0])).toBeCloseTo(1, 12);
   });
@@ -895,8 +896,8 @@ describe("sketch.extend: a line", () => {
 describe("sketch.extend: an arc", () => {
   const quarter = (ops: PilotCadOps) => must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10], connect: false }, meta(ops, "a quarter arc")));
   const deg = (ops: PilotCadOps, id: string) => {
-    const sh = shapeOf(model(ops), curve(ops, id)!) as { a0: number; sweep: number };
-    return [(((sh.a0 * 180) / Math.PI) % 360 + 360) % 360, (sh.sweep * 180) / Math.PI];
+    const sh = shapeOf(model(ops), curve(ops, id)!) as { start: number; sweep: number };
+    return [(((sh.start * 180) / Math.PI) % 360 + 360) % 360, (sh.sweep * 180) / Math.PI];
   };
   /** A line crossing the radius-10 circle at `d` degrees, 2 mm either side of it. */
   const cutAt = (ops: PilotCadOps, d: number) => {
@@ -1150,7 +1151,7 @@ describe("sketch.extend: two curves", () => {
     expect(JSON.stringify(view(ops).points)).toBe(before);
   });
 
-  // Value: protects=a line tangent to an arc within rounding noise meets it once in the two-curve form (crossings()'
+  // Value: protects=a line tangent to an arc within rounding noise meets it once in the two-curve form (intersectionsWithin()'
   // tolerance); fails_when=supportMeets solves the quadratic with no tolerance, finds two roots ~3e-6 mm apart and refuses
   // with "same growth"; why_new=Step 11 review (Claude) found the refusal; seam=none; no_claim=circle-circle tangency.
   it("joins a line tangent to an arc within rounding noise", () => {

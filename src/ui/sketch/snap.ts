@@ -6,6 +6,7 @@
 
 import type { SketchCurve } from "../../sketch/model";
 import type { P2 } from "./geom";
+import { nearestOnPolyline } from "../../sketch/curves";
 
 export type { P2 };
 
@@ -20,6 +21,8 @@ export interface SnapCurve {
   readonly r?: number;
   readonly a0?: number;
   readonly a1?: number;
+  /** A free-form curve (an ellipse) as a polyline. */
+  readonly poly?: readonly P2[];
 }
 
 export interface SnapInput {
@@ -110,6 +113,7 @@ export function snapPoint(s: SnapInput): Snapped {
 
 /** The nearest point of a curve to `q` (an arc's: within its span; null off it). */
 export function nearestOn(c: SnapCurve, q: P2): P2 | null {
+  if (c.poly) return nearestOnPolyline(c.poly, q).point;
   if (c.type === "line" && c.a && c.b) {
     const dx = c.b[0] - c.a[0], dy = c.b[1] - c.a[1], l2 = dx * dx + dy * dy;
     if (!(l2 > 0)) return null;

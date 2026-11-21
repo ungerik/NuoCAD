@@ -5,7 +5,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { addConstraint, addPoint, curveById, type SketchModel } from "./model.js";
-import { crossings, onBounded, shapeOf } from "./modify.js";
+import { intersectionsWithin, onBounded, shapeOf } from "./shape.js";
 
 /** The longest "x:" reference read (upstream: 256 characters after the prefix, 128 per curve id). */
 const MAX_REF = 256;
@@ -37,7 +37,7 @@ export function parseCrossing(v: string, what = "point"): CrossingRef | null {
 export function nearestCrossing(m: SketchModel, a: string, b: string, near: Vec2): Vec2 | null {
   const sa = shapeOf(m, curveById(m, a)), sb = shapeOf(m, curveById(m, b));
   let best: Vec2 | null = null, bestD = Infinity;
-  for (const q of crossings(sa, sb)) {
+  for (const q of intersectionsWithin(sa, sb)) {
     if (!q.every(Number.isFinite) || onBounded(sa, q) === null || onBounded(sb, q) === null) continue;
     const d = Math.hypot(q[0] - near[0], q[1] - near[1]);
     if (d < bestD) (best = q), (bestD = d);

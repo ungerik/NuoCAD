@@ -13,7 +13,7 @@ const dist = (a: Vec2, b: Vec2) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) 
 
 type Ent = { readonly point: string } | { readonly curve: string };
 
-const round = (c: SketchCurve) => c.type !== "line";
+const round = (c: SketchCurve) => c.type === "circle" || c.type === "arc";
 
 /** Whether `q` is one of arc `c`'s own end points, or a point at one (upstream arc_end). */
 function arcEnd(m: SketchModel, c: SketchCurve, q: string): boolean {
@@ -70,7 +70,7 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   }
   if (ty !== "auto" && ty !== "distance") return null;
   const lone = curves.length === 1 ? curves[0]! : null;
-  if (point && lone && lone.type !== "line") {
+  if (point && lone && (lone.type === "circle" || lone.type === "arc")) {
     const c = lone;
     if (c.center === point) throw new RangeError("that point is the circle's own centre: dimension its radius or diameter instead");
     const d = dist(pointById(m, point).pos, centerOf(m, c)), r = radiusOf(m, c);
@@ -78,6 +78,8 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   }
   if (curves.length !== 2) return null;
   const [ca, cb] = curves as [SketchCurve, SketchCurve];
+  // Lines, circles and arcs only: an ellipse or a spline is dimensioned the ordinary way (or refused there).
+  if (![ca, cb].every((c) => c.type === "line" || round(c))) return null;
   if (round(ca) !== round(cb)) {
     // A line and a circle or arc: from the line to the edge (#1803).
     const [l, c] = round(ca) ? [cb, ca] : [ca, cb];
