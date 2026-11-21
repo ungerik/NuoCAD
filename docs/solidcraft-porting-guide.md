@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: seven upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: twelve upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -29,8 +29,8 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
 call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sketch/planegcs.ts`
-(the only file that loads the solver; `planegcs-ellipse.ts` and `planegcs-freeform.ts` build its primitives for
-ellipses and splines), `src/log/document.ts` (the append-only log).
+(the only file that loads the solver; `planegcs-ellipse.ts`, `planegcs-freeform.ts` and `planegcs-pattern.ts` build its
+primitives for ellipses, splines and pattern relations), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
 
@@ -163,7 +163,15 @@ means an asset.
 2. If any code was adapted: file header per §2.2, a row in `ATTRIBUTION.md`, the chain per §2.3.
 3. If any fixture was copied from `tests/oracle` or `tests/robustness`: a row in `ATTRIBUTION.md`
    naming the case folder and commit; `source` fields in `expected.json` left intact.
-4. No file from the §2.6 list.
+4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
+   (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
+   their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
+   checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
+   cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
+   sketch command also adds a call that lands to `SEEDS` in `tests/hostile-params.test.ts`, so the hostile
+   values reach its own checks.
+5. No file from the §2.6 list.
 
 ## 3. Layer map
 
@@ -351,19 +359,22 @@ and what happens to each:
 
 | Upstream module | Lines | NuoCAD |
 |---|---|---|
-| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 10 dimension kinds (`offset_distance` and `radius_gap` since 2026-11-18), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); since 2026-11-19 the sketch's `links` (`SketchLink`) and the `link` each linked point and curve carries (row `link.rs` below); conics, point expressions, `param` (dimension values are numbers in the step), patterns and wires are not |
+| `model.rs` (SPoint, Curve, Constraint, Sketch) | 1,561 | **ported** (2026-10-20): `src/sketch/model.ts` has the origin point, lines, circles and arcs, upstream's id scheme (`p`, `l`/`c`/`a`, `<curve>.start|end|center`, `k`), 13 constraint kinds (`symmetric` since 2026-11-16) and 10 dimension kinds (`offset_distance` and `radius_gap` since 2026-11-18), the pattern relations `pattern_point` and `pattern_radius` (2026-11-18, the `pattern.rs` row), `connect`, `drop_implied_axes`, `scaled_for_first_dimension`, the sketch's `offsets` (since 2026-11-18, row `offset.rs` below); since 2026-11-18 splines (`s`, fit and control points, `periodic`; `src/sketch/spline.ts`), ellipses (`e`, `<curve>.center|major`; `src/sketch/ellipse.ts`) and `smooth` (Curvature); since 2026-11-19 the sketch's `links` (`SketchLink`) and the `link` each linked point and curve carries (row `link.rs` below); conics, point expressions, `param` (dimension values are numbers in the step) and wires are not |
 | `solver.rs`, `redundancy.rs`, `linalg.rs`, `union_find.rs` (LM on central-difference Jacobians per connected component, rank → DOF, redundancy) | 2,826 | **later**, as `PortedLmSolver`, a second `SketchSolver`; planegcs is first (gate uc2b) |
 | `construct.rs`, `loci.rs`, `decompose.rs` (constructive seed: points pinned by two loci placed exactly, cluster decomposition) | 2,767 | with the LM solver; planegcs has its own strategy |
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; since 2026-11-18 it takes splines and ellipses as exact Bézier pieces, cut where they cross lines, circles, arcs, each other and themselves, the exact curve kept up to each crossing (#18415; `src/sketch/profiles-freeform.ts`) |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | **partly ported** (2026-11-19): `src/sketch/link.ts` has `layout`, `add_link`, `break_link`, `prune_links`, `link_geometry_present`, `saved_halves` and `update_link` for a link whose shape is the same (it moves, ids kept), and rebuilds a link whose shape changed (`link_rebuild.rs`, 2026-11-19: each curve keeps the id of the nearest one of its kind); not ported: the closed-boundary identity analysis (`link_loops.rs`), lost links, conics, ellipses, splines, 3D wires and text |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
-| `pattern.rs`, `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: patterns, dimension placement, thin walls, 3D wires, conics, text |
+| `pattern.rs` | 293 | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
+| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,779 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: dimension placement, thin walls, 3D wires, conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
 
 **The `SketchSolver` seam** (`spec/cad-api.ts`; pilot `src/sketch/solver.ts`): `solve(model) →
 SolveReport { status, dof, redundant[], conflicting[], solver }` and `solveAfterValueEdit(model,
 dimensionId)` (upstream's dimension continuation, `continuation_tests.rs`). Positions are updated
-in place on success and left alone on failure. The report's `solver` name tags any oracle value
+in place on success and left alone on failure. The pilot's report also carries `reason` when a solve meets every
+constraint but would put a pattern copy outside the ±1,000,000 mm modelling range; an edit whose solve fails so is
+refused (`src/ops/replay.ts`), since every later solve of the sketch would fail too. The report's `solver` name tags any oracle value
 that depends on which solver produced it, because planegcs (DogLeg/LM/BFGS, FreeCAD's) and the LM
 port converge differently on under-constrained sketches.
 
@@ -382,7 +393,18 @@ curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an a
 else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
 `p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
-supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`. Since 2026-11-18: an ellipse → planegcs's
+supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`; pattern radius → `equal_radius_cc` for two circles,
+and for two ellipses their radii across held equal as Equal of two ellipses holds them (below); pattern point →
+constraints spelled in planegcs's terms (`src/sketch/planegcs-pattern.ts`: a turn about the centre as `equal_length` of two
+helper lines and `l2l_angle_pppp`, or near the centre as helper points with `point_on_line_ppp` and `difference`; an offset
+as `difference`; a step along a live line as `p2p_distance` and `l2l_angle_pppp`). A copy enters the solve only as far as
+something outside its pattern refers to it; the rest is placed from the seeds after it, each pattern after the patterns
+whose copies seed or steer it (upstream places them in sketch order and then solves every relation; an edit that makes
+patterns steer each other in a loop is refused), and a copy that would leave the modelling range fails the solve.
+planegcs's heap is fixed: a solve past 600 unknowns in one connected group (a constraint naming lines joins their ends) or
+2,000 in all is refused saying so, and an out-of-memory abort, also in the fallback below, replaces the solver module (a
+replacement that fails to load is tried again by the next solve). A solve holding pattern copies that DogLeg fails tries
+Levenberg–Marquardt when it has at most 150 points. Since 2026-11-18: an ellipse → planegcs's
 `ellipse {c_id, focus1_id, radmin}` with a hidden focus, its major end held by `point_on_ellipse` and
 `point_on_line_ppp` on the focal axis (or, when the radius across is the larger, `point_on_perp_bisector_ppp` of two
 hidden foci; seeded at the shape the solve aims at, so a drag or a dimension across a circle neither stalls there nor
@@ -462,21 +484,28 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 - **Oracle recipes as fixtures.** Copy `tests/oracle/<case>/recipe.json` and `expected.json` as
   data (a row in `ATTRIBUTION.md` per case or batch of cases, `source` fields kept). Translate the
-  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:288-568`:
+  recipe to NuoCAD ops with upstream's own rules (`apps/solidcraft-cli/src/recipe.rs:8-163,286-605` at `578451de`:
   `parameters[]` → `parameters.change`; feature `op` → command, thirty ops known; sketch entities
   `line | circle | arc_three_point | arc_center_start_sweep | arc | point`; sixteen constraint types;
   each sketch ends with `sketch.dimension` steps then `sketch.finish`). The pilot wrote the three
-  rectangle cases by hand (`tests/pilot.test.ts`); the translator is the next test unit and is the
-  gate for the other 80. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
-  `body_count` with `tolerance.rel` (default 1e-6) and `tolerance.abs_mm` from the case
-  (`apps/solidcraft-cli/src/oracle.rs:108-136`).
+  rectangle cases by hand (`tests/pilot.test.ts`); the translator landed 2026-11-18
+  (`tests/oracle/translate.ts`, adapted at `578451de`, for parameters, sketches and extrudes) and is the
+  gate for the other cases: copy a case into `tests/oracle/<case>/` and name it in `tests/oracle.test.ts`.
+  Where NuoCAD names an input differently, the translator's `DIALECT` table rewrites it and names who
+  closes the gap. Compare `volume_mm3`, `area_mm2`, `center_of_mass`, `bbox`, `faces` and
+  `body_count` with `tolerance.rel` (default 1e-6; upstream's runner defaults to 1e-3) and
+  `tolerance.abs_mm` from the case (default 1e-6 of the box's diagonal; `apps/solidcraft-cli/src/oracle.rs:140-170`).
 - **FreeCAD-computed values are data.** 21 of 83 cases carry `"source": "freecad 1.1.4"`; reuse
   the numbers, keep the field, never run or read FreeCAD (§2.4).
-- **The hostile-params pattern** (`crates/engine/src/tests.rs:672-854`): for every in-scope command,
+- **The hostile-params pattern** (`crates/engine/src/tests.rs:992-1280` at `578451de`): for every in-scope command,
   for every key the schema names, for every hostile value (`null`, `±1e308`, `"1/0"`,
   `"((((((((((1"`, `[]`, `{}`), on a session with a box, an open sketch and a rectangle, send
   `{key: value}` and the bare value; the result must be a typed error, never a throw and never
-  `Internal`. Write it once over the catalogue; it runs for every unit as it lands.
+  `Internal`. Written once over the catalogue (`tests/hostile-params.test.ts`, with upstream's 28 values):
+  it runs for every command whose overlay entry has a `paramsSchema`, so a unit's schema brings its
+  command under it. A refusal must commit nothing; a call that lands is undone. Each sketch command also
+  has a seed, a call that lands, sent again with one key at a time hostile so the value reaches the
+  command's own checks; a new sketch command adds its seed there.
 - **The action-matrix idea as a ratchet**: every applicable command on every exposed face, edge
   and body of a corpus of designs, through the same ops the UI sends; a baseline JSON of passes;
   a run that fails something the baseline passed is a regression. Upstream is at 85.9% with faces
@@ -617,9 +646,10 @@ paths the sync reports commits for), `ui` (`baseline`: the upstream commit whose
 `paths` were last triaged; the UI moves on its own clock, since a pin move may leave its UI commits for later),
 `renames` (old id → new id, hand-maintained: upstream keeps no alias table), `pending[]` (unresolved
 compatibility events), `units[]`. Edit it with `bun scripts/ledger.ts` (`status`, `set-pin`,
-`set-ui-baseline`, `reconcile`, `advance`, `port`, `pending add|clear`), which keeps the formatting,
+`set-ui-baseline`, `reconcile`, `advance`, `port`, `add`, `pending add|clear`), which keeps the formatting,
 appends notes as `<sha12>: <text>` and re-renders the markdown; `advance` moves `lastReconciled` only
-for rows whose source file has no commit since, and refuses the others. `reconcile`, `advance` and `port`
+for rows whose source file has no commit since, and refuses the others; `add` makes the `not_started` row of a
+fixture or skill (the rows `gen-ledger-units.ts` does not generate) for `port` to fill. `reconcile`, `advance`, `port` and `add`
 take `--repo <checkout>` and refuse a `--head` that is not a commit there (or, for `reconcile` and
 `advance`, not a descendant of the row's `lastReconciled`). A write is validated and rendered under a lock and
 refused when another run changed the ledger in the meantime; a refused or failed write changes nothing.

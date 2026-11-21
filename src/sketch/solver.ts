@@ -14,6 +14,9 @@ export interface SolveReport {
   readonly conflicting: readonly string[];
   /** Solver that produced the positions; oracle values that depend on it are tagged with this name. */
   readonly solver: string;
+  /** Why a failed solve failed when no constraint conflicts: the solution would put a pattern copy outside the modelling
+   *  range (planegcs.ts). An edit whose solve fails so is refused (replay.ts), since every later solve would fail too. */
+  readonly reason?: string;
 }
 
 export interface SolveOptions {

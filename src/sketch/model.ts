@@ -6,6 +6,7 @@
 // minted from per-prefix counters and never reused; a step records the ids it minted (sketchops.ts SketchDecision).
 
 import type { Vec2 } from "../kernel/types.js";
+import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
 import type { OffsetChain } from "./offset.js";
@@ -124,12 +125,20 @@ export type ConstraintKind =
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
    *  direction (upstream Angle::flip: the supplement of the angle the lines are drawn at). */
   | { readonly kind: "angle"; readonly a: string; readonly b: string; readonly value: number; readonly flip?: boolean }
+  /** A pattern copy `q` of seed point `p` (pattern.ts): `p` turned by `angle` (radians) about `center`, then moved by `offset`
+   *  and along and across the lines of `directions` (upstream PatternPoint). */
+  | { readonly kind: "pattern_point"; readonly p: string; readonly q: string; readonly center: string | null; readonly angle: number; readonly offset: Vec2; readonly directions: readonly PatternDirection[] }
+  /** A pattern copy circle `b` keeps the radius of its seed circle `a` (upstream PatternRadius). */
+  | { readonly kind: "pattern_radius"; readonly a: string; readonly b: string }
   /** The distance an offset's copy stands from its source (upstream OffsetDistance): `curve` is the copy's first curve,
    *  `reverse` the side against the chain's left (offset.ts). It drives the offset, never the solver. */
   | { readonly kind: "offset_distance"; readonly curve: string; readonly value: number; readonly reverse: boolean }
   /** The gap between the radii of two circles or arcs (upstream CircleCircleDistance, nested, of concentric curves): what
    *  holds an offset's arc or circle at its distance once the offset is released (offset.ts releaseOffsets). */
   | { readonly kind: "radius_gap"; readonly a: string; readonly b: string; readonly value: number };
+
+/** A pattern copy's displacement along a sketch line (`[x, y]`: along the line's direction and across it, to its left). */
+export type PatternDirection = readonly [string, Vec2] | null;
 
 export type DimensionKind = Extract<ConstraintKind, { readonly value: number }>;
 
@@ -159,6 +168,8 @@ export interface SketchModel {
   counters: Record<string, number>;
   /** Absent in a sketch that never held linked geometry. */
   links?: SketchLink[];
+  /** The sketch's associative patterns (pattern.ts); absent when it has none. */
+  patterns?: SketchPattern[];
   /** The offsets whose copies follow their source curves (offset.ts); absent when the sketch has none. */
   offsets?: OffsetChain[];
 }
@@ -217,6 +228,8 @@ export function constraintName(kind: ConstraintKind): string {
     case "radius": return "Radius";
     case "diameter": return "Diameter";
     case "angle": return "Angle";
+    case "pattern_point":
+    case "pattern_radius": return "Pattern";
     case "offset_distance": return "Offset";
     case "radius_gap": return "Distance";
   }
@@ -252,8 +265,9 @@ export function curveEnds(c: SketchCurve): [string, string] | null {
   return [c.start, c.end];
 }
 
+/** Whether any point, curve, constraint or pattern of the sketch has id `id` (upstream id_taken). */
 function idTaken(m: SketchModel, id: string): boolean {
-  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id);
+  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true;
 }
 
 /** A new unused id with the given prefix (`l` → `l3`). Throws past the safe integers, where `n++` stops counting. */
@@ -429,6 +443,12 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
+    case "pattern_point": {
+      // A recorded relation from a log written by hand may carry anything here: validate names the rule.
+      if (!Array.isArray(kind.directions) || !kind.directions.every((d) => d === null || (Array.isArray(d) && typeof d[0] === "string"))) throw new RangeError("a pattern direction must be [line, [along, across]]");
+      return { ...kind, p: point(kind.p), q: point(kind.q), center: kind.center === null ? null : point(kind.center), directions: kind.directions.map((d) => (d ? [curve(d[0]), d[1]] as const : null)) };
+    }
+    case "pattern_radius": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     default:
       // A recorded constraint from a log written by hand may name any kind.
       throw new RangeError(`unknown constraint kind ${JSON.stringify((kind as { kind?: unknown }).kind)}`);
@@ -483,6 +503,8 @@ export function validate(m: SketchModel, k: ConstraintKind): void {
     case "distance_y": if (k.a === k.b) throw new RangeError("choose two distinct points"); break;
     case "point_on_curve": if (curvePoints(curveById(m, k.curve)).includes(k.point)) throw new RangeError(`${k.point} is a point of ${k.curve}`); break;
     case "fix": if (!(Array.isArray(k.at) && k.at.length === 2 && k.at.every(Number.isFinite))) throw new RangeError(`a fix needs the position it holds ${k.point} at`); break;
+    case "pattern_point":
+    case "pattern_radius": validatePatternConstraint(m, k); break;
   }
   if (isDimension(k) && !(Number.isFinite(k.value) && (k.kind === "angle" ? k.value > 0 && k.value < Math.PI : k.kind === "line_angle" ? Math.abs(k.value) <= 2 * Math.PI : k.value >= 0))) {
     throw new RangeError(k.kind === "angle" ? "an angle must lie between 0 and 180 degrees" : k.kind === "line_angle" ? "a line angle must lie between -360 and 360 degrees" : "a dimension must be a non-negative length");
@@ -706,7 +728,8 @@ export function circumcircle(a: Vec2, b: Vec2, c: Vec2): { center: Vec2; r: numb
  *  in_range and radius_in_range, at NuoCAD's bound). */
 export function scaledForFirstDimension(m: SketchModel, factor: number, aboutOrigin: boolean): SketchModel | null {
   if (!(Number.isFinite(factor) && factor >= 1e-6 && factor <= 1e6)) return null;
-  const sizes = m.constraints.some((c) => c.kind.kind === "fix" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
+  // A pattern sizes the sketch too (upstream has_size): scaling would move the copies off the spacing it holds.
+  const sizes = (m.patterns?.length ?? 0) > 0 || m.constraints.some((c) => c.kind.kind === "fix" || c.kind.kind === "pattern_point" || c.kind.kind === "pattern_radius" || (isDimension(c.kind) && !isAngle(c.kind) && !c.driven));
   const { find, roots } = drawingOf(m);
   if (sizes || m.points.some((p) => p.fixed && p.id !== ORIGIN) || roots.size > 1) return null;
   const [root] = roots;

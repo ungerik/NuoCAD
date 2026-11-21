@@ -477,7 +477,10 @@ export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: 
 }
 
 /** Whether a constraint holds point `p` in place (upstream grow_line's end_is_held): ties it to another point, fixes
- *  it, or keeps it on a curve, at a middle, level with or mirrored to another point. */
+ *  it, or keeps it on a curve, at a middle, level with or mirrored to another point; or places it as a pattern copy of its
+ *  seed. Upstream leaves the copy to its test solve, which cannot move it (the relation holds it to its seed, which the
+ *  solve holds); here a solve leaves out a copy nothing else names and places it back afterwards, so it is counted held
+ *  outright, with the same outcome: a new line or arc from it. */
 function holds(k: SketchModel["constraints"][number]["kind"], p: string): boolean {
   switch (k.kind) {
     case "coincident":
@@ -487,6 +490,7 @@ function holds(k: SketchModel["constraints"][number]["kind"], p: string): boolea
     case "fix": return k.point === p;
     case "point_on_curve":
     case "midpoint": return k.point === p;
+    case "pattern_point": return k.q === p;
     default: return false;
   }
 }

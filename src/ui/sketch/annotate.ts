@@ -7,6 +7,7 @@
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, radiusOf, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
+import { patternGlyphs } from "./patterns";
 import { offsetDimensionPoints } from "../../sketch/offset";
 
 type S = { x: number; y: number };
@@ -141,6 +142,7 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
   for (const c of sk.constraints) if (c.kind.kind === "midpoint" && !c.driven) sharing.set(c.kind.point, [...(sharing.get(c.kind.point) ?? []), c.id]);
   const groups = new Map<string, readonly string[]>();
   for (const ids of sharing.values()) groups.set(ids[0]!, ids);
+  const glyphs = patternGlyphs(sk);
   for (const c of sk.constraints) {
     const k = c.kind;
     if (isDimension(k)) continue;
@@ -170,6 +172,13 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
           const cu = sk.curves.find((x) => x.id === id);
           if (cu && (cu.type === "circle" || cu.type === "arc")) put(c, pointAnchor(cu.center), { x: 0.7071, y: -0.7071 }, ICONS[k.kind]!, null, name);
         }
+        break;
+      }
+      // One glyph per pattern, on its first relation, at the centre or the seed (sketch_tools.rs glyph_constraints).
+      case "pattern_point":
+      case "pattern_radius": {
+        const g = glyphs.get(c.id);
+        if (g) put(c, pointAnchor(g.at), { x: 0.7071, y: -0.7071 }, g.icon, null, name);
         break;
       }
       default: {

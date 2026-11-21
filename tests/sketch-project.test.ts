@@ -132,6 +132,26 @@ describe("sketch.project", () => {
     expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });
 
+  // Value: protects=a pattern (main's sketch.pattern.rectangular, #25) of projected geometry makes ordinary copies, not
+  // more linked geometry, and they follow the projection when its source is amended; fails_when=a copy carries the
+  // link (Break Link and the edit guard would then treat it as projected) or stays where the link was; why_new=the merge
+  // of patterns into the reference-geometry branch met the two following mechanisms for the first time; seam=pattern.ts
+  // copies, link.ts followLink on replay; no_claim=a pattern seeded by a rebuilt link.
+  it("patterns projected geometry into ordinary copies that follow the projection", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude, rect } = box(ops, { name: "Plate" });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l1|top" } }] }, meta(ops, "the front edge")));
+    const p = must(ops.sketch.patternRectangular({ entities: r.created!.curves, count: 3, spacing: 10, dir: [0, 1] }, meta(ops, "3 rows")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sk = () => ops.sketches().at(-1)!;
+    expect(sk().curves.filter((c) => p.created!.curves.includes(c.id)).map((c) => c.link)).toEqual([undefined, undefined]);
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "a wider plate")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    const ends = sk().points.filter((q) => p.created!.points.includes(q.id)).map((q) => q.pos[0]).sort((a, b) => a - b);
+    expect(ends).toEqual([0, 0, 60, 60].map((x) => expect.closeTo(x, 6)));
+  });
+
   // Value: protects=a face with rounded corners and a hole at its centre projects whole: its arcs run the short way round
   // (the ring's area exact), and the bottom face, whose loops run the other way, lands on the same geometry (adds nothing);
   // the face is found though its centre lies in the hole (kernel FaceInfo.inside); fails_when=an arc whose normal faces

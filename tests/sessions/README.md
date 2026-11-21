@@ -51,6 +51,7 @@ reads it without replaying.
 | `sketch-draw` | calls | every drawing tool, an extrude of every region, Edit Sketch |
 | `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
+| `sketch-pattern` | calls | a bolt circle about a new centre point, edited and flipped; a grid of slots along a live guide line that is then turned; a dragged and a dimensioned copy; a refused count; a refused move of a copy without its seed; a deleted copy ending its pattern; an extrude |
 | `sketch-offset` | calls | Offset of a rectangle toward a point, its copy following a dimension and an amended distance; a circle both ways; an open chain one side and two; a refused offset; the rings extruded; undo, redo |
 | `sketch-offset-modify` | calls | Extend, Break and Move refused on a copy; a fillet releasing a copy and an amend still moving it; Trim releasing a circle's copy; a dragged source taking its copy along, a dragged copy refused; deleting a source refused, a copy's side releasing the rest; Extend lengthening a source in place, its copy following |
 | `sketch-offset-rounded` | calls | A rounded rectangle offset inward past its corners, the arcs retired and back under their ids as the distance is amended; undo, redo; the ring extruded |

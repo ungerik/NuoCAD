@@ -19,11 +19,11 @@ export function tooltip(c: Command, why: string | null): string {
 }
 
 /** The command each dialog belongs to (every dialog kind has one). */
-const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", measure: "inspect.measure", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect" };
+const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect" };
 
 function activeCommand(): string | null {
   const s = useStore.getState();
-  return s.tool ?? (s.dialog ? DIALOG_COMMAND[s.dialog.kind] : null);
+  return s.tool ?? (s.dialog?.kind === "sketchPattern" ? s.dialog.command : s.dialog ? DIALOG_COMMAND[s.dialog.kind] : null);
 }
 
 function Button({ c, labelled }: { c: Command; labelled: boolean }) {

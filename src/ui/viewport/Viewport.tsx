@@ -18,6 +18,7 @@ import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
+import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
@@ -338,7 +339,7 @@ export function Viewport() {
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
-    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...(dialog?.kind === "offset" ? dialog.curves : [])]);
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
     const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
@@ -403,7 +404,7 @@ export function Viewport() {
       if (p) return s.setHover(null);
     }
     const sk = activeSketch();
-    if (sk && (!s.dialog || s.dialog.kind === "offset")) {
+    if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       const hit = sketchSelAt(sk, x, y);
       if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
     }
@@ -458,6 +459,8 @@ export function Viewport() {
         return;
       }
       const sk = activeSketch();
+      // A pattern dialog takes clicks in the sketch into its active input.
+      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y));
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
         const hit = sketchSelAt(sk, x, y);
@@ -506,6 +509,7 @@ export function Viewport() {
               ...(dim && sk?.constraints.find((c) => c.id === dim)?.kind.kind !== "offset_distance" ? [{ label: "Toggle Driven Dimension", icon: "dimension", run: () => void toggleDrivenDimension(dim) }] : []),
               ...(curves.length ? [{ label: "Normal/Construction", icon: "construction", key: "X", run: () => void start("sketch.construction") }] : []),
               ...(linkedIds.length ? [{ label: "Break Link", icon: "sketch_break", run: () => void breakLinks(linkedIds) }] : []),
+              ...(sk && ids.some((id) => patternOfEntity(sk, id)) ? [{ label: "Edit Pattern", icon: "sketch_rect_pattern", run: () => void editPatternOf(sk, ids.find((id) => patternOfEntity(sk, id))!) }] : []),
               { label: "Delete", icon: "delete", key: "Del", run: () => void deleteSketchSelection() },
               "sep",
             ] as MenuItem[])
@@ -594,7 +598,8 @@ export function Viewport() {
         if (!sk || useStore.getState().tool) return;
         const { x, y } = local(e);
         const hit = sketchSelAt(sk, x, y);
-        if (hit?.kind === "skcons") startDimensionEdit(hit.id);
+        // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern).
+        if (hit?.kind === "skcons" && !editPatternOf(sk, hit.id)) startDimensionEdit(hit.id);
       }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}

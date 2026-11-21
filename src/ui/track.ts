@@ -72,6 +72,10 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "sketchPattern":
+      return d.command === "sketch.pattern.circular"
+        ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
+        : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
     case "offset":
       return [
         ["Distance", d.distance],
@@ -87,7 +91,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -206,6 +210,13 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":
       return list(d["items"]) && (d["items"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200) && typeof d["bodies"] === "boolean" && typeof d["projectionLink"] === "boolean";
+    case "sketchPattern":
+      return (d["command"] === "sketch.pattern.rectangular" || d["command"] === "sketch.pattern.circular") && list(d["entities"]) && (d["entities"] as unknown[]).every(str)
+        && ["count", "spacing", "count2", "spacing2", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && ["direction", "direction2", "center"].every((k) => d[k] === null || str(d[k]))
+        && (d["input"] === 0 || d["input"] === 1 || d["input"] === 2)
+        && ["centered", "centered2", "flip", "flip2"].every((k) => typeof d[k] === "boolean")
+        && (d["editing"] === undefined || str(d["editing"]));
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:
