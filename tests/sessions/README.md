@@ -54,3 +54,4 @@ reads it without replaying.
 | `trim-path` | calls | Trim along a path across a stepped corner, Break at a shared corner, a drag of the freed end |
 | `reference-geometry` | calls | a sketch on a face, Project (a face, a corner, an earlier sketch's curve, the origin, an axis, a plane), Intersect, Include 3D Geometry, Break Link, refusals of a second copy and of trimming a projected curve, Redefine Sketch Plane, an amend every projection follows, and a tab across a projected border extruded whole from one piece |
 | `sketch-names` | calls | a sketch name already in use refused at create and at a rename, Edit Sketch by name, a name freed by undo |
+| `sketch-corners` | calls | fillets and a chamfer of lines that share no end, a fillet of a line and an arc drawn to meet, four fillets that take a rectangle's short sides away, an extrude of the slot |

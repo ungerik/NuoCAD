@@ -1578,11 +1578,57 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "description": "the sketch's sketch.create stepId or its name; default the open sketch",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "units": {
+            "enum": [
+              "design",
+              "mm",
+              "in",
+              "inch",
+              "cm",
+              "m",
+              "ft"
+            ],
+            "description": "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored"
+          },
+          "layer": {
+            "type": "string",
+            "description": "the one layer's name (default \"0\"), on one line, without control characters",
+            "maxLength": 255,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          },
+          "layers": {
+            "enum": [
+              "single",
+              "roles"
+            ],
+            "description": "default single (every curve on `layer`); roles puts outer outlines on OUTLINE and holes on CUT"
+          },
+          "join": {
+            "type": "boolean",
+            "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves"
+          },
+          "path": {
+            "type": "null",
+            "description": "refused unless null: NuoCAD's core writes no files; the DXF text is returned, and the app saves it"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.extend": {
       "canonicalId": "sketch.extend",

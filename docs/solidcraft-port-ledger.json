@@ -1195,11 +1195,11 @@
       "id": "sketch.export_dxf",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_import.rs:59",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/dxfops.ts#sketch.export_dxf",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: 578451de (export_dxf): a read with no log entry (ops.sketch.exportDxf; execute refuses it): sketch? (step id or name; default the open sketch), units? (design | mm | in | inch | cm | m | ft, any case; NuoCAD has no document units, so design is mm), layer?, layers? (single | roles: outer outlines on OUTLINE, holes on CUT), join? (closed loops as AutoCAD 2000 LWPOLYLINE with arc bulges, other curves as LINE/ARC/CIRCLE); null is absent. path is refused: NuoCAD's core writes no files, the text is returned and the app saves it (timeline › Export DXF…). Free-form curves wait for package 1; decision: adapt, ported"
     },
     {
       "id": "sketch.extend",

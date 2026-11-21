@@ -18,6 +18,7 @@ import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
 import { glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
+import { LooseEndMarkers } from "./LooseEnds";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
@@ -200,6 +201,7 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        <LooseEndMarkers sk={sk} project={p} />
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
           const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";

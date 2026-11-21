@@ -48,6 +48,64 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   a Project or Intersect whose result it hides says so in the status line.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
+## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile detection (`crates/sketch/src/profiles.rs`).
+
+- **Curve ends that nearly meet close a profile.** Ends of lines and arcs up to 1e-4 mm apart are one corner when each is
+  the other's nearest end, and a third end joins a corner the other two already form (#16566). A line's and an arc's
+  ends, or two arcs' ends, join up to 1e-3 mm apart when each lies on the other curve, as a joint held by two
+  point-on-curve constraints leaves them (#14256). The joined curves meet exactly at the corner: on the arc where an arc
+  ends there, at the ends' middle where only lines do. Every profile loop now closes exactly at its corners.
+- **Corners where curves leave along one tangent keep their regions:** two pieces whose bend crosses them back within
+  1e-3 mm of the corner are ordered by curvature (#16566); curves touching that near a joined corner meet at the corner,
+  not at a second point beside it; and two pieces no longer than 1e-4 mm between the same two points are a point
+  (#14520).
+- **A circle (or any loop) drawn twice is one hole** of the region round it, and neither copy is a hole of the other
+  (#10521).
+- **Already right in NuoCAD, now tested:** an outline whose arcs leave a line tangentially (#15560), two tangent corner
+  arcs keeping their corner (#16607), a circle touching a cap's corner (#17479), adjacent profiles either side of a
+  split tangent end extruding as one block (#12612, which upstream fixed in `merge_regions`; NuoCAD fuses in the
+  kernel), and a curve ending beside the crossing of two others (#18214, since the pin; tested with lines, as NuoCAD has
+  no splines yet).
+- **Trim at a tangent point (#5074) was already right** (Trim counts a touch within 1e-6 mm as a cut); upstream's test
+  now pins it (`tests/sketch-corners.test.ts`).
+- **Fillet and Chamfer take the corners they refused** (`src/sketch/corners.ts`, upstream `sketch_modify.rs`): two
+  lines that share no end are first brought to where they meet (the end on the shorter side of the meeting point moves
+  there; refused for parallel lines, an end held by other geometry and a line whose length is held); a line and an arc,
+  or two arcs, are rounded by an arc tangent to both (`round_corner`; refused where they meet smoothly or the radius
+  does not fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that
+  uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
+  tools take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers (reconciled at `578451de` by #19)
+  still list meet_lines, a radius that needs a whole line (#2500) and corners with an arc as not ported; a note
+  through `ledger.ts reconcile` corrects them in a follow-up. The new session `tests/sessions/sketch-corners` records them.
+- **Where the corner port differs from upstream on purpose:** at a corner where a line meets an arc and a construction
+  line also ends, the line and the arc are rounded (upstream takes the two lines, rounding the drawn line into the
+  construction one); two lines are brought together only where they meet inside the model range (±1e6 mm per
+  coordinate, as extend and drag; upstream allows up to 1e7 mm from the origin); and a fillet that needs all but a
+  sliver of a line whose next curve turns away leaves the sliver, as before #2500, rather than being refused.
+- **The open sketch marks where a profile can fail** (`src/sketch/ends.ts`, upstream `ends.rs`; markers from
+  `viewport.rs` `loose_end_markers`): a warning ring at each open end (it touches no other curve) and a diamond at each
+  untied end (it touches another curve only by position, so nothing keeps the loop closed when a dimension changes).
+  Deviation: an end touches another curve's end where profile finding joins the two into one corner (up to 1e-4 mm, or
+  1e-3 mm on each other's curves), not only within upstream's 1e-5 mm, so a marker never says open where the profile
+  runs through, nor untied where a tie leaves the corner open.
+- **`sketch.export_dxf`, a read:** `ops.sketch.exportDxf({sketch?, units?, layer?, layers?, join?})` answers the sketch
+  as DXF text and the entity count, with no log entry. By default every drawn curve is an R12 LINE, ARC or CIRCLE on
+  layer 0 in millimetres; `units` scales and names the unit; `layers: "roles"` puts outer outlines on OUTLINE and holes
+  on CUT; `join: true` writes each profile's loops as closed LWPOLYLINEs with arc bulges in an AutoCAD 2000 file.
+  Deviations: `path` is refused (NuoCAD's core writes no files; the app saves the text), and `units: "design"` is
+  millimetres (NuoCAD has no document units yet). In the app: right-click a sketch in the timeline › Export DXF….
+  Beyond upstream: a layer name with a control character (a line break would write DXF records of its own) is
+  refused; `layers: "roles"` and `join` are refused on a sketch too large to find its profiles, instead of dropping the
+  roles; and a joined export keeps every region's loop, a disc inside a ring inside a ring included (upstream drops it).
+  **The export is refused while any step of the design does not build** (failed, in conflict, or skipped behind one),
+  naming the steps, as `docs/design.md` decides for every export ("export is gated"; owner decision 2026-11-19, D3 of
+  the /ship review). Upstream exports a sketch whatever the other steps' state; Export DXF in the app says why.
+- **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
+  were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
+  overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).
