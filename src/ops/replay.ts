@@ -617,8 +617,12 @@ export class Replayer {
           if (plain && plain.status !== "ok" && plain.conflicting.length) return plain;
           continue;
         }
+        // The try's solve may also have retired or revived an offset's corner arcs (offset.ts commitConvex): the
+        // offsets and id counters go with the curves, so the two never disagree.
         model.points = trial.points;
         model.curves = trial.curves;
+        model.counters = trial.counters;
+        if (trial.offsets) model.offsets = trial.offsets;
         return solve(model);
       }
     }

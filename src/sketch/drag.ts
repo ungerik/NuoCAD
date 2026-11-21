@@ -22,6 +22,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
+import { restoreSolveState, saveSolveState, type SolveState } from "./offset.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
 const STEP_FRACTION = 0.25;
@@ -364,6 +365,11 @@ class Geometry {
     private readonly lengths: ReadonlyMap<string, number>,
     private readonly radii: ReadonlyMap<string, number>,
     private readonly sweeps: ReadonlyMap<string, number>,
+    /** With a rounded convex outline's offset, whose refresh retires and revives corner arcs: the sketch to go back to. */
+    private readonly topology: SolveState | null,
+    /** The offsets' copies: their refresh rebuilds them from their sources and refuses a copy that collapses, and a
+     *  rounded copy's corner arc retires (leaves the sketch) where it would shrink to a point. */
+    private readonly copies: ReadonlySet<string>,
   ) {}
 
   static take(m: SketchModel): Geometry {
@@ -383,10 +389,11 @@ class Geometry {
         sweeps.set(c.id, a1 - a0);
       }
     }
-    return new Geometry(pos, lengths, radii, sweeps);
+    return new Geometry(pos, lengths, radii, sweeps, m.offsets?.some((o) => o.roles) ? saveSolveState(m) : null, new Set(m.offsets?.flatMap((o) => o.outputs)));
   }
 
   restore(m: SketchModel): void {
+    if (this.topology) restoreSolveState(m, this.topology);
     for (const p of m.points) {
       const at = this.pos.get(p.id);
       if (at) p.pos = at;
@@ -398,10 +405,14 @@ class Geometry {
   }
 
   /** Did a line or circle shrink to a point since `before`? A line with no length has no direction left for the
-   *  constraints on it (upstream #9062: a horizontal line pressed to 1e-5 mm let a point it could not reach sit on it). */
+   *  constraints on it (upstream #9062: a horizontal line pressed to 1e-5 mm let a point it could not reach sit on it).
+   *  An offset's copy is left to its refresh, and a curve gone since (a retired corner arc) did not shrink. */
   shrankSince(before: Geometry): boolean {
     const shrank = (was: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>): boolean => {
-      for (const [id, w] of was) if (w > SHRINK_FROM && !(now.get(id)! >= SHRINK_TO)) return true;
+      for (const [id, w] of was) {
+        const r = now.get(id);
+        if (r !== undefined && !before.copies.has(id) && w > SHRINK_FROM && !(r >= SHRINK_TO)) return true;
+      }
       return false;
     };
     return shrank(before.lengths, this.lengths) || shrank(before.radii, this.radii);
@@ -410,7 +421,8 @@ class Geometry {
   /** Did an arc's end run through its start since `before`: the sweep jumped through 0 or a full turn, or ran onto one? */
   wrappedSince(before: Geometry): boolean {
     for (const [id, was] of before.sweeps) {
-      const now = this.sweeps.get(id)!;
+      const now = this.sweeps.get(id);
+      if (now === undefined) continue; // a retired corner arc
       if (Math.abs(now - was) > Math.PI || (nearFullOrNone(now) && !nearFullOrNone(was))) return true;
     }
     return false;
@@ -427,7 +439,10 @@ class Geometry {
 
   /** Was a line pressed to under 1/1000 of the length it had when the drag found it (`found`)? */
   squashedSince(found: Geometry): boolean {
-    for (const [id, was] of found.lengths) if (was > SHRINK_FROM && !(this.lengths.get(id)! >= was * 1e-3)) return true;
+    for (const [id, was] of found.lengths) {
+      const now = this.lengths.get(id);
+      if (now !== undefined && was > SHRINK_FROM && !(now >= was * 1e-3)) return true;
+    }
     return false;
   }
 

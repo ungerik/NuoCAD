@@ -14,6 +14,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
+import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -161,6 +162,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -239,6 +241,8 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
+  readonly offsets?: readonly OffsetChain[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -274,6 +278,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
   return {
     points: made(after.points),
     curves: made(after.curves),
@@ -286,6 +291,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
+    ...(offsets.length ? { offsets } : {}),
   };
 }
 
@@ -327,6 +333,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
+  if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
   return {
@@ -401,8 +408,19 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     map.set(from, to);
     given.add(to);
   };
-  edit.created.curves.forEach((id, i) => {
-    const was = prior.curves[i];
+  // A rounded outline's offset keeps each role's id, a retired corner arc's too: its id is minted but never in the sketch.
+  const roleSets = (m.offsets ?? []).filter((o) => o.roles && o.outputs.some((x) => made.has(x))).map((o) => o.roles!);
+  const priorRoles = (prior.offsets ?? []).filter((o) => o.roles).map((o) => o.roles!);
+  roleSets.forEach((roles, k) => roles.forEach((r, j) => {
+    const was = priorRoles[k]?.[j];
+    if (was && was.kind === r.kind) adopt(r.output, was.output);
+  }));
+  const reserved = roleSets.flat().map((r) => r.output);
+  const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
+  // The other curves by position among the other curves: corner arcs that retire or revive change how many there are.
+  const priorPlain = prior.curves.filter((c) => !priorReserved.has(c.id));
+  edit.created.curves.filter((id) => !reserved.includes(id)).forEach((id, i) => {
+    const was = priorPlain[i];
     if (was && was.id[0] === id[0]) adopt(id, was.id);
   });
   // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
@@ -416,8 +434,9 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
       const curve = map.get(o[1]!);
       const to = curve ? `${curve}.${o[2]}` : undefined;
       // A spline's and an ellipse's own points follow its id even where the earlier run had none by that name (an
-      // amend that gave a spline more points), so `s1.p3` never names a point of another spline.
-      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!))) adopt(id, to);
+      // amend that gave a spline more points), so `s1.p3` never names a point of another spline. A corner arc the prior
+      // decision had retired comes back under its role id, its own points under that id too.
+      if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!) || priorReserved.has(curve!))) adopt(id, to);
     } else adopt(id, plain[next++]);
   }
   const holds = (kind: SketchConstraint["kind"]) => {
@@ -440,7 +459,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     }
   };
   if (!map.size) {
-    recount([...made]);
+    recount([...made, ...reserved]);
     return edit;
   }
   const id = renamed;
@@ -449,7 +468,8 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
-  recount([...made].map(id));
+  if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
+  recount([...made, ...reserved].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
@@ -811,6 +831,8 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       if (i < 0) throw new RangeError(`no constraint ${id}`);
       const c = m.constraints[i]!;
       if (!isDimension(c.kind)) throw new RangeError(`${id} is not a dimension`);
+      // An offset's distance always drives its copies (upstream refresh_offsets: exactly one driving distance).
+      if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the offset at this distance without a dimension`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
       if (want === c.driven) return { created: created(), strict: false };
       const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
@@ -821,6 +843,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
       deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      pruneOffsets(m);
       return { created: created(), strict: false };
     }
     case "sketch.trim": {
@@ -838,19 +861,23 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const pts = p["points"];
       if (pts !== undefined && (!Array.isArray(pts) || !pts.length || pts.length > MAX_BREAK_POINTS)) throw new RangeError(`points must list 1 to ${MAX_BREAK_POINTS} [x, y]`);
       if ((pts === undefined) === (p["at"] === undefined)) throw new RangeError("give at, or points, not both");
+      refuseOffsetEnds(m, curveRef(m, p["curve"], "curve"), "break");
       breakCurve(m, curveRef(m, p["curve"], "curve"), pts === undefined ? vec2(p["at"], "at") : null, pts === undefined ? null : pts.map((q, i) => vec2(q, `points[${i}]`)));
       return { created: created(), strict: false };
     }
     case "sketch.extend": {
       // One curve grown from its end nearest `at`, or two (`curves`) grown until they meet, `at` then one point per curve.
       let moved: string;
-      if (p["curves"] === undefined) moved = extendCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
-      else {
+      if (p["curves"] === undefined) {
+        refuseOffsetEnds(m, curveRef(m, p["curve"], "curve"), "extend");
+        moved = extendCurve(m, curveRef(m, p["curve"], "curve"), vec2(p["at"], "at"), solve);
+      } else {
         // The pair's shape is checked with the params (cadops editParamsError); a log written by hand still fails here
         // on a bad id or point, as each of these lookups throws.
         const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
         const cs = list(p["curves"]), at = p["at"] === undefined ? null : list(p["at"]);
         const ats = at === null ? null : ([vec2(at[0], "at[0]"), vec2(at[1], "at[1]")] as const);
+        for (const [i, c] of cs.entries()) refuseOffsetEnds(m, curveRef(m, c, `curves[${i}]`), "extend");
         moved = extendPair(m, [curveRef(m, cs[0], "curves[0]"), curveRef(m, cs[1], "curves[1]")], ats, solve);
       }
       return { created: created(), strict: false, moved };
@@ -860,6 +887,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const r = p["radius"];
       if (typeof r !== "number" || !(r > 1e-9 && r < 1e8)) throw new RangeError("radius must be positive");
       const arcs: string[] = [];
+      releaseCornerOffsets(m, cornerCurves(m, cornerList(p)));
       for (const q of cornerList(p)) {
         const arc = filletAt(m, q, r);
         if (arcs.length) addConstraint(m, { kind: "equal", a: arcs[0]!, b: arc });
@@ -887,6 +915,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       };
       // Every corner is cut alike; a corner named twice would be cut again where the first cut left a new corner.
       const list = cornerList(p);
+      releaseCornerOffsets(m, cornerCurves(m, list));
       const seen = new Set<string>();
       for (const q of list) {
         prepareCorner(m, q);
@@ -950,12 +979,18 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         copyThrough(m, curves, points, f, false, () => false, 1);
         return { created: created(), strict: false };
       }
+      const moving = entitiesOf(m, names);
+      refuseMovingCopies(m, moving.curves, moving.points);
       moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
       return applyDrag(p, m, solve);
+    }
+    case "sketch.offset": {
+      applyOffset(m, p);
+      return { created: created(), strict: true };
     }
   }
 }
@@ -973,6 +1008,10 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
   const others = w?.map((id, i) => str(id, `with[${i}]`));
   const snap = p["constraint"] === undefined || p["constraint"] === null ? null : snapCall(p["constraint"]);
+  if (m.offsets?.length) {
+    const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
+    refuseMovingCopies(m, grabbed.curves, grabbed.points);
+  }
   const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.

@@ -1,0 +1,14 @@
+{
+  "description": "A rounded convex outline's offset (solidcraft 578451de, offset_topology.rs): a rounded rectangle offset inward deeper than its corners, the corner arcs retired; the offset made shallower, the arcs back under their ids; deep again; extruded as a ring; undo and redo across the change.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rounded rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": { "p0": [-38, -33], "p1": [38, 33], "radius": 1 } } },
+    { "intent": "a wall 1.4 mm in: the corners go sharp", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 1.4, "side": [0, 0] } } },
+    { "intent": "0.5 mm instead: the corner arcs come back", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 0.5 } } },
+    { "intent": "1.4 mm again", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 1.4 } } },
+    { "intent": "not that", "call": { "op": "undo" } },
+    { "intent": "yes that", "call": { "op": "redo" } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a rounded frame", "call": { "op": "solid.extrude", "params": { "distance": 3, "name": "Frame" } } }
+  ]
+}

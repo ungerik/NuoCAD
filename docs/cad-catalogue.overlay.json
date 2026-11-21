@@ -4827,9 +4827,144 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "curves",
+          "distance"
+        ],
+        "not": {
+          "allOf": [
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "symmetric"
+                  ],
+                  "properties": {
+                    "symmetric": {
+                      "const": true
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "direction"
+                  ],
+                  "properties": {
+                    "direction": {
+                      "const": "symmetric"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "distance2"
+                  ]
+                },
+                {
+                  "required": [
+                    "side"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "curves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "lines, arcs, circles or splines to offset; each connected group is offset as one chain"
+          },
+          "distance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "not": {
+              "const": 0
+            },
+            "description": "nonzero signed length in mm: positive is left of the chain, or toward side; an offset dimension drives it"
+          },
+          "side": {
+            "$ref": "#/$defs/vec2",
+            "description": "[x, y] in mm the primary side offsets toward; default left of the chain; not with symmetric"
+          },
+          "chain": {
+            "type": "boolean",
+            "description": "default true: offset the whole connected chain each picked curve is in; false offsets only the picked curves"
+          },
+          "direction": {
+            "enum": [
+              "one_side",
+              "symmetric"
+            ],
+            "description": "default one_side; symmetric also offsets the other side by the same distance (as symmetric: true)"
+          },
+          "symmetric": {
+            "type": "boolean",
+            "description": "default false: true also offsets the other side by the same distance; not with distance2 or side"
+          },
+          "distance2": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "positive length in mm to offset the other side too, with its own dimension; not with symmetric"
+          },
+          "flip": {
+            "type": "boolean",
+            "description": "default false: true reverses the primary side"
+          },
+          "instances": {
+            "const": 1,
+            "description": "1 if given: offsets stacked one behind another are not ported yet"
+          },
+          "param": {
+            "not": {},
+            "description": "absent: parameters are not ported yet (the offset's dimension drives its distance)"
+          },
+          "param2": {
+            "not": {},
+            "description": "absent: parameters are not ported yet (the second side's dimension drives distance2)"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch entity id"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.pattern.circular": {
       "canonicalId": "sketch.pattern.circular",

@@ -6,119 +6,23 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { freeAt, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, type FreeCurve } from "./profiles-freeform.js";
-import { splinePieces } from "./spline.js";
-import { ellipseQuarters } from "./ellipse.js";
+import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
+import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
+import { freePolyline } from "./profiles-freeform.js";
 import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
-/** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
-export const CUT_TOL = 1e-6;
+export { CUT_TOL };
+
 /** The most points one sketch.break takes (upstream MAX_BREAK_POINTS). */
 export const MAX_BREAK_POINTS = 1000;
 /** A cut nearer than this to an end or another cut makes no piece (upstream BREAK_GAP). */
 const BREAK_GAP = 1e-6;
 const TAU = 2 * Math.PI;
 
-/** A curve's carrier and its bounded part: a segment `a`→`b` (t in [0, 1]), or a circle about `c` from angle `a0`
- *  counter-clockwise through `sweep` (t is the angle past `a0`; a whole circle sweeps 2π). */
-export type Shape =
-  | { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 }
-  | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly a0: number; readonly sweep: number }
-  /** A spline: its exact pieces, t from 0 to their count (profiles-freeform.ts). It cuts and stops other curves; it is
-   *  not itself trimmed, broken or extended yet (SPLINE_UNCUT). */
-  | { readonly kind: "free"; readonly fc: FreeCurve };
-
 /** Why Trim, Break and Extend refuse a spline: its pieces would need splitting into splines of their own, not ported. */
 export const SPLINE_UNCUT = "a spline or an ellipse cannot be trimmed, broken or extended yet: delete it, or move its points";
 
 const norm = (a: number) => ((a % TAU) + TAU) % TAU;
-
-export function shapeOf(m: SketchModel, c: SketchCurve): Shape {
-  if (c.type === "spline") return { kind: "free", fc: { pieces: splinePieces(m, c), closed: c.periodic } };
-  if (c.type === "ellipse") return { kind: "free", fc: { ...ellipseQuarters(m, c), closed: true } };
-  if (c.type === "line") return { kind: "line", a: pointById(m, c.start).pos, b: pointById(m, c.end).pos };
-  const ctr = pointById(m, c.center).pos;
-  if (c.type === "circle") return { kind: "round", c: ctr, r: c.r, a0: 0, sweep: TAU };
-  const s = pointById(m, c.start).pos, e = pointById(m, c.end).pos;
-  const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]);
-  const sweep = norm(Math.atan2(e[1] - ctr[1], e[0] - ctr[0]) - a0);
-  return { kind: "round", c: ctr, r: dist(ctr, s), a0, sweep: sweep < 1e-12 ? TAU : sweep };
-}
-
-export const isFull = (sh: Shape): boolean => (sh.kind === "round" && sh.sweep >= TAU - 1e-12) || (sh.kind === "free" && sh.fc.closed);
-export const range = (sh: Shape): [number, number] => (sh.kind === "line" ? [0, 1] : sh.kind === "free" ? [0, sh.fc.pieces.length] : [0, sh.sweep]);
-
-export function pointOf(sh: Shape, t: number): Vec2 {
-  if (sh.kind === "free") return freeAt(sh.fc, t);
-  if (sh.kind === "line") return [sh.a[0] + (sh.b[0] - sh.a[0]) * t, sh.a[1] + (sh.b[1] - sh.a[1]) * t];
-  return [sh.c[0] + sh.r * Math.cos(sh.a0 + t), sh.c[1] + sh.r * Math.sin(sh.a0 + t)];
-}
-
-/** The parameter of `p` on the carrier (the angle past the start, in [0, 2π), on a circle). */
-export function paramOf(sh: Shape, p: Vec2): number {
-  if (sh.kind === "free") return freeNearest(sh.fc, p).u;
-  if (sh.kind === "round") return norm(Math.atan2(p[1] - sh.c[1], p[0] - sh.c[0]) - sh.a0);
-  const d = sub(sh.b, sh.a), l2 = d[0] ** 2 + d[1] ** 2;
-  return l2 > 0 ? ((p[0] - sh.a[0]) * d[0] + (p[1] - sh.a[1]) * d[1]) / l2 : 0;
-}
-
-/** The distance from `p` to the carrier (the whole line or circle). */
-function carrierDist(sh: Shape, p: Vec2): number {
-  if (sh.kind === "free") return freeNearest(sh.fc, p).d;
-  if (sh.kind === "round") return Math.abs(dist(sh.c, p) - sh.r);
-  const d = sub(sh.b, sh.a), l = Math.hypot(d[0], d[1]);
-  return l > 0 ? Math.abs((p[0] - sh.a[0]) * d[1] - (p[1] - sh.a[1]) * d[0]) / l : dist(sh.a, p);
-}
-
-/** The parameter of `p` on the bounded curve, its ends included; null off it (upstream on_bounded). */
-export function onBounded(sh: Shape, p: Vec2): number | null {
-  if (sh.kind === "free") {
-    const { u, d } = freeNearest(sh.fc, p);
-    return d <= CUT_TOL ? u : null;
-  }
-  if (carrierDist(sh, p) > CUT_TOL) return null;
-  const t = paramOf(sh, p);
-  if (isFull(sh)) return t;
-  const slack = CUT_TOL / Math.max(sh.kind === "line" ? dist(sh.a, sh.b) : sh.r, 1e-12);
-  if (sh.kind === "round" && t > sh.sweep + slack && TAU - t <= slack) return 0; // just before the start
-  return t >= -slack && t <= range(sh)[1] + slack ? t : null;
-}
-
-/** Where two carriers meet, a touch within `tol` counting as one point (upstream intersections_within: a line or circle
- *  the solver made tangent touches within rounding noise, #588, #5074). */
-export function crossings(p: Shape, q: Shape, tol = CUT_TOL): Vec2[] {
-  if (p.kind === "free" || q.kind === "free") {
-    const [f, o] = p.kind === "free" ? [p.fc, q] : [(q as Shape & { kind: "free" }).fc, p];
-    return o.kind === "free" ? freeMeetsFree(f, o.fc) : o.kind === "line" ? freeMeetsLine(f, o.a, o.b, tol) : freeMeetsCircle(f, o.c, o.r, tol);
-  }
-  if (p.kind === "line" && q.kind === "line") {
-    const d1 = sub(p.b, p.a), d2 = sub(q.b, q.a), den = d1[0] * d2[1] - d1[1] * d2[0];
-    if (Math.abs(den) < 1e-12 * Math.hypot(...d1) * Math.hypot(...d2)) return [];
-    const w = sub(q.a, p.a), t = (w[0] * d2[1] - w[1] * d2[0]) / den;
-    return [pointOf(p, t)];
-  }
-  if (p.kind === "round" && q.kind === "line") return crossings(q, p, tol);
-  if (p.kind === "line" && q.kind === "round") {
-    const d = sub(p.b, p.a), l = Math.hypot(d[0], d[1]);
-    if (!(l > 0)) return [];
-    const u: Vec2 = [d[0] / l, d[1] / l], w = sub(q.c, p.a);
-    const along = w[0] * u[0] + w[1] * u[1], off = Math.abs(w[0] * u[1] - w[1] * u[0]);
-    const foot: Vec2 = [p.a[0] + u[0] * along, p.a[1] + u[1] * along];
-    if (off > q.r + tol) return [];
-    if (off >= q.r - tol) return [foot];
-    const h = Math.sqrt(q.r * q.r - off * off);
-    return [[foot[0] - u[0] * h, foot[1] - u[1] * h], [foot[0] + u[0] * h, foot[1] + u[1] * h]];
-  }
-  if (p.kind !== "round" || q.kind !== "round") return [];
-  const d = dist(p.c, q.c);
-  if (d < 1e-12 || d > p.r + q.r + tol || d < Math.abs(p.r - q.r) - tol) return [];
-  const a = (p.r * p.r - q.r * q.r + d * d) / (2 * d);
-  const u: Vec2 = [(q.c[0] - p.c[0]) / d, (q.c[1] - p.c[1]) / d], base: Vec2 = [p.c[0] + u[0] * a, p.c[1] + u[1] * a];
-  const h2 = p.r * p.r - a * a;
-  if (h2 <= tol * Math.max(p.r, 1)) return [base];
-  const h = Math.sqrt(h2);
-  return [[base[0] - u[1] * h, base[1] + u[0] * h], [base[0] + u[1] * h, base[1] - u[0] * h]];
-}
 
 export interface Cut {
   readonly t: number;
@@ -142,7 +46,7 @@ export function cutPoints(m: SketchModel, id: string): Cut[] {
   for (const o of m.curves) {
     if (o.id === id) continue;
     const other = shapeOf(m, o);
-    const pts = [...crossings(sh, other), ...endsOf(o).map((e) => pointById(m, e).pos)];
+    const pts = [...intersectionsWithin(sh, other), ...endsOf(o).map((e) => pointById(m, e).pos)];
     for (const q of pts) {
       if (onBounded(other, q) === null) continue;
       const t = onBounded(sh, q);
@@ -330,6 +234,7 @@ export function trimPiece(m: SketchModel, id: string, at: Vec2): Vec2[] {
  * released, tangencies at its ends follow the piece that keeps that end, and the pieces kept stay one curve.
  */
 export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
+  releaseForTrim(m, id); // an offset's copy, or a source, is released first (offset.ts)
   const c = curveById(m, id);
   const sh = shapeOf(m, c);
   const tq = paramOf(sh, at);
@@ -338,6 +243,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const b = around(cuts, full, tq);
   if (!b.length) {
     removeCurve(m, id);
+    pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
     return { deleted: id, removed: removedPiece };
   }
   releaseExtent(m, id);
@@ -457,7 +363,7 @@ export function trimAlong(m: SketchModel, path: readonly Vec2[], run: TrimPathRu
     }
     run.crossings++;
     run.after = [x.si, x.t];
-    const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters } };
+    const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters }, offsets: m.offsets };
     try {
       run.trimmed.push(trimCurve(m, x.id, x.q));
     } catch (e) {
@@ -634,7 +540,7 @@ function lineAim(m: SketchModel, id: string, at: Vec2): LineAim | null {
   for (const o of m.curves) {
     if (o.id === id) continue;
     const other = shapeOf(m, o);
-    for (const q of crossings(le.sh, other)) {
+    for (const q of intersectionsWithin(le.sh, other)) {
       if (onBounded(other, q) === null) continue;
       const t = paramOf(le.sh, q);
       const travel = le.atB ? (t - 1) * le.length : -t * le.length;
@@ -689,8 +595,9 @@ function requireInRange(q: Vec2): void {
 
 /** Moves free end `end` to `q` in place, held to the point (`stop`) or curve (`cutter`) that stopped it, if the sketch's
  *  constraints let it: upstream's test solve with every other point held, which must leave them all where they are and
- *  `end` at `q` (within upstream's TOL). False, with `m` unchanged, when they do not. Without a solver the move is
- *  taken. The hold goes in before the solve, as upstream grow_line does (grow_arc adds it after; both land the same). */
+ *  `end` at `q` (within upstream's TOL); an offset's copy points are the exception, as they follow their sources after
+ *  the solve. False, with `m` unchanged, when they do not. Without a solver the move is taken. The hold goes in before
+ *  the solve, as upstream grow_line does (grow_arc adds it after; both land the same). */
 function moveEndInPlace(m: SketchModel, end: string, q: Vec2, stop: string | null, cutter: string | null, solve: Solve | undefined): boolean {
   const attempt = structuredClone(m);
   pointById(attempt, end).pos = [q[0], q[1]];
@@ -698,7 +605,8 @@ function moveEndInPlace(m: SketchModel, end: string, q: Vec2, stop: string | nul
     if (stop !== end) addConstraint(attempt, { kind: "coincident", a: end, b: stop });
   } else if (cutter !== null) pin(attempt, end, cutter);
   if (solve) {
-    const before = new Map(m.points.map((p) => [p.id, p.pos] as const));
+    const follows = outputPoints(m);
+    const before = new Map(m.points.filter((p) => !follows.has(p.id)).map((p) => [p.id, p.pos] as const));
     const hold = attempt.points.filter((p) => p.id !== end).map((p) => p.id);
     const holdRadii = attempt.curves.filter((c) => c.type === "circle").map((c) => c.id);
     if (!trySolve(solve, attempt, { hold, holdRadii })) return false;
@@ -759,7 +667,7 @@ function arcEnd(m: SketchModel, id: string, toward: Vec2) {
   if (!(sh.r > 0 && Number.isFinite(sh.r))) throw new RangeError("the arc's circle is not usable");
   const qa = pos(m, c.start), qb = pos(m, c.end);
   const atB = dist(toward, qb) <= dist(toward, qa);
-  return { end: atB ? c.end : c.start, far: atB ? c.start : c.end, farPt: atB ? qa : qb, atB, c: sh.c, r: sh.r, endAngle: atB ? sh.a0 + sh.sweep : sh.a0, reach: TAU - sh.sweep, angleTol: TOL / sh.r, farTol: CUT_TOL / sh.r };
+  return { end: atB ? c.end : c.start, far: atB ? c.start : c.end, farPt: atB ? qa : qb, atB, c: sh.c, r: sh.r, endAngle: atB ? sh.start + sh.sweep : sh.start, reach: TAU - sh.sweep, angleTol: TOL / sh.r, farTol: CUT_TOL / sh.r };
 }
 
 /** The first geometry arc `id` meets growing from its end nearest `at`: past its `end` counter-clockwise, past its
@@ -770,7 +678,7 @@ function arcAim(m: SketchModel, id: string, at: Vec2): ArcAim | null {
   const ae = arcEnd(m, id, at);
   if (!ae) return null;
   const { atB, c, r, endAngle, reach, angleTol, farTol } = ae;
-  const circle: Shape = { kind: "round", c, r, a0: 0, sweep: TAU };
+  const circle: Shape = { kind: "round", c, r, start: 0, sweep: TAU };
   let best: { travel: number; q: Vec2; by: string } | null = null;
   const keep = (travel: number, q: Vec2, by: string) => {
     if (!best || travel < best.travel - angleTol) best = { travel, q, by };
@@ -780,7 +688,7 @@ function arcAim(m: SketchModel, id: string, at: Vec2): ArcAim | null {
     const other = shapeOf(m, o);
     if (o.type === "arc" && other.kind === "round" && dist(other.c, c) <= CUT_TOL && Math.abs(other.r - r) <= CUT_TOL) {
       // A circle passes over arcs lying on it, so no crossing reports them: one stops the extension where it begins.
-      const os = other.a0, ow = other.sweep;
+      const os = other.start, ow = other.sweep;
       const travel = atB ? norm(os - endAngle) : norm(endAngle - os - ow);
       const into = atB ? norm(endAngle - os) : norm(os + ow - endAngle);
       if (travel <= angleTol || into <= angleTol || into < ow - angleTol) throw new RangeError("the arc already continues into another arc on its circle");
@@ -789,7 +697,7 @@ function arcAim(m: SketchModel, id: string, at: Vec2): ArcAim | null {
       keep(travel, [c[0] + r * Math.cos(entry), c[1] + r * Math.sin(entry)], o.id);
       continue;
     }
-    for (const q of crossings(circle, other)) {
+    for (const q of intersectionsWithin(circle, other)) {
       if (onBounded(other, q) === null) continue;
       const angle = Math.atan2(q[1] - c[1], q[0] - c[0]);
       const travel = norm(atB ? angle - endAngle : endAngle - angle);
@@ -923,10 +831,10 @@ function supportMeets(a: Support, b: Support): Vec2[] {
     return [[a.p[0] + a.d[0] * s, a.p[1] + a.d[1] * s]];
   }
   if (a.kind === "circle" && b.kind === "circle" && dist(a.c, b.c) <= TOL && Math.abs(a.r - b.r) <= CUT_TOL) throw new RangeError("these arcs lie on one circle: they do not meet at a point");
-  // A line or circle the solver made tangent touches within rounding noise: one meeting point, as crossings() counts it
+  // A line or circle the solver made tangent touches within rounding noise: one meeting point, as intersectionsWithin() counts it
   // (upstream support_meets has no tolerance there, and refuses a solver-tangent pair).
-  const shape = (x: Support): Shape => (x.kind === "line" ? { kind: "line", a: x.p, b: [x.p[0] + x.d[0], x.p[1] + x.d[1]] } : { kind: "round", c: x.c, r: x.r, a0: 0, sweep: TAU });
-  return crossings(shape(a), shape(b));
+  const shape = (x: Support): Shape => (x.kind === "line" ? { kind: "line", a: x.p, b: [x.p[0] + x.d[0], x.p[1] + x.d[1]] } : { kind: "round", c: x.c, r: x.r, start: 0, sweep: TAU });
+  return intersectionsWithin(shape(a), shape(b));
 }
 
 type Grow = { readonly kind: "line"; readonly aim: LineAim } | { readonly kind: "arc"; readonly aim: ArcAim };
