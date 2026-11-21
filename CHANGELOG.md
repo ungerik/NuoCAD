@@ -58,6 +58,13 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   (`sketch.create`'s gains `flip` and `plane: {face}`) and hostile-params seeds (the richer design gets a projected
   YZ trace, link `j1`). Replay makes its cached kernel reads on first use, so ops built before the kernel loads list
   their commands.
+- Pre-landing review fixes: a projection whose source is gone keeps its geometry when no link follows the source any
+  more (`projection_link: false`, or a later Break Link frees it), so retracting the body no longer takes it, or the
+  Break Link, with it; a projection or a sketch on a face reads the body as it stood at its place in the log, even when
+  replay runs its session later (after an Edit Sketch of a sketch it projects); a projected corner a fillet removed is
+  refused, as an edge or face is; with Projected Geometries off, hidden linked geometry is neither picked nor snapped
+  to; an amended link step keeps its link ids; `flip: true` on an amended sketch replays; and the kernel's reads free
+  the OCCT objects they make.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
