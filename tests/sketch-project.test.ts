@@ -1105,3 +1105,131 @@ describe("refusals and edge cases of reference geometry", () => {
     expect(flat.what).toContain("lies in the sketch plane");
   });
 });
+
+describe("arcs, axes and other sketches' curves as references", () => {
+  /** A 40 × 30 plate with 5 mm rounded corners, 10 thick: its top edge `side:a3|top` is the quarter arc about (35, 25, 10)
+   *  from (40, 25) to (35, 30). */
+  function rounded(ops: PilotCadOps): string {
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a rounded plate")));
+    must(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 30], radius: 5 }, meta(ops, "rounded 5")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return must(ops.solid.extrude({ distance: 10, name: "Rounded" }, meta(ops, "10 thick"))).feature;
+  }
+
+  // Value: protects=links.ts projectCurve for an arc seen edge-on: the line covers only as far as the arc reaches along it
+  // (a quarter arc about x = 35 covers x 35..40 from the front), not its whole diameter; fails_when=the arc branch takes the
+  // circle's -r..r span, so the line runs from x = 30; why_new=every edge-on test so far is a
+  // whole circle (its no_claim names arcs seen edge-on); seam=none; no_claim=arcs that pass through a diameter end mid-sweep.
+  it("projects an arc seen edge-on as the line it covers, not its circle's diameter", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const plateStep = rounded(ops);
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a front sketch")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: plateStep, role: "side:a3|top" } }] }, meta(ops, "the back-right corner's top arc")));
+    expect(r.created!.curves).toHaveLength(1);
+    const g = geom(view(ops), r.created!.curves[0]!);
+    expect(g.type).toBe("line");
+    // XZ's y runs along -Z: the top (z = 10) is at y = -10.
+    for (const p of g.ends!) expectClose(p[1], -10, 1e-9);
+    expectClose(g.ends!.map((p) => p[0]).sort((a, b) => a - b), [35, 40], 1e-6);
+  });
+
+  // Value: protects=links.ts crossings for an arc: of the two points where its circle crosses the sketch plane, only the
+  // one on the arc's sweep is kept (the plane x = 37 meets the circle about (35, 25) at y = 25 ± √21; the quarter arc from
+  // 0° to 90° holds only y = 25 + √21); fails_when=the sweep filter is dropped or measured from the wrong end, so a second
+  // point lands off the edge or the true one is lost; why_new=Intersect is tested on lines and whole circles only (no arc);
+  // seam=none; no_claim=arcs whose crossings fall on an end point.
+  it("intersects an arc edge only where the arc itself crosses the plane", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const plateStep = rounded(ops);
+    must(ops.sketch.create({ plane: { origin: [37, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] } }, meta(ops, "a plane across x = 37")));
+    const r = must(ops.sketch.intersect({ refs: [{ edge: { step: plateStep, role: "side:a3|top" } }] }, meta(ops, "where the top arc crosses")));
+    expect(r.created!.curves).toEqual([]);
+    expect(r.created!.points).toHaveLength(1);
+    const p = view(ops).points.find((q) => q.id === r.created!.points[0])!;
+    expectClose([...p.pos], [25 + Math.sqrt(21), 10], 1e-6);
+    expect(p.fixed).toBe(true);
+  });
+
+  // Value: protects=Intersect takes an axis (editParamsError's axis allowance) and gives the point where it pierces the
+  // sketch plane, for each axis that does (Z and Y through a tilted plane offset from the origin: (-3, 0) and (-3, -5√2)),
+  // and refuses an axis parallel to the plane (X on a plane 5 mm above XY) as meeting nothing; fails_when=the axis is
+  // refused as not crossing, the crossing is read along the wrong direction, or a parallel axis lands a point;
+  // why_new=hostile-params lands an Intersect of Z on the richer design, but checks no crossing point or a parallel axis;
+  // seam=none; no_claim=construction axes (not ported).
+  it("intersects the axes that pierce the sketch plane and refuses one parallel to it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const s = Math.SQRT1_2;
+    must(ops.sketch.create({ plane: { origin: [3, 0, 5], x_dir: [1, 0, 0], y_dir: [0, s, s] } }, meta(ops, "a tilted plane")));
+    const r = must(ops.sketch.intersect({ refs: ["Z", { axis: "Y" }] }, meta(ops, "where Z and Y pierce it")));
+    expect(r.created!.curves).toEqual([]);
+    const pts = view(ops).points.filter((q) => r.created!.points.includes(q.id)).map((q) => [...q.pos]).sort((a, b) => b[1]! - a[1]!);
+    expect(pts).toHaveLength(2);
+    expectClose(pts.flat(), [-3, 0, -3, -5 * Math.SQRT2], 1e-6);
+    must(ops.sketch.cancel({}, meta(ops, "again")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "5 mm up")));
+    const entries = ops.entries().length;
+    const e = refused(ops.sketch.intersect({ refs: ["X"] }, meta(ops, "the X axis, parallel")), "BadParams");
+    expect(e.what).toContain("does not meet");
+    expect(ops.entries()).toHaveLength(entries);
+  });
+
+  // Value: protects=Include 3D of another sketch's geometry: a circle of a sketch on the same plane comes in as itself, a
+  // line of a sketch on another plane that happens to lie in this one is taken, one of its lines that leaves the plane is
+  // refused with cause not_ported, and a point off the plane is projected (upstream Include projects points);
+  // fails_when=inPlane judges a sketch curve by its own sketch's plane, the sketch branch's off-plane refusal is dropped
+  // (a 3D line is flattened silently), or a point off the plane is refused; why_new=Include 3D is tested on model edges
+  // only; seam=none; no_claim=3D wires themselves (not ported).
+  it("includes another sketch's curves that lie in the plane and refuses one that leaves it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Flat" }, meta(ops, "a flat sketch")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 6 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XZ", name: "Upright" }, meta(ops, "an upright sketch")));
+    // l1 runs along XZ's x at y = 0: the world X axis, which lies in XY. l2 climbs out of it.
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "along the floor")));
+    must(ops.sketch.line({ points: [[20, 0], [30, 10]] }, meta(ops, "a rising line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "on XY")));
+    const r = must(ops.sketch.include3d({ refs: [{ sketch: "Flat", curve: "c1" }, { sketch: "Upright", curve: "l1" }, { sketch: "Upright", point: "l2.end" }] }, meta(ops, "the circle, the floor line and a raised point")));
+    const v = view(ops);
+    const kinds = r.created!.curves.map((id) => geom(v, id));
+    expect(kinds.map((k) => k.type).sort()).toEqual(["circle", "line"]);
+    const circle = kinds.find((k) => k.type === "circle")!;
+    expectClose([...circle.center!, circle.r!], [80, 0, 6]);
+    const line = kinds.find((k) => k.type === "line")!;
+    expectClose(line.ends!.flat().map((n) => Math.abs(n)).sort((a, b) => a - b), [0, 0, 0, 10], 1e-9);
+    // l2's end, (30, 0, -10) in the world, lands at (30, 0).
+    const lone = v.points.filter((p) => r.created!.points.includes(p.id) && !v.curves.some((c) => c.type === "line" && (c.start === p.id || c.end === p.id)) && !v.curves.some((c) => c.type === "circle" && c.center === p.id));
+    expect(lone).toHaveLength(1);
+    expectClose([...lone[0]!.pos], [30, 0], 1e-9);
+    const entries = ops.entries().length;
+    const e = refused(ops.sketch.include3d({ refs: [{ sketch: "Upright", curve: "l2" }] }, meta(ops, "the rising line")), "BadParams");
+    expect(e.what).toContain("leaves the sketch plane");
+    expect(e.context["cause"]).toBe("not_ported");
+    expect(ops.entries()).toHaveLength(entries);
+  });
+
+  // Value: protects=links.ts sketchCurveWorld for an arc: an earlier sketch's arc projects as an arc about the same centre,
+  // counter-clockwise from its start to its end (r 5 from (55, 0) to (50, 5)); its spline is refused with cause
+  // not_ported, naming the spline; fails_when=the arc's ends or centre are mapped wrong, the arc comes in the long way
+  // round, or a spline is flattened or fails untyped; why_new=sketch sources are tested with lines, circles and points
+  // only; seam=none; no_claim=ellipses (refused by the same branch, not exercised here).
+  it("projects an earlier sketch's arc as itself and refuses its spline as not ported", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Curves" }, meta(ops, "a sketch of curves")));
+    must(ops.sketch.arcCenterPoint({ center: [50, 0], start: [55, 0], end: [50, 5] }, meta(ops, "a quarter arc")));
+    must(ops.sketch.splineFitPoint({ points: [[60, 0], [65, 5], [70, 0]] }, meta(ops, "a spline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "20 up")));
+    const r = must(ops.sketch.project({ refs: [{ sketch: "Curves", curve: "a1" }] }, meta(ops, "the arc")));
+    const g = geom(view(ops), r.created!.curves[0]!);
+    expect(g.type).toBe("arc");
+    expectClose([...g.center!, g.r!], [50, 0, 5], 1e-9);
+    expectClose(g.ends!.flat(), [55, 0, 50, 5], 1e-9);
+    const entries = ops.entries().length;
+    const e = refused(ops.sketch.project({ refs: [{ sketch: "Curves", curve: "s1" }] }, meta(ops, "the spline")), "BadParams");
+    expect(e.what).toContain("spline");
+    expect(e.context["cause"]).toBe("not_ported");
+    expect(ops.entries()).toHaveLength(entries);
+  });
+});
