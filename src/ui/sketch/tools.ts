@@ -270,15 +270,23 @@ export function snapCurves(sk: SketchView): SnapCurve[] {
   });
 }
 
+/** With Projected Geometries off (the sketch palette), the open sketch's linked curves and points are neither picked nor
+ *  snapped to, as upstream's SnapPoints.takes drops them (dialogs.rs, "whose curves aren't picked either"). */
+export function hidesLinked(sk: SketchView): boolean {
+  return useStore.getState().hiddenProjected.has(sk.stepId);
+}
+
 /** The snapped sketch point under (x, y) (viewport.rs sketch_point_at). */
 export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, prev: P2 | null): Snapped | null {
   const raw = toSketch(sk, x, y);
   if (!raw) return null;
+  const hide = hidesLinked(sk);
+  const linked = new Set(hide ? sk.curves.filter((c) => c.link !== undefined).map((c) => c.id) : []);
   return snapPoint({
     cursor: raw,
     px: pixelSize(camera.get()),
-    points: sk.points,
-    curves: snapCurves(sk),
+    points: hide ? sk.points.filter((p) => p.link === undefined) : sk.points,
+    curves: snapCurves(sk).filter((c) => !linked.has(c.id)),
     prev,
     minor: gridStep(halfHeight(camera.get())).minor,
     snapOn: useStore.getState().snap,
@@ -359,7 +367,7 @@ export function rejoinLineChain(): void {
 /** Shift in the Horizontal/Vertical tool offers a line's midpoint as a point (tools.rs midpoint_at, upstream #2087): the
  *  line under (x, y), when its midpoint is within `radius` px of it (the hover takes any distance, a click 12 px). */
 export function midpointAt(sk: SketchView, x: number, y: number, radius: number): { line: string; at: P2 } | null {
-  const hit = pickSketch(sk, projector(sk), x, y, { points: false });
+  const hit = pickSketch(sk, projector(sk), x, y, { points: false, skipLinked: hidesLinked(sk) });
   const c = hit ? sk.curves.find((k) => k.id === hit.id) : undefined;
   if (c?.type !== "line") return null;
   const a = pointAt(sk, c.start), b = pointAt(sk, c.end);
@@ -463,7 +471,7 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   const st = useTool.getState();
   if (kind.kind === "reference") return referenceMove(x, y, cmd);
   if (kind.kind !== "draw") {
-    const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+    const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
     const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
@@ -647,7 +655,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     if (isSplineTool(cmd) && last && last.pos[0] === p.pos[0] && last.pos[1] === p.pos[1]) return;
     return place(p);
   }
-  const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
+  const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
   if (kind.kind === "corner") {
     // A corner point: the values to apply appear beside the first, and Enter (enterBoxes) applies them. More corners
     // clicked are cut alike in the same step, and a corner clicked again is let go (upstream 8be56316f, #8998).

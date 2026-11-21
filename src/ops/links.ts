@@ -426,6 +426,10 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
       case "vertex": {
         const b = producer(w, r.ref, "vertex");
         const v = role(b.topology.vertices ?? [], r.ref, "vertex");
+        // Read from the body as it stands, as an edge or a face is: a corner a later step removed (a fillet) has no edge
+        // through it any more.
+        const now = w.current(b.name) ?? b.body;
+        if (now !== b.body && !w.kernel.edgeCurve(now, v.point)) throw new RangeError(`vertex ${v.role} of step ${r.ref.step} is no longer on ${b.name}: a later step changed it`);
         return [{ kind: "point", p: toLocal(f, v.point) }];
       }
       case "edge": {
@@ -488,8 +492,9 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
 /** The references a step reads, with resolutions applied: each index's effective reference, or a retract of the step. */
 export interface ReadRefs {
   readonly refs: readonly LinkRef[];
-  /** Per reference, its geometry or why it cannot be read (thrown when the edit reaches it). */
-  readonly geom: readonly (readonly LinkGeom[] | Error)[];
+  /** Per reference, its geometry or why it cannot be read (thrown when the edit reaches it); null when it cannot be read
+   *  but nothing the step recorded follows it any more (its links unmade or broken later): the record's geometry stands. */
+  readonly geom: readonly (readonly LinkGeom[] | Error | null)[];
 }
 
 /**
@@ -505,6 +510,7 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
   read.refs.forEach((r, i) => {
     const g = read.geom[i]!;
     if (g instanceof Error) throw g;
+    if (g === null) throw new RangeError(`${describeRef(r)} cannot be read`);
     if ((kind === "project" || kind === "intersect") && geometryPresent(m, g, kind, kind === "intersect")) {
       present.push(describeRef(r));
       return;

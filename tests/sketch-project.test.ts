@@ -513,6 +513,81 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(linked(view(ops)).map((c) => c.link)).toEqual(["j2"]);
   });
 
+  // Value: protects=a corner is read from the body as it stands, as an edge and a face are: one a fillet before the
+  // projection rounded away is refused, a corner the fillet left is still projected; fails_when=the vertex is read from
+  // the producer's topology alone and a point lands where there is no material; why_new=/ship Red Team finding;
+  // seam=links.ts readLink vertex; no_claim=a corner moved rather than removed.
+  it("refuses a corner a fillet removed before the projection", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l2|side:l3" }], radius: 2 }, meta(ops, "round the back right edge")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const e = refused(ops.sketch.project({ refs: [{ vertex: { step: extrude.feature, role: "side:l2|side:l3|top" } }] }, meta(ops, "the rounded corner")), "BadParams");
+    expect(e.what).toContain("no longer on");
+    must(ops.sketch.project({ refs: [{ vertex: { step: extrude.feature, role: "side:l1|side:l2|top" } }] }, meta(ops, "a corner still there")));
+  });
+
+  // Value: protects=a projection reads the body as it stood at the step's own place in the log: a sketch that projects
+  // another sketch's circle and a model edge waits for an Edit Sketch of that sketch later in the log, so replay runs its
+  // session after a fillet that comes later in the log; the edge it projected is still the sharp one it read, every step
+  // ok; fails_when=the session reads the body as replay has built it, after the fillet, and the edge projection fails as
+  // "no longer on Box"; why_new=/ship Red Team finding; seam=replay bodyAt; no_claim=a sketch on a face (same read).
+  it("reads the body as it stood at the projection's place in the log", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    const a = must(ops.sketch.create({ plane: "XY", name: "A" }, meta(ops, "sketch A")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const b = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "sketch B above")));
+    must(ops.sketch.project({ refs: [{ sketch: "A", curve: "c1" }] }, meta(ops, "A's circle")));
+    const e = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back top edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l3|top" }], radius: 2 }, meta(ops, "round that edge")));
+    must(ops.sketch.edit({ sketch: a.feature }, meta(ops, "open A again")));
+    must(ops.sketch.move({ entities: ["c1"], translate: [5, 0] }, meta(ops, "move the circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.filter((x) => x.status !== "ok").map((x) => `${x.command} ${x.status} ${x.error}`)).toEqual([]);
+    const g = geom(view(ops, b.feature), e.created!.curves[0]!);
+    for (const p of g.ends!) expectClose(p[1], 30, 1e-9);
+    // The circle follows A's edit.
+    const circle = view(ops, b.feature).curves.find((c) => c.type === "circle" && c.link !== undefined)!;
+    expectClose(geom(view(ops, b.feature), circle.id).center!, [25, 15], 1e-9);
+  });
+
+  // Value: protects=geometry that no longer follows its source survives the source going: a projection made with
+  // projection_link: false, or whose link a later Break Link frees (by id or by an entity), keeps its recorded curve when
+  // the body's extrude is retracted, and the Break Link still finds its link, live and on a fresh replay;
+  // fails_when=replay reads every reference again, so the step conflicts, its curve disappears and Break Link fails with
+  // "no link j1"; why_new=/ship outside-voice finding; seam=replay readRefs detachedRefs; no_claim=a link still live.
+  it("keeps detached geometry when its source is retracted", () => {
+    for (const mode of ["unlinked", "by id", "by entity"] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      const { extrude } = plate(ops);
+      const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }], ...(mode === "unlinked" ? { projection_link: false } : {}) }, meta(ops, "the back top edge")));
+      if (mode === "by id") must(ops.sketch.breakLink({ link: "j1" }, meta(ops, "free it")));
+      if (mode === "by entity") must(ops.sketch.breakLink({ entities: [r.created!.curves[0]!] }, meta(ops, "free it")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const line = () => geom(view(ops, sk.feature), r.created!.curves[0]!);
+      const was = line();
+      must(ops.retract(extrude.feature, meta(ops, "no plate")));
+      expect(ops.getState().steps.filter((x) => x.status !== "ok" && x.status !== "retracted").map((x) => `${mode}: ${x.command} ${x.status}`)).toEqual([]);
+      expect(ops.getState().conflicts, mode).toEqual([]);
+      expect(line()).toEqual(was);
+      expect(linked(view(ops, sk.feature)), mode).toEqual([]);
+      const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      expect(geom(view(fresh, sk.feature), r.created!.curves[0]!)).toEqual(was);
+    }
+    // A link still live conflicts as before.
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back top edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    expect(ops.getState().conflicts).toHaveLength(1);
+  });
+
   // Value: protects=a projected edge is read from the body as it stands: one a fillet before the projection removed is
   // gone (the step fails), not projected from the body the edge was first built on; fails_when=the fallback to the
   // producer's own body projects a sharp edge the model no longer has; why_new=review finding; seam=links.ts readLink

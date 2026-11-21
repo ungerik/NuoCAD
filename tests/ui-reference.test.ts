@@ -8,7 +8,8 @@ import type { OpResult } from "../src/ops/cadops.js";
 import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
 import { intersectCall, planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
 import { referenceBrowserPick, referencePreselection } from "../src/ui/sketch/reference.js";
-import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
+import { activeSketch, endTool, sketchPointAt, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
+import { sketchSelAt } from "../src/ui/sketch/SketchOverlay.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { project, syncCamera, view } from "../src/ui/viewport/view.js";
@@ -174,6 +175,29 @@ describe("reference geometry in the UI", () => {
     useStore.getState().toggleProjected(sketch);
     expect(useStore.getState().hiddenProjected.has(sketch)).toBe(false);
     endTool();
+  });
+
+  // Value: protects=with Projected Geometries off, hidden linked curves and points are neither picked nor snapped to
+  // (upstream dialogs.rs SnapPoints.takes), so a click cannot select, and Delete cannot remove, what the user cannot see;
+  // switched on again they pick as before; fails_when=pickSketch, the midpoint pick or the snap candidates still take linked
+  // geometry; why_new=/ship specialist finding; seam=SketchOverlay sketchSelAt, tools.ts sketchPointAt; no_claim=hover drawing.
+  it("neither picks nor snaps to projected geometry it hides", async () => {
+    await connected();
+    const extrude = await plate();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ edge: { step: extrude, role: "side:l3|top" } }] } }, "the back edge");
+    const sk = activeSketch()!;
+    const line = sk.curves.find((c) => c.link !== undefined)!;
+    const on = project([10, 30, 0]), mid = project([20, 30, 0]), corner = project([40, 30, 0]);
+    expect(sketchSelAt(sk, on.x, on.y)).toEqual({ kind: "skcurve", id: line.id });
+    expect(sketchPointAt(sk, corner.x + 2, corner.y, { ctrl: false, alt: false, shift: false }, null)?.label).toBe("Pt");
+    useStore.getState().toggleProjected(sk.stepId);
+    expect(sketchSelAt(sk, on.x, on.y)).toBeNull();
+    expect(sketchSelAt(sk, mid.x, mid.y)).toBeNull();
+    const snapped = sketchPointAt(sk, corner.x + 2, corner.y, { ctrl: false, alt: false, shift: false }, null);
+    expect(snapped?.pointId).toBeUndefined();
+    useStore.getState().toggleProjected(sk.stepId);
+    expect(sketchSelAt(sk, on.x, on.y)).toEqual({ kind: "skcurve", id: line.id });
   });
 
   // Value: protects=reference.ts referenceBrowserPick and sourceSketches: with Project on, a browser pick of the Y axis

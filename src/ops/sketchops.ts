@@ -355,6 +355,8 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
       const g = read?.geom[l.ref];
+      // A source gone while a later Break Link frees this link: the link keeps the geometry it recorded.
+      if (g === null) continue;
       if (!g) throw new RangeError(`the step names no reference ${l.ref} for link ${l.id}`);
       if (g instanceof Error) throw g;
       followLink(m, l.id, g);

@@ -50,13 +50,15 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
-  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
+  // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
+  const skipLinked = useStore.getState().hiddenProjected.has(sk.stepId);
+  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
   const s = at ? projector(sk)(at) : null;
   const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
-  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y, skipLinked);
   const mid = near && !(pointPx + 1 < near.d) ? near : null;
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };

@@ -125,6 +125,12 @@ interface Ctx {
   sketchesOff: Set<string>;
   openSketch: SketchState | null;
   bodies: Map<string, { body: Body; step: string }>;
+  /** Each body name's shapes as its steps built them, with each step's place in the log: a step that reads a body (a
+   *  projection, a sketch on a face) reads it as it stood at the step's own place in the log (bodyAt), even when replay
+   *  runs the step later, after a session it waits for. */
+  bodyHistory: Map<string, { order: number; body: Body }[]>;
+  /** Each step's place in the log. */
+  order: Map<string, number>;
   decided: Map<string, Decided>;
   /** Per sketch, the counters past every id a recorded decision on the path minted (floorOf). */
   floors: Map<string, Record<string, number>>;
@@ -189,7 +195,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -711,7 +717,7 @@ export class Replayer {
       if (!producer) return { result: { ...base, status: "skipped", error: `producer step ${ref.step} did not build`, memoHit: false } };
       const info = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
       if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
-      const now = ctx.bodies.get(producer.name)?.body ?? producer.body;
+      const now = bodyAt(ctx, producer.name, step.stepId) ?? producer.body;
       const at = this.reads.faceInside(producer.body, info.index) ?? info.center;
       // Read from the body as it stands: a face a step before the sketch removed is gone, and so is the sketch's plane.
       const geometry = this.reads.faceGeometry(now, at);
@@ -754,7 +760,7 @@ export class Replayer {
       sketch: target.stepId,
       onPath: (id) => ctx.onPath.has(id),
       built: (id) => ctx.bodyOfStep.get(id),
-      current: (name) => ctx.bodies.get(name)?.body,
+      current: (name) => bodyAt(ctx, name, step.stepId),
       sketchOf: (key) => {
         const named = ctx.sketches.get(key) ? key : folded.steps.find((s) => s.command === "sketch.create" && s.params["name"] === key && ctx.sketches.has(s.stepId))?.stepId;
         const sk = named ? ctx.sketches.get(named) : undefined;
@@ -765,7 +771,8 @@ export class Replayer {
       order: (id) => order.get(id) ?? Infinity,
     };
     const refs: LinkRef[] = [];
-    const geom: (ReturnType<typeof readLink> | Error)[] = [];
+    const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
+    const detached = this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
       const parsed = parseLinkRef(v);
@@ -790,6 +797,12 @@ export class Replayer {
       try {
         geom.push(readLink(world, effective, LINK_KINDS[command]));
       } catch (e) {
+        // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
+        // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
+        if (detached.has(refs.length - 1)) {
+          geom.push(null);
+          continue;
+        }
         if (e instanceof LinkConflict && named) {
           return { result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, named), ownerStep: step.stepId, ref: { ...named }, phrase: step.intent, reason: "orphan", candidates: e.candidates }, error: e.message, memoHit: false } };
         }
@@ -798,6 +811,33 @@ export class Replayer {
       }
     }
     return { read: { refs, geom } };
+  }
+
+  /**
+   * The references of a Project, Intersect or Include 3D step whose geometry no longer follows its source, by index:
+   * with a recorded decision, a reference none of the step's links names (projection_link: false, or nothing new), or
+   * one whose every link a later Break Link on the path frees (by its id or by an entity it owns).
+   */
+  private detachedRefs(step: FoldedStep, folded: Folded, ctx: Ctx): Set<number> {
+    const d = step.decided?.["sketch"];
+    const list = step.params["refs"];
+    if (!isSketchDecision(d) || !Array.isArray(list)) return new Set();
+    const links = Array.isArray(d.links) ? d.links : [];
+    const owner = new Map<string, string>();
+    for (const x of [...d.curves, ...d.points] as { id: string; link?: unknown }[]) if (typeof x.link === "string") owner.set(x.id, x.link);
+    const broken = new Set<string>();
+    const sketch = step.params["sketch"];
+    for (const s of folded.steps.slice(folded.steps.indexOf(step) + 1)) {
+      if (s.command !== "sketch.break_link" || s.params["sketch"] !== sketch || !ctx.onPath.has(s.stepId)) continue;
+      if (typeof s.params["link"] === "string") broken.add(s.params["link"]);
+      const entities = s.params["entities"];
+      if (Array.isArray(entities)) for (const e of entities) if (typeof e === "string" && owner.has(e)) broken.add(owner.get(e)!);
+    }
+    const out = new Set<number>();
+    list.forEach((_, i) => {
+      if (links.filter((l) => l.ref === i).every((l) => broken.has(l.id))) out.add(i);
+    });
+    return out;
   }
 
   /** The counters a sketch edit decided on this pass mints above: past every id the recorded decisions of the steps before
@@ -917,6 +957,9 @@ export class Replayer {
     const settle = (body: Body, topology: Topology) => {
       ctx.bodyOfStep.set(step.stepId, { body, name, topology, hash: key });
       ctx.bodies.set(name, { body, step: step.stepId });
+      const history = ctx.bodyHistory.get(name) ?? [];
+      history.push({ order: ctx.order.get(step.stepId) ?? Infinity, body });
+      ctx.bodyHistory.set(name, history);
       ctx.stepHash.set(step.stepId, key);
     };
     const hit = this.memoGet(step.stepId, key);
@@ -1014,6 +1057,15 @@ export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | un
 }
 
 /** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
+/** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
+function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
+  const order = ctx.order.get(at) ?? Infinity;
+  // Replay may build a body's steps out of log order (a step waits for a session), so the latest by log order wins.
+  let best: { order: number; body: Body } | undefined;
+  for (const h of ctx.bodyHistory.get(name) ?? []) if (h.order < order && (!best || h.order > best.order)) best = h;
+  return best?.body;
+}
+
 export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
   const opener = sessionOpener(folded, step);
   return opener?.command === "sketch.edit" && folded.retracted.has(opener.stepId);

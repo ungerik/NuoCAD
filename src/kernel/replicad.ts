@@ -489,8 +489,12 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("edgeCurve");
     const { shape } = body as ReplicadBody;
     try {
-      const [edge] = new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[];
-      return edge ? curveOf(edge) : null;
+      const found = new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[];
+      try {
+        return found[0] ? curveOf(found[0]) : null;
+      } finally {
+        free(...found);
+      }
     } catch (e) {
       throw explain("edgeCurve", e, `edge at ${JSON.stringify(at)}`);
     }
@@ -502,11 +506,26 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       const face = faceAt(shape, at);
       if (!face) return null;
-      // Reading a wire frees the face it is read from (replicad), so the plane is read first and each wire from a copy.
-      const plane = face.geomType === "PLANE" ? { origin: insidePoint(face), normal: tuple(face.normalAt()) } : null;
-      const wires = [(face.clone() as ReplicadFace).outerWire(), ...(face.clone() as ReplicadFace).innerWires()];
-      const loops = wires.map((w) => w.edges.map((e) => curveOf(e as unknown as ReplicadEdge)));
-      return { plane, loops };
+      try {
+        // Reading a wire frees the face it is read from (replicad), so the plane is read first and each wire from a copy.
+        const plane = face.geomType === "PLANE" ? { origin: insidePoint(face), normal: tuple(face.normalAt()) } : null;
+        const wires = [(face.clone() as ReplicadFace).outerWire(), ...(face.clone() as ReplicadFace).innerWires()];
+        try {
+          const loops = wires.map((w) => {
+            const edges = w.edges;
+            try {
+              return edges.map((e) => curveOf(e as unknown as ReplicadEdge));
+            } finally {
+              free(...edges);
+            }
+          });
+          return { plane, loops };
+        } finally {
+          free(...wires);
+        }
+      } finally {
+        free(face);
+      }
     } catch (e) {
       throw explain("faceGeometry", e, `face at ${JSON.stringify(at)}`);
     }
@@ -554,12 +573,22 @@ export class ReplicadKernel implements GeometryKernel {
     const { shape } = body as ReplicadBody;
     try {
       const camera = new ProjectionCamera([...frame.origin], [...frame.normal], [...frame.xDir]);
-      const { visible } = makeProjectedEdges(shape as never, camera, false) as unknown as { visible: ReplicadEdge[] };
-      // HLR answers in the camera's own plane coordinates (x along xDir, y along the camera's y): laid back onto the frame.
-      const yAxis = tuple(camera.yAxis);
-      const flip = dot(yAxis, frame.yDir) < 0 ? -1 : 1;
-      const lift = (p: Vec3): Vec3 => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, flip * p[1]);
-      return visible.map(curveOf).map((c) => liftCurve(c, lift, flip < 0 ? -1 : 1, frame.normal));
+      try {
+        const { visible, hidden } = makeProjectedEdges(shape as never, camera, false) as unknown as { visible: ReplicadEdge[]; hidden?: ReplicadEdge[] };
+        try {
+          // HLR answers in the camera's own plane coordinates (x along xDir, y along the camera's y): laid back onto the frame.
+          const axis = camera.yAxis;
+          const yAxis = tuple(axis);
+          free(axis);
+          const flip = dot(yAxis, frame.yDir) < 0 ? -1 : 1;
+          const lift = (p: Vec3): Vec3 => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, flip * p[1]);
+          return visible.map(curveOf).map((c) => liftCurve(c, lift, flip < 0 ? -1 : 1, frame.normal));
+        } finally {
+          free(...visible, ...(hidden ?? []));
+        }
+      } finally {
+        free(camera);
+      }
     } catch (e) {
       throw explain("silhouette", e, `along ${JSON.stringify(frame.normal)}`);
     }
@@ -639,10 +668,17 @@ function liftCurve(c: EdgeCurve, lift: (p: Vec3) => Vec3, sign: number, normal: 
 
 type ReplicadFace = Shape3D["faces"][number];
 
-/** The face of `shape` that holds `at`. */
+/** The face of `shape` that holds `at` (the caller frees it). */
 function faceAt(shape: Shape3D, at: Vec3): ReplicadFace | null {
   const found = new FaceFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadFace[];
+  free(...found.slice(1));
   return found[0] ?? null;
+}
+
+/** Frees replicad wrappers this code made now, not when the garbage collector gets to them: the WASM heap is fixed
+ *  (refuseIfTrapped). */
+function free(...xs: unknown[]): void {
+  for (const x of xs) (x as { delete?: () => void } | null | undefined)?.delete?.();
 }
 
 /** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
