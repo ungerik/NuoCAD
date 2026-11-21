@@ -6,7 +6,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { addConstraint, addLineAt, emptySketch, type SketchModel } from "../src/sketch/model.js";
+import { addConstraint, addLineAt, addPoint, emptySketch, lineEnds, type SketchModel } from "../src/sketch/model.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
 
 vi.mock("@salusoft89/planegcs", async (importOriginal) => {
@@ -68,5 +68,88 @@ describe("PlanegcsSolver restart", () => {
     expect((await solvedAfterRestart(m)).status).toBe("ok");
     // A new solver loads the shared module rather than inherit the failed load.
     expect((await initPlanegcsSolver()).solve(patternInSolve()).status).toBe("ok");
+  });
+});
+
+/** A 10 mm line from the origin dimensioned to 15 mm, and `free` loose points: no pattern, no symmetry, so a solve that
+ *  DogLeg gives up on goes to the two-algorithm fallback (planegcs.ts fallBack) while it has few enough points. */
+function stretchedLine(free = 0): SketchModel {
+  const m = emptySketch();
+  addLineAt(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0] });
+  addConstraint(m, { kind: "length", curve: "l1", value: 15 });
+  for (let i = 0; i < free; i++) addPoint(m, [i, 50]);
+  return m;
+}
+const lengthOf = (m: SketchModel) => {
+  const [a, b] = lineEnds(m, m.curves[0]!);
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+};
+
+describe("the two-algorithm fallback of a sketch without patterns", () => {
+  // Value: protects=an abort inside fallBack's Levenberg-Marquardt or BFGS try replaces the module like any other abort;
+  // fails_when=fallBack's catch treats the abort as that algorithm failing (the solve goes on, later solves run on the
+  // aborted module); why_new=the restart test above covers only the pattern sketch's LM path; seam=GcsWrapper.solve spy;
+  // no_claim=a real out-of-memory abort.
+  it("restarts the module when the fallback aborts", async () => {
+    const m = stretchedLine();
+    vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(() => SolveStatus.Failed).mockImplementationOnce(abort);
+    expect(() => solver.solve(m)).toThrow(/ran out of memory and is restarting/);
+    vi.restoreAllMocks();
+    expect((await solvedAfterRestart(m)).status).toBe("ok");
+    expect(lengthOf(m)).toBeCloseTo(15, 9);
+  });
+
+  // Value: protects=SketchSolver.solve never throws for a solvable-or-not sketch: an algorithm's own error in the
+  // fallback counts as that algorithm failing, the next one is still tried, and with every try failing the solve reports
+  // failed and leaves the model as it was; fails_when=fallBack rethrows the error, or stops at the first one;
+  // why_new=no test makes a fallback algorithm throw; seam=GcsWrapper.solve spy; no_claim=which planegcs errors occur.
+  it("treats an algorithm's error as that algorithm failing", () => {
+    const diverged = () => {
+      throw new Error("diverged");
+    };
+    const m = stretchedLine();
+    vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(() => SolveStatus.Failed).mockImplementationOnce(diverged);
+    expect(solver.solve(m).status, "BFGS after LM's error, confirmed by DogLeg").toBe("ok");
+    expect(lengthOf(m)).toBeCloseTo(15, 9);
+    vi.restoreAllMocks();
+
+    const n = stretchedLine();
+    vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(() => SolveStatus.Failed).mockImplementationOnce(diverged).mockImplementationOnce(diverged);
+    const r = solver.solve(n);
+    expect([r.status, r.conflicting]).toEqual(["failed", []]);
+    expect(lengthOf(n)).toBeCloseTo(10, 12);
+  });
+
+  // Value: protects=the fallback stays off past LM_FALLBACK_POINTS points (LM's dense matrices exhaust planegcs's fixed
+  // heap first), so a big sketch DogLeg gives up on is refused, not retried; fails_when=the cap is dropped or no longer
+  // counts the solve's points; why_new=no test reaches the cap; seam=GcsWrapper.solve spy (DogLeg made to give up);
+  // no_claim=the exact cap (10 and 200 points sit well either side of 150) or a real out-of-memory abort.
+  it("does not try the fallback on a sketch with many points", () => {
+    for (const [free, want] of [[10, "ok"], [200, "failed"]] as const) {
+      const m = stretchedLine(free);
+      vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(() => SolveStatus.Failed);
+      expect(solver.solve(m).status, `${free} loose points`).toBe(want);
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("PlanegcsSolver.determined restart", () => {
+  // Value: protects=an abort while determined() probes the sketch (or re-measures it a step away) replaces the module and
+  // says so, and the next determination works; fails_when=determined() runs outside guarded (the raw RuntimeError escapes
+  // and the module is never replaced); why_new=the restart tests above go through solve only; seam=GcsWrapper.solve spy;
+  // no_claim=a real out-of-memory abort, or which probe aborts.
+  it("restarts the module when a determination aborts", async () => {
+    const m = stretchedLine();
+    expect(solver.solve(m).status).toBe("ok");
+    vi.spyOn(GcsWrapper.prototype, "solve").mockImplementationOnce(abort);
+    expect(() => solver.determined(m)).toThrow(/ran out of memory and is restarting/);
+    vi.restoreAllMocks();
+    let d: ReturnType<typeof solver.determined> | undefined;
+    await vi.waitFor(() => {
+      d = solver.determined(m);
+    }, { timeout: 10_000, interval: 20 });
+    expect(d!.points.has("origin")).toBe(true);
+    expect(d!.points.has((m.curves[0] as { end: string }).end), "the line's end still turns about the origin").toBe(false);
   });
 });
