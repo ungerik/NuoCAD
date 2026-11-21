@@ -10,7 +10,7 @@ import { useEffect, useReducer, useRef } from "react";
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
-import { isDimension, ORIGIN } from "../../sketch/model";
+import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
 import { Icon } from "../icons/Icon";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
@@ -19,6 +19,7 @@ import { view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { LooseEndMarkers } from "./LooseEnds";
+import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
@@ -26,7 +27,7 @@ import { parseAngle, parseLength } from "./snap";
 import { activeSketch, projector, useTool } from "./tools";
 
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
-export const useDimEdit = create<{ id: string | null; text: string; opened?: string }>()(() => ({ id: null, text: "" }));
+export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
 
 /** Where the pointer is over a dimension or glyph (screen pixels), for the hovered glyph's label (sketch_tools.rs puts it at
  *  the pointer: a constraint with two glyphs labels the one under it). */
@@ -95,10 +96,41 @@ export function startDimensionEdit(id: string): void {
   const sk = activeSketch();
   const c = sk?.constraints.find((x) => x.id === id);
   if (!c || !isDimension(c.kind)) return;
-  if (c.driven) return useStore.getState().say("A driven (reference) dimension shows a value; it has none to change", true);
+  if (c.driven) return void startFreedEdit(id);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const text = angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`;
-  useDimEdit.setState({ id, text, opened: text });
+  useDimEdit.setState({ id, text, opened: text, freed: false });
+}
+
+/** A driven dimension opens at the value it measures when nothing fixes it any more, so it may drive again (a dry run
+ *  of sketch.toggle_driven says so); Enter makes it driving at the typed value in one step (dim_view.rs freed and
+ *  make_driving, upstream ea9ea7bba, #10018). One the sketch still determines says why it has no value to change. */
+async function startFreedEdit(id: string): Promise<void> {
+  const s = useStore.getState();
+  const r = await s.dryRun({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } });
+  const c = activeSketch()?.constraints.find((x) => x.id === id);
+  if (!c || !isDimension(c.kind) || !(r?.kind === "preview" && r.ok)) return s.say("A driven (reference) dimension the sketch determines shows a value; it has none to change", true);
+  const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
+  let value = c.kind.value;
+  try {
+    value = measureDimension(asModel(activeSketch()!), c.kind);
+  } catch {
+    // The stored value stands.
+  }
+  const text = angle ? `${Number(((value * 180) / Math.PI).toFixed(3))} deg` : `${Number(value.toFixed(3))} mm`;
+  useDimEdit.setState({ id, text, opened: "", freed: true });
+}
+
+/** Another dimension double-clicked while one is edited (upstream ce5d2733a, #15792): the typed value applies first, as
+ *  Enter does, then the other opens with its value selected; a value that does not apply keeps the editor where it is,
+ *  with its error, and nothing switches. */
+export async function switchDimensionEdit(id: string): Promise<void> {
+  const cur = useDimEdit.getState();
+  if (cur.id && cur.id !== id && cur.text !== cur.opened) {
+    await applyDimensionEdit();
+    if (useDimEdit.getState().id === cur.id) return;
+  }
+  startDimensionEdit(id);
 }
 
 export async function applyDimensionEdit(): Promise<void> {
@@ -119,9 +151,11 @@ export async function applyDimensionEdit(): Promise<void> {
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();
   if (v === null || (!angle && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : "length greater than zero"} (expressions are not ported yet)`, true);
-  const amend = dimensionAmend(id, v);
-  if (!amend) return s.say("Dimension: this dimension has no value to change", true);
-  const call: OpCall = { op: "amend", stepId: amend.stepId, params: amend.params };
+  // A freed driven dimension drives again at the typed value, in one step.
+  const freed = useDimEdit.getState().freed === true;
+  const amend = freed ? null : dimensionAmend(id, v);
+  if (!freed && !amend) return s.say("Dimension: this dimension has no value to change", true);
+  const call: OpCall = freed ? { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } : { op: "amend", stepId: amend!.stepId, params: amend!.params };
   const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
   // Close this editor only: another dimension may have been opened while the amend was in flight.
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });

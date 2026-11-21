@@ -19,6 +19,7 @@ import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
+import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { IdleReadout } from "../sketch/IdleReadout";
@@ -533,6 +534,11 @@ export function Viewport() {
       onMouseDown={(e) => {
         const box = document.activeElement as HTMLElement | null;
         if (useStore.getState().tool && box?.matches?.(".valuebox, .dimeditor") && !(e.target as HTMLElement).closest?.("input")) e.preventDefault();
+        // A press on another dimension keeps the open editor, so its double-click applies the typed value first.
+        else if (box?.matches?.(".dimeditor") && !(e.target as HTMLElement).closest?.("input")) {
+          const sk = activeSketch(), { x, y } = local(e);
+          if (sk && sketchSelAt(sk, x, y)?.kind === "skcons") e.preventDefault();
+        }
       }}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -546,7 +552,7 @@ export function Viewport() {
         const { x, y } = local(e);
         const hit = sketchSelAt(sk, x, y);
         // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern).
-        if (hit?.kind === "skcons" && !editPatternOf(sk, hit.id)) startDimensionEdit(hit.id);
+        if (hit?.kind === "skcons" && !editPatternOf(sk, hit.id)) void switchDimensionEdit(hit.id);
       }}
       onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
-import { applyDimensionEdit, glyphLabelAt, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
@@ -938,5 +938,64 @@ describe("value boxes beside a panel", () => {
     // Two boxes under the palette: both beside it, and apart.
     const two = boxesApart([valueBoxAt({ x: 620, y: 300 }, room), valueBoxAt({ x: 620, y: 305 }, room)], room);
     expect(two.every((p) => p && roomFits(room, p.left, p.top))).toBe(true);
+  });
+});
+
+describe("a driven dimension nothing fixes any more", () => {
+  // Value: protects=upstream ea9ea7bba (#10018, dim_view.rs freed/make_driving): a driven dimension the sketch no longer
+  // determines opens at its measured value, and Enter makes it driving at the typed value in one step
+  // (sketch.toggle_driven `value`); one the sketch determines still refuses; toggle_driven refuses a value with driven
+  // true, a non-number or a length not above zero; fails_when=the editor refuses every driven dimension, or the value
+  // takes two steps; why_new=package 7 (sketch-tool UI triage); seam=startDimensionEdit, applyDimensionEdit.
+  it("opens at its measured value and drives at the typed one", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entities: ["l1.start", "l1.end"] } }, "fix it");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], driven: true } }, "a reference length");
+    const dim = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    startDimensionEdit(dim);
+    for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useDimEdit.getState().id).toBeNull(); // the fixes still determine it
+    const fixes = activeSketch()!.constraints.filter((c) => c.kind.kind === "fix").map((c) => c.id);
+    await mutated({ op: "sketch.edit", command: "sketch.delete", params: { entities: [fixes[1]!] } }, "free one end");
+    startDimensionEdit(dim);
+    for (let i = 0; i < 50 && !useDimEdit.getState().id; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useDimEdit.getState()).toMatchObject({ id: dim, text: "20 mm", freed: true });
+    const steps = rt.ops.foldedSteps().length;
+    useDimEdit.setState({ text: "30" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const c = activeSketch()!.constraints.find((x) => x.id === dim)!;
+    expect(c.driven).toBe(false);
+    expect((c.kind as { value: number }).value).toBeCloseTo(30, 9);
+    // The command's own refusals.
+    for (const params of [{ constraint: dim, driven: true, value: 3 }, { constraint: dim, driven: false, value: -2 }, { constraint: dim, driven: false, value: "3" }]) {
+      const r = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.toggle_driven", params } } as never) as { ok?: boolean; kind: string };
+      expect(r.kind === "preview" ? r.ok : false, JSON.stringify(params)).toBe(false);
+    }
+  });
+});
+
+describe("double-clicking another dimension while editing", () => {
+  // Value: protects=upstream ce5d2733a (#15792): with one dimension's value open, switching to another applies the typed
+  // value first and then opens the other; a value that does not apply keeps the editor on the first, nothing switched;
+  // fails_when=the typed value is lost on the switch, or a bad value lets it switch; why_new=package 7; seam=
+  // switchDimensionEdit.
+  it("applies the typed value, then opens the other", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20 } }, "width");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 10 } }, "height");
+    const [w, h] = activeSketch()!.constraints.filter((c) => "value" in c.kind).map((c) => c.id);
+    startDimensionEdit(w!);
+    useDimEdit.setState({ text: "abc" });
+    await switchDimensionEdit(h!);
+    expect(useDimEdit.getState().id).toBe(w); // nothing switched
+    useDimEdit.setState({ text: "24" });
+    await switchDimensionEdit(h!);
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBe(h);
+    expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
   });
 });

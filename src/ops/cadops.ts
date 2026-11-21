@@ -191,7 +191,7 @@ export interface SketchEditParams {
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
    *  measures now (default: the other one). */
-  "sketch.toggle_driven": { constraint: string; driven?: boolean; sketch?: string };
+  "sketch.toggle_driven": { constraint: string; driven?: boolean; value?: number; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
    *  selection, moved with it as one; `constraint`: the snap it let go on (upstream drag_end's), a sketch.constraint.*
@@ -1646,7 +1646,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return nestedEditError(id, "/params", create as SketchEditCommand, inner as Record<string, unknown>);
     }
     case "sketch.construction": return ids("curves") ?? flag("value");
-    case "sketch.toggle_driven": return ref("constraint") ?? flag("driven");
+    case "sketch.toggle_driven": return ref("constraint") ?? flag("driven") ?? (p["value"] === undefined || (typeof p["value"] === "number" && Number.isFinite(p["value"])) ? null : badParams(id, "/value", "a number: mm, or degrees for an angle", p["value"]));
     case "sketch.delete": return ids("entities");
     case "sketch.trim": return ref("curve") ?? vec("at");
     case "sketch.trim.path": {
