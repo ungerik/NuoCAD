@@ -7,7 +7,7 @@
 // sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
-import type { EntityRef } from "../log/document.js";
+import { conflictKey, type EntityRef } from "../log/document.js";
 import { addLink, breakLink, geometryPresent, linkParts, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { createdBetween, curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 
@@ -522,4 +522,21 @@ export function linkCreated(before: SketchModel, after: SketchModel): ReturnType
 /** Upstream link_parts for each link a step made, for a reply that names them. */
 export function linksMade(m: SketchModel, ids: readonly string[]): ReturnType<typeof linkParts>[] {
   return ids.map((id) => linkParts(m, id));
+}
+
+/** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection names what
+ *  its reference at that key is (refEntity); a fillet names edges. */
+export type ReferenceKind = "edge" | "face" | "vertex" | "body" | "curve" | "point";
+export function referenceKind(owner: { readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> }, ref: EntityRef): ReferenceKind {
+  if (owner.command === "sketch.create") return "face";
+  if (!isLinkCommand(owner.command)) return "edge";
+  for (const v of Array.isArray(owner.params["refs"]) ? owner.params["refs"] : []) {
+    const r = parseLinkRef(v);
+    if (typeof r === "string") continue;
+    const named = refEntity(r);
+    if (!named || conflictKey(owner.stepId, named) !== conflictKey(owner.stepId, ref)) continue;
+    if (r.kind === "sketch") return r.curve !== undefined ? "curve" : "point";
+    return r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body" ? r.kind : "edge";
+  }
+  return "edge";
 }

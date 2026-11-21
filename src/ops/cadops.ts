@@ -19,7 +19,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { isLinkCommand, MAX_REFS, parseLinkRef, refJson, type LinkRef } from "./links.js";
+import { isLinkCommand, MAX_REFS, parseLinkRef, referenceKind, refJson, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
@@ -701,12 +701,19 @@ export class PilotCadOps implements CadOps {
       const c = this.state.conflicts.find((x) => x.conflictKey === key);
       if (!c) return fail(badParams("resolve", "/conflictKey", `one of ${this.state.conflicts.map((x) => x.conflictKey).join(", ") || "(no open conflicts)"}`, key));
       const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
-      const bodyRef = parseFilletEdges(owner?.params["edges"])?.all === true; // an {all: <step>} fillet
+      // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
+      const kind = owner ? referenceKind(owner, c.ref) : "edge";
+      const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
       }
       let decided: ResolutionChoice | undefined;
-      if ("rebind" in choice) {
+      if ("rebind" in choice && kind !== "edge") {
+        const refused = this.rebindError(kind, choice.rebind, c.ownerStep);
+        if (refused) return fail(refused);
+        const named = this.namedRebind(kind, choice.rebind);
+        if (named) decided = { rebind: named };
+      } else if ("rebind" in choice) {
         const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
         if (refused) return fail(refused);
         // A rebind by index records the edge it means, as a fillet's own index picks do.
@@ -1261,6 +1268,33 @@ export class PilotCadOps implements CadOps {
       return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
     }
     return null;
+  }
+
+  /** What a rebind of a face, corner, body or sketch reference must name (`kind`, referenceKind): a body built before the
+   *  owning step, with such a face or corner; or an earlier sketch with such a curve or point. */
+  private rebindError(kind: Exclude<ReferenceKind, "edge">, to: EntityRef, owner: string): ErrorBase | null {
+    const order = this.folded.steps.map((s) => s.stepId);
+    if (order.indexOf(to.step) > order.indexOf(owner)) return badParams("resolve", "/choice/rebind/step", `a step before ${owner}: a reference may only name geometry before it`, to.step);
+    if (kind === "curve" || kind === "point") {
+      const sk = this.state.sketches.get(to.step);
+      if (!sk) return unresolvedReference(to, to.step, [...this.state.sketches.keys()], "sketches");
+      const ids = kind === "curve" ? sk.model.curves.map((c) => c.id) : sk.model.points.map((p) => p.id);
+      return to.role !== undefined && ids.includes(to.role) ? null : unresolvedReference(to, to.step, ids);
+    }
+    const producer = this.state.steps.find((s) => s.stepId === to.step);
+    if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches");
+    if (kind === "body") return null;
+    const items: readonly { index: number; role: string }[] = kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+    return items.some((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index)) ? null : unresolvedReference(to, to.step, items.map((x) => x.role));
+  }
+
+  /** A face or corner rebound by index, recorded as the role it means now (as a fillet's index rebind is). */
+  private namedRebind(kind: Exclude<ReferenceKind, "edge">, to: EntityRef): EntityRef | undefined {
+    if (to.index === undefined || (kind !== "face" && kind !== "vertex")) return undefined;
+    const topo = this.state.steps.find((s) => s.stepId === to.step)?.topology;
+    const items: readonly { index: number; role: string }[] = kind === "face" ? (topo?.faces ?? []) : (topo?.vertices ?? []);
+    const role = items.find((x) => x.index === to.index)?.role;
+    return role === undefined ? undefined : { step: to.step, role };
   }
 
   /** A rebind must keep the fillet on one body: the steps its other references resolve to, when on the path. */

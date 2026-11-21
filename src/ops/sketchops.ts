@@ -484,23 +484,17 @@ const KEEPS_LINKS: Readonly<Record<string, string>> = { "sketch.trim": "Trim", "
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
  *  not fit the sketch; the caller restores the model then. Linked reference geometry (sketch/link.ts) is fixed: an edit
- *  that would change it is refused as upstream's curve_by_id does ("projected from the model — use Break Link"), and a
- *  copy of it (Mirror, Move with copy) is normal geometry. `read`: the references a Project, Intersect or Include 3D step
+ *  that would change it is refused as upstream's curve_by_id does ("projected from the model — use Break Link"); a copy
+ *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
  *  reads, as replay read them. */
 export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs): SketchEdit {
   const linked = linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const had = linked ? new Set([...m.points, ...m.curves].map((x) => x.id)) : null;
   const edit = applyEdit(command, p, m, solve, read);
   const action = KEEPS_LINKS[command];
   if (linked && action) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
     if (changed) throw new RangeError(`\`${changed[0]}\` is projected from the model — use Break Link on it, then ${action} again`);
-  }
-  if (had && !isLinkCommand(command)) {
-    // What an edit copies from linked geometry is the user's own: free, and in no link.
-    m.points = m.points.map((q) => (q.link !== undefined && !had.has(q.id) ? { id: q.id, pos: q.pos, fixed: false } : q));
-    m.curves = m.curves.map((c) => (c.link !== undefined && !had.has(c.id) ? (({ link, ...rest }) => (void link, rest as SketchCurve))(c) : c));
   }
   return edit;
 }

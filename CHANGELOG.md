@@ -46,6 +46,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   points and radii, so an earlier amend of the source no longer moves them.
 - The sketch palette's **Projected Geometries** switch hides a sketch's linked curves and points while you draw, and
   a Project or Intersect whose result it hides says so in the status line.
+- A conflict over a projected face, corner, body or sketch curve, or over the face a sketch sits on, is answered by a
+  rebind to the same kind of thing (Resolve Conflict checked every rebind as an edge before).
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)

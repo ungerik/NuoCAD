@@ -7,7 +7,7 @@ import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
 import { intersectCall, planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
-import { referencePreselection } from "../src/ui/sketch/reference.js";
+import { referenceBrowserPick, referencePreselection } from "../src/ui/sketch/reference.js";
 import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
@@ -160,6 +160,38 @@ describe("reference geometry in the UI", () => {
     expect(useStore.getState().status?.text).toContain("Projected Geometries is off");
     useStore.getState().toggleProjected(sketch);
     expect(useStore.getState().hiddenProjected.has(sketch)).toBe(false);
+    endTool();
+  });
+
+  // Value: protects=reference.ts referenceBrowserPick and sourceSketches: with Project on, a browser pick of the Y axis
+  // projects it; a click on a curve of an earlier finished sketch no body consumed projects that curve by its sketch and
+  // id; with no reference tool on, a browser pick is not taken; fails_when=the browser pick is ignored, or sourceSketches
+  // drops unextruded sketches (the click finds nothing); why_new=pass-1 UI tests click model corners only; seam=none;
+  // no_claim=hover drawing and the Browser.tsx row wiring (no DOM lane).
+  it("projects an axis picked in the browser and a clicked curve of an earlier sketch", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY", name: "Guide" } }, "a guide sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [30, 10]] } }, "a guide line");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const guide = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "5 up");
+    expect(await referenceBrowserPick({ kind: "axis", name: "Y" })).toBe(false);
+    startTool("sketch.project");
+    expect(await referenceBrowserPick({ kind: "axis", name: "Y" })).toBe(true);
+    await useStore.getState().settled();
+    const lines = () => activeSketch()!.curves.filter((c) => c.link !== undefined && c.type === "line");
+    expect(lines()).toHaveLength(1);
+    const at = project([20, 10, 0]);
+    await toolClick(at.x, at.y, false);
+    await useStore.getState().settled();
+    expect(useStore.getState().tool).toBe("sketch.project");
+    const sk = activeSketch()!;
+    expect(lines()).toHaveLength(2);
+    const taken = lines()[1]! as { start: string; end: string };
+    const ends = [taken.start, taken.end].map((id) => [...sk.points.find((p) => p.id === id)!.pos]).sort((a, b) => a[0]! - b[0]!);
+    expectClose(ends.flat(), [10, 10, 30, 10], 1e-9);
+    const step = useStore.getState().snapshot!.steps.at(-1)!;
+    expect(step.params["refs"]).toEqual([{ sketch: guide, curve: "l1" }]);
     endTool();
   });
 

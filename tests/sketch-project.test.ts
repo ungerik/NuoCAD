@@ -112,13 +112,41 @@ describe("sketch.project", () => {
     expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });
 
-  // Value: protects=a projected circle keeps its radius (planegcs pins it) and a circle edge projects exactly;
-  // fails_when=the solver resizes it or it projects as a polygon; why_new=port; seam=planegcs.ts linked radius;
-  // no_claim=none.
-  it("keeps a projected circle's radius", () => {
+  // Value: protects=a face with rounded corners and a hole at its centre projects whole: its arcs run the short way round
+  // (the ring's area exact), and the bottom face, whose loops run the other way, lands on the same geometry (adds nothing);
+  // the face is found though its centre lies in the hole (kernel FaceInfo.inside); fails_when=an arc whose normal faces
+  // away is not reversed, or the face is looked up at its centre and reported gone; why_new=every face test so far has
+  // straight edges and no centred hole; seam=links.ts projectCurve arcs, replicad insidePoint; no_claim=arcs seen edge-on.
+  it("projects a rounded face with a hole at its centre, either side alike", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a rounded plate")));
+    must(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 30], radius: 5 }, meta(ops, "rounded 5")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 4 }, meta(ops, "a centred hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const plateStep = must(ops.solid.extrude({ distance: 10, name: "Rounded" }, meta(ops, "10 thick")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above it")));
+    const r = must(ops.sketch.project({ refs: [{ face: { step: plateStep.feature, role: "top" } }] }, meta(ops, "the top face")));
+    const kinds = r.created!.curves.map((id) => geom(view(ops), id).type).sort();
+    expect(kinds).toEqual(["arc", "arc", "arc", "arc", "circle", "line", "line", "line", "line"]);
+    for (const id of r.created!.curves) {
+      const g = geom(view(ops), id);
+      if (g.type === "arc") expectClose(g.r!, 5);
+    }
+    const areas = view(ops).profiles.map((p) => p.area).sort((a, b) => b - a);
+    expectClose(areas[0]!, 1200 - (4 - Math.PI) * 25 - Math.PI * 16, 1e-6);
+    const again = refused(ops.sketch.project({ refs: [{ face: { step: plateStep.feature, role: "bottom" } }] }, meta(ops, "the bottom face")), "BadParams");
+    expect(again.what).toContain("already projected");
+  });
+
+  // Value: protects=a projected circle keeps its radius (planegcs pins it) and a circle edge projects exactly; and when the
+  // source circle's radius is amended, the linked circle takes the new radius under its own id (link.ts followLink's
+  // radius update), still pinned there; fails_when=the solver resizes it, it projects as a polygon, or a follow moves the
+  // centre but keeps the old radius; why_new=no test amended a projected circle's source (the follow tests move lines and
+  // points only); seam=planegcs.ts linked radius, link.ts followLink; no_claim=a circle that changes into another shape.
+  it("keeps a projected circle's radius, and takes the source's new one when it is amended", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
-    must(ops.sketch.circleCenter({ center: [80, 0], radius: 6 }, meta(ops, "radius 6")));
+    const rim = must(ops.sketch.circleCenter({ center: [80, 0], radius: 6 }, meta(ops, "radius 6")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "on XY")));
@@ -130,6 +158,15 @@ describe("sketch.project", () => {
     // A diameter on a linked circle measures it: it cannot drive it.
     const e = refused(ops.sketch.dimension({ entities: [r.created!.curves[0]!], type: "diameter", value: 20 }, meta(ops, "resize it")), "BadParams");
     expect(e.what).toMatch(/conflict|determined/);
+    // The disc's circle grows to 9: the projection follows it, same id, new radius, and the solver holds it there.
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(rim.feature, { radius: 9 }, meta(ops, "a bigger disc")));
+    expect(ops.getState().steps.filter((s) => s.status !== "ok").map((s) => `${s.command} ${s.status} ${s.error}`)).toEqual([]);
+    const after = geom(ops.sketches().at(-1)!, r.created!.curves[0]!);
+    expect(after.type).toBe("circle");
+    expectClose(after.r!, 9);
+    expectClose(after.center!, [80, 0]);
+    expect(ops.sketches().at(-1)!.report.dof).toBe(0);
   });
 
   // Value: protects=a curve that projects to an ellipse is refused with a typed error naming what waits (the brief: refuse
@@ -391,6 +428,10 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(sk.curves.some((c) => c.id === right)).toBe(true);
     expect(Math.max(...sk.points.map((p) => p.pos[0]))).toBeCloseTo(95, 6);
     expect(sk.curves.filter((c) => c.link !== undefined && c.type === "circle")).toHaveLength(2);
+    // §10: the rebuild's ids and the tab's recorded anchors replay fresh from the log to the same sketch.
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)).sketches().at(-1)!;
+    expect(fresh.curves.map((c) => c.id)).toEqual(sk.curves.map((c) => c.id));
+    for (const p of sk.points) expectClose([...fresh.points.find((q) => q.id === p.id)!.pos], [...p.pos], 1e-6);
   });
 
   // Value: protects=§10 for a step that records something new: the project step replayed fresh from its log (Open) builds
@@ -434,8 +475,11 @@ describe("picked regions across projected references", () => {
 
 describe("sketch.intersect and sketch.include_3d", () => {
   // Value: protects=a body cut by the sketch plane gives its section (upstream intersect_cuts_a_body_with_the_sketch_plane:
-  // a cylinder's circle, one profile); an edge crossing the plane gives a point; fails_when=the section is offset or
-  // missing; why_new=port; seam=kernel.section, links.ts crossings; no_claim=sections through curved faces at an angle.
+  // a cylinder's circle, one profile); an edge crossing the plane gives a point; a face gives the section of that face
+  // alone (one line, not the body's four), and a face the plane misses is refused; fails_when=the section is offset or
+  // missing, or a face reference cuts the whole body (kernel.section's faceAt ignored); why_new=the face form of Intersect
+  // had no test (only bodies and edges); seam=kernel.section, links.ts crossings; no_claim=sections through curved faces
+  // at an angle.
   it("cuts a body and an edge with the sketch plane", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
@@ -456,6 +500,16 @@ describe("sketch.intersect and sketch.include_3d", () => {
     expectClose([...view(ops).points.find((q) => q.id === p.created!.points[0])!.pos], [30, 0]);
     const again = refused(ops.sketch.intersect({ refs: [{ edge: { step: extrude.feature, role: "side:l1|side:l2" } }] }, meta(ops, "again")), "BadParams");
     expect(again.what).toContain("already intersected");
+    // The block's front face (y = 0) cut at z = 12: the one line across it, from x = 20 to 30.
+    const f = must(ops.sketch.intersect({ refs: [{ face: { step: extrude.feature, role: "side:l1" } }] }, meta(ops, "the front face's section")));
+    expect(f.created!.curves).toHaveLength(1);
+    const line = geom(view(ops), f.created!.curves[0]!);
+    expect(line.type).toBe("line");
+    for (const q of line.ends!) expectClose(q[1], 0, 1e-9);
+    expect(line.ends!.map((q) => q[0]).sort((a, b) => a - b)).toEqual([20, 30].map((x) => expect.closeTo(x, 9)));
+    // The block's top (z = 20) does not reach the plane.
+    const miss = refused(ops.sketch.intersect({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")), "BadParams");
+    expect(miss.what).toContain("does not meet");
   });
 
   // Value: protects=Include 3D takes an edge in the sketch plane as itself and refuses one that leaves the plane with a
@@ -467,6 +521,9 @@ describe("sketch.intersect and sketch.include_3d", () => {
     must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "on the top")));
     const r = must(ops.sketch.include3d({ refs: [{ edge: { step: extrude.feature, role: "side:l1|top" } }] }, meta(ops, "the front top edge")));
     expect(r.created!.curves).toHaveLength(1);
+    // The front top edge lies in the top face's plane: included as itself, from (0, 0) to (40, 0) on the face's frame.
+    const g = geom(view(ops), r.created!.curves[0]!);
+    expect(g.ends!.map((p) => [Math.round(p[0] * 1e9) / 1e9, Math.round(p[1] * 1e9) / 1e9]).sort((a, b) => a[0]! - b[0]!)).toEqual([[0, 0], [40, 0]]);
     const e = refused(ops.sketch.include3d({ refs: [{ edge: { step: extrude.feature, role: "side:l1|side:l2" } }] }, meta(ops, "a vertical edge")), "BadParams");
     expect(e.context["cause"]).toBe("not_ported");
   });
@@ -497,6 +554,57 @@ describe("a sketch on a face, and sketch.redefine", () => {
     must(ops.sketch.cancel({}, meta(ops, "no")));
     refused(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } }, flip: "x" }, meta(ops, "flip a face")), "BadParams");
     refused(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "side:l9" } } }, meta(ops, "no such face")), "UnresolvedReference");
+  });
+
+  // Value: protects=a curved face is refused as the sketch lands (no failed step in the log), and a sketch on a face whose
+  // step is retracted is a conflict keyed by the face (§7) that a rebind to another body's face answers, the sketch moving
+  // onto it; fails_when=the create trial is dropped (a failed step is logged), or replay keeps the sketch where the face
+  // was or fails it instead of a conflict; why_new=the face test covers flip and a missing role only, not sketchPlane's
+  // curved, conflict and rebind branches; seam=cadops sketch.create trial, replay sketchPlane; no_claim=a retract answer.
+  it("refuses a curved face, and conflicts when the face's step goes until a rebind moves it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
+    const entries = ops.entries().length;
+    const curved = refused(ops.sketch.create({ plane: { face: { step: disc.feature, role: "side:c1" } } }, meta(ops, "on the rim")), "BadParams");
+    expect(curved.what).toContain("curved");
+    expect(ops.entries()).toHaveLength(entries);
+    const { extrude } = plate(ops);
+    const small = box(ops, { p0: [0, 0], p1: [10, 10], distance: 5, name: "Small" }).extrude;
+    const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "on the plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [6, 6] }, meta(ops, "a boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    const c = ops.getState().conflicts;
+    expect(c.map((x) => x.conflictKey)).toEqual([`${sk.feature}:${extrude.feature}:top`]);
+    const rebind = ops.resolve(c[0]!.conflictKey, { rebind: { step: small.feature, role: "top" } }, meta(ops, "the small box's top"));
+    expect(rebind.ok ? "accepted" : `${rebind.error.code}: ${rebind.error.what}`, "a face conflict is answered by a rebind to a face").toBe("accepted");
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.sketches().find((k) => k.stepId === sk.feature)!.frame.origin).toEqual([0, 0, 5]);
+  });
+
+  // Value: protects=Redefine is tried before it lands: a plane on which a step of the sketch would fail (a projected rim
+  // that becomes an ellipse) is refused, naming the step, and the log does not grow; fails_when=the redefine's dry run is
+  // dropped and an amend lands that fails the projection; why_new=the redefine tests cover planes that work only;
+  // seam=cadops sketch.redefine draft; no_claim=a step that would become a conflict or a skip there.
+  it("refuses a redefine on which a step of the sketch would fail", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
+    const sk = must(ops.sketch.create({ plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above it")));
+    const p = must(ops.sketch.project({ refs: [{ edge: { step: disc.feature, role: "side:c1|top" } }] }, meta(ops, "the rim")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const entries = ops.entries().length;
+    const s = Math.SQRT1_2;
+    const e = refused(ops.sketch.redefine({ sketch: sk.feature, plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, s, s] } }, meta(ops, "tilt it")), "BadParams");
+    expect(e.what).toContain(`sketch.project ${p.feature}`);
+    expect(e.what).toContain("ellipse");
+    expect(ops.entries()).toHaveLength(entries);
+    expect(ops.getState().steps.every((x) => x.status === "ok")).toBe(true);
   });
 
   // Value: protects=upstream redefined_sketch_moves_its_extrude: XY to XZ moves the extrude (sketch y along -Z); a bad plane
@@ -551,6 +659,11 @@ describe("a sketch on a face, and sketch.redefine", () => {
     must(ops.sketch.redefine({ sketch: sk.feature, plane: front30, flip: false }, meta(ops, "its own side")));
     expect(flip()).toBeUndefined();
     expectClose(bbox(), [30, 35, -20, 0]);
+    // §10: the recorded flips replay fresh from the log (the last redefine, and every one before it on the path).
+    must(ops.sketch.redefine({ sketch: sk.feature, plane: "XZ" }, meta(ops, "back, keeping its facing")));
+    const replayed = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    const b = must(replayed.inspect.measure({})).bodies[0]!.measures.bbox;
+    expectClose([b.min[1], b.max[1], b.min[2], b.max[2]], bbox());
     refused(ops.sketch.redefine({ sketch: sk.feature, plane: "XZ", flip: "sideways" as never }, meta(ops, "sideways")), "BadParams");
   });
 
@@ -566,5 +679,140 @@ describe("a sketch on a face, and sketch.redefine", () => {
     expectClose(must(ops.inspect.measure({ body: "Peg" })).bodies[0]!.measures.bbox.min[2], 20);
     const e = refused(ops.sketch.redefine({ sketch: first.sketch.feature, plane: { face: { step: second.extrude.feature, role: "top" } } }, meta(ops, "onto a later body")), "BadParams");
     expect(e.what).toContain("before");
+  });
+});
+
+describe("refusals and edge cases of reference geometry", () => {
+  // Value: protects=every malformed or misdirected reference call is BadParams naming what was wrong, and appends nothing:
+  // links.ts parseLinkRef's forms, Intersect given the origin or a plane, Break Link with neither link nor entities or on
+  // unlinked geometry, an unknown sketch name; fails_when=a parse branch accepts a bad form, the Intersect kind filter or a
+  // Break Link guard is dropped, or a refusal lands an entry; why_new=pass-1 tests reach only the happy forms and
+  // "already projected"; seam=none; no_claim=the wording beyond the substrings checked.
+  it("refuses malformed references and misdirected calls, appending nothing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "10 up")));
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a drawn line")));
+    const step = extrude.feature;
+    const cases: [string, () => ReturnType<typeof ops.sketch.project>, string][] = [
+      ["no refs", () => ops.sketch.project({ refs: [] }, meta(ops, "nothing")), "1 to 1000 references"],
+      ["an unknown string", () => ops.sketch.project({ refs: ["W"] }, meta(ops, "W")), "\"origin\", \"X\", \"Y\" or \"Z\""],
+      ["a number", () => ops.sketch.project({ refs: [7] }, meta(ops, "7")), "a reference: \"origin\""],
+      ["two kinds at once", () => ops.sketch.project({ refs: [{ edge: { step, role: "side:l1|top" }, face: { step, role: "top" } }] }, meta(ops, "both")), "and nothing else"],
+      ["an extra key in the step ref", () => ops.sketch.project({ refs: [{ edge: { step, role: "side:l1|top", at: 1 } }] }, meta(ops, "extra")), "the step that built the body"],
+      ["a role and an index", () => ops.sketch.project({ refs: [{ face: { step, role: "top", index: 0 } }] }, meta(ops, "both names")), "the step that built the body"],
+      ["a body with a role", () => ops.sketch.project({ refs: [{ body: { step, role: "top" } }] }, meta(ops, "body role")), "{body: {step}}: a step that built the body"],
+      ["a sketch ref without curve or point", () => ops.sketch.project({ refs: [{ sketch: "Earlier" }] }, meta(ops, "bare sketch")), "needs `curve` or `point`"],
+      ["a sketch ref with both", () => ops.sketch.project({ refs: [{ sketch: "Earlier", curve: "l1", point: "l1.start" }] }, meta(ops, "both")), "needs `curve` or `point`"],
+      ["a sketch ref with another key", () => ops.sketch.project({ refs: [{ sketch: "Earlier", edge: "l1" }] }, meta(ops, "odd key")), "and nothing else"],
+      ["an axis W", () => ops.sketch.project({ refs: [{ axis: "W" }] }, meta(ops, "W axis")), "construction axes are not ported yet"],
+      ["a plane AB", () => ops.sketch.project({ refs: [{ plane: "AB" }] }, meta(ops, "AB plane")), "construction planes are not ported yet"],
+      ["an unknown sketch", () => ops.sketch.project({ refs: [{ sketch: "Nope", curve: "c1" }] }, meta(ops, "no such sketch")), "no sketch `Nope`"],
+      ["Intersect of the origin", () => ops.sketch.intersect({ refs: ["origin"] }, meta(ops, "the origin")), "what crosses the sketch plane"],
+      ["Intersect of a plane", () => ops.sketch.intersect({ refs: [{ plane: "XZ" }] }, meta(ops, "XZ")), "what crosses the sketch plane"],
+      ["Break Link of nothing", () => ops.sketch.breakLink({}, meta(ops, "no link")), "a link id (j1)"],
+      ["Break Link of a drawn line", () => ops.sketch.breakLink({ entities: ["l1"] }, meta(ops, "not linked")), "l1 is not linked geometry"],
+    ];
+    const entries = ops.entries().length, revision = ops.getState().revision;
+    for (const [name, run, says] of cases) {
+      const e = refused(run(), "BadParams");
+      expect(e.what, name).toContain(says);
+    }
+    expect(ops.entries()).toHaveLength(entries);
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  // Value: protects=links.ts producer(): a model reference to a body built after the sketch is refused naming the order,
+  // and a reference whose producer is on the path but did not build (its rectangle retracted) makes the step
+  // skipped, not a conflict and not failed; fails_when=the order check is dropped (a cycle lands) or LinkSkipped is
+  // reported as a conflict; why_new=pass-1 covers a later sketch's geometry and a retracted producer, not these two
+  // branches; seam=none; no_claim=a producer that fails in the kernel (a retracted rectangle stands in for it).
+  it("refuses a body built after the sketch, and skips a projection whose producer did not build", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const early = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "an early sketch")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const later = box(ops);
+    must(ops.sketch.edit({ sketch: early.feature }, meta(ops, "back to the early sketch")));
+    const entries = ops.entries().length;
+    const e = refused(ops.sketch.project({ refs: [{ edge: { step: later.extrude.feature, role: "side:l3|top" } }] }, meta(ops, "a later body's edge")), "BadParams");
+    expect(e.what).toContain("comes after this sketch in the timeline");
+    expect(ops.entries()).toHaveLength(entries);
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // A projection of the box's edge from a sketch after it, then the box's rectangle is retracted: the extrude has no
+    // profile and builds nothing, so the projection waits (skipped) instead of asking for a rebind.
+    const sk = must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: later.extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(later.rect.feature, meta(ops, "no outline")));
+    const status = (id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+    expect(status(later.extrude.feature).status).not.toBe("ok");
+    expect(status(r.feature).status).toBe("skipped");
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(status(sk.feature).status).toBe("ok");
+  });
+
+  // Value: protects=sketchops applySketchEdit's link guard for Move and Mirror: Move of a linked curve is refused naming
+  // Break Link; Move with copy and Mirror make copies that are the user's own (no link, points free) while the source stays
+  // linked; fails_when=KEEPS_LINKS loses sketch.move, or a copy keeps the link (fixed, follows the model); why_new=pass-1
+  // covers the guard for Trim only and never copies linked geometry; seam=none; no_claim=rotations and Fillet/Chamfer/Extend.
+  it("refuses to move linked geometry and copies it as free geometry", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
+    const edge = r.created!.curves[0]!;
+    const e = refused(ops.sketch.move({ entities: [edge], translate: [0, 5] }, meta(ops, "move it")), "BadParams");
+    expect(e.what).toContain("Break Link");
+    expect(e.what).toContain("Move");
+    const before = new Set(view(ops).curves.map((c) => c.id));
+    const copy = must(ops.sketch.move({ entities: [edge], translate: [0, 5], copy: true }, meta(ops, "a copy 5 up")));
+    const axis = must(ops.sketch.line({ points: [[0, 50], [40, 50]] }, meta(ops, "a mirror line"))).created!.curves[0]!;
+    const mirrored = must(ops.sketch.mirror({ entities: [edge], line: axis }, meta(ops, "its mirror image")));
+    const v = view(ops);
+    const fresh = v.curves.filter((c) => !before.has(c.id) && c.id !== axis);
+    expect(fresh).toHaveLength(2);
+    expect(fresh.every((c) => c.link === undefined)).toBe(true);
+    const freshPoints = v.points.filter((p) => [...(copy.created!.points), ...(mirrored.created!.points)].includes(p.id));
+    expect(freshPoints.length).toBeGreaterThan(0);
+    expect(freshPoints.every((p) => !p.fixed && p.link === undefined)).toBe(true);
+    const ys = fresh.map((c) => geom(v, c.id).ends!.map((p) => p[1]));
+    expect(ys.map((y) => y.map((n) => Math.round(n * 1e6) / 1e6)).sort()).toEqual([[35, 35], [70, 70]]);
+    // The source is still linked, where it was.
+    expect(v.curves.find((c) => c.id === edge)!.link).toBeDefined();
+    for (const p of geom(v, edge).ends!) expectClose(p[1], 30, 1e-9);
+  });
+
+  // Value: protects=links.ts projectCurve and crossings for faces and circles seen edge-on: a side face square to the sketch
+  // plane projects as one line end to end (its vertical edges add nothing); a circle edge square to the plane intersects
+  // in its two crossing points; a circle lying in the plane is refused for Intersect; fails_when=edge-on edges land as
+  // degenerate lines, a crossing is lost or doubled, or the in-plane circle yields points; why_new=pass-1 covers an edge-on
+  // circle for Project only; seam=none; no_claim=arcs crossing the plane at one end.
+  it("projects a face seen edge-on as one line and intersects a circle square to the plane", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops);
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above the plate")));
+    const f = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "side:l1" } }] }, meta(ops, "the front face, edge-on")));
+    const lines = f.created!.curves.map((id) => geom(view(ops), id)).filter((g) => g.type === "line");
+    expect(lines).toHaveLength(f.created!.curves.length);
+    const spans = lines.map((g) => g.ends!.map((p) => p[0]).sort((a, b) => a - b));
+    expect(Math.min(...spans.map((s) => s[0]!))).toBeCloseTo(0, 9);
+    expect(Math.max(...spans.map((s) => s[1]!))).toBeCloseTo(40, 9);
+    for (const g of lines) for (const p of g.ends!) expectClose(p[1], 0, 1e-9);
+    expect(lines.every((g) => Math.hypot(g.ends![0]![0] - g.ends![1]![0], g.ends![0]![1] - g.ends![1]![1]) > 1e-6)).toBe(true);
+    must(ops.sketch.cancel({}, meta(ops, "again")));
+    must(ops.sketch.create({ plane: "XY", name: "Disc" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [100, 0], radius: 5 }, meta(ops, "r 5")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a front sketch")));
+    const x = must(ops.sketch.intersect({ refs: [{ edge: { step: disc.feature, role: "side:c1|top" } }] }, meta(ops, "where the rim crosses XZ")));
+    expect(x.created!.curves).toEqual([]);
+    const pts = view(ops).points.filter((p) => x.created!.points.includes(p.id)).map((p) => [...p.pos]).sort((a, b) => a[0]! - b[0]!);
+    expect(pts).toHaveLength(2);
+    expectClose(pts.flat(), [95, -10, 105, -10], 1e-9);
+    must(ops.sketch.cancel({}, meta(ops, "again")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the disc's top plane")));
+    const flat = refused(ops.sketch.intersect({ refs: [{ edge: { step: disc.feature, role: "side:c1|top" } }] }, meta(ops, "the rim in the plane")), "BadParams");
+    expect(flat.what).toContain("lies in the sketch plane");
   });
 });
