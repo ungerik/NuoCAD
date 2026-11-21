@@ -1056,6 +1056,7 @@ export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | un
   return openers.get(step.stepId);
 }
 
+/** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
 /** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
 function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
   const order = ctx.order.get(at) ?? Infinity;
@@ -1065,7 +1066,6 @@ function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
   return best?.body;
 }
 
-/** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
 export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
   const opener = sessionOpener(folded, step);
   return opener?.command === "sketch.edit" && folded.retracted.has(opener.stepId);
