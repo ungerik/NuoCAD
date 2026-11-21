@@ -46,7 +46,7 @@ export function annotations(sk: SketchView): { glyphs: Glyph[]; dims: DimView[] 
 /** The entity of the open sketch under (x, y): a dimension's text, else a line's midpoint (upstream #5159), else a
  *  glyph, else a point, else a curve. Also tells the hovered glyph's label where the pointer is (useAnnotationPointer),
  *  or that it is off the annotations. */
-export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
+export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoints?: boolean } = {}): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
@@ -56,7 +56,7 @@ export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
   const s = at ? projector(sk)(at) : null;
   const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
-  const near = text ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const near = text || opts.midpoints === false ? null : lineMidpointAt(sk, projector(sk), x, y);
   const mid = near && !(pointPx + 1 < near.d) ? near : null;
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };

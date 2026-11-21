@@ -403,7 +403,7 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
           const ported = i < 2;
           const tip = !ported ? `${name}\nnot ported to NuoCAD yet` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
           return (
-            <button key={icon} className={`btn ${on(i) ? "active" : ""}`} title={tip} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
+            <button key={icon} className={`btn ${on(i) ? "active" : ""}`} title={tip} aria-label={name} aria-pressed={on(i)} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
               <Icon id={icon} size={20} opacity={ported ? 1 : 0.4} {...(i ? { accent: "construction" as const } : {})} />
             </button>
           );

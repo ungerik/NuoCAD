@@ -89,9 +89,10 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
 }
 
 /** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
- *  (Trim's piece, Extend's growth), so a move re-renders the preview only when what it draws can change. */
+ *  (Trim's piece, Extend's growth, a spline closing on its first point), so a move re-renders the preview only when what
+ *  it draws can change. */
 export function previewState(cmd: string | null) {
-  const curve = cmd === "sketch.trim" || cmd === "sketch.extend";
+  const curve = cmd === "sketch.trim" || cmd === "sketch.extend" || (cmd !== null && isSplineTool(cmd));
   return (s: ToolState) => ({ pts: s.pts, hover: s.hover, history: s.history, boxes: s.boxes, picks: s.picks, trimPath: s.trimPath, trimRemoved: s.trimRemoved, hoverHit: curve ? s.hoverHit : null, cursorPx: curve ? s.cursorPx : null });
 }
 

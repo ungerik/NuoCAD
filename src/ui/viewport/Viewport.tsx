@@ -371,7 +371,8 @@ export function Viewport() {
     }
     const sk = activeSketch();
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
-      const hit = sketchSelAt(sk, x, y);
+      // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
+      const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
       if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
     }
     const input = pickInput();
@@ -419,10 +420,10 @@ export function Viewport() {
       }
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
-      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y));
+      if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
-        const hit = sketchSelAt(sk, x, y);
+        const hit = sketchSelAt(sk, x, y, { midpoints: false });
         if (hit?.kind === "skcurve") s.patchDialog({ curves: dlg.curves.includes(hit.id) ? dlg.curves.filter((c) => c !== hit.id) : [...dlg.curves, hit.id] });
         return;
       }

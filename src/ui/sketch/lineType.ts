@@ -33,10 +33,15 @@ export function setDrawingLineType(m: LineType): void {
   s.say(m === 1 ? "Construction mode: new curves are construction geometry (X or the palette's Normal to leave)" : "Normal mode");
 }
 
-/** The selected curves of the open sketch. */
+/** The selected curves of the open sketch; a selected line midpoint stands for its line. */
 export function selectedCurves(): string[] {
-  return useStore.getState().selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
+  return [...new Set(useStore.getState().selection.flatMap((x) => (x.kind === "skcurve" || x.kind === "skmid" ? [x.id] : [])))];
 }
+
+// Leaving the sketch ends its drawing mode: the sketch opened again later starts Normal (sketch_palette.rs mode).
+useStore.subscribe((s, prev) => {
+  if (prev.snapshot?.state.activeSketch && !s.snapshot?.state.activeSketch && useMode.getState().sketch !== null) useMode.setState({ mode: 0, sketch: null });
+});
 
 /** X / the toolbar's Construction (toggle_construction): switch the selected curves, or with nothing selected switch the
  *  drawing mode. */

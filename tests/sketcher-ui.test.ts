@@ -1352,9 +1352,10 @@ describe("fixes from the package 7 /ship review", () => {
     expect((c.kind as { value: number }).value).toBeCloseTo(30, 9);
     expect(rt.ops.foldedSteps().length).toBe(steps); // an amend of the toggle step
     expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.toggle_driven", params: { constraint: dim, value: 30 } });
-    // The command refuses a value for a dimension that already drives, rather than dropping it.
-    const r = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: other, driven: false, value: 12 } } } as never) as { ok?: boolean };
-    expect(r.ok).toBe(false);
+    // A value for a dimension that already drives sets it (a replay whose earlier switch to a reference was retracted
+    // keeps the step's intent).
+    await mutated({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: other!, driven: false, value: 12 } }, "12 long");
+    expect((activeSketch()!.constraints.find((x) => x.id === other)!.kind as { value: number }).value).toBeCloseTo(12, 9);
   });
 
   // Value: protects=dimensionAmend's toggle lookup against Cancel Sketch: a toggle_driven step of a cancelled Edit Sketch
@@ -1541,5 +1542,79 @@ describe("fixes from the package 7 /ship review", () => {
     await useStore.getState().settled();
     expect(useDimEdit.getState().id).toBe(h);
     expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
+  });
+});
+
+describe("fixes from the second package 7 /ship review", () => {
+  const mods = { ctrl: false, alt: false, shift: false };
+
+  // Value: protects=main's Offset dialog meeting the midpoint pick: with midpoints left out (as the dialog asks), a
+  // click at a line's middle is the line; fails_when=the dialog's pick sees a midpoint there and the click does nothing;
+  // why_new=second /ship review (red team); seam=sketchSelAt's option; no_claim=the viewport's two call sites passing it.
+  it("lets the Offset dialog take a line at its middle", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a line");
+    const sk = activeSketch()!;
+    const mid = screenOf([10, 5]);
+    expect(sketchSelAt(sk, mid.x + 3, mid.y)).toEqual({ kind: "skmid", id: "l1" });
+    expect(sketchSelAt(sk, mid.x + 3, mid.y, { midpoints: false })).toEqual({ kind: "skcurve", id: "l1" });
+  });
+
+  // Value: protects=X with a line's midpoint selected: it switches that line, not the sketch's drawing mode;
+  // fails_when=the midpoint counts as nothing selected and every later curve is drawn as construction; why_new=second
+  // /ship review (red team); seam=the X key.
+  it("switches the line whose midpoint is selected", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a line");
+    const key = await standInKeys();
+    useStore.setState({ selection: [{ kind: "skmid", id: "l1" }] });
+    key("x");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves[0]!.construction).toBe(true);
+    expect(drawingLineType()).toBe(0);
+  });
+
+  // Value: protects=main's spline preview closing on its first point: the preview state keeps the pointer for the spline
+  // tools; fails_when=previewState drops cursorPx for them and the closing preview never shows; why_new=second /ship
+  // review (red team); seam=previewState.
+  it("keeps the pointer in the spline tools' preview state", () => {
+    const st = { ...useTool.getState(), cursorPx: { x: 3, y: 4 } };
+    expect(previewState("sketch.spline.fit_point")(st).cursorPx).toEqual({ x: 3, y: 4 });
+    expect(previewState("sketch.spline.control_point")(st).cursorPx).toEqual({ x: 3, y: 4 });
+    expect(previewState("sketch.line")(st).cursorPx).toBeNull();
+  });
+
+  // Value: protects=a value typed in an existing dimension's editor while the Dimension tool is on: a click on a line
+  // applies it first; fails_when=the tool's own value box takes the keyboard and the editor closes unapplied; why_new=
+  // second /ship review (adversarial); seam=toolClick.
+  it("applies the open editor's value before the Dimension tool picks a line", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20 } }, "width");
+    const w = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    startTool("sketch.dimension");
+    startDimensionEdit(w);
+    useDimEdit.setState({ text: "24" });
+    const side = screenOf([25, 10]);
+    await toolClick(side.x, side.y, false);
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBeNull();
+    expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
+  });
+
+  // Value: protects=the drawing mode's lifetime: leaving a sketch ends Construction mode, so the same sketch opened again
+  // draws Normal; fails_when=the mode is keyed by the sketch only and survives Finish; why_new=second /ship review
+  // (adversarial); seam=lineType's store subscription.
+  it("starts Normal when the same sketch is opened again", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a line");
+    const key = await standInKeys();
+    key("x");
+    expect(drawingLineType()).toBe(1);
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("sketch.edit");
+    await useStore.getState().settled();
+    expect(activeSketch()).not.toBeNull();
+    expect(drawingLineType()).toBe(0);
   });
 });

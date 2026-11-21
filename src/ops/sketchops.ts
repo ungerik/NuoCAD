@@ -883,9 +883,14 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const typed = p["value"];
       if (typed !== undefined) {
         if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
-        if (!c.driven) throw new RangeError(`value applies to a reference dimension; ${id} already drives (amend the step that set its value)`);
         if (typeof typed !== "number" || !Number.isFinite(typed) || Math.abs(typed) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
         if (!isAngle(c.kind) && !(typed > 0)) throw new RangeError("value must be a length greater than zero");
+      }
+      // Already driving (an earlier switch to a reference undone or retracted): the value still applies, so the step keeps
+      // its intent on replay rather than failing.
+      if (!want && !c.driven && typed !== undefined) {
+        m.constraints[i] = { ...c, kind: { ...c.kind, value: isAngle(c.kind) ? (typed * Math.PI) / 180 : typed } };
+        return { created: created(), strict: false };
       }
       if (want === c.driven) return { created: created(), strict: false };
       const kind = want ? c.kind : { ...c.kind, value: typed === undefined ? measureDimension(m, c.kind) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };

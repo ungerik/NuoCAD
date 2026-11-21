@@ -27,7 +27,7 @@ import { profileCurves } from "./chains";
 import { inferenceConstraint, type Inference } from "./inference";
 import { drawingLineType } from "./lineType";
 import { layoutDimensions } from "./annotate";
-import { switchDimensionEdit } from "./SketchOverlay";
+import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -130,7 +130,7 @@ export function hint(id: string): string {
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line, two points, or a point and a line; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
-    case "sketch.mirror": return "Mirror: select the entities (double-click a curve for its chain), or click circles, points and closed regions to add them; then click the mirror line";
+    case "sketch.mirror": return "Mirror: select the entities first (with no tool, a double-click picks a curve's chain), or click circles, points and closed regions to add them; then click the mirror line";
     case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
     case "sketch.fillet": return "Fillet: click the corners, or a corner's two lines or arcs, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
@@ -742,6 +742,12 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   }
   // The Dimension tool (tools.rs Kind::Dimension). A midpoint snap wins over the ordinary hit; a point or a line may
   // follow a midpoint and make the dimension measure from it, a circle or an arc does not.
+  // An existing dimension's editor still open applies its typed value first (the tool's own value box would take the
+  // keyboard and close it unapplied); a value that does not apply keeps it open, and the click does nothing more.
+  if (useDimEdit.getState().id) {
+    await applyDimensionEdit();
+    if (useDimEdit.getState().id) return;
+  }
   const at = toSketch(sk, x, y);
   const mid = st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
   const snap = mid ? `mid:${mid.line}` : null;

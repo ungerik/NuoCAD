@@ -108,7 +108,7 @@ export async function start(id: string): Promise<void> {
   // Undo and Redo keep a Line chain that has drawn a segment: it rejoins what is left once they land (#10016).
   const chain = (id === "edit.undo" || id === "edit.redo") && keepsLineChain();
   // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
-  const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve");
+  const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
   if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
     if (!sketching) {

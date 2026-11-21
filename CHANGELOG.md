@@ -49,7 +49,9 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   cursor (9c4970d2b, #10794).
 - **Drag** (`src/sketch/drag.ts`): a tangent line's far end stays still (a2ae3ffb, #4925); a linkage held by redundant
   parallelograms moves by its corner and its bottom side (60efbe39, #4585), the drag leaving out the constraints planegcs
-  names redundant (upstream loosened its own solver's tolerance instead).
+  names redundant (upstream loosened its own solver's tolerance instead). A drag step replays with the solve of today's
+  code, so a saved design with a drag on a sketch that has tangent lines or redundant constraints may open with that
+  sketch's geometry slightly moved (the drag steps carry no version of the solve they ran with).
 - **Performance:** the tool preview keeps its line materials for the tool's lifetime and renders no frame when it
   draws nothing (the P3 TODO).
 - **Views and dialogs:** a trackpad swipe pans and Shift+swipe orbits, while a wheel notch and a pinch zoom (be873036
@@ -61,7 +63,7 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   press on a value box over a sketch point is the tool's click (e77c55549, #10600); a double-click on another dimension
   while editing applies the typed value first (ce5d2733a, #15792); a driven dimension nothing fixes any more opens at its
   measured value and Enter makes it driving, through `sketch.toggle_driven`'s new `value` (ea9ea7bba, #10018; the
-  ledger row records the extension); Edit Sketch asks which sketch when none is picked (ab665ee3b, #9705); a free point
+  ledger row records the extension; on a dimension that already drives, `value` sets it); Edit Sketch asks which sketch when none is picked (ab665ee3b, #9705); a free point
   snaps to a crossing of the drawn grid when the pointer means it (cf9706890, #7114); alignment guides from hovered
   centres, midpoints and points (b72165fd3 #7903, 313d2bdb4 #8694, cce337f83 #9105); a double-click picks a curve's whole
   chain, and Mirror takes a closed region with its holes by a click inside it (6c764dce0, #8390).
