@@ -487,6 +487,20 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   useTool.setState({ ...next, boxes });
 }
 
+/** A press on the tool's own value box that lands on a sketch point goes to the tool as a click there, where the box
+ *  would take it to edit its value (viewport.rs over_tool_boxes, upstream e77c55549 #10600); elsewhere on the box it
+ *  edits the box. Returns whether the tool took it. */
+export async function clickThroughBox(x: number, y: number, mods: Mods = { ctrl: false, alt: false, shift: false }): Promise<boolean> {
+  const sk = activeSketch();
+  const kind = toolKind();
+  if (!sk || kind?.kind !== "draw") return false;
+  const prev = useTool.getState().pts.at(-1)?.pos ?? null;
+  if (!sketchPointAt(sk, x, y, mods, prev)?.pointId) return false;
+  toolMove(x, y, mods);
+  await toolClick(x, y, false, mods);
+  return true;
+}
+
 export function toolPress(x: number, y: number): void {
   useTool.setState({ pressAt: { x, y } });
 }

@@ -7,7 +7,7 @@ import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
@@ -1040,5 +1040,28 @@ describe("the Line and Polygon tools' boxes", () => {
     expect(boxes).toEqual([{ left: 362, top: 136 }, { left: 362, top: 168 }]);
     const low = polygonBoxPositions({ x: 300, y: 10 }, { x: 500, y: 200 }, 2, room);
     expect(low[0]!.top).toBe(208); // no room above: below
+  });
+});
+
+describe("a click on a point under a value box", () => {
+  // Value: protects=upstream e77c55549 (#10600): a press on the tool's value box that lands on a sketch point is the
+  // tool's click there (the Line tool ends its segment on that point), while one away from any point is not; fails_when=
+  // the box swallows the click and the tool never sees it; why_new=package 7 (sketch-tool UI triage); seam=
+  // clickThroughBox (the box's own pointer handler is React).
+  it("goes to the tool", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [20, 10] } }, "a point");
+    const pid = activeSketch()!.points.find((p) => p.pos[0] === 20)!.id;
+    startTool("sketch.line");
+    const s0 = screenOf([0, 10]);
+    toolMove(s0.x, s0.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(s0.x, s0.y, false);
+    const empty = screenOf([10, 25]);
+    expect(await clickThroughBox(empty.x, empty.y)).toBe(false);
+    const at = screenOf([20, 10]);
+    expect(await clickThroughBox(at.x, at.y)).toBe(true);
+    await useStore.getState().settled();
+    const line = activeSketch()!.curves.find((c) => c.type === "line") as { end: string };
+    expect(line.end).toBe(pid);
   });
 });

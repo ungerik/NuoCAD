@@ -30,6 +30,7 @@ import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, p
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension } from "./tools";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState } from "./tools";
+import { activeSketch, clickThroughBox, sketchPointAt, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState } from "./tools";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -195,6 +196,12 @@ export function ToolPreview() {
   );
 }
 
+/** Whether a snapped sketch point lies under (x, y), viewport pixels. */
+function pointUnder(x: number, y: number): boolean {
+  const sk = activeSketch();
+  return Boolean(sk && sketchPointAt(sk, x, y, { ctrl: false, alt: false, shift: false }, null)?.pointId);
+}
+
 function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; pos: { left: number; top: number }; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -219,7 +226,15 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
         props.onText(!props.locked && v.startsWith(props.text) ? v.slice(props.text.length) : v);
       }}
       onFocus={props.onFocus}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        // On a sketch point the press is the tool's click there, not an edit of the box (#10600).
+        const vp = (e.currentTarget as HTMLElement).closest(".viewport")?.getBoundingClientRect();
+        if (vp && pointUnder(e.clientX - vp.left, e.clientY - vp.top)) {
+          e.preventDefault();
+          void clickThroughBox(e.clientX - vp.left, e.clientY - vp.top, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+        }
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Tab") {
