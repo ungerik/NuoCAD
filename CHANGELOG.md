@@ -4,6 +4,74 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: splines and ellipses in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+
+- **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
+  click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
+  upstream's: a natural cubic through the points, chord-length spaced, or with `periodic` a cyclic one.
+- **Its points are ordinary sketch points:** drag them to reshape the curve, join an end to a line's end, dimension
+  or fix them. A fit spline's curve takes no constraint yet: a point on it, Tangent, Equal and a dimension of it are
+  refused with why (planegcs has no natural cubic through fit points; the choice of what comes next is open).
+- **Regions and solids:** the profile finder cuts a spline exactly where lines, circles and other splines cross it and
+  keeps its exact curve up to each crossing (#18415); Extrude builds it as one B-spline edge, so it grows one wall. A
+  body with a free-form face measures its volume by Gauss–Kronrod span by span (OCCT's default was 1e-5 off).
+- **Editing:** Mirror, Move, Delete and Construction take the whole spline; Trim and Extend of lines and arcs stop at
+  it. Trim, Break and Extend of the spline itself are refused (its pieces would need splines of their own).
+- **Control point splines** (`sketch.spline.control_point`): SKETCH › CREATE › Control Point Spline draws a clamped cubic
+  B-spline over the points clicked, its control polygon shown while drawing; `periodic` is refused, as upstream does.
+  It shares everything above.
+- **Ellipses** (`sketch.ellipse`): SKETCH › CREATE › Ellipse, click the centre, the end of the major axis and a point on
+  it; by default its axes come as construction lines (upstream's). A point on it, a line tangent to it and a radius
+  dimension (its minor radius, as upstream) hold; Equal, Concentric, a diameter and tangency to a circle are refused.
+  Its region is exact (four rational quarters, one wall), where upstream's chords are within 2e-3.
+- **Curvature** (`sketch.constraint.curvature`, SKETCH › CONSTRAINTS › Curvature): curvature continuity where two curves
+  share an end, held exactly for two lines, two arcs (one circle) and a line into a control point spline (its next two
+  control points on the line). Tangent now also holds a control point spline at an end it shares with a line, an arc or
+  another control spline, through its end leg. A line and an arc, fit point splines, ellipses and a control spline with
+  an arc or another spline are refused with why.
+- **Hardened before landing** (the pre-landing review's findings): long splines find their profiles at once (a
+  500-point spline crossed 500 times: 0.13 s; a scribble that crosses itself thousands of times is refused, typed,
+  in 0.07 s); a spline that crosses itself is cut there (a figure-eight is two regions); Curvature and a spline's
+  Tangent follow Trim and Break to the piece that keeps their end, and hold nothing rather than fail the sketch
+  when no end is shared; an edit that puts an ellipse's major end on its centre is refused; an amended spline's new
+  points are named after it; an ellipse may be dimensioned or made tangent past its other half-axis, and Tangent
+  slides a free ellipse whole instead of stretching its axis.
+- **Third review pass:** dragging an ellipse's major end or centre (alone, or in a selection) keeps its minor radius,
+  past the radius too and with its axes (it became 0.8 or 1.83 for 4); an ellipse drawn as a circle keeps its radius
+  through the next edit (it was halved); a radius dimension changes only the radius, no longer nudging the axis.
+  Mirror ties a copied ellipse's minor radius to its original's with Equal, which now holds two ellipses (NuoCAD's own:
+  upstream refuses Equal on ellipses and its Mirror leaves the copy's radius free); Equal of an ellipse and another kind
+  is refused. An edit that puts two consecutive spline points on one another, or leaves a periodic spline unable to
+  close, is refused (the sketch lost every profile); a periodic spline closed with `mid:` or `on:` leaves no stray
+  point; a periodic spline takes 499 points plus its closing one, refused with why past that. A tangent touch at a
+  closed curve's seam (an ellipse's major end) cuts as anywhere else; self-crossing parameters stay within one turn.
+  A failed solve retries ellipse layouts only for ellipses its conflict reaches (a conflict between lines cost eight
+  more solves).
+- **Fourth review pass (PR #21 code review):** an ellipse whose radius across lands an ulp past its major half-axis (a
+  minor point snapped onto the circle) stays a circle (the next edit grew it 10%); a solve that fails without planegcs
+  naming a conflict retries two ellipse layouts, not eight; the hold try that keeps lengths and lets radii go is made
+  only for a mover with an ellipse, so a line and circle mover keeps upstream's tries. A double-click with the spline
+  tools places one point (a repeated one got the finished spline refused). Break on an ellipse or a periodic spline
+  crossed once says it is not ported, not that a circle needs two points. An ellipse's radius dimension points at the
+  vertex across its major axis. Control splines evaluate without rebuilding their knots per point (a 500-point one
+  allocated 12k arrays per polyline). `radiusOf` reads an ellipse's radius across; unused spline helpers are gone and
+  the rational de Casteljau is one function (`src/kernel/bezier.ts`) for the sketch and the kernel.
+- **With #22 (profiles whose curve ends nearly meet, corners, DXF):** a spline's end takes part in a corner the lines
+  and arcs ending there join into, and its pieces end exactly at their vertices as theirs do; splines and ellipses join
+  no ends themselves (upstream joins lines and arcs). The open sketch marks an open spline's ends as it marks a line's.
+  `sketch.export_dxf` writes a spline or an ellipse as LINEs along its curve, and a joined profile's free-form pieces as
+  straight LWPOLYLINE vertices (NuoCAD's: R12 has no SPLINE or ELLIPSE, and an LWPOLYLINE bulges only into arcs).
+  Fillet and Chamfer of a spline or an ellipse are refused as before. A line crossing an ellipse a hair inside its end
+  now cuts it at one vertex (the two crossings 4e-5 mm apart are a hairline pair, #14520), so its regions agree with a
+  touching line's to 1e-4 mm rather than exactly.
+- **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
+  the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
+  once it lands.
+- **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
+
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).

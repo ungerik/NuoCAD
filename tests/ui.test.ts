@@ -26,6 +26,7 @@ import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, 
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
 import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { closesSpline, ellipseOutline, splinePreview } from "../src/ui/sketch/splineTool.js";
 import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
 import { findDragSnap, movingPoints, releaseConstraint } from "../src/ui/sketch/dragSnap.js";
@@ -418,6 +419,28 @@ describe("sketch tool logic", () => {
     expect(arcExtension([0, 0], 10, 0, Math.PI / 2, Math.PI / 4, 0.4)).toBeNull();
     const dia = { ...quarter, constraints: [{ ...quarter.constraints[0]!, kind: { kind: "diameter" as const, curve: "a1", value: 20 } }] };
     expect(layoutDimensions(dia, id, 0.1)[0]!.arcs).toHaveLength(2);
+  });
+
+  // Value: protects=an ellipse's radius dimension points at the vertex across its major axis, on the label's side;
+  // fails_when=it is drawn as a circle's, the tip at the minor radius along 45° (inside the ellipse, at nothing);
+  // why_new=code review of #21; seam=none; no_claim=the label's text.
+  it("points an ellipse's radius arrow at the vertex across its major axis", () => {
+    const oval = (textAt: [number, number] | null): SketchView => ({
+      ...sketch,
+      points: [{ id: "e1.center", pos: [0, 0], fixed: false }, { id: "e1.major", pos: [0, 20], fixed: false }],
+      curves: [{ id: "e1", type: "ellipse", center: "e1.center", major: "e1.major", r: 5, construction: false }],
+      constraints: [{ id: "k1", kind: { kind: "radius", curve: "e1", value: 5 }, driven: false, ...(textAt ? { textAt } : {}) }],
+      profiles: [],
+    });
+    const id = (p: readonly [number, number]) => ({ x: p[0], y: p[1] });
+    // Major axis along +y: the vertex across is (-5, 0) by default, (5, 0) with the label on that side.
+    for (const [textAt, tip] of [[null, [-5, 0]], [[12, 3], [5, 0]]] as const) {
+      const d = layoutDimensions(oval(textAt as [number, number] | null), id, 0.1)[0]!;
+      expect(d.arrows).toHaveLength(1);
+      expect(d.arrows[0]![0]!.x).toBeCloseTo(tip[0], 9);
+      expect(d.arrows[0]![0]!.y).toBeCloseTo(tip[1], 9);
+      expect(d.arcs).toEqual([]);
+    }
   });
 
   // Value: protects=upstream #3267 and #3198 (ported at e94900933daf): a finished sketch shows the points no curve uses
@@ -1739,6 +1762,55 @@ describe("app state and sketch tools", () => {
     key("Escape", 10000), key("Escape", 10100); // outside a sketch: nothing lands
     await settled();
     expect(useStore.getState().snapshot!.state.revision).toBe(revision);
+  });
+
+  // Value: protects=the spline tools' gestures (tools.rs undo_spline_point, finish, periodic_start_snap) and the ellipse
+  // tool's three clicks, each sending its command; fails_when=Backspace deletes or drops all points, Esc drops the spline,
+  // a click on the start adds a point or sends no periodic, or the tool ends; why_new=no test drove the new tools;
+  // seam=none (an in-process runtime, stand-in key events); no_claim=the right-click finish (Viewport.tsx) and snapping.
+  it("draws splines and an ellipse with the tools: Backspace takes a point back, Esc finishes, a click on the start closes", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    const steps = () => useStore.getState().snapshot!.steps;
+    startTool("sketch.spline.fit_point");
+    for (const pos of [[5, 5], [15, 12], [25, 5], [30, 20]] as const) await place({ pos });
+    const before = steps().length;
+    key("Backspace", 20000);
+    expect(useTool.getState().pts.map((p) => p.pos)).toEqual([[5, 5], [15, 12], [25, 5]]);
+    expect(steps()).toHaveLength(before);
+    // A double-click (two clicks on one spot) places one point: a spline's consecutive points must differ, and a
+    // repeated one made the finished spline refused.
+    const spot = projector(activeSketch()!)([28, 15])!;
+    toolMove(spot.x, spot.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(spot.x, spot.y, false);
+    await toolClick(spot.x, spot.y, false);
+    expect(useTool.getState().pts).toHaveLength(4);
+    key("Backspace", 20500);
+    // Esc finishes with the points so far: an open spline, and the tool stays out for the next.
+    key("Escape", 21000);
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.spline.fit_point", params: { points: [[5, 5], [15, 12], [25, 5]] } });
+    expect((steps().at(-1) as { params: Record<string, unknown> }).params["periodic"]).toBeUndefined();
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual(["sketch.spline.fit_point", []]);
+    // Three points down, a click 2 px from the first closes the spline round it (within 8 px).
+    for (const pos of [[0, -20], [10, -20], [10, -10]] as const) await place({ pos });
+    const first = projector(activeSketch()!)([0, -20])!;
+    toolMove(first.x + 2, first.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(first.x + 2, first.y, false);
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.spline.fit_point", params: { points: [[0, -20], [10, -20], [10, -10]], periodic: true } });
+    const closed = activeSketch()!.curves.find((c) => c.type === "spline" && c.periodic);
+    expect(closed?.type === "spline" && closed.points.length === 4 && closed.points[3] === closed.points[0]).toBe(true);
+    expect(useTool.getState().pts).toEqual([]);
+    // The ellipse: its centre, the end of its major axis, then a point on it.
+    startTool("sketch.ellipse");
+    for (const pos of [[40, 0], [50, 0], [40, 4]] as const) await place({ pos });
+    await settled();
+    expect(steps().at(-1)).toMatchObject({ command: "sketch.ellipse", params: { center: [40, 0], major: [50, 0], minor: [40, 4] } });
+    expect(activeSketch()!.curves.find((c) => c.type === "ellipse")).toMatchObject({ r: 4 });
+    expect([useStore.getState().tool, useTool.getState().pts]).toEqual(["sketch.ellipse", []]);
+    endTool();
   });
 
   // Value: protects=a press on a selected point drags the whole selection (`with` the others), Esc mid-drag drops only
@@ -3241,6 +3313,55 @@ describe("the CREATE tools ported from 122f1135", () => {
     expectClose(arc.at(-1)!, [20, 20]);
     expect(Math.max(...arc.map((q) => q[0]))).toBeCloseTo(30, 3); // round the centre (20, 10), out to the right
     expect(previewPolylines("sketch.slot.center_point", [[10, 0]], [25, 0])).toEqual([[[-5, 0], [25, 0]]]);
+  });
+
+  // Value: protects=spline and ellipse previews match what the commands draw, a fit spline closes only with 3 distinct
+  // points down, an ellipse snaps On and the command holds the point there; fails_when=a control spline closes, the
+  // ellipse preview's minor radius differs from the command's, or the spline's curve offers On; why_new=splineTool.ts
+  // and the ellipse snap are new; seam=none; no_claim=how the scene draws the polylines.
+  it("previews splines and ellipses as the commands draw them, and snaps On an ellipse but not a spline's curve", () => {
+    const fit = "sketch.spline.fit_point", ctrl = "sketch.spline.control_point";
+    const tri: [number, number][] = [[0, 0], [10, 0], [10, 10]];
+    expect(closesSpline(fit, tri, 8)).toBe(true);
+    expect(closesSpline(fit, tri, 8.5)).toBe(false);
+    expect(closesSpline(fit, [[0, 0], [10, 0], [0, 0]], 0)).toBe(false); // two distinct points
+    expect(closesSpline(ctrl, tri, 0)).toBe(false); // only a fit spline closes smoothly
+    // Through the points and on to the cursor.
+    const [through] = splinePreview(fit, [[0, 0], [10, 10]], [20, 0]);
+    expectClose([...through![0]!, ...through!.at(-1)!], [0, 0, 20, 0]);
+    expect(Math.min(...through!.map((q) => Math.hypot(q[0] - 10, q[1] - 10)))).toBeLessThan(1e-9);
+    // Closing: round through the first point again, the cursor left out.
+    const [round] = splinePreview(fit, tri, [3, 3], true);
+    expectClose([...round![0]!, ...round!.at(-1)!], [0, 0, 0, 0]);
+    expect(Math.min(...round!.map((q) => Math.hypot(q[0] - 3, q[1] - 3)))).toBeGreaterThan(1);
+    // A control spline: its curve (upstream control_spline_is_clamped: (5, 7.5) at its middle) and its control polygon.
+    const [curve, polygon] = splinePreview(ctrl, [[0, 0], [0, 10], [10, 10]], [10, 0]);
+    expect(Math.min(...curve!.map((q) => Math.hypot(q[0] - 5, q[1] - 7.5)))).toBeLessThan(1e-9);
+    expect(polygon).toEqual([[0, 0], [0, 10], [10, 10], [10, 0]]);
+    expect(splinePreview(fit, [], [1, 1])).toEqual([]);
+    // The ellipse tool: its major axis after one click, then the ellipse through the cursor (b = 3.2 / √(1 − 0.6²) = 4),
+    // and nothing for a cursor outside the major span, which the command refuses.
+    expect(previewPolylines("sketch.ellipse", [[0, 0]], [10, 0])).toEqual([[[0, 0], [10, 0]]]);
+    const [outline] = previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [6, 3.2]);
+    expect(Math.max(...outline!.map((q) => Math.abs((q[0] / 10) ** 2 + (q[1] / 4) ** 2 - 1)))).toBeLessThan(1e-9);
+    expect(ellipseOutline([0, 0], [10, 0], [12, 3])).toBeNull();
+    expect(previewPolylines("sketch.ellipse", [[0, 0], [10, 0]], [12, 3])).toEqual([]);
+    // Snapping: the ellipse offers On, the spline's curve nothing (its points snap as points).
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.splineFitPoint({ points: [[20, 0], [30, 10], [40, 0]], connect: false }, meta(ops, "a spline")));
+    const curves = snapCurves(ops.sketches().at(-1)!);
+    expect(curves.map((c) => c.id)).toEqual(["e1"]);
+    const snap = (cursor: [number, number]) => snapPoint({ cursor, px: 0.1, points: [], curves, minor: 1, snapOn: true, suppress: false, midpointsOnly: false });
+    const on = snap([6.1, 3.3]);
+    expect(on).toMatchObject({ label: "On", ref: expect.stringMatching(/^on:e1:/) });
+    expect(snap([30, 10.2]).label).toBeNull();
+    // The command takes the snap and holds the line's start on the exact curve.
+    const l = must(ops.sketch.line({ points: [on.ref as unknown as [number, number], [0, 10]] }, meta(ops, "a line from the ellipse")));
+    const sk = ops.sketches().at(-1)!, line = sk.curves.find((c) => c.id === l.created!.curves[0]);
+    const start = sk.points.find((p) => line?.type === "line" && p.id === line.start)!.pos;
+    expect(Math.abs((start[0] / 10) ** 2 + (start[1] / 4) ** 2 - 1)).toBeLessThan(1e-9);
   });
 
   it("offers each new tool in the command model as implemented", () => {

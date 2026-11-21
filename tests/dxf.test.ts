@@ -311,3 +311,28 @@ describe("sketch.export_dxf", () => {
     expect(Math.abs(lwArea(es[0]!))).toBeCloseTo(100, 6);
   });
 });
+
+describe("splines and ellipses in DXF", () => {
+  // Value: protects=a sketch with a spline or an ellipse exports (R12 has no SPLINE or ELLIPSE: LINEs along the curve),
+  // and a joined ellipse profile is one closed LWPOLYLINE of its area; fails_when=the writer reads an arc's centre off a
+  // spline or an ellipse, or drops the curve; why_new=#22's export met #21's free-form curves in the rebase; seam=none.
+  it("writes them as LINEs on the curve, and a joined ellipse as one LWPOLYLINE of area pi*a*b", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.splineFitPoint({ points: [[20, 0], [25, 5], [30, 0]] }, meta(ops, "a spline")));
+    const es = entities(must(ops.sketch.exportDxf({})).dxf);
+    expect(es.length).toBeGreaterThan(20);
+    expect(es.every((e) => e.kind === "LINE")).toBe(true);
+    // Every vertex of the ellipse's lines (x < 15) lies on its implicit equation.
+    const ends = es.flatMap((e) => [[all(e, 10)[0]!, all(e, 20)[0]!], [all(e, 11)[0]!, all(e, 21)[0]!]]).filter(([x]) => x! < 15);
+    expect(Math.max(...ends.map(([x, y]) => Math.abs((x! / 10) ** 2 + (y! / 4) ** 2 - 1)))).toBeLessThan(1e-9);
+    const only = open();
+    must(only.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(only, "an ellipse")));
+    const joined = entities(must(only.sketch.exportDxf({ join: true })).dxf);
+    expect(joined.map((e) => e.kind)).toEqual(["LWPOLYLINE"]);
+    // Inscribed in the ellipse: a hair under pi*a*b.
+    const area = Math.abs(lwArea(joined[0]!));
+    expect(area).toBeLessThan(40 * Math.PI);
+    expect(area).toBeGreaterThan(40 * Math.PI - 0.1);
+  });
+});
