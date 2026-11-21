@@ -3,13 +3,14 @@
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
 // nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
-// Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
+// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
-import { useDimEdit } from "./sketch/SketchOverlay";
+import { endRunningCommand } from "./shell/Toolbar";
+import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
 import { newDesign, openDesign, saveDesign } from "./file";
@@ -19,8 +20,16 @@ import { voiceBusy } from "./voice";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
+import { useNavMode } from "./viewport/NavBar";
+import { selectAll } from "./selectAll";
+import { standardView } from "./viewport/gestures";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+
+/** Where the pointer last was in the window (a menu a key or a button opens goes there). */
+export function pointerAt(): { x: number; y: number } {
+  return pointer;
+}
 const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
 /** A press shorter than this is one animated step; held longer, an arrow turns the view continuously (navigation.rs
@@ -96,6 +105,15 @@ export function installKeys(): () => void {
     // A held key repeats: undo, redo, delete and command keys act once per press.
     if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), void (e.repeat || start(e.shiftKey ? "edit.redo" : "edit.undo"));
     if (mod && e.key.toLowerCase() === "y") return e.preventDefault(), void (e.repeat || start("edit.redo"));
+    // Select All (upstream #18329); the browser would select the page's text.
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") return e.preventDefault(), void (e.repeat || selectAll());
+    // Ctrl/Cmd+1…7 turn the view to Front … Isometric (upstream 8cbde001, #5058). Chrome keeps Cmd+1…8 for its tabs
+    // on macOS, so there Ctrl is the key that reaches the page.
+    if (mod && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) camera.animateTo(standardView(camera.goal(), Number(e.key) - 1));
+      return;
+    }
     if (mod && e.key.startsWith("Arrow")) {
       e.preventDefault();
       if (s.menus > 0) return;
@@ -107,6 +125,9 @@ export function installKeys(): () => void {
     if (mod || e.altKey) return;
     switch (e.key) {
       case "Escape":
+        dropPendingDimensionEdit();
+        // A nav-bar Orbit, Pan or Zoom mode ends first; the next Esc reaches the tool or dialog (upstream #4233).
+        if (useNavMode.getState().mode) return useNavMode.setState({ mode: null });
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
         if (s.sbox) return s.openSBox(null);
@@ -140,6 +161,8 @@ export function installKeys(): () => void {
         if (e.key === "Backspace" && undoSplinePoint()) return;
         // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
+        // A line's midpoint alone is no entity to delete: says so rather than nothing (upstream delete.rs skips it).
+        if (s.selection.some((x) => x.kind === "skmid")) return s.say("A midpoint belongs to its line: select the line itself to delete it");
         const f = s.selection.find((x) => x.kind === "feature");
         if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
         return;
@@ -172,7 +195,8 @@ export function installKeys(): () => void {
     const pick = sketching ? COMMANDS.find((c) => c.shortcut === k && c.tab === "SKETCH") ?? hit : COMMANDS.find((c) => c.shortcut === k && c.tab !== "SKETCH") ?? hit;
     if (pick) {
       e.preventDefault();
-      if (!e.repeat) void start(pick.id);
+      // Pressed again, the running tool or dialog's key closes it (upstream #18071); a held key does nothing more.
+      if (!e.repeat && !endRunningCommand(pick.id)) void start(pick.id);
     }
   };
   // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.

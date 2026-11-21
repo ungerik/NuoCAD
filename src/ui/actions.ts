@@ -6,8 +6,9 @@ import type { SketchView } from "../ops/cadops";
 import { ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
-import { endTool, preselectionCall, resetToolPending, startTool, TOOLS } from "./sketch/tools";
+import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { newPatternDialog } from "./dialogs/pattern";
+import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
@@ -103,7 +104,11 @@ export async function start(id: string): Promise<void> {
   const sketching = state.activeSketch !== null;
   if (Object.hasOwn(TOOLS, id) || DIALOG_COMMANDS.has(id)) repeatable = id;
   // Any other command may change what the tool's pending points and picks name: they are dropped, the tool stays.
-  if (!Object.hasOwn(TOOLS, id)) resetToolPending();
+  // Undo and Redo keep a Line chain that has drawn a segment: it rejoins what is left once they land (#10016).
+  const chain = (id === "edit.undo" || id === "edit.redo") && keepsLineChain();
+  // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
+  const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
+  if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly) resetToolPending();
   if (Object.hasOwn(TOOLS, id)) {
     if (!sketching) {
       toolAfterSketch = id;
@@ -118,33 +123,41 @@ export async function start(id: string): Promise<void> {
       await s.mutate(pre, `${label(id)} on the selection`);
       return;
     }
+    // A drawing tool starts with nothing selected, so Construction then switches the drawing mode instead of the
+    // curves picked before (upstream c1aa8e43d, #17440). Move works on the selection, so it keeps it.
+    if (TOOLS[id]!.kind === "draw" && id !== "sketch.move" && s.selection.length) s.select(null);
     startTool(id);
     return;
   }
   switch (id) {
-    case "sketch.construction": {
-      // With curves selected they switch; with nothing selected there is no drawing mode to toggle yet.
-      const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
-      if (!curves.length) return s.say("Normal/Construction: select sketch curves first (the construction drawing mode is not ported yet)", true);
-      await s.mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves } }, `switch ${curves.join(", ")} between normal and construction`);
-      return;
-    }
+    case "sketch.construction":
+      // With curves selected they switch; with nothing selected the drawing mode does (sketch/lineType.ts).
+      return toggleConstruction();
     case "sketch.edit": {
-      // The selected sketch (its browser row or its timeline item), or the sketch a selected extrude was built from, else
-      // the last one, opens again (upstream edit_sketch). A selected feature built from no sketch is refused rather than
-      // opening some other sketch.
-      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      // One sketch picked opens again: a sketch's row or timeline item, the sketch a selected extrude was built from, or
+      // the open sketch for its own entities; none picked and one sketch in the design, that one; else a menu of the
+      // sketches asks which (lib.rs start_sketch_edit, upstream ab665ee3b #9705). A selected feature built from no
+      // sketch is refused rather than opening some other sketch.
       const sketches = s.snapshot!.sketches;
       const isSketch = (id: unknown): id is string => typeof id === "string" && sketches.some((k) => k.stepId === id);
-      let target = sketches.at(-1)?.stepId;
-      if (sel?.step) {
-        const from = isSketch(sel.step) ? sel.step : s.snapshot!.steps.find((x) => x.stepId === sel.step)?.params["sketch"];
-        if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
-        target = from;
+      const picked = new Set<string>();
+      for (const x of s.selection) {
+        if (x.kind === "sketch" || x.kind === "feature") {
+          const from = isSketch(x.step) ? x.step : s.snapshot!.steps.find((st) => st.stepId === x.step)?.params["sketch"];
+          if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
+          picked.add(from);
+        } else if ((x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid") && state.activeSketch) picked.add(state.activeSketch);
       }
-      if (!target) return s.say("Edit Sketch: there is no sketch to edit", true);
       const { editFeature } = await import("./shell/Browser");
-      await editFeature(target);
+      const only = picked.size === 1 ? [...picked][0] : picked.size === 0 && sketches.length === 1 ? sketches[0]!.stepId : undefined;
+      if (only) return editFeature(only);
+      if (!sketches.length) return s.say("Edit Sketch: there is no sketch to edit", true);
+      const { featureList } = await import("./shell/features");
+      const names = new Map(featureList(s.snapshot!).map((f) => [f.step, f.name]));
+      const choices = picked.size ? [...picked] : sketches.map((k) => k.stepId);
+      const { useChoiceMenu } = await import("./shell/ChoiceMenu");
+      const { pointerAt } = await import("./keys");
+      useChoiceMenu.setState({ at: pointerAt(), items: [{ heading: "Edit which sketch?" }, ...choices.map((id) => ({ label: names.get(id) ?? id, icon: "sketch", run: () => void editFeature(id) }))] }, true);
       return;
     }
     case "sketch.create":
@@ -191,9 +204,11 @@ export async function start(id: string): Promise<void> {
     }
     case "edit.undo":
       await s.mutate({ op: "undo" }, "undo");
+      if (chain) rejoinLineChain();
       return;
     case "edit.redo":
       await s.mutate({ op: "redo" }, "redo");
+      if (chain) rejoinLineChain();
       return;
   }
 }

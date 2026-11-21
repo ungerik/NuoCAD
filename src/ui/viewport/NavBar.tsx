@@ -1,11 +1,15 @@
 // The bottom-centre navigation bar (ui-egui viewport.rs:3580-3672): orbit, spin, pan, zoom, fit, look at, home,
 // perspective, visual style and settings. Orbit, pan and zoom are sticky modes for the left button.
 
+import { create } from "zustand";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
 
 export type StickyMode = "orbit" | "pan" | "zoom" | null;
+
+/** The nav bar's sticky mode: Esc ends it before anything else (keys.ts, upstream #4233). */
+export const useNavMode = create<{ mode: StickyMode }>()(() => ({ mode: null }));
 
 const NOT_YET = "not ported to NuoCAD yet";
 

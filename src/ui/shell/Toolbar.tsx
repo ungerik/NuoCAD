@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
-import { TOOLS } from "../sketch/tools";
+import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
 import { scrollSideways } from "./scroll";
@@ -26,6 +26,17 @@ function activeCommand(): string | null {
   return s.tool ?? (s.dialog?.kind === "sketchPattern" ? s.dialog.command : s.dialog ? DIALOG_COMMAND[s.dialog.kind] : null);
 }
 
+/** The running tool or dialog's command pressed again (its toolbar button or its shortcut) closes it, as Esc does
+ *  (toolbar.rs end_running_command, upstream #18071; upstream's preferences for both are on by default). Returns whether
+ *  it closed anything; an edit in flight keeps its dialog. */
+export function endRunningCommand(id: string): boolean {
+  if (activeCommand() !== id) return false;
+  const s = useStore.getState();
+  if (s.tool === id) endTool();
+  else if (!s.busy) s.openDialog(null);
+  return true;
+}
+
 function Button({ c, labelled }: { c: Command; labelled: boolean }) {
   useStore((s) => s.snapshot);
   const active = useStore(() => activeCommand()) === c.id;
@@ -37,7 +48,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
       aria-pressed={Object.hasOwn(TOOLS, c.id) || Object.values(DIALOG_COMMAND).includes(c.id) ? active : undefined}
-      onClick={() => void start(c.id)}
+      onClick={() => void (endRunningCommand(c.id) || start(c.id))}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
           NuoCAD dims them, since most commands are not ported yet and the difference must be visible. */}

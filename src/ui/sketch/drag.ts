@@ -21,6 +21,7 @@ import type { SketchView } from "../../ops/cadops";
 import type { SnapCurve } from "./snap";
 import { activeSketch, snapCurves, toSketch, type Mods } from "./tools";
 import { pointAt, type P2 } from "./geom";
+import { heldMidpoint } from "./midpoints";
 
 /** The snap of the drag in progress, for the overlay (DragSnapOverlay): null when there is none. */
 export const useDragSnap = create<{ snap: DragSnap | null }>()(() => ({ snap: null }));
@@ -57,12 +58,14 @@ export function dragPress(x: number, y: number): boolean {
   const sk = activeSketch();
   if (!sk) return false;
   const hit = sketchSelAt(sk, x, y);
-  if (!hit || (hit.kind !== "skpoint" && hit.kind !== "skcurve") || hit.id === ORIGIN) return false;
+  if (!hit || (hit.kind !== "skpoint" && hit.kind !== "skcurve" && hit.kind !== "skmid") || hit.id === ORIGIN) return false;
   const from = toSketch(sk, x, y);
   if (!from) return false;
+  // A line's midpoint moves the point a MidPoint holds there, else the line (viewport.rs point_at_midpoint, #10510).
+  const entity = hit.kind === "skmid" ? (heldMidpoint(sk, hit.id) ?? hit.id) : hit.id;
   const selected = s.selection.some((q) => sameSel(q, hit));
-  const others = selected ? s.selection.flatMap((q) => ((q.kind === "skpoint" || q.kind === "skcurve") && q.id !== hit.id && q.id !== ORIGIN ? [q.id] : [])) : [];
-  grab = { entity: hit.id, from, with: others, sketch: sk.stepId, last: null, snap: null };
+  const others = selected ? s.selection.flatMap((q) => ((q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skmid") && q.id !== entity && q.id !== hit.id && q.id !== ORIGIN ? [q.id] : [])) : [];
+  grab = { entity, from, with: [...new Set(others)], sketch: sk.stepId, last: null, snap: null };
   return true;
 }
 

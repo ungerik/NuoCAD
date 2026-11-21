@@ -163,8 +163,13 @@ export function effective(cmd: string, pts: readonly P2[], boxes: readonly DimBo
 
 /** The point a click places for the hover (the preview draws this one): typed values win over the cursor and drop
  *  its snap; a line's free end snaps to horizontal/vertical (sketch_dims.rs placed). */
-export function placed(cmd: string, pts: readonly P2[], boxes: readonly DimBox[], hover: { pos: P2; ref?: string }): { pos: P2; ref?: string } {
-  if (boxes.some((b) => b.locked) || (cmd === "sketch.line" && hover.ref === undefined)) return { pos: effective(cmd, pts, boxes, hover.pos) };
+export function placed<H extends { pos: P2; ref?: string; inference?: { kind: string } }>(cmd: string, pts: readonly P2[], boxes: readonly DimBox[], hover: H): H | { pos: P2; inference?: H["inference"] } {
+  if (boxes.some((b) => b.locked)) return { pos: effective(cmd, pts, boxes, hover.pos) };
+  // A line snapped through a circle's centre stays on that radial line: the axis snap would pull a near-horizontal
+  // diameter off the centre (sketch_dims.rs placed).
+  if (cmd === "sketch.line" && hover.inference?.kind === "center") return hover;
+  // A free end keeps the inference it snapped by, which placing it commits when the end stays at its point.
+  if (cmd === "sketch.line" && hover.ref === undefined) return { pos: effective(cmd, pts, boxes, hover.pos), ...(hover.inference ? { inference: hover.inference } : {}) };
   return hover;
 }
 
@@ -240,7 +245,12 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
     const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
     return [{ value: 2 * Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
   }
-  if (cmd === "sketch.arc.center_point" && pts.length === 1) return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2, (a[1] + e[1]) / 2] }];
+  if (cmd === "sketch.arc.center_point" && pts.length === 1) {
+    // Out along the radius past the cursor, as the Sweep box is: on the radius it took the click meant for the start
+    // (upstream 46438b14a, #12208).
+    const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
+    return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
+  }
   if (cmd === "sketch.arc.center_point" && pts.length === 2) {
     const a0 = Math.atan2(a[1] - first[1], a[0] - first[0]);
     const sweep = (((Math.atan2(e[1] - first[1], e[0] - first[0]) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
@@ -259,28 +269,123 @@ export function roundedRadius(a: P2, e: P2): number {
 /** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
 export const VALUE_BOX = { width: 76, height: 24 } as const;
 
+/** Where a tool's value boxes may go (sketch_dims.rs Room, upstream 97b9e7c98 #18030): the viewport less what floats
+ *  over it (the Sketch Palette, a docked dialog, the compass, the nav bar), so a box beside a panel stays in the open
+ *  space next to its shape instead of under the panel. `obstacles` are those rectangles in viewport pixels. */
+export interface Room {
+  readonly width: number;
+  readonly height: number;
+  readonly obstacles?: readonly { readonly left: number; readonly top: number; readonly width: number; readonly height: number }[];
+}
+
+/** Whether a box of `size` at (x, y) lies in the room: inside the viewport and on no obstacle. */
+export function roomFits(room: Room, x: number, y: number, size: { width: number; height: number } = VALUE_BOX): boolean {
+  if (!(x >= 0 && y >= 0 && x + size.width <= room.width && y + size.height <= room.height)) return false;
+  return !(room.obstacles ?? []).some((o) => x < o.left + o.width && x + size.width > o.left && y < o.top + o.height && y + size.height > o.top);
+}
+
+/** (x, y) when the box fits the room, else the nearest place of its size that does (beside the obstacle it lands on, or
+ *  pushed into the viewport), else pushed into the viewport (sketch_dims.rs Room::clamp). */
+export function roomClamp(room: Room, x: number, y: number, size: { width: number; height: number } = VALUE_BOX): { left: number; top: number } {
+  const { width: w, height: h } = size;
+  const inside = (cx: number, cy: number) => ({ left: Math.max(0, Math.min(room.width - w, cx)), top: Math.max(0, Math.min(room.height - h, cy)) });
+  if (roomFits(room, x, y, size)) return { left: x, top: y };
+  const tries = [inside(x, y)];
+  for (const o of room.obstacles ?? []) tries.push(inside(o.left - w, y), inside(o.left + o.width, y), inside(x, o.top - h), inside(x, o.top + o.height));
+  let best: { left: number; top: number; d: number } | null = null;
+  for (const t of tries) {
+    const d = Math.hypot(t.left - x, t.top - y);
+    if (roomFits(room, t.left, t.top, size) && (!best || d < best.d)) best = { ...t, d };
+  }
+  return best ? { left: best.left, top: best.top } : inside(x, y);
+}
+
 /** A value box's top-left corner (screen pixels) for the place `at` it stands for. A drawing tool's box goes at
- *  at + (-34, -11) as sketch_dims.rs in_view places it: as it is when it fits in the drawing area, else mirrored through
- *  the pointer (to the cursor's other side, still clear of it, #2201), else pushed inside. The Dimension tool's
- *  type-first box goes `beside` its text at +(18, 10), clear of the pointer so a click still reaches the sketch
- *  (dim_view.rs edit_box), and, where upstream only clamps it, on the pointer's other side first near an edge, so it
- *  never covers the pointer. */
-export function valueBoxAt(at: { x: number; y: number }, beside: boolean, area: { width: number; height: number }, pointer?: { x: number; y: number } | null): { left: number; top: number } {
+ *  at + (-34, -11) as sketch_dims.rs in_view places it: as it is when it fits in the room, else mirrored through the
+ *  pointer (to the cursor's other side, still clear of it, #2201), else to the nearest place in the room. */
+export function valueBoxAt(at: { x: number; y: number }, area: Room, pointer?: { x: number; y: number } | null): { left: number; top: number } {
   const { width: w, height: h } = VALUE_BOX;
-  const clamp = (x: number, y: number) => ({ left: Math.max(0, Math.min(area.width - w, x)), top: Math.max(0, Math.min(area.height - h, y)) });
-  if (beside) {
-    const x = at.x + 18 + w > area.width ? at.x - 18 - w : at.x + 18;
-    const y = at.y + 10 + h > area.height ? at.y - 10 - h : at.y + 10;
-    return clamp(x, y);
-  }
-  const fits = (x: number, y: number) => x >= 0 && y >= 0 && x + w <= area.width && y + h <= area.height;
+  const fits = (x: number, y: number) => roomFits(area, x, y);
   const [x, y] = [at.x - 34, at.y - 11];
-  if (fits(x, y)) return { left: x, top: y };
-  if (pointer) {
+  let placed = roomClamp(area, x, y);
+  if (fits(x, y)) placed = { left: x, top: y };
+  else if (pointer) {
     const mx = 2 * pointer.x - (x + w / 2) - w / 2, my = 2 * pointer.y - (y + h / 2) - h / 2;
-    if (fits(mx, my)) return { left: mx, top: my };
+    if (fits(mx, my)) placed = { left: mx, top: my };
   }
-  return clamp(x, y);
+  return offPointer(placed, pointer ?? null, (p) => fits(p.left, p.top));
+}
+
+/** The most a value box spans from its top left (sketch_dims.rs REACH): wider than the box, which grows with its value. */
+const BOX_REACH = { width: 110, height: VALUE_BOX.height } as const;
+/** The gap between the pointer and a box moved off it (POINTER_GAP). */
+const POINTER_GAP = 12;
+
+/** A box whose reach (grown by 2 px) holds the pointer moves beside it, right, left, below or above, the first that
+ *  fits, keeping its other coordinate: there it took the click meant for the next point (sketch_dims.rs off_pointer,
+ *  upstream 46438b14a, #12208). */
+function offPointer(p: { left: number; top: number }, c: { x: number; y: number } | null, fits: (p: { left: number; top: number }) => boolean): { left: number; top: number } {
+  if (!c || c.x < p.left - 2 || c.x > p.left + BOX_REACH.width + 2 || c.y < p.top - 2 || c.y > p.top + BOX_REACH.height + 2) return p;
+  const tries = [{ left: c.x + POINTER_GAP, top: p.top }, { left: c.x - POINTER_GAP - BOX_REACH.width, top: p.top }, { left: p.left, top: c.y + POINTER_GAP }, { left: p.left, top: c.y - POINTER_GAP - BOX_REACH.height }];
+  return tries.find(fits) ?? p;
+}
+
+/** The value boxes at `positions` with none covering another: a box that overlaps an earlier one moves 2 px below it, or
+ *  above it when below leaves `area`; the first box of an overlap keeps its place, so the one that follows the cursor
+ *  does not jump (sketch_dims.rs apart, upstream c6bd384a2, #10543). Upstream checks a moved box only against the boxes
+ *  after the one it moved off, so it can land on one it had cleared; when that happens here it takes the nearest place
+ *  2 px below or above an earlier box that fits and covers none, and keeps upstream's place when there is no such one. */
+export function boxesApart(positions: readonly ({ left: number; top: number } | null)[], area: Room): ({ left: number; top: number } | null)[] {
+  type Box = { left: number; top: number };
+  const { width: w, height: h } = VALUE_BOX;
+  const out = [...positions];
+  const fits = (p: Box) => roomFits(area, p.left, p.top);
+  const covers = (a: Box | null, b: Box) => a !== null && Math.abs(a.left - b.left) < w && Math.abs(a.top - b.top) < h;
+  for (let j = 1; j < out.length; j++) {
+    const was = out[j];
+    if (!was) continue;
+    for (let i = 0; i < j; i++) {
+      const a = out[i], b = out[j]!;
+      if (!a || !covers(a, b)) continue;
+      const below = { left: b.left, top: a.top + h + 2 }, above = { left: b.left, top: a.top - h - 2 };
+      out[j] = fits(below) || !fits(above) ? below : above;
+    }
+    const earlier = out.slice(0, j);
+    const clear = (p: Box) => !earlier.some((a) => covers(a, p));
+    if (clear(out[j]!)) continue;
+    const slots = earlier.flatMap((a) => (a ? [{ left: was.left, top: a.top + h + 2 }, { left: was.left, top: a.top - h - 2 }] : []));
+    const free = slots.filter((p) => fits(p) && clear(p)).sort((p, q) => Math.abs(p.top - was.top) - Math.abs(q.top - was.top))[0];
+    if (free) out[j] = free;
+  }
+  return out;
+}
+
+/** The Dimension value box (the inline editor, `.dimeditor`): one widget for a new dimension's value and for editing a
+ *  placed one (dim_view.rs edit_box). */
+export const DIM_EDITOR = { width: 90, height: 22 } as const;
+/** The gap a type-first box keeps from the pointer, so a click there reaches the sketch (dim_view.rs EDIT_GAP, #11057). */
+export const EDIT_GAP = 30;
+/** The room the box leaves at the view's right and bottom edges (EDIT_MARGIN). */
+export const EDIT_MARGIN = 6;
+
+/** Where the Dimension value box opens (dim_view.rs edit_anchor): beside the pointer `at` while its text follows the
+ *  pointer (`live`), else over the text at `at` - (45, 11). Beside the pointer it keeps EDIT_GAP on at least one axis:
+ *  below right, else below left, above right, above left; where no corner fits it keeps the gap below or above and slides
+ *  sideways, else keeps it to one side and slides up or down. */
+export function dimensionBoxAt(at: { x: number; y: number }, live: boolean, area: { width: number; height: number }, size: { width: number; height: number } = DIM_EDITOR): { left: number; top: number } {
+  const { width: w, height: h } = size;
+  const clampX = (x: number) => Math.max(0, Math.min(Math.max(0, area.width - w - EDIT_MARGIN), x));
+  const clampY = (y: number) => Math.max(0, Math.min(Math.max(0, area.height - h - EDIT_MARGIN), y));
+  if (!live) return { left: clampX(at.x - 45), top: clampY(at.y - 11) };
+  const fitsX = (x: number) => x >= 0 && x + w <= area.width - EDIT_MARGIN;
+  const fitsY = (y: number) => y >= 0 && y + h <= area.height - EDIT_MARGIN;
+  const [right, left, below, above] = [at.x + EDIT_GAP, at.x - EDIT_GAP - w, at.y + EDIT_GAP, at.y - EDIT_GAP - h];
+  for (const [x, y] of [[right, below], [left, below], [right, above], [left, above]] as const) if (fitsX(x) && fitsY(y)) return { left: x, top: y };
+  const y = [below, above].find(fitsY);
+  if (y !== undefined) return { left: clampX(right), top: y };
+  const x = [right, left].find(fitsX);
+  if (x !== undefined) return { left: x, top: clampY(below) };
+  return { left: clampX(right), top: clampY(below) };
 }
 
 /** A box's live text for a value (mm, or radians for an angle). */

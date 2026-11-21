@@ -1,7 +1,7 @@
 // What a sketch tool draws, ported from ui-egui tools.rs preview (812-906) and sketch_dims.rs show (425-493): the shape
 // being drawn as a 1.5 px `rubber_band` curve in the scene, the dashed inference guide, and over the canvas the cursor
-// ring (r 3, r 6 when snapped), the coordinate label at +(10,10), the snap glyph at +(12,-24), the "H"/"V" hint of an
-// axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
+// ring (r 3, r 6 when snapped) and the snap label at +(12,-24) for every tool, the coordinates at the pointer + (26,10)
+// (readout.ts), the "H"/"V" hint of an axis-aligned line, the value boxes next to what they measure, and the Dimension tool's value box beside its text while
 // the text follows the pointer, over it once a click pins it (dim_view.rs edit_box).
 
 import { useEffect, useMemo, useRef } from "react";
@@ -10,16 +10,23 @@ import { useThree } from "@react-three/fiber";
 import { escapeTwice } from "../actions";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
-import { camera, halfHeight } from "../viewport/camera";
-import { disposeLine, lineSegments } from "../viewport/lines";
+import { camera, gridStep, halfHeight } from "../viewport/camera";
+import { disposeMaterial, lineMaterial, segmentsWith, type LineStyle } from "../viewport/lines";
+import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { useShallow } from "zustand/react/shallow";
 import { toWorld } from "../viewport/scene";
-import { view } from "../viewport/view";
+import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, live, lockedValue, polygonSides, roundedRadius, valueBoxAt } from "./dims";
+import { axisAligned, boxesApart, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt, type Room } from "./dims";
+import { draftView } from "./draft";
+import { useDrawingLineType } from "./lineType";
+import type { DimView } from "./annotate";
+import { READOUT, readoutText } from "./readout";
+import { lineBoxPositions, polygonBoxPositions } from "./boxPlacement";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
-import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool } from "./tools";
+import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState, clickThroughBox, sketchPointAt } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
@@ -81,12 +88,26 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
   }
 }
 
+/** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
+ *  (Trim's piece, Extend's growth, a spline closing on its first point), so a move re-renders the preview only when what
+ *  it draws can change. */
+export function previewState(cmd: string | null) {
+  const curve = cmd === "sketch.trim" || cmd === "sketch.extend" || (cmd !== null && isSplineTool(cmd));
+  return (s: ToolState) => ({ pts: s.pts, hover: s.hover, history: s.history, boxes: s.boxes, picks: s.picks, trimPath: s.trimPath, trimRemoved: s.trimRemoved, hoverHit: curve ? s.hoverHit : null, cursorPx: curve ? s.cursorPx : null });
+}
+
 export function ToolPreview() {
   const cmd = useStore((s) => s.tool);
   const theme = useStore((s) => s.theme);
   useStore((s) => s.snapshot);
-  const st = useTool();
+  const st = useTool(useShallow(previewState(cmd)));
+  const lineType = useDrawingLineType();
   const invalidate = useThree((s) => s.invalidate);
+  // One material per line style for the tool's lifetime (P3: a material made and freed on every move freed its GL
+  // program, and the next frame compiled it again); the lines' geometry is per move.
+  const mats = useRef<{ key: string; byStyle: Map<string, LineMaterial> }>({ key: "", byStyle: new Map() });
+  useEffect(() => () => mats.current.byStyle.forEach(disposeMaterial), []);
+  const drawn = useRef(false);
   const sk = activeSketch();
   // Only the tangent arc's preview, Trim's removed piece and Extend's growth read the sketch as a model: built once per
   // sketch, not on every pointer move, and not at all for the other tools.
@@ -94,6 +115,19 @@ export function ToolPreview() {
   const extendCache = useRef<{ model: SketchModel; id: string; atB: boolean | null; piece: Vec2[] | null } | null>(null);
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
+    // Another tool or theme: the materials of the last one go.
+    if (mats.current.key !== `${cmd}|${theme}`) {
+      mats.current.byStyle.forEach(disposeMaterial);
+      mats.current = { key: `${cmd}|${theme}`, byStyle: new Map() };
+    }
+    const byStyle = mats.current.byStyle;
+    const lineSegments = (positions: number[], style: LineStyle) => {
+      const key = `${style.color}|${style.width}|${style.opacity ?? 1}|${style.depthTest ?? true}|${style.dashed ? "dashed" : ""}`;
+      let m = byStyle.get(key);
+      if (!m) byStyle.set(key, (m = lineMaterial(style)));
+      if (style.dashed) [m.dashSize, m.gapSize] = [style.dashed.dash, style.dashed.gap];
+      return segmentsWith(positions, m);
+    };
     const e = shownPoint(cmd, st);
     const out = [];
     const segs = (poly: readonly P2[]) => poly.slice(1).flatMap((p, i) => {
@@ -132,7 +166,10 @@ export function ToolPreview() {
       if (!hit) extendCache.current = { model, id: st.hoverHit.id, atB, piece: grown };
       if (grown) out.push(lineSegments(segs(grown), { color: THEMES[theme].preview_new, width: 2, depthTest: false }));
     }
-    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false }));
+    // In Construction mode the shape is dashed as construction curves are (tools.rs paint_sketch_path with the mode).
+    const minor = gridStep(halfHeight(camera.get())).minor;
+    const dashed = lineType === 1 ? { dashed: { dash: 0.3 * minor, gap: 0.2 * minor } } : {};
+    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false, ...dashed }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;
     if (g) {
@@ -141,10 +178,12 @@ export function ToolPreview() {
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, model, cmd, st, theme]);
+  }, [sk, model, cmd, st, theme, lineType]);
   useEffect(() => {
-    invalidate();
-    return () => lines.forEach(disposeLine);
+    // Nothing drawn before or now (a tool with no preview): no frame to render.
+    if (lines.length || drawn.current) invalidate();
+    drawn.current = lines.length > 0;
+    return () => lines.forEach((l) => l.geometry.dispose());
   }, [lines, invalidate]);
   return (
     <>
@@ -155,7 +194,13 @@ export function ToolPreview() {
   );
 }
 
-function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; at: { x: number; y: number }; beside?: boolean; pointer?: { x: number; y: number } | null; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
+/** Whether a snapped sketch point lies under (x, y), viewport pixels. */
+function pointUnder(x: number, y: number): boolean {
+  const sk = activeSketch();
+  return Boolean(sk && sketchPointAt(sk, x, y, { ctrl: false, alt: false, shift: false }, null)?.pointId);
+}
+
+function ValueBox(props: { text: string; locked: boolean; focused: boolean; title: string; pos: { left: number; top: number }; onText: (t: string) => void; onFocus: () => void; onTab: (back: boolean) => void; onEnter: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.focused && ref.current && document.activeElement !== ref.current) {
@@ -164,7 +209,7 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
       ref.current.scrollLeft = 0;
     }
   }, [props.focused]);
-  const { left, top } = valueBoxAt(props.at, props.beside ?? false, view, props.pointer);
+  const { left, top } = props.pos;
   return (
     <input
       ref={ref}
@@ -179,7 +224,15 @@ function ValueBox(props: { text: string; locked: boolean; focused: boolean; titl
         props.onText(!props.locked && v.startsWith(props.text) ? v.slice(props.text.length) : v);
       }}
       onFocus={props.onFocus}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        // On a sketch point the press is the tool's click there, not an edit of the box (#10600).
+        const vp = (e.currentTarget as HTMLElement).closest(".viewport")?.getBoundingClientRect();
+        if (vp && pointUnder(e.clientX - vp.left, e.clientY - vp.top)) {
+          e.preventDefault();
+          void clickThroughBox(e.clientX - vp.left, e.clientY - vp.top, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey });
+        }
+      }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Tab") {
@@ -200,10 +253,15 @@ export function ToolOverlay() {
   if (!cmd || !sk || !st.cursorPx) return null;
   const scr = projector(sk);
   const at = (p: P2) => scr(p) ?? { x: 0, y: 0 };
-  const e = shownPoint(cmd, st);
+  // The point a drawing tool would place, else the snapped point under the pointer (every tool shows it, tools.rs preview).
+  const e = TOOLS[cmd]?.kind === "draw" ? shownPoint(cmd, st) : (st.hover?.pos ?? null);
   const cursor = e ? at(e) : st.cursorPx;
   const drawing = cmd !== "sketch.dimension" && !cmd.startsWith("sketch.constraint.");
   const ring = st.hover?.label ? 6 : 3;
+  // The Dimension tool's draft, drawn by the sketch overlay: the ring stays off its text, so it never covers the value
+  // being placed (pointer_ring_shown), and a pinned value box sits over it.
+  const draft = st.dim ? draftView(st.dim, scr, pixelSize(camera.get())) : null;
+  const ringShown = e !== null && !(draft && overDraft(draft, cursor));
   // Line exactly horizontal or vertical: "H"/"V" 12 px off the segment's midpoint (tools.rs:885-895).
   let hv: React.ReactNode = null;
   const last = st.pts.at(-1)?.pos;
@@ -221,17 +279,19 @@ export function ToolOverlay() {
     const c = st.pts[0]!.pos;
     // A corner tool's boxes stack beside the corner it picked.
     const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
+    // Each box off the pointer, and none on another (sketch_dims.rs in_view, apart).
+    const room = toolRoom(`${cmd}|${st.stage}|${st.pts.length}`);
+    const positions = shapeBoxPositions(cmd, st, e!, at, room) ?? boxesApart(st.boxes.map((_, i) => (values[i] ? valueBoxAt(at(values[i]!), room, st.cursorPx) : null)), room);
     boxes = st.boxes.map((b, i) => {
-      const p = values[i];
-      if (!p) return null;
+      const pos = positions[i];
+      if (!pos) return null;
       return (
         <ValueBox key={`${st.stage}-${i}`}
           text={b.text}
           locked={b.locked}
           focused={st.focus === i}
           title={b.label}
-          at={at(p)}
-          pointer={st.cursorPx}
+          pos={pos}
           onText={(t) => setBox(i, t)}
           onFocus={() => useTool.setState({ focus: i })}
           onTab={cycleBox}
@@ -260,55 +320,119 @@ export function ToolOverlay() {
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
           {/* tools.rs preview: Horizontal/Vertical's Shift midpoint gets the 8 px accent ring; the Dimension tool's "Mid"
           snap is an ordinary snapped hover (the r 6 rubber-band ring). */}
-          {offered &&
-            (cmd === "sketch.dimension" ? (
-              <circle cx={offered.x} cy={offered.y} r={6} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
-            ) : (
-              <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />
-            ))}
+          {offered && cmd !== "sketch.dimension" && <circle cx={offered.x} cy={offered.y} r={8} fill="none" stroke="var(--accent)" strokeWidth={2} />}
           {mids.map((m, i) => (
             <circle key={i} cx={m.x} cy={m.y} r={6} fill="none" stroke="var(--accent)" strokeWidth={2} />
           ))}
         </svg>
       )}
-      {offered && (
+      {offered && cmd !== "sketch.dimension" && (
         <div className="snaplabel" style={{ left: offered.x + 12, top: offered.y - 24 }}>
-          {cmd === "sketch.dimension" ? "Mid" : "Midpoint"}
+          Midpoint
         </div>
       )}
-      {drawing && (
+      {ringShown && (
         <svg style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
           <circle cx={cursor.x} cy={cursor.y} r={ring} fill="none" stroke="var(--rubber_band)" strokeWidth={1.5} />
         </svg>
       )}
-      {drawing && e && (
-        <div className="coords" style={{ left: cursor.x + 10, top: cursor.y + 10 }}>
-          {e[0].toFixed(2)}, {e[1].toFixed(2)}
+      {/* The coordinates start READOUT from the pointer, clear of the arrow (tool_cursor.rs readout_at, upstream #9480). */}
+      {e && (
+        <div className="coords" style={{ left: st.cursorPx.x + READOUT.x, top: st.cursorPx.y + READOUT.y }}>
+          {readoutText(e)}
         </div>
       )}
-      {drawing && st.hover?.label && (
+      {st.hover?.label && !(cmd === "sketch.constraint.horizontal_vertical" && offered) && (
         <div className="snaplabel" style={{ left: cursor.x + 12, top: cursor.y - 24 }}>
           {st.hover.label}
         </div>
       )}
       {hv}
       {boxes}
-      {dim && (
-        <ValueBox
-          text={dim.text}
-          locked={dim.typed}
-          focused={st.focus === 0}
-          title="Dimension"
-          at={dim.at ? at(dim.at) : st.cursorPx}
-          beside={!dim.pinned}
-          onText={setDimensionText}
-          onFocus={() => useTool.setState({ focus: 0 })}
-          onTab={() => {}}
-          onEnter={() => void commitDimension()}
-        />
-      )}
+      {dim && <DimValueBox dim={dim} at={dim.pinned ? (draft?.at ?? (dim.at ? at(dim.at) : st.cursorPx)) : st.cursorPx} />}
     </>
   );
+}
+
+/** Whether the ring at `ring` is on the draft's text, grown by the ring's reach (6 px and half its 1.5 px stroke,
+ *  tools.rs pointer_ring_shown, upstream #14467). */
+function overDraft(draft: DimView, ring: { x: number; y: number }): boolean {
+  const reach = 6 + 1.5 / 2;
+  return Math.abs(ring.x - draft.at.x) <= draft.half.w + reach && Math.abs(ring.y - draft.at.y) <= draft.half.h + reach;
+}
+
+/** The Dimension tool's value: the same widget as the click-to-edit editor (`.dimeditor`, dim_view.rs edit_box), beside
+ *  the pointer while the text follows it and over the text once a click pins it. It keeps the keyboard when a click pins
+ *  the text, and its whole value stays selected until a key is typed, so typing replaces it. */
+function DimValueBox({ dim, at }: { dim: LiveDimension; at: { x: number; y: number } }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || document.activeElement === el) return;
+    el.focus();
+    if (!dim.typed) el.select();
+  }, [dim.pinned, dim.at, dim.typed]);
+  const { left, top } = dimensionBoxAt(at, !dim.pinned, view);
+  return (
+    <input
+      ref={ref}
+      className="dimeditor"
+      style={{ left, top }}
+      value={dim.text}
+      title="Dimension"
+      onChange={(e) => {
+        const v = e.target.value;
+        setDimensionText(!dim.typed && v.startsWith(dim.text) ? v.slice(dim.text.length) : v);
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") void commitDimension();
+        else if (e.key === "Escape") escapeTwice(e.timeStamp), toolEscape(); // counts towards a double Esc (keys.ts)
+      }}
+    />
+  );
+}
+
+/** The Line and Polygon tools' boxes placed on screen clear of the shape and of each other (boxPlacement.ts, upstream
+ *  7c4156c0d, ec526d2b3); null for the other tools, whose boxes follow dims.ts live. */
+function shapeBoxPositions(cmd: string, st: ReturnType<typeof useTool.getState>, e: P2, at: (p: P2) => { x: number; y: number }, room: Room): ({ left: number; top: number } | null)[] | null {
+  const a = st.pts.at(-1)?.pos;
+  if (!a || !st.boxes.length) return null;
+  if (cmd === "sketch.line" || (cmd === "sketch.line.midpoint" && st.pts.length === 1)) {
+    const from: P2 = cmd === "sketch.line" ? a : [2 * a[0] - e[0], 2 * a[1] - e[1]];
+    return lineBoxPositions(at(from), at(e), room).slice(0, st.boxes.length);
+  }
+  if (cmd.startsWith("sketch.polygon.") && st.pts.length === 1) {
+    const ring = previewPolylines(cmd, [a], e, { sides: polygonSides([...st.history, ...st.boxes]), width: null, sketch: null })[0];
+    if (!ring?.length) return null;
+    const s = ring.map(at);
+    const lo = { x: Math.min(...s.map((q) => q.x)), y: Math.min(...s.map((q) => q.y)) }, hi = { x: Math.max(...s.map((q) => q.x)), y: Math.max(...s.map((q) => q.y)) };
+    return polygonBoxPositions(lo, hi, st.boxes.length, room);
+  }
+  return null;
+}
+
+/** The last room measured, and what it was measured for. */
+let measured: { key: string; room: Room } | null = null;
+
+/** The viewport less what floats over it, as the value boxes see it (dims.ts Room): the Sketch Palette, a docked
+ *  dialog, the compass and the nav bar, measured in viewport pixels. Measuring forces a layout, and the overlay renders
+ *  on every pointer move, so it is measured again only when `gesture` (the tool, its stage and its clicks), the view's
+ *  size or the open dialog changed: what floats over the view does not move while the pointer draws in it. */
+function toolRoom(gesture: string): Room {
+  const { dialog, dialogGen } = useStore.getState();
+  const key = `${gesture}|${view.width}x${view.height}|${dialog ? dialogGen : "-"}`;
+  if (measured?.key === key) return measured.room;
+  const vp = typeof document === "undefined" ? null : document.querySelector(".viewport");
+  const r = vp?.getBoundingClientRect();
+  const obstacles = vp && r ? [...vp.querySelectorAll(".palette, .dialog, .compass, .navbar")].map((el) => {
+    const b = el.getBoundingClientRect();
+    return { left: b.left - r.left, top: b.top - r.top, width: b.width, height: b.height };
+  }) : [];
+  const room = { width: view.width, height: view.height, obstacles };
+  measured = { key, room };
+  return room;
 }
 
 /** Where each value box sits (sketch coordinates), from dims.ts live. */

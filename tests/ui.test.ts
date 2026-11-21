@@ -22,7 +22,7 @@ import { scrollSideways } from "../src/ui/shell/scroll.js";
 import { tooltip } from "../src/ui/shell/Toolbar.js";
 import { parseCommandLine } from "../src/ui/shell/parseLine.js";
 import { formatLength, parseLength, snapPoint, type SnapInput } from "../src/ui/sketch/snap.js";
-import { axisAligned, boxesFor, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
+import { axisAligned, boxesFor, DIM_EDITOR, dimensionBoxAt, dimensionsOf, effective, live, placed, snapAxis, validateBoxes, VALUE_BOX, valueBoxAt, type DimBox } from "../src/ui/sketch/dims.js";
 import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/sketch/geom.js";
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
@@ -314,21 +314,24 @@ describe("sketch tool logic", () => {
     const css = /\.valuebox \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(VALUE_BOX);
-    expect(valueBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 366, top: 289 });
-    expect(valueBoxAt({ x: 790, y: 300 }, false, area, { x: 760, y: 300 })).toEqual({ left: 688, top: 287 }); // mirrored
-    expect(valueBoxAt({ x: 790, y: 300 }, false, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
-    // The Dimension tool's sits beside the pointer, on its other side near each edge, so it never covers the pointer.
-    const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + VALUE_BOX.width && p.y >= b.top && p.y <= b.top + VALUE_BOX.height;
+    expect(valueBoxAt({ x: 400, y: 300 }, area)).toEqual({ left: 366, top: 289 });
+    // Mirrored to 688, where its 110 px reach still holds the pointer: beside it on the left (off_pointer, #12208).
+    expect(valueBoxAt({ x: 790, y: 300 }, area, { x: 760, y: 300 })).toEqual({ left: 638, top: 287 });
+    expect(valueBoxAt({ x: 790, y: 300 }, area)).toEqual({ left: 724, top: 289 }); // no pointer: pushed inside
+    // The Dimension tool's sits 30 px from the pointer (dim_view.rs edit_anchor, #11057), on its other side near each
+    // edge, so it never covers the pointer; pinned, over its text at -(45, 11).
+    const covers = (p: { x: number; y: number }, b: { left: number; top: number }) => p.x >= b.left && p.x <= b.left + DIM_EDITOR.width && p.y >= b.top && p.y <= b.top + DIM_EDITOR.height;
     for (const [p, box] of [
-      [{ x: 400, y: 300 }, { left: 418, top: 310 }],
-      [{ x: 790, y: 595 }, { left: 696, top: 561 }],
-      [{ x: 790, y: 300 }, { left: 696, top: 310 }],
-      [{ x: 400, y: 595 }, { left: 418, top: 561 }],
-      [{ x: 5, y: 3 }, { left: 23, top: 13 }],
+      [{ x: 400, y: 300 }, { left: 430, top: 330 }],
+      [{ x: 790, y: 595 }, { left: 670, top: 543 }],
+      [{ x: 790, y: 300 }, { left: 670, top: 330 }],
+      [{ x: 400, y: 595 }, { left: 430, top: 543 }],
+      [{ x: 5, y: 3 }, { left: 35, top: 33 }],
     ] as const) {
-      expect(valueBoxAt(p, true, area)).toEqual(box);
-      expect(covers(p, valueBoxAt(p, true, area))).toBe(false);
+      expect(dimensionBoxAt(p, true, area)).toEqual(box);
+      expect(covers(p, dimensionBoxAt(p, true, area))).toBe(false);
     }
+    expect(dimensionBoxAt({ x: 400, y: 300 }, false, area)).toEqual({ left: 355, top: 289 });
   });
 
   const sketch: SketchView = {
@@ -379,12 +382,12 @@ describe("sketch tool logic", () => {
     expect(arcThrough([10, 0], [-10, 0], [0, -1e-7])).toBeNull();
   });
 
-  // Value: protects=dim_view.rs text forms ("12.5", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
+  // Value: protects=dim_view.rs text forms ("12.50 mm", "R…", "Ø…", "30.0°", driven in brackets), a dimension's text at
   // its stored position, and glyphs kept clear of each other and of dimension texts; fails_when=formats or the
   // placement rule drift; why_new=sketch annotations are new; seam=none.
   it("lays out dimensions and glyphs", () => {
-    expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.5");
-    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6)");
+    expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, false)).toBe("R2.50 mm");
+    expect(dimensionText({ kind: "diameter", curve: "c", value: 6 }, true)).toBe("(Ø6.00 mm)");
     expect(dimensionText({ kind: "angle", a: "l1", b: "l2", value: Math.PI / 6 }, false)).toBe("30.0°");
     const placedAt = { ...sketch, constraints: [{ ...sketch.constraints[1]!, textAt: [14, 5] as const }] };
     const d = layoutDimensions(placedAt, project, 0.1);
@@ -929,14 +932,14 @@ describe("app state and sketch tools", () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
-    startTool("sketch.constraint.parallel");
+    startTool("sketch.constraint.coincident");
     const corner = screenOf("p2"); // (10, 0): p1 shares the origin
     useStore.setState({ busy: true });
     await toolClick(corner.x, corner.y, false);
     expect(useTool.getState().picks).toEqual([]);
     useStore.setState({ busy: false });
     await toolClick(corner.x, corner.y, false);
-    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the other pick tools
+    expect(useTool.getState().picks).toEqual(["p2"]); // points first for the pick tools that take points (#12092)
     startTool("sketch.constraint.tangent");
     await toolClick(corner.x, corner.y, false);
     expect(useTool.getState().picks).toHaveLength(1);
@@ -3045,7 +3048,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending().pts).toBe(0);
       await place({ pos: [20, 0] });
-      await start("sketch.construction"); // another command (it refuses with nothing selected)
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().pts).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.rectangle.two_point");
     }],
@@ -3083,7 +3086,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending().picks).toBe(0);
       await clickMid("l1");
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().picks).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.constraint.equal");
     }],
@@ -3114,7 +3117,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
       await clickMid("l1");
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
       useStore.setState({ busy: true });
       await clickMid("l1");
@@ -3159,7 +3162,7 @@ describe("sketch tool states", () => {
       expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.constraint.horizontal_vertical", params: { points: ["p2", "p5"] } });
       expect(pending().picks).toBe(0);
       await toolClick(a.x, a.y, false);
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().picks).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.constraint.horizontal_vertical");
       await toolClick(a.x, a.y, false);
@@ -3448,8 +3451,10 @@ describe("Symmetry and Toggle Driven in the app", () => {
   });
 
   // Value: protects=the right-click menu's Toggle Driven Dimension sends sketch.toggle_driven for the dimension and the
-  // dimension turns driven, then driving; fails_when=the action sends the wrong id or no step; why_new=the action is
-  // new; seam=an in-process runtime; no_claim=the menu's rendering.
+  // dimension turns driven, then driving, and its value can be edited after (the toggle step records `driven: false`
+  // as it lands, so the amend goes there); fails_when=the action sends the wrong id or no step, or the toggle step keeps
+  // no `driven` and the edit says the dimension has no value to change; why_new=the action is new, the edit after it a
+  // /code-review finding; seam=an in-process runtime; no_claim=the menu's rendering.
   it("toggles a dimension driven and back from the menu action", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -3461,6 +3466,11 @@ describe("Symmetry and Toggle Driven in the app", () => {
     expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(true);
     await toggleDrivenDimension(id);
     expect(activeSketch()!.constraints.find((c) => c.id === id)!.driven).toBe(false);
+    const toggle = useStore.getState().snapshot!.steps.at(-1)!;
+    expect(toggle.params).toMatchObject({ constraint: id, driven: false });
+    expect(dimensionAmend(id, 20)).toEqual({ stepId: toggle.stepId, params: { value: 20 } });
+    await mutated({ op: "amend", ...dimensionAmend(id, 20)! }, "20 long");
+    expect((activeSketch()!.constraints.find((c) => c.id === id)!.kind as { value: number }).value).toBeCloseTo(20, 9);
   });
 });
 
@@ -4474,11 +4484,14 @@ describe("replay edge cases found in review", () => {
 
   // Value: protects=a track read from a file hands the player only events of a shape it can draw: a camera without
   // numbers, a dialog of an unknown kind or without its fields, a click without a point are skipped, and the card never
-  // throws; fails_when=parseTrack keeps any of them (the camera turns to NaN or the overlay throws and unmounts the app);
+  // throws, while a selected line midpoint is kept; fails_when=parseTrack keeps any of them, or drops a recorded "skmid"
+  // selection (SEL_KINDS without it) (the camera turns to NaN or the overlay throws and unmounts the app);
   // why_new=/ship review (security specialist and core checklist); seam=parseTrack; no_claim=none beyond protects.
   it("skips track events of a shape the player cannot draw", async () => {
     const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
     const good = { rev: 1, t: 0, kind: "click", at: [1, 2, 3] };
+    // A selected line midpoint (Sel "skmid", upstream #5159) is a selection the player draws, so it is kept.
+    const mid = { rev: 1, t: 0, kind: "selection", selection: [{ kind: "skmid", id: "l1" }] };
     const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-11-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [
       good,
       { rev: 1, t: 0, kind: "click" },
@@ -4487,9 +4500,10 @@ describe("replay edge cases found in review", () => {
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "chamfer" } },
       { rev: 1, t: 0, kind: "selection", selection: [{ kind: "nonsense" }] },
       { rev: 1, t: 0, kind: "teleport" },
+      mid,
     ] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
-    expect(r.ok && r.events).toEqual([good]);
+    expect(r.ok && r.events).toEqual([good, mid]);
     expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
   });
 

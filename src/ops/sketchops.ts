@@ -70,6 +70,7 @@ import {
   type SketchCurve,
   type SketchModel,
   type SketchPoint,
+  isAngle,
 } from "../sketch/model.js";
 
 /** How replay solves the sketch after the edit. */
@@ -154,7 +155,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
-  "sketch.toggle_driven": ["constraint", "driven", "sketch"],
+  "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
   "sketch.delete": ["entities", "sketch"],
   "sketch.drag": ["entity", "from", "to", "with", "constraint", "sketch"],
   "sketch.trim": ["curve", "at", "sketch"],
@@ -528,8 +529,9 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
- *  not fit the sketch; the caller restores the model then. */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve): SketchEdit {
+ *  not fit the sketch; the caller restores the model then. `redundant`: what the last solve of `m` named redundant, when
+ *  it held (a drag then skips finding them again, dragEntity). */
+export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, redundant?: readonly string[]): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -876,8 +878,24 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       // An offset's distance always drives its copies (upstream refresh_offsets: exactly one driving distance).
       if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the offset at this distance without a dimension`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
+      // `value` (mm, or degrees for an angle): the value it drives at, where upstream's dimension editor follows the
+      // switch with parameters.change in the same undo step (dim_view.rs make_driving, #10018); parameters are not
+      // ported, so the one step takes it.
+      const typed = p["value"];
+      if (typed !== undefined) {
+        if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
+        if (typeof typed !== "number" || !Number.isFinite(typed) || Math.abs(typed) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+        if (!isAngle(c.kind) && !(typed > 0)) throw new RangeError("value must be a length greater than zero");
+      }
+      // Already driving (an earlier switch to a reference undone or retracted): the value still applies, so the step keeps
+      // its intent on replay rather than failing. Strict as the switch to driving is, so a value the sketch cannot meet is
+      // refused; with no constraint named, since the dimension was already there and takes no freedom away.
+      if (!want && !c.driven && typed !== undefined) {
+        m.constraints[i] = { ...c, kind: { ...c.kind, value: isAngle(c.kind) ? (typed * Math.PI) / 180 : typed } };
+        return { created: created(), strict: true };
+      }
       if (want === c.driven) return { created: created(), strict: false };
-      const kind = want ? c.kind : { ...c.kind, value: measureDimension(m, c.kind) };
+      const kind = want ? c.kind : { ...c.kind, value: typed === undefined ? measureDimension(m, c.kind) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
       m.constraints[i] = { ...c, kind, driven: want };
       return want ? { created: created(), strict: false } : { created: created(), strict: true, constraint: id };
     }
@@ -1048,7 +1066,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
-      return applyDrag(p, m, solve);
+      return applyDrag(p, m, solve, undefined, redundant);
     }
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
@@ -1070,7 +1088,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
  * (`recorded`), the snap's constraints are placed under the ids it recorded, under the same checks, instead of being
  * minted again.
  */
-export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision): SketchEdit {
+export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision, redundant?: readonly string[]): SketchEdit {
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const w = p["with"];
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
@@ -1080,7 +1098,7 @@ export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Sol
     const grabbed = entitiesOf(m, [str(p["entity"], "entity"), ...(others ?? [])]);
     refuseMovingCopies(m, grabbed.curves, grabbed.points);
   }
-  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve);
+  const dragged = dragEntity(m, { entity: str(p["entity"], "entity"), ...(p["from"] !== undefined ? { from: vec2(p["from"], "from") } : {}), to: vec2(p["to"], "to"), ...(others ? { with: others } : {}) }, solve, redundant);
   if (recorded) for (const [prefix, n] of countersOf(recorded)) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   // The snap's constraint lands before `created` is read, so the reply names it among what the step made.
   const add = recorded ? () => { for (const k of recorded.constraints) placeConstraint(m, structuredClone(k)); return undefined; } : snap ? () => applySketchEdit(snap.command, snap.params, m, solve).constraint : null;
