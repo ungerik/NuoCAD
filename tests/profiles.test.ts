@@ -12,6 +12,16 @@ import { findProfiles, loopPolyline, MAX_PIECES, namingPicks, outerCurves, profi
 import { expectClose } from "./support.js";
 
 const at = (pos: Vec2) => ({ pos });
+
+/** `run`'s result, failing when it used more than `boundMs` of this process's CPU time (user and system). */
+function withinCpu<T>(run: () => T, boundMs: number, what: string): T {
+  const start = process.cpuUsage();
+  const result = run();
+  const used = process.cpuUsage(start);
+  const ms = (used.user + used.system) / 1000;
+  expect(ms, `${what}: ${ms.toFixed(0)} ms of CPU`).toBeLessThan(boundMs);
+  return result;
+}
 const line = (m: SketchModel, a: Vec2, b: Vec2) => addLineAt(m, at(a), at(b));
 /** A closed polygon of lines through `pts`, its corners shared. */
 function polygon(m: SketchModel, pts: readonly Vec2[]): string[] {
@@ -345,26 +355,28 @@ describe("profiles where curves cross", () => {
   });
 
   // Value: protects=tracing stays bounded by what crossings cost, not only by curve pairs: a 150 x 150 grid of crossing
-  // lines (22,201 regions) traces inside this test's 5 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
+  // lines (22,201 regions) traces in under 6 s of CPU time, and a grid whose pieces pass upstream's MAX_EDGES
   // cap (50,000) reports that it is too large instead of holding the worker, while many curves through one point are
   // not; fails_when=the component union-find walks its chains again (~15 s for this grid), the cap is not checked (a
   // 640 x 640 grid took 5 s and 1.4 GB), or the early bound counts shared ends, repeated meetings or touches a circle
   // drops (a 400-spoke fan, and 317 stacked lines over 317 circles, were refused), or never counts circles' cuts;
   // why_new=/ship review passes 1 and 2 (specialists, Red Team, QA); seam=none; no_claim=the exact cap.
   it("traces a large crossing grid quickly and refuses one past the piece cap", () => {
-    const grid = (n: number) => {
+    // Each trace is bounded by the CPU time it uses, not the wall clock: other test files and workspaces share this
+    // machine, and under a load average of 40 the 150-grid took 3.6 s of wall time for 1.2 s of CPU.
+    const grid = (n: number, cpuBoundMs: number) => {
       const m = emptySketch();
       for (let i = 0; i < n; i++) {
         line(m, [-1, i + 0.5], [n + 1, i + 0.5]);
         line(m, [i + 0.5, -1], [i + 0.5, n + 1]);
       }
-      return findProfiles(m);
+      return withinCpu(() => findProfiles(m), cpuBoundMs, `the ${n} x ${n} grid`);
     };
-    const big = grid(150);
+    const big = grid(150, 6_000);
     expect(big.error).toBeUndefined();
     expect(big.profiles).toHaveLength(149 * 149);
     for (const n of [160, 640]) {
-      const past = grid(n);
+      const past = grid(n, 3_000);
       expect(past.profiles).toEqual([]);
       expect(past.error).toContain(`more than ${MAX_PIECES} pieces`);
     }
@@ -392,9 +404,11 @@ describe("profiles where curves cross", () => {
     // millions of cuts.
     const crowd = emptySketch();
     for (let i = 0; i < 2000; i++) addCircle(crowd, at([Math.cos(i), Math.sin(i)]), 10);
-    expect(findProfiles(crowd).error).toContain(`more than ${MAX_PIECES} pieces`);
-    // gstack-timing-ok: the bound sits ~30x above the fixed run (0.16 s) and ~4x below the unfixed one (18 s).
-  }, 5_000);
+    expect(withinCpu(() => findProfiles(crowd), 3_000, "2,000 crossing circles").error).toContain(`more than ${MAX_PIECES} pieces`);
+    // gstack-timing-ok: CPU bounds, measured under load: the 150-grid uses ~1.2 s of its 6 s (the unfixed union-find took
+    // ~15 s), the 640-grid refusal ~0.7 s of 3 s (unchecked, it took 5 s), the circle crowd ~0.5 s of 3 s. The test's
+    // wall-clock timeout only bounds a hang.
+  }, 60_000);
 
   // Value: protects=upstream profile_by_curves and profile_at_point: a {curves} pick matches by the set of curves, pieces
   // included; where several regions match, exact repeats decide, else the pick is ambiguous; a point names the innermost
