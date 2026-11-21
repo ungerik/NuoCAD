@@ -64,8 +64,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Project's options dialog** (dialogs.rs SketchProject, behind upstream's `project_options_dialog` preference, off by
     default) is not ported; Intersect's dialog and the palette's Projected Geometries switch landed 2026-11-19 (the switch
     is UI state for the session, as a body's eye is: upstream saves it with the sketch's view settings).
-  - **A dev-server hang:** twice a tab already open while `src/ui/sketch/reference.ts` or the viewport was hot-updated
-    stopped answering (a fresh load never did). Look for a render loop under Vite's hot module replacement.
   - **Auto-projection on a face sketch** (`sketch.auto_project`, `project_edges`): out of the package's scope; a sketch
     on a face starts empty, and Project takes the face's border in one click.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with
