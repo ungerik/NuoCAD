@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { agentCall } from "./agent-call.js";
+import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
 import { box, kernel, must, solver } from "./support.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -119,9 +120,18 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.auto_constrain": () => ({}),
   "sketch.inspect": () => ({}),
   "sketch.solve": () => ({}),
+  // NuoCAD's own: a shape with its typed dimensions in one step (no upstream id, so no catalogue entry).
+  "sketch.draw.dimensioned": () => ({ command: "sketch.line", params: { points: [[10, 120], [20, 120]] }, dimensions: { length: 10 } }),
 };
 
-const withSchema = Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) }));
+/** NuoCAD's own sketch commands: implemented, but no upstream id names them, so the catalogue has no entry or schema.
+ *  They take the same hostile calls, with the keys the command itself takes. */
+const OWN = Object.entries(SKETCH_EDIT_KEYS).filter(([id]) => !OVERLAY.entries[id]).map(([id, keys]) => ({ id, keys: [...keys] as string[] }));
+/** Every command the hostile calls go to: each with an authored schema, and NuoCAD's own. */
+const withSchema = [
+  ...Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) })),
+  ...OWN,
+];
 
 describe("hostile params", () => {
   // Value: protects=each seed lands, so the deeper calls below reach the commands' own checks; fails_when=a command's
@@ -130,7 +140,7 @@ describe("hostile params", () => {
   it("every seed lands on the richer design, and fits its schema", () => {
     // A seed's command is implemented here, or at least named by the catalogue (a mistyped id fails either way).
     const implemented = new Set(new PilotCadOps(kernel, solver).listCommands().map((c) => c.id));
-    expect(Object.keys(SEEDS).filter((id) => !OVERLAY.entries[id])).toEqual([]);
+    expect(Object.keys(SEEDS).filter((id) => !OVERLAY.entries[id] && !OWN.some((o) => o.id === id))).toEqual([]);
     const refused = Object.entries(SEEDS).filter(([id]) => implemented.has(id)).flatMap(([id, seed]) => {
       const { ops, dimension } = richer();
       const r = call(ops, id, seed(dimension));
@@ -148,8 +158,9 @@ describe("hostile params", () => {
     expect(misfits).toEqual([]);
   });
 
-  it("covers every command with an authored schema", () => {
+  it("covers every command with an authored schema, and NuoCAD's own sketch commands", () => {
     expect(withSchema.length).toBeGreaterThan(0);
+    expect(OWN.map((o) => o.id)).toContain("sketch.draw.dimensioned");
   });
 
   for (const { id, keys } of withSchema) {

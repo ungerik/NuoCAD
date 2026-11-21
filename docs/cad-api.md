@@ -143,8 +143,8 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `578451de` pin (no API key was available in the implementation session): 189 tools (183 catalogue
 + 6 non-catalogue), 7 authored params schemas, 176 of 183 fell back to a draft from the params doc (203
 params were opaque and carry only a description; every draft validates as JSON Schema), 169,857 bytes of
-serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`; 192,418 on 2026-11-19 with the
-sketch vocabulary's 46 schemas authored: 53 authored, 130 drafts, 149 opaque params). The `messages.count_tokens`
+serialised tool definitions (168,236 at `122f1135`, 142,962 at `2741cd9a`; 196,499 on 2026-11-21 with the
+sketch vocabulary's schemas authored: 59 authored, 124 drafts, 139 opaque params). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 37,000 input tokens for 170 KB of
@@ -288,7 +288,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (130 of 183; the schemas of the ported
+Draft until their units are ported: every `paramsSchema: null` entry (124 of 183; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no

@@ -20,10 +20,10 @@ pin move below). Package 8 of the milestone-1 sketch split: the checks that say 
 - **A `paramsSchema` for each of the 49 sketch commands ported before it** in `docs/cad-catalogue.overlay.json` (46 new),
   so an agent reads each command's keys, types, ranges and defaults from the catalogue. `tests/params-schema.test.ts`
   holds each schema to exactly the keys its command takes, and checks that every call the recorded sessions and the
-  oracle cases make validates against it; a sketch command ported without a schema fails it.
+  oracle cases make validates against it; a sketch command the ledger shows ported without a schema fails it.
 - **The hostile-params test** (`tests/hostile-params.test.ts`, guide §10): every command whose overlay entry has a
   `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and
-  bare, answers with a typed result; a refusal commits nothing. A read goes through the method `execute` names
+  bare, answers with a typed result (NuoCAD's own `sketch.draw.dimensioned`, which has no catalogue entry, too); a refusal commits nothing. A read goes through the method `execute` names
   (`tests/agent-call.ts`), as an agent would call it, so `sketch.export_dxf` and later reads need no edit. Beyond upstream, each sketch command also gets a call
   that lands with one key at a time made hostile, so the value reaches the command's own checks.
 - **Milestone 1's second clause, DOF and redundancy reported** (`tests/sketch-dof.test.ts`): the eight oracle sketches,
