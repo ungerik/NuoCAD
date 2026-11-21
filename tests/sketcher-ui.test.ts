@@ -12,7 +12,7 @@ import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
-import { boxesApart, DIM_EDITOR, live, valueBoxAt } from "../src/ui/sketch/dims.js";
+import { boxesApart, DIM_EDITOR, live, roomFits, valueBoxAt } from "../src/ui/sketch/dims.js";
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
@@ -918,5 +918,25 @@ describe("the small view and dialog ports", () => {
     expect(missingPick("pickle")).toBe(false);
     expect(missingPick("the fillet radius is too large for the edge")).toBe(false);
     for (const id of ["solid.combine", "solid.loft", "solid.mirror", "solid.pattern.circular", "solid.pattern.rectangular", "solid.sweep"]) expect(COMMAND_HELP[id], id).toMatch(/Use it/);
+  });
+});
+
+describe("value boxes beside a panel", () => {
+  // Value: protects=upstream 97b9e7c98 (#18030, sketch_dims.rs Room): a value box that would land under a panel floating
+  // over the viewport (the Sketch Palette here) moves to the nearest open place beside it, and one in open space beside
+  // the panel stays where it is; fails_when=the box sits under the palette, or open space next to a panel counts as
+  // off screen; why_new=package 7; seam=valueBoxAt with a Room.
+  it("keep to the open space between the panels", () => {
+    const palette = { left: 564, top: 168, width: 236, height: 300 };
+    const room = { width: 800, height: 600, obstacles: [palette] };
+    // At (600, 250): the box would start at 566, under the palette; it moves left of it.
+    const moved = valueBoxAt({ x: 600, y: 250 }, room);
+    expect(moved).toEqual({ left: 564 - 76, top: 239 });
+    expect(roomFits(room, moved.left, moved.top)).toBe(true);
+    // Below the palette, in open space at the right edge: it stays.
+    expect(valueBoxAt({ x: 700, y: 520 }, room)).toEqual({ left: 666, top: 509 });
+    // Two boxes under the palette: both beside it, and apart.
+    const two = boxesApart([valueBoxAt({ x: 620, y: 300 }, room), valueBoxAt({ x: 620, y: 305 }, room)], room);
+    expect(two.every((p) => p && roomFits(room, p.left, p.top))).toBe(true);
   });
 });

@@ -269,15 +269,45 @@ export function roundedRadius(a: P2, e: P2): number {
 /** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
 export const VALUE_BOX = { width: 76, height: 24 } as const;
 
+/** Where a tool's value boxes may go (sketch_dims.rs Room, upstream 97b9e7c98 #18030): the viewport less what floats
+ *  over it (the Sketch Palette, a docked dialog, the compass, the nav bar), so a box beside a panel stays in the open
+ *  space next to its shape instead of under the panel. `obstacles` are those rectangles in viewport pixels. */
+export interface Room {
+  readonly width: number;
+  readonly height: number;
+  readonly obstacles?: readonly { readonly left: number; readonly top: number; readonly width: number; readonly height: number }[];
+}
+
+/** Whether a box of `size` at (x, y) lies in the room: inside the viewport and on no obstacle. */
+export function roomFits(room: Room, x: number, y: number, size: { width: number; height: number } = VALUE_BOX): boolean {
+  if (!(x >= 0 && y >= 0 && x + size.width <= room.width && y + size.height <= room.height)) return false;
+  return !(room.obstacles ?? []).some((o) => x < o.left + o.width && x + size.width > o.left && y < o.top + o.height && y + size.height > o.top);
+}
+
+/** (x, y) when the box fits the room, else the nearest place of its size that does (beside the obstacle it lands on, or
+ *  pushed into the viewport), else pushed into the viewport (sketch_dims.rs Room::clamp). */
+export function roomClamp(room: Room, x: number, y: number, size: { width: number; height: number } = VALUE_BOX): { left: number; top: number } {
+  const { width: w, height: h } = size;
+  const inside = (cx: number, cy: number) => ({ left: Math.max(0, Math.min(room.width - w, cx)), top: Math.max(0, Math.min(room.height - h, cy)) });
+  if (roomFits(room, x, y, size)) return { left: x, top: y };
+  const tries = [inside(x, y)];
+  for (const o of room.obstacles ?? []) tries.push(inside(o.left - w, y), inside(o.left + o.width, y), inside(x, o.top - h), inside(x, o.top + o.height));
+  let best: { left: number; top: number; d: number } | null = null;
+  for (const t of tries) {
+    const d = Math.hypot(t.left - x, t.top - y);
+    if (roomFits(room, t.left, t.top, size) && (!best || d < best.d)) best = { ...t, d };
+  }
+  return best ? { left: best.left, top: best.top } : inside(x, y);
+}
+
 /** A value box's top-left corner (screen pixels) for the place `at` it stands for. A drawing tool's box goes at
- *  at + (-34, -11) as sketch_dims.rs in_view places it: as it is when it fits in the drawing area, else mirrored through
- *  the pointer (to the cursor's other side, still clear of it, #2201), else pushed inside. */
-export function valueBoxAt(at: { x: number; y: number }, area: { width: number; height: number }, pointer?: { x: number; y: number } | null): { left: number; top: number } {
+ *  at + (-34, -11) as sketch_dims.rs in_view places it: as it is when it fits in the room, else mirrored through the
+ *  pointer (to the cursor's other side, still clear of it, #2201), else to the nearest place in the room. */
+export function valueBoxAt(at: { x: number; y: number }, area: Room, pointer?: { x: number; y: number } | null): { left: number; top: number } {
   const { width: w, height: h } = VALUE_BOX;
-  const clamp = (x: number, y: number) => ({ left: Math.max(0, Math.min(area.width - w, x)), top: Math.max(0, Math.min(area.height - h, y)) });
-  const fits = (x: number, y: number) => x >= 0 && y >= 0 && x + w <= area.width && y + h <= area.height;
+  const fits = (x: number, y: number) => roomFits(area, x, y);
   const [x, y] = [at.x - 34, at.y - 11];
-  let placed = clamp(x, y);
+  let placed = roomClamp(area, x, y);
   if (fits(x, y)) placed = { left: x, top: y };
   else if (pointer) {
     const mx = 2 * pointer.x - (x + w / 2) - w / 2, my = 2 * pointer.y - (y + h / 2) - h / 2;
@@ -303,10 +333,10 @@ function offPointer(p: { left: number; top: number }, c: { x: number; y: number 
 /** The value boxes at `positions` with none covering another: a box that overlaps an earlier one moves 2 px below it, or
  *  above it when below leaves `area`; the first box of an overlap keeps its place, so the one that follows the cursor
  *  does not jump (sketch_dims.rs apart, upstream c6bd384a2, #10543). */
-export function boxesApart(positions: readonly ({ left: number; top: number } | null)[], area: { width: number; height: number }): ({ left: number; top: number } | null)[] {
+export function boxesApart(positions: readonly ({ left: number; top: number } | null)[], area: Room): ({ left: number; top: number } | null)[] {
   const { width: w, height: h } = VALUE_BOX;
   const out = [...positions];
-  const fits = (p: { left: number; top: number }) => p.left >= 0 && p.top >= 0 && p.left + w <= area.width && p.top + h <= area.height;
+  const fits = (p: { left: number; top: number }) => roomFits(area, p.left, p.top);
   for (let j = 1; j < out.length; j++) {
     for (let i = 0; i < j; i++) {
       const a = out[i], b = out[j];
