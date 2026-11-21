@@ -23,6 +23,8 @@ import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
+import { layoutDimensions } from "./annotate";
+import { startDimensionEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -121,7 +123,7 @@ export function hint(id: string): string {
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
     case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
-    case "sketch.dimension": return "Dimension: pick one or two entities and type the value; Enter applies";
+    case "sketch.dimension": return "Dimension: pick one or two entities and type the value; click a dimension to edit it; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line or two points; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
@@ -317,6 +319,12 @@ export function dimensionMidpoint(sk: SketchView, x: number, y: number, first: s
   const l = sk.curves.find((c) => c.id === line) as { start: string; end: string };
   const a = pointAt(sk, l.start), b = pointAt(sk, l.end);
   return a && b ? { line: line!, at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } : null;
+}
+
+/** The dimension of the open sketch whose text is under (x, y) (dim_view.rs hit_text). */
+function dimensionTextAt(sk: SketchView, x: number, y: number): string | null {
+  const d = layoutDimensions(sk, projector(sk), pixelSize(camera.get())).find((v) => Math.abs(x - v.at.x) <= v.half.w && Math.abs(y - v.at.y) <= v.half.h);
+  return d?.id ?? null;
 }
 
 /** The Dimension tool's picks with `target` added (tools.rs dimension_picks): one line measures its length; a second
@@ -637,6 +645,12 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
       if (!st.dim.typed && orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) await rederive(at);
     }
     return;
+  }
+  // Before a new dimension is under way, a click on an existing one's text edits its value; the tool stays on for the
+  // next dimension (tools.rs on_click, upstream #5451).
+  if (!st.picks.length) {
+    const text = dimensionTextAt(sk, x, y);
+    if (text) return startDimensionEdit(text);
   }
   if (!target || !fresh) return;
   const picks = dimensionPicks(st, target, snap);

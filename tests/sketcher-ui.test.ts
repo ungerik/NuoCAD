@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
-import { sketchSelAt } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch, preselectionCall } from "../src/ui/sketch/tools.js";
+import { applyDimensionEdit, sketchSelAt, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { activeSketch, preselectionCall, startTool, toolClick, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
 
@@ -106,5 +106,34 @@ describe("a line's midpoint with no tool out", () => {
     await dragRelease();
     await useStore.getState().settled();
     expect((rt.ops.foldedSteps().at(-1)!.params as { entity: string }).entity).toBe(held);
+  });
+});
+
+describe("the Dimension tool on an existing dimension", () => {
+  // Value: protects=upstream 99fd05af (#5451): with the Dimension tool on and nothing picked, one click on a dimension's
+  // text opens its value as a double-click does; Enter changes it without placing a new dimension, the tool stays on,
+  // and a click on geometry still starts a new one; fails_when=the click picks the line under the text, makes a second
+  // dimension, or ends the tool; why_new=package 7 (small UI ports); seam=toolClick and the inline editor.
+  it("edits the value with one click and stays on", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20, text_at: [10, 8] } }, "its length");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [12, -10]], infer: false } }, "another");
+    const dim = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    startTool("sketch.dimension");
+    const text = screenOf([10, 8]);
+    await toolClick(text.x, text.y, false);
+    expect(useDimEdit.getState().id).toBe(dim);
+    useDimEdit.setState({ text: "25 mm" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    const after = activeSketch()!;
+    expect(after.constraints.filter((c) => "value" in c.kind)).toHaveLength(1);
+    expect((after.constraints.find((c) => c.id === dim)!.kind as { value: number }).value).toBeCloseTo(25, 9);
+    expect(useStore.getState().tool).toBe("sketch.dimension");
+    // Geometry still starts a new dimension.
+    const line = screenOf([6, -10]);
+    await toolClick(line.x, line.y, false);
+    expect(useTool.getState().picks).toEqual(["l2"]);
   });
 });
