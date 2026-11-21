@@ -49,12 +49,13 @@ const design = (ops: PilotCadOps) => {
 const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
- *  and an arc. */
+ *  an arc, and two free lines meeting at an end (for the curvature constraint). */
 function richer(): { ops: PilotCadOps; dimension: string } {
   const ops = start();
   must(ops.sketch.line({ points: [[10, 10], [20, 20]] }, meta(ops, "a free line, l5")));
   must(ops.sketch.circleCenter({ center: [30, 30], radius: 2 }, meta(ops, "a circle, c1")));
   must(ops.sketch.arcThreePoint({ start: [40, 10], end: [50, 10], through: [45, 13] }, meta(ops, "an arc, a1")));
+  must(ops.sketch.line({ points: [[120, 0], [130, 0], [138, 6]] }, meta(ops, "two free lines meeting at an end, l6 and l7")));
   const d = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 2 }, meta(ops, "R2")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
@@ -108,6 +109,11 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.mirror": () => ({ entities: ["l5"], line: "l1" }),
   "sketch.move": () => ({ entities: ["l5"], translate: [1, 1] }),
   "sketch.export_dxf": () => ({ units: "in", layers: "roles", join: true }),
+  // Package 1 (#21): a seed for a command the catalogue names but this build does not implement yet waits for it.
+  "sketch.ellipse": () => ({ center: [100, 60], major: [106, 60], minor_radius: 2 }),
+  "sketch.spline.fit_point": () => ({ points: [[100, 70], [104, 74], [108, 70]] }),
+  "sketch.spline.control_point": () => ({ points: [[100, 80], [104, 84], [108, 80], [112, 84]] }),
+  "sketch.constraint.curvature": () => ({ a: "l6", b: "l7" }),
 };
 
 const withSchema = Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) }));
@@ -117,7 +123,10 @@ describe("hostile params", () => {
   // params change and its seed no longer lands (the deeper calls would then test a refusal of the seed); why_new=the
   // single-key calls are each refused at the first missing key; seam=none; no_claim=what the seeds draw.
   it("every seed lands on the richer design, and fits its schema", () => {
-    const refused = Object.entries(SEEDS).flatMap(([id, seed]) => {
+    // A seed's command is implemented here, or at least named by the catalogue (a mistyped id fails either way).
+    const implemented = new Set(new PilotCadOps(kernel, solver).listCommands().map((c) => c.id));
+    expect(Object.keys(SEEDS).filter((id) => !OVERLAY.entries[id])).toEqual([]);
+    const refused = Object.entries(SEEDS).filter(([id]) => implemented.has(id)).flatMap(([id, seed]) => {
       const { ops, dimension } = richer();
       const r = call(ops, id, seed(dimension));
       return r.ok ? [] : [`${id}: ${r.error.code}: ${r.error.what}`];
