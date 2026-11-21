@@ -21,6 +21,8 @@ import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefuse
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { isLinkCommand, MAX_REFS, parseLinkRef, referenceKind, refJson, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
+import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
+import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -51,6 +53,8 @@ export interface OpResult {
   readonly trimmed?: TrimmedPath["trimmed"];
   readonly removed?: TrimmedPath["removed"];
   readonly skipped?: TrimmedPath["skipped"];
+  /** sketch.offset (upstream OffsetResult.sides): each side's signed distance, its copies and the dimension driving it. */
+  readonly sides?: readonly OffsetSide[];
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -109,6 +113,8 @@ export interface SketchView {
   /** For the sketch being edited: the points and curves the constraints determine (drawn in the fixed colour). */
   readonly determined?: { readonly points: readonly string[]; readonly curves: readonly string[] };
   readonly profiles: readonly ProfileView[];
+  /** The offsets whose copies follow their sources (offset.ts), when the sketch has any. */
+  readonly offsets?: readonly OffsetChain[];
   /** Why the sketch has no profiles although it has curves (too large to trace). */
   readonly profileError?: string;
 }
@@ -143,6 +149,12 @@ export interface SketchEditParams {
   /** `radius` to the middles of the sides; `sides` 3 to 200 (6); `angle` in degrees (90). */
   "sketch.polygon.circumscribed": { center: [number, number]; radius?: number; diameter?: number; sides?: number; angle?: number; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.polygon.edge": { p0: [number, number]; p1: [number, number]; sides?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  "sketch.spline.fit_point": { points: ([number, number] | string)[]; periodic?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `periodic` is refused as true: only a cubic fit point spline closes smoothly (upstream Periodic<false>). */
+  "sketch.spline.control_point": { points: ([number, number] | string)[]; periodic?: false; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `minor`: a point the ellipse passes through on the minor side, or `minor_radius`; `axes` (default true) adds its
+   *  axes as construction lines. */
+  "sketch.ellipse": { center: [number, number]; major: [number, number]; minor?: [number, number]; minor_radius?: number; axes?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the centres of the round ends. */
   "sketch.slot.center_to_center": { p0: [number, number]; p1: [number, number]; width: number; construction?: boolean; connect?: boolean; sketch?: string };
   /** `p0`, `p1`: the slot's overall ends. */
@@ -164,6 +176,7 @@ export interface SketchEditParams {
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
   "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
+  "sketch.constraint.curvature": { a: string; b: string; sketch?: string };
   "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
@@ -216,6 +229,10 @@ export interface SketchEditParams {
   "sketch.include_3d": { refs: unknown[]; construction?: boolean; sketch?: string };
   /** `link`: a link id (`j1`), or `entities`: linked curves or points; their links' geometry becomes normal geometry. */
   "sketch.break_link": { link?: string; entities?: string[]; sketch?: string };
+  /** Copies of `curves` at `distance` mm (positive: left of the chain, or toward `side`), the connected chain each is in
+   *  unless `chain: false`; `symmetric` or `distance2` add the other side; `flip` reverses the primary side. Each side is
+   *  driven by an offset dimension, listed in the reply's `sides`. */
+  "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; sketch?: string };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -253,6 +270,9 @@ export interface CadOps {
     polygonInscribed: Edit<"sketch.polygon.inscribed">;
     polygonCircumscribed: Edit<"sketch.polygon.circumscribed">;
     polygonEdge: Edit<"sketch.polygon.edge">;
+    splineFitPoint: Edit<"sketch.spline.fit_point">;
+    splineControlPoint: Edit<"sketch.spline.control_point">;
+    ellipse: Edit<"sketch.ellipse">;
     slotCenterToCenter: Edit<"sketch.slot.center_to_center">;
     slotOverall: Edit<"sketch.slot.overall">;
     slotCenterPoint: Edit<"sketch.slot.center_point">;
@@ -267,6 +287,7 @@ export interface CadOps {
     constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
     constraintConcentric: Edit<"sketch.constraint.concentric">;
     constraintCollinear: Edit<"sketch.constraint.collinear">;
+    constraintCurvature: Edit<"sketch.constraint.curvature">;
     constraintMidpoint: Edit<"sketch.constraint.midpoint">;
     constraintFix: Edit<"sketch.constraint.fix">;
     constraintSymmetry: Edit<"sketch.constraint.symmetry">;
@@ -292,6 +313,7 @@ export interface CadOps {
     include3d: Edit<"sketch.include_3d">;
     breakLink: Edit<"sketch.break_link">;
     redefine(params: { sketch: string; plane: unknown; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult>;
+    offset: Edit<"sketch.offset">;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
@@ -479,6 +501,9 @@ export class PilotCadOps implements CadOps {
     polygonInscribed: this.editOp("sketch.polygon.inscribed"),
     polygonCircumscribed: this.editOp("sketch.polygon.circumscribed"),
     polygonEdge: this.editOp("sketch.polygon.edge"),
+    splineFitPoint: this.editOp("sketch.spline.fit_point"),
+    splineControlPoint: this.editOp("sketch.spline.control_point"),
+    ellipse: this.editOp("sketch.ellipse"),
     slotCenterToCenter: this.editOp("sketch.slot.center_to_center"),
     slotOverall: this.editOp("sketch.slot.overall"),
     slotCenterPoint: this.editOp("sketch.slot.center_point"),
@@ -493,6 +518,7 @@ export class PilotCadOps implements CadOps {
     constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
     constraintConcentric: this.editOp("sketch.constraint.concentric"),
     constraintCollinear: this.editOp("sketch.constraint.collinear"),
+    constraintCurvature: this.editOp("sketch.constraint.curvature"),
     constraintMidpoint: this.editOp("sketch.constraint.midpoint"),
     constraintFix: this.editOp("sketch.constraint.fix"),
     constraintSymmetry: this.editOp("sketch.constraint.symmetry"),
@@ -517,6 +543,7 @@ export class PilotCadOps implements CadOps {
     intersect: this.editOp("sketch.intersect"),
     include3d: this.editOp("sketch.include_3d"),
     breakLink: this.editOp("sketch.break_link"),
+    offset: this.editOp("sketch.offset"),
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
       const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
       if (!opts.ok) return opts;
@@ -1067,7 +1094,8 @@ export class PilotCadOps implements CadOps {
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const meaning = (v: unknown, key: string) => v ?? KEY_DEFAULTS[key] ?? null;
+    const defaults = step.command === "sketch.offset" ? OFFSET_KEY_DEFAULTS : KEY_DEFAULTS;
+    const meaning = (v: unknown, key: string) => v ?? defaults[key] ?? null;
     const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
       case "solid.extrude":
@@ -1081,6 +1109,13 @@ export class PilotCadOps implements CadOps {
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
         return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
+      }
+      case "sketch.offset": {
+        // A new distance is a value edit, as upstream's parameter change: the copies keep their ids and sides.
+        const d = sketchDecision(step);
+        if (!d || Object.keys(params).some((key) => key !== "distance" && key !== "distance2" && changed(key))) return undefined;
+        const edited = offsetValueEdit(d, step.params, merged);
+        return edited ? { sketch: edited } : undefined;
       }
       case "sketch.draw.dimensioned": {
         // New typed values for the same roles are value edits too: the shape keeps its ids, ties and other values.
@@ -1403,6 +1438,8 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
+      // The sides the step made, as it recorded them: a later step may have released them since.
+      ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -1495,6 +1532,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.polygon.inscribed":
     case "sketch.polygon.circumscribed":
     case "sketch.polygon.edge":
+    case "sketch.spline.fit_point":
+    case "sketch.spline.control_point":
+    case "sketch.ellipse":
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall":
     case "sketch.slot.center_point":
@@ -1509,6 +1549,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear":
+    case "sketch.constraint.curvature":
     case "sketch.constraint.midpoint":
     case "sketch.constraint.fix":
     case "sketch.constraint.symmetry":
@@ -1533,6 +1574,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.intersect":
     case "sketch.include_3d":
     case "sketch.break_link":
+    case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
@@ -1690,6 +1732,21 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return vec("center") ?? sides() ?? flags("construction", "connect");
     }
     case "sketch.polygon.edge": return vec("p0") ?? vec("p1") ?? sides() ?? flags("construction", "connect");
+    case "sketch.ellipse": {
+      // A number, as upstream takes one; expressions over parameters are not ported (a string is refused).
+      if ((p["minor"] === undefined) === (p["minor_radius"] === undefined)) return badParams(id, "/minor", "a point [x, y] on the minor side, or minor_radius instead (one of them)", p["minor"]);
+      if (p["minor_radius"] !== undefined && !(typeof p["minor_radius"] === "number" && p["minor_radius"] >= MIN_LENGTH_MM && p["minor_radius"] <= MODEL_RANGE_MM)) return badParams(id, "/minor_radius", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["minor_radius"]);
+      return vec("center") ?? vec("major") ?? (p["minor"] !== undefined ? vec("minor") : null) ?? flags("axes", "construction", "connect");
+    }
+    case "sketch.spline.fit_point":
+    case "sketch.spline.control_point": {
+      const pts = p["points"];
+      if (!Array.isArray(pts) || pts.length < 2 || pts.length > MAX_SPLINE_POINTS) return badParams(id, "/points", `a list of 2 to ${MAX_SPLINE_POINTS} points`, pts);
+      const badPoint = pts.findIndex((x) => !(inRangeVec(x, 2) || typeof x === "string"));
+      if (badPoint >= 0) return badParams(id, `/points/${badPoint}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", pts[badPoint]);
+      if (id === "sketch.spline.control_point" && p["periodic"] === true) return badParams(id, "/periodic", "false or absent: only a cubic fit point spline closes smoothly (sketch.spline.fit_point)", p["periodic"]);
+      return flags("periodic", "construction", "connect");
+    }
     case "sketch.slot.center_to_center":
     case "sketch.slot.overall": return vec("p0") ?? vec("p1") ?? length("width") ?? flags("construction", "connect");
     case "sketch.slot.center_point": return vec("center") ?? vec("end") ?? length("width") ?? flags("construction", "connect");
@@ -1715,7 +1772,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.constraint.parallel":
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
-    case "sketch.constraint.collinear": return ref("a") ?? ref("b");
+    case "sketch.constraint.collinear":
+    case "sketch.constraint.curvature": return ref("a") ?? ref("b");
     case "sketch.constraint.midpoint":
       if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);
@@ -1786,6 +1844,14 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.break_link":
       if (p["link"] === undefined && p["entities"] === undefined) return badParams(id, "/link", "a link id (j1), or entities: [linked curves or points]", undefined);
       return (p["link"] !== undefined ? ref("link") : null) ?? (p["entities"] !== undefined ? ids("entities") : null);
+    case "sketch.offset": {
+      const cs = p["curves"];
+      if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));
+      const signed = (k: string, positive: boolean) => (typeof p[k] === "number" && (positive ? p[k] > 0 : p[k] !== 0) ? null : badParams(id, `/${k}`, `a ${positive ? "positive" : "nonzero"} length in mm (expressions are not ported yet)`, p[k]));
+      for (const k of ["param", "param2"]) if (p[k] !== undefined) return badParams(id, `/${k}`, "absent: parameters are not ported yet (the offset's dimension drives its distance)", p[k]);
+      if (p["instances"] !== undefined && p["instances"] !== 1) return badParams(id, "/instances", "1: offsets stacked one behind another are not ported yet", p["instances"]);
+      return signed("distance", false) ?? (p["distance2"] !== undefined ? signed("distance2", true) : null) ?? (p["side"] !== undefined ? vec("side") : null) ?? oneOf(id, p, "direction", ["one_side", "symmetric"]) ?? flags("chain", "symmetric", "flip");
+    }
     case "sketch.break": {
       if ((p["at"] === undefined) === (p["points"] === undefined)) return badParams(id, "/at", "[x, y] near where to break, or points: [[x, y], …] instead", p["at"]);
       if (p["points"] !== undefined) {
@@ -1904,6 +1970,8 @@ function sketchDecision(step: FoldedStep): SketchDecision | undefined {
 
 /** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
 const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, closed: false, infer: false, extent: "distance", direction: "positive" };
+/** sketch.offset's: its `direction` is not an extrude's. */
+const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 };
 
 /** A dimensioned shape's typed values as it recorded them: each role but sweep, in the order it was typed, to the dimension
  *  it placed (driven when the sketch already determined it). Null when the record does not line up with the params. */
@@ -2006,6 +2074,7 @@ function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = tru
       points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),
+      ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
       closed: s.closed,
       finished: s.finished,
       report: structuredClone(s.report),

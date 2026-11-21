@@ -1,0 +1,23 @@
+{
+  "description": "Offsets and the geometry around them, from the second code review of the Offset branch (solidcraft 578451de): a source corner dragged below a rounded copy's depth, its corner arcs dropping; an arc drawn from a copy's corner and a line sharing another, both following when a dimension moves the source; an amend that sends the offset's defaults back; a copy's side deleted, its shared corner then dragged free; a fillet named at an offset circle's centre refused.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rounded rectangle, corners of radius 3", "call": { "op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": { "p0": [-38, -33], "p1": [38, 33], "radius": 3 } } },
+    { "intent": "a wall 1 mm in", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0"], "distance": 1, "side": [0, 0] } } },
+    { "intent": "free the corner radius", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$1.created.dimensions.0"] } } },
+    { "intent": "a corner tighter than the wall: the copy's corners go sharp", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "a2", "from": [37.1213, -32.1213], "to": [35.2121, -30.2121] } } },
+    { "intent": "a rectangle beside it", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [100, 0], "p1": [140, 30] } } },
+    { "intent": "hold its first corner", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$5.created.points.0" } } },
+    { "intent": "a frame 2 mm out", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$5.created.curves.0"], "distance": 2, "side": [95, -5] } } },
+    { "intent": "an arc from the frame's top right corner", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": "l15.end", "end": [142, 52], "through": [152, 42] } } },
+    { "intent": "a line from its top left corner", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["l16.end", [80, 45]] } } },
+    { "intent": "wider: the frame, the arc and the line follow", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$5.created.curves.0"], "type": "length", "value": 50 } } },
+    { "intent": "3 mm out, every field of the dialog sent back", "call": { "op": "amend", "stepId": "$7", "params": { "distance": 3, "direction": "one_side", "chain": true, "flip": false, "symmetric": false, "instances": 1 } } },
+    { "intent": "delete the frame's bottom: the offset goes", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$7.created.curves.0"] } } },
+    { "intent": "the line's corner moves now", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "l16.end", "to": [92, 40] } } },
+    { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 100], "radius": 10 } } },
+    { "intent": "a ring 2 mm out", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$14.created.curves.0"], "distance": 2, "side": [20, 100] } } },
+    { "intent": "a fillet at the circles' centre: no corner there", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "point": "$14.created.points.0", "radius": 1 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

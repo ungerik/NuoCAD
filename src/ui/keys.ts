@@ -10,7 +10,7 @@ import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./action
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { useDimEdit } from "./sketch/SketchOverlay";
-import { resetToolPending, shiftChanged, toolEscape } from "./sketch/tools";
+import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { stopReplay } from "./replay";
@@ -136,6 +136,8 @@ export function installKeys(): () => void {
       case "Backspace": {
         // A dialog's picks are not the selection: Delete there must not retract the feature it edits.
         if (e.repeat || s.dialog) return;
+        // A spline being drawn takes back its last point before anything is deleted (tools.rs undo_spline_point).
+        if (e.key === "Backspace" && undoSplinePoint()) return;
         // Sketch entities first: Delete removes them from the open sketch (selection.delete upstream).
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
         const f = s.selection.find((x) => x.kind === "feature");

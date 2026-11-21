@@ -1025,11 +1025,11 @@
       "id": "sketch.constraint.curvature",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_constraints.rs:33",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/planegcs-freeform.ts#smoothPrims",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: c_smooth, ConstraintKind::Smooth and its validation: a, b, two curves sharing an end (by a point or a Coincident). Held exactly in planegcs where it can be: two lines (parallel at the shared end), two arcs (one centre: one circle there, not an S), a line and a control point spline (its next two control points on the line, upstream's curvature_polygon_arc_length_linear_diameter). Refused with why: a line and an arc, a fit point spline, a control spline and an arc or another spline, an ellipse, a circle, curves apart. With it: Tangent holds a control point spline through its end leg where it shares an end with a line, an arc or another control spline. Upstream holds every pair by a residual of its own LM solver; the rest waits for the owner's decision on spline constraints; decision: adapt, ported"
     },
     {
       "id": "sketch.constraint.equal",
@@ -1185,11 +1185,11 @@
       "id": "sketch.ellipse",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:124",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#drawEllipse",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: ellipse, CurveKind::Ellipse, exact_segs, ellipse_point/ellipse_polyline: center, major, minor (a point on the minor side, within the major span) | minor_radius (a number; expressions refused), axes? (default true: major and minor construction lines held by two midpoints, a perpendicular and a point on the ellipse; 5 degrees of freedom), construction?, connect?. Solved as planegcs's own ellipse (a focus, the minor radius) with the major end held on the curve and on the focal axis, or on the foci's bisector when the radius across is the larger; a point on it, a line tangent to it and a radius dimension (its minor radius, as upstream) are held; Equal, Concentric, a diameter and tangency to anything but a line are refused. Profiles take it as four exact rational quarters (exact area, unlike upstream's chords, #18755); the kernel builds them as one rational B-spline edge. Mirror, move, drag and delete take it; Trim, Break and Extend of it are refused. Not ported: parameter expressions for its points and radius, arcs of an ellipse (the free-form break), the Ellipse dialog's typed values; decision: adapt, ported"
     },
     {
       "id": "sketch.export_dxf",
@@ -1305,11 +1305,11 @@
       "id": "sketch.offset",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_modify.rs:80",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/offset.ts#applyOffset",
+      "status": "reconciled",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: lines, arcs and circles: chain (default on), side by sign or side point, flip, symmetric, distance2, sides reply, corners trimmed or extended, refusals; copies held in the solve and rebuilt from their sources after it; the offset_distance dimension, edited by amending distance/distance2; the Offset dialog. Not ported: free-form offsets, instances above 1, param/param2, the convex topology of rounded outlines, what Trim/Fillet/Chamfer/Extend/Break/Delete do with a copy; 578451de9388: what other tools do with an offset: Trim releases a copy (lines and arcs, or one curve) or an all-line/all-round source's offsets before cutting (#8074, #17953), each copy held parallel at the offset's distance by a point-line dimension, an arc or circle concentric with a radius_gap, the first taking the offset dimension's id; Fillet and Chamfer release at a copy's corners (#8903) and refuse a circle's copy; Extend and Break refuse a copy; Delete of a copy's curve releases the rest, of a source is refused; Move and Drag refuse a copy without its sources, a source takes its copy along. Not ported: the offset_released reply field; 578451de9388: the convex topology of rounded outlines (offset_topology.rs): corner arcs retired past their radius and revived under their ids, the whole-boundary support check, released before a trim (b7368420c, #19109) and refused at a fillet's corner; an amended distance is a value edit of the recorded offset (ids kept); 578451de9388: supersedes the first note's 'not ported' list: the rounded-outline topology and other tools' handling of a copy are ported (see the notes after it); still not ported: free-form offsets, instances above 1, param/param2, sketch.offset.break, the offset_released reply field; NuoCAD caps a walked chain at 500 curves where upstream walks up to 10,000"
     },
     {
       "id": "sketch.pattern.circular",
@@ -1475,21 +1475,21 @@
       "id": "sketch.spline.control_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:143",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#drawSpline",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: spline, spline_cv3, ControlPointSplineParams: points (2 to 500, [x,y] or point refs), periodic (refused as true, Periodic<false>), construction?, connect?; a clamped uniform cubic B-spline over the points (bspline_at, bspline_beziers), its ends on its first and last points. Shares the fit point spline's model, profiles, kernel edge and refusals (sketch.spline.fit_point). The tool's preview adds the control polygon (NuoCAD's). Not ported: degree 5 (sketch.spline.control_point_5, out of scope), its own knots and weights (projected NURBS), tangency through its end legs (waits for the owner's decision); decision: adapt, ported"
     },
     {
       "id": "sketch.spline.fit_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_create.rs:135",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#drawSpline",
+      "status": "ported",
+      "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "578451de9388: spline, spline_fit, point_list, CurveKind::Spline, curves.rs, periodic.rs: points (2 to 500, [x,y] or point refs, consecutive points differ), periodic? (a cubic fit spline closed smoothly through its first point, 3 distinct points; a last point on the first is that point), construction?, connect?; natural cubic through the points, chord-length spaced. Its points are solver points; its curve is not in planegcs (no natural cubic there), so a constraint naming the curve (point on it, tangent, equal, a dimension) is refused with why. Profiles cut it exactly against lines, circles and other splines and keep its exact curve up to each crossing (#18415); the kernel builds it as one B-spline edge (one wall); a body with a free-form face measures its volume by Gauss-Kronrod span by span. Trim, Break and Extend refuse the spline itself (they cut lines and arcs where it crosses them; Break at a shared end separates). Not ported: tangent handles (sketch.spline.handles), insert/remove/reverse, snapping a click onto its curve, the free-form break that splits it into exact pieces; decision: adapt, ported"
     },
     {
       "id": "sketch.text",

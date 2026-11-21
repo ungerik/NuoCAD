@@ -22,7 +22,10 @@ export type ProfileSegment =
   | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
   /** `ccw`: the arc runs counter-clockwise from `from` to `to`; `mid` is a point on it halfway. */
   | { readonly kind: "arc"; readonly from: Vec2; readonly to: Vec2; readonly center: Vec2; readonly mid: Vec2; readonly ccw: boolean; readonly curveId: string }
-  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string };
+  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string }
+  /** A free-form piece (a spline's, between two cuts or whole): Bézier pieces end to end from `from` to `to`, each its
+   *  control points, rational with `weights` per piece; one curve, one wall. A closed curve on its own has `from` = `to`. */
+  | { readonly kind: "bezier"; readonly from: Vec2; readonly to: Vec2; readonly pieces: readonly (readonly Vec2[])[]; readonly weights?: readonly (readonly number[])[]; readonly curveId: string };
 
 /** A closed loop: its segments end to end (a circle alone). */
 export interface ProfileLoop {

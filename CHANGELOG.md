@@ -14,9 +14,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   as fixed, linked reference geometry drawn in purple. A pick names its source by step and role, as a fillet's does:
   when an earlier step is amended the projection follows it, keeping its ids and its construction switch (#17751);
   when the source is gone the step is a conflict a rebind or a retract answers. A corner is named by the faces that
-  meet there (`side:l1|side:l2|top`). A later sketch's geometry is refused with how to fix it (#17933). A circle at
-  an angle (an ellipse) and a free-form edge (a spline) are refused with cause `not_ported` until the sketch's new
-  curve kinds land.
+  meet there (`side:l1|side:l2|top`). A later sketch's geometry is refused with how to fix it (#17933). A projection
+  holds lines, circles and arcs: a circle at an angle (an ellipse), a free-form edge (a spline), and an earlier
+  sketch's spline or ellipse are refused with cause `not_ported`.
 - **Intersect** (`sketch.intersect`): a body or a face cut by the sketch plane, an edge or a curve where it crosses it,
   from its dialog: Geometry (faces, edges, other sketches' curves) or Bodies, Projection Link, a live preview, and a
   selected body or face as its first item.
@@ -35,7 +35,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   topologies list their corners. The viewport's right-click menu now runs the item clicked (the press on the menu
   used to close it first), and in a sketch a curve over a body edge takes the menu.
 - A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the
-  nearest one it had, so what is drawn on it stays, and new curves take ids no later step uses. What a step drew on
+  nearest one it had, so what is drawn on it stays, and a new piece is named after its link (`j1.c2`), so a later
+  step's ids never move it. What a step drew on
   linked geometry moves with it when the link moves all alike, so it keeps its side (upstream's tab on a projected
   face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit Sketch session further down
   the log included: replay defers the projecting sketch's session until then.
@@ -48,7 +49,131 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   a Project or Intersect whose result it hides says so in the status line.
 - A conflict over a projected face, corner, body or sketch curve, or over the face a sketch sits on, is answered by a
   rebind to the same kind of thing (Resolve Conflict checked every rebind as an edge before).
+- Merged with Offset (#20) and splines and ellipses (#21): an offset of projected geometry follows the projection
+  when its source is amended.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
+
+## Unreleased: Offset in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135` until
+the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
+
+- **Offset sketch curves** (SKETCH › MODIFY › Offset, or O): select curves, or click them while the dialog is open. The
+  connected chain each picked curve is in is offset as one (Chain off: the picked curves only). A corner is trimmed
+  back to where the copies cross, or extended until they meet. A circle gets a concentric circle.
+- **Which side:** the distance's sign (positive: left of the chain), toward a `side` point, or reversed with Flip.
+  Direction **Two Sides** adds an independent second distance the other way; **Symmetric** puts the same distance on
+  both. The reply lists each side (`sides`: its signed distance, copies and dimension).
+- **The copy follows its source.** Its points are held while the sketch solves and then rebuilt from where the source
+  is, so a dimension that moves or resizes the source moves the copy with it.
+- **Change the distance afterwards** by double-clicking the offset's dimension; a symmetric offset's two sides change
+  together. Agents amend the step's `distance` or `distance2`.
+- **Rounded outlines offset inward past their corners.** The copy of a convex outline of lines and tangent arcs (a
+  rounded rectangle) drops a corner arc where the offset is deeper than its radius, its lines meeting in a sharp corner,
+  and brings the arc back under the same id when the offset is shallower again. An offset that would leave no region
+  is refused.
+- **An amended distance keeps the copies' ids:** it edits the recorded offset, as upstream's parameter change does, so
+  the steps after it still find the copies.
+- **Other tools and an offset.** Trim on a copy, or on a source whose offset is all lines or all arcs and circles,
+  first releases the offset: the copies become ordinary curves, each line held parallel at the offset's distance by a
+  point-to-line dimension and each arc or circle held concentric by a new radius-gap dimension, the first of them
+  taking over the offset dimension's id, so an amended offset distance still moves them. A fillet or chamfer at a
+  copy's corner releases it the same way; a circle's copy refuses it. Extend and Break refuse a copy. Deleting a curve
+  of a copy releases the rest; deleting a source alone is refused. Move and Drag refuse a copy without its sources, and
+  a source moved or dragged takes its copy along.
+- **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
+  nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
+  above 1, splines and ellipses, and a chain that runs into one (offsets of free-form curves, upstream's `freeform_offset.rs`, are not ported yet), a chain of more than 500 curves, and a
+  distance or source change that would take a copy past the 1 km modelling range. A trim that would take a whole
+  offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
+  offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
+  Toggle Driven Dimension out for it. A source change that would make a rounded copy's corner arc vanish while a
+  constraint or another curve uses that arc or its centre is refused. Extend on a source lengthens it in place, its
+  copy following.
+- **A failed solve changes nothing:** a solve, a constraint's held try or a drag step that fails puts back the corner
+  arcs a rounded copy had dropped or brought back on the way, not only the positions. A new offset is placed by the
+  same rules every later solve uses, and leaves the sketch's other offsets as they are.
+- **Replays show the Offset dialog** with its fields, as they show Extrude's and Fillet's.
+- **Saved designs stay sound:** a design file's recorded offset may name only copies its own step made, so a file
+  edited by hand cannot make an offset rewrite other curves; a solve whose copies never settle fails rather than
+  report copies their sources have left.
+- **Fixed after the second code review:** a drag that takes a rounded outline's corner below the offset's depth now
+  goes on and drops the copy's corner arc, where before it stopped just short. A curve drawn from a copy's corner
+  (sharing the point, no constraint) is solved again once the copy moves, so an arc started there stays an arc. A
+  released copy's corner that another curve shares is no longer left fixed. An amend that sends an offset's defaults
+  back (`direction: "one_side"`, `chain: true`, `flip: false`) edits the distance in place instead of running the step
+  again. A fillet named at an offset circle's centre gets the corner's own refusal. An amend's reply lists the sides
+  its step made even when a later Trim released them. Trim, Break, Extend and the offsets share one module for curve
+  shapes and their crossings (`src/sketch/shape.ts`, upstream's `shape.rs`), and a refresh reads each curve and point
+  by id once instead of searching the sketch for each.
+
+## Unreleased: splines and ellipses in the sketcher (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+
+- **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
+  click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
+  upstream's: a natural cubic through the points, chord-length spaced, or with `periodic` a cyclic one.
+- **Its points are ordinary sketch points:** drag them to reshape the curve, join an end to a line's end, dimension
+  or fix them. A fit spline's curve takes no constraint yet: a point on it, Tangent, Equal and a dimension of it are
+  refused with why (planegcs has no natural cubic through fit points; the choice of what comes next is open).
+- **Regions and solids:** the profile finder cuts a spline exactly where lines, circles and other splines cross it and
+  keeps its exact curve up to each crossing (#18415); Extrude builds it as one B-spline edge, so it grows one wall. A
+  body with a free-form face measures its volume by Gauss–Kronrod span by span (OCCT's default was 1e-5 off).
+- **Editing:** Mirror, Move, Delete and Construction take the whole spline; Trim and Extend of lines and arcs stop at
+  it. Trim, Break and Extend of the spline itself are refused (its pieces would need splines of their own).
+- **Control point splines** (`sketch.spline.control_point`): SKETCH › CREATE › Control Point Spline draws a clamped cubic
+  B-spline over the points clicked, its control polygon shown while drawing; `periodic` is refused, as upstream does.
+  It shares everything above.
+- **Ellipses** (`sketch.ellipse`): SKETCH › CREATE › Ellipse, click the centre, the end of the major axis and a point on
+  it; by default its axes come as construction lines (upstream's). A point on it, a line tangent to it and a radius
+  dimension (its minor radius, as upstream) hold; Equal, Concentric, a diameter and tangency to a circle are refused.
+  Its region is exact (four rational quarters, one wall), where upstream's chords are within 2e-3.
+- **Curvature** (`sketch.constraint.curvature`, SKETCH › CONSTRAINTS › Curvature): curvature continuity where two curves
+  share an end, held exactly for two lines, two arcs (one circle) and a line into a control point spline (its next two
+  control points on the line). Tangent now also holds a control point spline at an end it shares with a line, an arc or
+  another control spline, through its end leg. A line and an arc, fit point splines, ellipses and a control spline with
+  an arc or another spline are refused with why.
+- **Hardened before landing** (the pre-landing review's findings): long splines find their profiles at once (a
+  500-point spline crossed 500 times: 0.13 s; a scribble that crosses itself thousands of times is refused, typed,
+  in 0.07 s); a spline that crosses itself is cut there (a figure-eight is two regions); Curvature and a spline's
+  Tangent follow Trim and Break to the piece that keeps their end, and hold nothing rather than fail the sketch
+  when no end is shared; an edit that puts an ellipse's major end on its centre is refused; an amended spline's new
+  points are named after it; an ellipse may be dimensioned or made tangent past its other half-axis, and Tangent
+  slides a free ellipse whole instead of stretching its axis.
+- **Third review pass:** dragging an ellipse's major end or centre (alone, or in a selection) keeps its minor radius,
+  past the radius too and with its axes (it became 0.8 or 1.83 for 4); an ellipse drawn as a circle keeps its radius
+  through the next edit (it was halved); a radius dimension changes only the radius, no longer nudging the axis.
+  Mirror ties a copied ellipse's minor radius to its original's with Equal, which now holds two ellipses (NuoCAD's own:
+  upstream refuses Equal on ellipses and its Mirror leaves the copy's radius free); Equal of an ellipse and another kind
+  is refused. An edit that puts two consecutive spline points on one another, or leaves a periodic spline unable to
+  close, is refused (the sketch lost every profile); a periodic spline closed with `mid:` or `on:` leaves no stray
+  point; a periodic spline takes 499 points plus its closing one, refused with why past that. A tangent touch at a
+  closed curve's seam (an ellipse's major end) cuts as anywhere else; self-crossing parameters stay within one turn.
+  A failed solve retries ellipse layouts only for ellipses its conflict reaches (a conflict between lines cost eight
+  more solves).
+- **Fourth review pass (PR #21 code review):** an ellipse whose radius across lands an ulp past its major half-axis (a
+  minor point snapped onto the circle) stays a circle (the next edit grew it 10%); a solve that fails without planegcs
+  naming a conflict retries two ellipse layouts, not eight; the hold try that keeps lengths and lets radii go is made
+  only for a mover with an ellipse, so a line and circle mover keeps upstream's tries. A double-click with the spline
+  tools places one point (a repeated one got the finished spline refused). Break on an ellipse or a periodic spline
+  crossed once says it is not ported, not that a circle needs two points. An ellipse's radius dimension points at the
+  vertex across its major axis. Control splines evaluate without rebuilding their knots per point (a 500-point one
+  allocated 12k arrays per polyline). `radiusOf` reads an ellipse's radius across; unused spline helpers are gone and
+  the rational de Casteljau is one function (`src/kernel/bezier.ts`) for the sketch and the kernel.
+- **With #22 (profiles whose curve ends nearly meet, corners, DXF):** a spline's end takes part in a corner the lines
+  and arcs ending there join into, and its pieces end exactly at their vertices as theirs do; splines and ellipses join
+  no ends themselves (upstream joins lines and arcs). The open sketch marks an open spline's ends as it marks a line's.
+  `sketch.export_dxf` writes a spline or an ellipse as LINEs along its curve, and a joined profile's free-form pieces as
+  straight LWPOLYLINE vertices (NuoCAD's: R12 has no SPLINE or ELLIPSE, and an LWPOLYLINE bulges only into arcs).
+  Fillet and Chamfer of a spline or an ellipse are refused as before. A line crossing an ellipse a hair inside its end
+  now cuts it at one vertex (the two crossings 4e-5 mm apart are a hairline pair, #14520), so its regions agree with a
+  touching line's to 1e-4 mm rather than exactly.
+- **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
+  the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
+  once it lands.
+- **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 

@@ -16,18 +16,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
 
-## P1 — Spline curves in the sketcher, next
-
-- **What:** Port `sketch.spline.fit_point` (a curve through 2 to 500 points, `periodic` closing it) and `sketch.spline.control_point` as the sketcher's next unit, ahead of the other open items of "Continue the UI port" (1): the spline as a curve of the sketch model (`src/sketch/model.ts`), in the solver seam, in the profile finder (`src/sketch/profiles.ts`), as a `ProfileSegment` the kernel extrudes, and as two drawing tools.
-- **Why:** The owner's order of 2026-11-18. Aircraft outlines are free-form, and an extension that should generate sketches a person can edit, where today it can only hand over point lists, needs the curve (`docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decision 18 and step S1).
-- **Pros:** Also what a hand-drawn fuselage section and a loft's guide rails need.
-- **Cons:** Touches every layer of the sketcher; the solver question below may limit which constraints a spline takes.
-- **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
-- **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
-
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps wait for nothing: E1 (packaging), M1 (`BodyMesh` renamed `Tessellation`) and S1 (the item above).
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps wait for nothing: E1 (packaging), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed).
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
@@ -51,10 +42,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `sketch.project`, `sketch.intersect`, `sketch.include_3d`, `sketch.break_link`, `sketch.redefine` and a
   sketch on a face landed 2026-11-19 (CHANGELOG). Left, each for when it is next in line or what it waits for:
-  - **Ellipses and splines** (waits for the curves package's curve kinds): a circle or arc projected at an angle, and
-    any free-form edge, is refused with cause `not_ported`. Port the projection to an exact ellipse and a spline with
-    its own knots (upstream tilted_circles_project_to_exact_ellipses_and_splines_stay_splines,
-    a_free_form_edge_projects_as_one_spline_with_its_own_knots) once `sketch.ellipse` and the splines land.
+  - **Ellipses and splines** (unblocked: `sketch.ellipse` and the splines landed with #21 on 2026-11-21): a circle or
+    arc projected at an angle, any free-form edge, and an earlier sketch's spline or ellipse are refused with cause
+    `not_ported`. Port the projection to an exact ellipse and a spline with its own knots (upstream
+    tilted_circles_project_to_exact_ellipses_and_splines_stay_splines,
+    a_free_form_edge_projects_as_one_spline_with_its_own_knots): link.ts's layout, follow and rebuild, and the
+    solver's pin of a linked radius, then take ellipses and splines as well as lines, circles and arcs.
   - **Rebuilding a link, the rest of upstream's rule** (`link_rebuild.rs`): a link whose source changed shape is rebuilt,
     each curve keeping the id of the nearest one of its kind (ported 2026-11-19); upstream also reads which loop a curve
     was on (`link_loops.rs`, the closed-boundary identity) and marks a link `lost` when the boundary is ambiguous.
@@ -79,11 +72,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `2741cd9a` triage (CHANGELOG "pin moved to 2741cd9a" and "UI changes ported from 2741cd9a") ported what changed in the commands and UI NuoCAD has. These remain, each for when it is next in line or the feature it waits for lands:
   - **Upstream behaviour NuoCAD's sketch tools lack (found by the 2026-10-25 review, older than this pin):** the Dimension tool draws its live dimension (dim_view.rs show: the draft's extension lines, arrows and text, so the kind the text position picks is visible before Enter; NuoCAD shows the value box only); the cursor ring and coordinates for every sketch tool (tools.rs preview; NuoCAD draws them for the drawing tools only); one Dimension value widget (dim_view.rs edit_box: the pinned type-first box looks and sits like the click-to-edit editor, at text - (45, 11); NuoCAD draws it as a drawing tool's box).
   - **Small UI ports of what NuoCAD has:** with the Dimension tool on and nothing picked, a click on a dimension's text edits it and the tool stays on (99fd05af, #5451); a line's midpoint selected without a tool, which a Horizontal/Vertical preselection takes (4f4b1fc2, #5159; its context-menu half waits for constraint entries in the sketch menu); Create Sketch as the first entry of the empty-space right-click menu (a8051760, #3033); Esc first ends a nav-bar Orbit, Pan or Zoom mode (c1e9d2f0, #4233); Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058; `view.front` … `view.isometric` joined the scope; browser tab shortcuts may clash); a trackpad swipe pans and Shift+swipe orbits while wheel notches and pinch zoom (be873036 #4834, 04dc68d9 #3446); a "select…"/"pick…" refusal shown as a hint, not an error (eef9a688, #6101); tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce, #4592); the palette's Finish Sketch spanning the footer inset, its label centred (2c9d0a28, #5387).
-  - **With the sketcher's next units ("Continue the UI port" (1)):** `sketch.drag` landed 2026-11-15 without these: dragging keeps a tangent line's far end still (a2ae3ffb, #4925), moves a linkage held by redundant parallelograms (60efbe39, #4585) and stops a live frame once its solves have done their share (43f21e8f, #6330); tool variants: the Create menu's family icons (98699977, #5244), a pinned tool leaving the main tool alone (d366b892, #4023), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459), a typed diameter for the 2-point circle (d18cc0df, #3278); the Line tool's diameter snap through a circle's centre (43fa2545, #4326; with its tangent, parallel and extension snaps); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; `sketch.constraint.symmetry`, ported 2026-11-16 without them; its multi-entity first pick needs upstream's new apply_in_order condition); Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196), sketch fillet and chamfer refusing an offset's corners (46f80b76, #2874).
+  - **With the sketcher's next units ("Continue the UI port" (1)):** `sketch.drag` landed 2026-11-15 without these: dragging keeps a tangent line's far end still (a2ae3ffb, #4925), moves a linkage held by redundant parallelograms (60efbe39, #4585) and stops a live frame once its solves have done their share (43f21e8f, #6330); tool variants: the Create menu's family icons (98699977, #5244), a pinned tool leaving the main tool alone (d366b892, #4023), a tool's shortcut pressed again cycling its creation modes (5ca7c2fb, #2459), a typed diameter for the 2-point circle (d18cc0df, #3278); the Line tool's diameter snap through a circle's centre (43fa2545, #4326; with its tangent, parallel and extension snaps); Symmetry centring a line between two fixed lines and sliding a dimensioned shape onto its axis (52e496d0 #1796, a5f9ff45 #4030; `sketch.constraint.symmetry`, ported 2026-11-16 without them; its multi-entity first pick needs upstream's new apply_in_order condition); Offset of free-form curves keeping its source lines free (37b7b0bd, 3acb8196) moved to "Offset: what is not ported yet" below. Done: sketch fillet and chamfer at an offset's corners (46f80b76, #2874) landed with Offset on 2026-11-18, releasing the copy as upstream's later #8903 does.
   - **With features not ported yet:** the extrude dialog's automatic operation decided where the extrude starts (2e3f27f0, #467), manually picked target planes (28fe5fdb, #4974), a face, vertex or parallel plane off the profile switching to To Object (1ed394f8, #2855), a face under a picked profile extruded too (ae7176cc, #3926) and press-and-pull extrude (cf1b0d67, #4767), all with join/cut and To/From Object; picked regions expanding across projected references (16286249, #5302) landed 2026-11-19 with `sketch.project`; Measure between items: faces and edges by point (2fd7b6f0, #4099), obtuse corner angles (eec6da06, #4625), projected and intersection curves pickable (0b91ff8a, #4337) and a copy button by the distance (2cab9dc1, #4442); fillet picks on several bodies (bba19536, #6378); `sketch.create`'s `frame` (ab03aa5b, #6000) with components; Look At's tooltip naming Ctrl+8 (26c9d1c4, #2476) with `view.normal_to`; orbit about the cursor over empty space (ee3d4121, #2616) with its preference; the running tool's icon beside the pointer and reference geometry seen through bodies (b671265f #4869, b79c03d2 #2697) with the View settings; `#name = value` and a leading `=` in expressions (f7b08ab8 #2371, a9c3c8bb #4681) with parameters.
 - **Why:** The ledger tracks commands only; UI commits, and changes that wait for a feature, are easy to lose between pin moves.
 - **Context:** The sync at the next pin lists what moved since `2741cd9a`; upstream changes to `not_started` units are read when those units are ported, so they are not listed here.
 - **Effort:** human M / CC S for the small UI ports; the rest rides on the units named. **Priority:** P2. **Depends on:** nothing for the small UI ports.
+
+## P2 — Offset: what is not ported yet
+
+- **What:** `sketch.offset` (2026-11-18, solidcraft `578451de`) covers lines, arcs, circles and rounded convex outlines, and what Trim, Fillet, Chamfer, Extend, Break, Delete, Move and Drag do with a copy. Not yet: offsets of free-form curves (`crates/sketch/src/freeform_offset.rs`, with 37b7b0bd and 3acb8196: the source lines stay free), refused for now though the sketch has splines and ellipses since #21; `instances` (offsets stacked one behind another) and `sketch.offset.break` (Break Offset Association, upstream's right-click item on a copy), both waiting for the owner's scope decision; `param`/`param2`, with parameters; the `offset_released` field of the Trim, Fillet and Chamfer replies.
+- **Why:** Upstream offsets every curve kind; the refusals say what is missing.
+- **Context:** `src/sketch/offset.ts` refuses a curve that is not a line, arc or circle with a typed error, so a spline added to the model is refused rather than offset wrongly.
+- **Effort:** human M / CC M for free-form offsets. **Priority:** P2. **Depends on:** `sketch.spline.*` and `sketch.ellipse`.
 
 ## P2 — Upstream changes found at 22aa00d0, not ported yet
 
@@ -213,7 +213,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** A script that fails when a file under `src/` or `spec/` carries an `Adapted from solidcraft` marker (guide §2.2) without a row in `ATTRIBUTION.md`, mirroring solidcraft's `cargo xtask assets`.
 - **Why:** Keeps the MIT notice obligation mechanical once code is ported.
 - **Pros:** Small; prevents silent licence drift.
-- **Cons:** Nothing to check until the first ported file exists.
+- **Cons:** None left to wait for: the first adapted file, `src/sketch/curves.ts` (2026-11-18), carries the marker and its `ATTRIBUTION.md` row, checked by hand.
 - **Context:** Deferred by the 2026-10-18 CEO review (P5: no abstraction before the problem exists). Add it with the pilot slice.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** the pilot slice.
 
@@ -415,3 +415,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** The store must remember the key of an action until it settles.
 - **Context:** /ship pre-landing review pass 3, 2026-10-20 (red team, informational; deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+
+## Completed
+
+### P1 — Spline curves in the sketcher
+
+- **What:** Port `sketch.spline.fit_point` (a curve through 2 to 500 points, `periodic` closing it) and `sketch.spline.control_point` as the sketcher's next unit, ahead of the other open items of "Continue the UI port" (1): the spline as a curve of the sketch model (`src/sketch/model.ts`), in the solver seam, in the profile finder (`src/sketch/profiles.ts`), as a `ProfileSegment` the kernel extrudes, and as two drawing tools.
+- **Why:** The owner's order of 2026-11-18. Aircraft outlines are free-form, and an extension that should generate sketches a person can edit, where today it can only hand over point lists, needs the curve (`docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decision 18 and step S1).
+- **Pros:** Also what a hand-drawn fuselage section and a loft's guide rails need.
+- **Cons:** Touches every layer of the sketcher; the solver question below may limit which constraints a spline takes.
+- **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
+- **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
+- **Completed:** branch `ungerik/sketch-spline-ellipse` (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Open: which constraints a fit point spline's curve takes (planegcs has no natural cubic); see the PR.

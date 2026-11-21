@@ -8,7 +8,7 @@
 // one is refused before it gets here.
 
 import type { Vec2 } from "../kernel/types.js";
-import { addPoint, constraintRefs, curveById, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
+import { addPoint, constraintRefs, curveById, curvePoints, dist, fresh, MAX_ENTITIES, radiusInRange, MODEL_RANGE_MM, type SketchArc, type SketchCircle, type SketchCurve, type SketchLine, type SketchLink, type SketchModel, type SketchPoint } from "./model.js";
 
 /** Points of one link closer than this are merged into one point (upstream MERGE_TOL). */
 export const MERGE_TOL = 1e-7;
@@ -288,7 +288,7 @@ export function geometryPresent(m: SketchModel, geom: readonly LinkGeom[], kind:
       return false;
     });
   if (!lay.curves.every(present)) return false;
-  const onCurves = new Set(linked.flatMap((k) => (k.type === "line" ? [k.start, k.end] : k.type === "circle" ? [k.center] : [k.center, k.start, k.end])));
+  const onCurves = new Set(linked.flatMap(curvePoints));
   return lay.lone.every((i) => m.points.some((p) => p.link !== undefined && !onCurves.has(p.id) && near(i, p.pos)));
 }
 
@@ -358,7 +358,7 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
   const cost = (c: SketchCurve, f: LCurve, swap: boolean): number => {
     const qs = curveIndices(f);
     const order = swap && c.type === "line" ? [qs[1]!, qs[0]!] : qs;
-    return pointsOfCurve(c).reduce((s, p, k) => s + dist(pos.get(p)!, fresh.pts[order[k]!]!), 0) + (c.type === "circle" && f.kind === "circle" ? Math.abs(c.r - f.r) : 0);
+    return curvePoints(c).reduce((s, p, k) => s + dist(pos.get(p)!, fresh.pts[order[k]!]!), 0) + (c.type === "circle" && f.kind === "circle" ? Math.abs(c.r - f.r) : 0);
   };
   /** The points and curves under a pairing of the link's curves with fresh ones, each line either way round as the shared
    *  points agree (the cheaper way when nothing decides); null when the pairing does not keep the points shared as they
@@ -369,7 +369,7 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
     for (const [k, c] of cur.curves.entries()) {
       const f = fresh.curves[pairing[k]!]!;
       if (f.kind !== c.type) return null;
-      const qs = curveIndices(f), ps = pointsOfCurve(c);
+      const qs = curveIndices(f), ps = curvePoints(c);
       const ways = c.type === "line" ? (cost(c, f, true) < cost(c, f, false) ? [[qs[1]!, qs[0]!], qs] : [qs, [qs[1]!, qs[0]!]]) : [qs];
       const way = ways.find((o) => ps.every((p, j) => fits(p, o[j]!)));
       if (!way) return null;
@@ -400,7 +400,7 @@ export function followLink(m: SketchModel, id: string, read: readonly LinkGeom[]
   if (!map) return changed();
   const matched = new Map(cur.curves.map((c, k) => [c.id, pairing[k]!] as const));
   // Points on their own: each to the nearest fresh point on its own.
-  const curvePts = new Set(cur.curves.flatMap(pointsOfCurve));
+  const curvePts = new Set(cur.curves.flatMap(curvePoints));
   const lone = cur.points.filter((p) => !curvePts.has(p.id));
   if (lone.length !== fresh.lone.length) return changed();
   const freeLone = [...fresh.lone];
@@ -435,7 +435,7 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
   const cost = (c: SketchCurve, f: LCurve, swap: boolean) => {
     const qs = curveIndices(f);
     const order = swap && c.type === "line" ? [qs[1]!, qs[0]!] : qs;
-    return pointsOfCurve(c).reduce((s, p, k) => s + dist(pos.get(p)!, fresh.pts[order[k]!]!), 0) + (c.type === "circle" && f.kind === "circle" ? Math.abs(c.r - f.r) : 0);
+    return curvePoints(c).reduce((s, p, k) => s + dist(pos.get(p)!, fresh.pts[order[k]!]!), 0) + (c.type === "circle" && f.kind === "circle" ? Math.abs(c.r - f.r) : 0);
   };
   // Nearest pairs first, each curve once.
   const pairs: { c: SketchCurve; f: number; d: number; swap: boolean }[] = [];
@@ -458,12 +458,12 @@ function rebuildLink(m: SketchModel, id: string, fresh: Layout): void {
   for (const [i, { c, swap }] of byFresh) {
     const qs = curveIndices(fresh.curves[i]!);
     const order = swap && c.type === "line" ? [qs[1]!, qs[0]!] : qs;
-    pointsOfCurve(c).forEach((p, k) => {
+    curvePoints(c).forEach((p, k) => {
       const q = order[k]!;
       if (!pointOf.has(q) && !reused.has(p)) (pointOf.set(q, p), reused.add(p));
     });
   }
-  const curvePts = new Set(old.curves.flatMap(pointsOfCurve));
+  const curvePts = new Set(old.curves.flatMap(curvePoints));
   const lone = old.points.filter((p) => !curvePts.has(p.id));
   for (const i of fresh.lone) {
     const near = lone.filter((p) => !reused.has(p.id)).sort((a, b) => dist(a.pos, fresh.pts[i]!) - dist(b.pos, fresh.pts[i]!))[0];
@@ -520,9 +520,6 @@ function rebuiltId(m: SketchModel, link: string, prefix: string, index: number):
   for (let k = 2; ; k++) if (!taken(`${base}.${k}`)) return `${base}.${k}`;
 }
 
-function pointsOfCurve(c: SketchCurve): string[] {
-  return c.type === "line" ? [c.start, c.end] : c.type === "circle" ? [c.center] : [c.center, c.start, c.end];
-}
 
 /** The linked points a step's new curves and constraints build on, where they are as it lands; none when it builds on
  *  none. */
@@ -534,13 +531,13 @@ export function anchorsOf(m: SketchModel, made: readonly string[], curves: reado
     const at = linked.get(id);
     if (at) out[id] = [at[0], at[1]];
   };
-  for (const c of curves) for (const p of pointsOfCurve(c)) take(p);
+  for (const c of curves) for (const p of curvePoints(c)) take(p);
   for (const k of constraints) {
     const r = constraintRefs(k.kind);
     for (const p of r.points) take(p);
     for (const id of r.curves) {
       const c = m.curves.find((x) => x.id === id);
-      if (c?.link !== undefined) for (const p of pointsOfCurve(c)) take(p);
+      if (c?.link !== undefined) for (const p of curvePoints(c)) take(p);
     }
   }
   return Object.keys(out).length ? out : null;

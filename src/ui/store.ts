@@ -80,12 +80,15 @@ export type Dialog =
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
-  /** Redefine Sketch Plane (sketch_attachment_ui.rs): the sketch, the plane picked for it (null: none yet) and how it
-   *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
   | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
-  | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" };
+  /** Redefine Sketch Plane (sketch_attachment_ui.rs): the sketch, the plane picked for it (null: none yet) and how it
+   *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
+  | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" }
+  /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
+   *  distances as typed, Flip and Chain. */
+  | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean };
 
 export interface Status {
   readonly text: string;

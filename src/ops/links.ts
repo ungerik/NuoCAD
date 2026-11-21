@@ -248,10 +248,10 @@ export function projectCurve(f: Frame, c: EdgeCurve, what: string): LinkGeom[] {
         }
         return [{ kind: "line", a: [center[0] + u[0] * lo, center[1] + u[1] * lo], b: [center[0] + u[0] * hi, center[1] + u[1] * hi] }];
       }
-      throw new NotPorted(`the ${what} projects to an ellipse on this sketch plane: ellipses in a sketch are not ported yet (they come with the sketch's new curve kinds)`);
+      throw new NotPorted(`the ${what} projects to an ellipse on this sketch plane: linked ellipses are not ported yet (a projection holds lines, circles and arcs)`);
     }
     case "other":
-      throw new NotPorted(`the ${what} is a ${c.type.toLowerCase().replace(/_/g, " ")}, which projects to a spline: splines in a sketch are not ported yet (they come with the sketch's new curve kinds)`);
+      throw new NotPorted(`the ${what} is a ${c.type.toLowerCase().replace(/_/g, " ")}, which projects to a spline: linked splines are not ported yet (a projection holds lines, circles and arcs)`);
   }
 }
 
@@ -372,6 +372,9 @@ function sketchCurveWorld(model: SketchModel, frame: Frame, id: string): EdgeCur
       const m = (a0 + a1) / 2;
       return { kind: "arc", center: at(c.center), normal: frame.normal, a: at(c.start), b: at(c.end), mid: toWorld(frame, [center[0] + r * Math.cos(m), center[1] + r * Math.sin(m)]) };
     }
+    case "spline":
+    case "ellipse":
+      throw new NotPorted(`curve ${id} is ${c.type === "spline" ? "a spline" : "an ellipse"}: linked ${c.type}s are not ported yet (a projection holds lines, circles and arcs)`);
   }
 }
 

@@ -19,6 +19,7 @@ function geom(v: SketchView, id: string): { type: string; ends?: [number, number
   const at = (p: string) => [...v.points.find((q) => q.id === p)!.pos] as [number, number];
   if (c.type === "line") return { type: "line", ends: [at(c.start), at(c.end)] };
   if (c.type === "circle") return { type: "circle", center: at(c.center), r: c.r };
+  if (c.type !== "arc") throw new Error(`curve ${id} is a ${c.type}: geom reads lines, circles and arcs`);
   const center = at(c.center), s = at(c.start);
   return { type: "arc", center, r: Math.hypot(s[0] - center[0], s[1] - center[1]), ends: [s, at(c.end)] };
 }
@@ -109,6 +110,25 @@ describe("sketch.project", () => {
     expect(sk.finished).toBe(true);
     const areas = sk.profiles.map((p) => p.area).sort((a, b) => b - a);
     expectClose(areas[0]!, 1500 - Math.PI * 9);
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=an offset of projected geometry (main's sketch.offset, #20) follows the projection when its source is
+  // amended, as a copy follows any source; fails_when=the copy stays where the link was, or the offset step fails once the
+  // link moves; why_new=the merge of offsets into the reference-geometry branch met the two following mechanisms for the
+  // first time; seam=link.ts followLink then offset.ts solveFollowingSources on replay; no_claim=a rebuilt link's offsets.
+  it("keeps an offset of projected geometry with its source when the source is amended", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude, rect } = box(ops, { name: "Plate" });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const r = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
+    must(ops.sketch.offset({ curves: r.created!.curves, distance: 3 }, meta(ops, "3 mm in")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const areas = () => ops.sketches().at(-1)!.profiles.map((p) => p.area).sort((a, b) => b - a);
+    expectClose(areas()[0]!, 34 * 24);
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "a wider plate")));
+    expectClose(areas()[0]!, 54 * 24);
+    expectClose(areas()[1]!, 60 * 30 - 54 * 24);
     expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });
 

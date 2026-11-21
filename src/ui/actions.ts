@@ -17,7 +17,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.intersect"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.offset", "sketch.intersect"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -74,7 +74,7 @@ export function disabledReason(id: string): string | null {
   if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
   switch (id) {
     case "sketch.construction":
-      return sketching ? null : "no sketch is being edited";
+    case "sketch.offset":
     case "sketch.finish":
       return sketching ? null : "no sketch is being edited";
     case "sketch.edit":
@@ -168,6 +168,13 @@ export async function start(id: string): Promise<void> {
       const edges = preselectedEdges();
       s.select(null);
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      return;
+    }
+    case "sketch.offset": {
+      // The curves selected become its input (the dialog pattern); more are picked in the viewport.
+      const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
+      s.select(null);
+      s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true });
       return;
     }
     case "inspect.measure": {
