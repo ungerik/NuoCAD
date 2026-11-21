@@ -1067,9 +1067,38 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tolerance": {
+            "type": "number",
+            "description": "mm within which two points are made coincident; default 0.01 (0 or less, or 1e9 or more, reads as the default)"
+          },
+          "angle_tolerance": {
+            "type": "number",
+            "description": "degrees within which a line is made horizontal or vertical, or a joint tangent; default 1 (0 or less, or 1e9 or more, reads as the default)"
+          },
+          "dimensions": {
+            "type": "boolean",
+            "description": "default true: after the inferred constraints, dimension circles, arcs and lines and every point from the datum until nothing is left free; false infers constraints only"
+          },
+          "datum": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the point positions are dimensioned from; default the origin"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.break": {
       "canonicalId": "sketch.break",
@@ -1360,9 +1389,34 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 3,
+            "maxItems": 200,
+            "description": "3 to 200 distinct line ids forming one closed chain: each side is made equal to the next and every corner goes on one new construction circle"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.symmetry": {
       "canonicalId": "sketch.constraint.symmetry",
@@ -1837,9 +1891,20 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.intersect": {
       "canonicalId": "sketch.intersect",
@@ -2372,9 +2437,20 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.spline.control_point": {
       "canonicalId": "sketch.spline.control_point",

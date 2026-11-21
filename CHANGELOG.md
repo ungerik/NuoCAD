@@ -111,6 +111,9 @@ merged from main). Each unit below landed in its own commit.
   (FreeCAD's endpoint-to-curve tangency): `tangent_lc` with the point-on-circle is degenerate at the touch, and
   planegcs called such a tangent redundant although it removes a degree of freedom. Designs saved before replay as
   recorded (no recorded session moved).
+- **Parameter schemas for the four new commands:** `sketch.inspect`, `sketch.solve`, `sketch.auto_constrain` and
+  `sketch.constraint.polygon` have authored `paramsSchema` entries in `docs/cad-catalogue.overlay.json` naming exactly
+  the keys each takes, so an agent's tool list describes them (`docs/generated/cad-tools.md` regenerated).
 
 ## Unreleased: Offset in the sketcher (2026-11-18)
 
