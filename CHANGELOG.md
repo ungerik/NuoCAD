@@ -28,7 +28,8 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   starts with nothing selected (c1aa8e43d, #17440).
 - **Menus and keys:** Create Sketch first in the empty-space right-click menu (a8051760, #3032); Esc first ends a
   nav-bar Orbit, Pan or Zoom mode (c1e9d2f0, #4233); the running tool's key or toolbar button pressed again closes it,
-  and a dialog's (5f92af26e, #18071). Fixed on the way: no row of a viewport menu ran (the viewport took the press).
+  and a dialog's (5f92af26e, #18071). A viewport menu's rows run again, where the viewport
+  had taken their press.
 - **The Line tool's snaps** (inference.rs, 43fa2545, #4326): through a circle's centre, tangent, parallel, perpendicular
   and on an extension, with a dashed guide; placing the point adds the matching constraint when the sketch does not
   already have it (a dry run, as NuoCAD's constraints take no `if_redundant`), as a second step. **A Line chain survives
