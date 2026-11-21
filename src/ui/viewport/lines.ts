@@ -48,6 +48,22 @@ export function lineMaterial(style: LineStyle): LineMaterial {
   return m;
 }
 
+/** A material that lines share (one per style, kept for as long as they draw), unregistered and freed. */
+export function disposeMaterial(m: LineMaterial): void {
+  materials.delete(m);
+  m.dispose();
+}
+
+/** Segment pairs as one fat-line object drawn with a material the caller keeps (and frees with disposeMaterial); free the
+ *  object's geometry alone with `l.geometry.dispose()`. */
+export function segmentsWith(positions: ArrayLike<number>, material: LineMaterial): LineSegments2 {
+  const g = new LineSegmentsGeometry();
+  g.setPositions(Array.from(positions));
+  const l = new LineSegments2(g, material);
+  if (material.dashed) l.computeLineDistances();
+  return l;
+}
+
 export function disposeLine(l: LineSegments2): void {
   l.geometry.dispose();
   materials.delete(l.material);

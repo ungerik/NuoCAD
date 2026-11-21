@@ -34,8 +34,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `sketch.create`, so Undo takes it back and the timeline gets no new item. A plane facing the other way is turned so
   the sketch keeps facing the way it did (#12705); one where the sketch would not build is refused.
 - The kernel seam gained `edgeCurve`, `faceGeometry`, `section` and `silhouette` (OCCT's hidden-line removal), and
-  topologies list their corners. The viewport's right-click menu now runs the item clicked (the press on the menu
-  used to close it first), and in a sketch a curve over a body edge takes the menu.
+  topologies list their corners. In a sketch, a curve over a body edge takes the right-click menu.
 - A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the
   nearest one it had, so what is drawn on it stays, and a new piece is named after its link (`j1.c2`), so a later
   step's ids never move it. What a step drew on
@@ -60,6 +59,82 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   YZ trace, link `j1`). Replay makes its cached kernel reads on first use, so ops built before the kernel loads list
   their commands.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
+
+## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour; the ledger pin
+stays `122f1135` and `ui.baseline` stays `2741cd9a`. Package 7 of milestone 1 ("Sketch by hand"): the sketch tools NuoCAD
+has behave as upstream's do. No new command; each change has its test (`tests/sketcher-ui.test.ts`, new, and
+`tests/drag.test.ts`).
+
+- **The Dimension tool draws its dimension live** (dim_view.rs show): before Enter the draft is laid out as a placed
+  dimension, extension lines, arrows and text, its text at the pointer until a click pins it, showing the measured and
+  then the typed value, and **the whole sketch is drawn at a typed value** before Enter (8fb046aaa, #11584; the overlay
+  draws from any preview of the open sketch, a drag's too). **One value widget** (dim_view.rs edit_box): the type-first value is the click-to-edit editor,
+  30 px clear of the pointer (edit_anchor, #11057) and over the text at -(45, 11) once pinned; it keeps the keyboard
+  when a click pins the text (the old box lost it, so Enter did nothing). With the tool on and nothing picked, a click
+  on a dimension's text edits it (99fd05af, #5451).
+- **The cursor ring and coordinates for every sketch tool** (tools.rs preview), constraint, Dimension, MODIFY and corner
+  tools too, the readout "x mm, y mm" 26 px right of the pointer (#9480), and **with no tool running**, the pointer's
+  place on the sketch plane or a point's exact place within 10 px (sketch_cursor_readout.rs, #11070).
+- **Picking and selection:** a line's midpoint selected with no tool (4f4b1fc2, #5159), which Horizontal/Vertical takes
+  and a drag moves by; Ctrl/Cmd+A selects the open sketch's curves and loose points, or the shown bodies (8a3d02265,
+  #18329); a movable point wins over the origin (f937905cf, #4719); Parallel, Perpendicular, Equal and Collinear pick
+  the curve at its end point (6a1fe7468, #12092); Fix skips selected dimensions (7139ee9d2, #11663); a drawing tool
+  starts with nothing selected (c1aa8e43d, #17440).
+- **Menus and keys:** Create Sketch first in the empty-space right-click menu (a8051760, #3032); Esc first ends a
+  nav-bar Orbit, Pan or Zoom mode (c1e9d2f0, #4233); the running tool's key or toolbar button pressed again closes it,
+  and a dialog's (5f92af26e, #18071). A viewport menu's rows run again, where the viewport
+  had taken their press.
+- **The Line tool's snaps** (inference.rs, 43fa2545, #4326): through a circle's centre, tangent, parallel, perpendicular
+  and on an extension, with a dashed guide; placing the point adds the matching constraint when the sketch does not
+  already have it (a dry run, as NuoCAD's constraints take no `if_redundant`), as a second step. **A Line chain survives
+  Undo** (64a55392d #10016, 6b1eb5796 #11181).
+- **Construction drawing mode** (sketch_palette.rs): X with nothing selected, or the palette's new Linetype row, draws
+  construction curves until switched back; Centerline and Infinite are shown, disabled. As upstream's, a curve is drawn
+  as construction in the drawing's own step (the drawing commands' `construction`), so one Undo takes it away.
+- **Tools:** Fillet and the chamfers cut every corner clicked in one step (8be56316f, #8998); drawing tools' value boxes
+  keep off the pointer and off each other, and the centre arc's Radius box sits past the cursor (46438b14a #12208,
+  c6bd384a2 #10543); Horizontal/Vertical lines a point up with a line's middle (070b1414e, #617); Mirror adds clicked circles
+  and points to the selection, and mirrors a selection at once about its one construction line (feeac232f #11700,
+  d5e953871 #10486); a Circle's or Centre Arc's centre snapped to a point is tied with a visible Coincident (75c870072,
+  fac811565, #7299).
+- **Dimensions and glyphs:** labels say "mm" with 2 decimals (8b98f6c7e, #1155); an unplaced text keeps 8 px clear of a
+  vertical line (bc18e7c15, #12482); overlapping texts step a row apart (f8d2d90a1, #44); an angle's arc follows its
+  text into the opposite sector (d089302e1, #11800); what a conflicting constraint holds is drawn in the conflict colour
+  (fe265d74b, #7244); glyphs hide below 2 px per mm (c0b0369aa, #8980), and a hovered glyph's label keeps clear of the
+  cursor (9c4970d2b, #10794).
+- **Drag** (`src/sketch/drag.ts`): a tangent line's far end stays still (a2ae3ffb, #4925); a linkage held by redundant
+  parallelograms moves by its corner and its bottom side (60efbe39, #4585), the drag leaving out the constraints planegcs
+  names redundant (upstream loosened its own solver's tolerance instead). A drag step replays with the solve of today's
+  code, so a saved design with a drag on a sketch that has tangent lines or redundant constraints may open with that
+  sketch's geometry slightly moved (the drag steps carry no version of the solve they ran with).
+- **Performance:** the tool preview keeps its line materials for the tool's lifetime and renders no frame when it
+  draws nothing (the P3 TODO).
+- **Views and dialogs:** a trackpad swipe pans and Shift+swipe orbits, while a wheel notch and a pinch zoom (be873036
+  #4834, 04dc68d9 #3446); Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058); a refusal that names what to
+  pick reads as a hint (eef9a688, #6101); tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce,
+  #4592); the palette's Finish Sketch spans its footer inset (2c9d0a28, #5387).
+- **More of the triage's PORT bucket:** value boxes keep to the open space beside the panels (97b9e7c98, #18030); the
+  Line tool's Length and Angle boxes and the polygon boxes sit clear of the shape (7c4156c0d #12180, ec526d2b3 #10035); a
+  press on a value box over a sketch point is the tool's click (e77c55549, #10600); a double-click on another dimension
+  while editing applies the typed value first (ce5d2733a, #15792); a driven dimension nothing fixes any more opens at its
+  measured value and Enter makes it driving, through `sketch.toggle_driven`'s new `value` (ea9ea7bba, #10018; the
+  ledger row records the extension; on a dimension that already drives, `value` sets it); Edit Sketch asks which sketch when none is picked (ab665ee3b, #9705); a free point
+  snaps to a crossing of the drawn grid when the pointer means it (cf9706890, #7114); alignment guides from hovered
+  centres, midpoints and points (b72165fd3 #7903, 313d2bdb4 #8694, cce337f83 #9105); a double-click picks a curve's whole
+  chain, and Mirror takes a closed region with its holes by a click inside it (6c764dce0, #8390).
+- **Review fixes:** `sketch.toggle_driven` with a `value` for a dimension that already drives is refused when the sketch
+  cannot meet it (it was strict only on the switch to driving); Delete with only a line's midpoint selected says the
+  midpoint belongs to its line (upstream delete.rs), and the Linetype row reads a selected midpoint as its line; a drag
+  on a sketch whose last solve named no redundant constraint skips the solve that looks for them, every drag preview
+  included; hover, midpoint picking and the alignment guides look points and curves up by id instead of scanning the
+  sketch per curve; the value boxes measure the panels once per click, not on every pointer move; a held Ctrl redraws
+  no guides; a value box that upstream's spacing walk leaves on an earlier box takes the nearest free place (a
+  deliberate difference from sketch_dims.rs apart).
+
+The 212 upstream commits since `ui.baseline` that touch the sketch tools were triaged (PORT, WAITS, IRRELEVANT); what
+remains is in `TODOS.md`, "Sketch-tool UI commits triaged at 578451de", with the WAITS bucket.
 
 ## Unreleased: milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
 

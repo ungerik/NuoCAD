@@ -37,7 +37,9 @@ export type Sel =
   /** Entities of the sketch being edited: points, curves, and constraints (glyphs and dimensions). */
   | { readonly kind: "skpoint"; readonly id: string }
   | { readonly kind: "skcurve"; readonly id: string }
-  | { readonly kind: "skcons"; readonly id: string };
+  | { readonly kind: "skcons"; readonly id: string }
+  /** The middle of a line of the sketch being edited, `id` the line's (upstream Sel::SketchMidpoint, #5159). */
+  | { readonly kind: "skmid"; readonly id: string };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -281,7 +283,7 @@ export const useStore = create<AppState>()((set, get) => {
         x.kind === "body" ? bodies.has(x.body)
         : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
-        : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" ? skIds.has(x.id)
+        : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
         : true,
       ),
       ...also?.(s),

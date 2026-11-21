@@ -13,6 +13,7 @@ import { useStore } from "./store";
 import { Toolbar } from "./shell/Toolbar";
 import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
+import { ChoiceMenu } from "./shell/ChoiceMenu";
 import { installVoice } from "./voice";
 
 export function App() {
@@ -31,6 +32,7 @@ export function App() {
       {replaying ? <ReplayBar /> : <Timeline />}
       <SBox />
       <VoicePanel />
+      <ChoiceMenu />
     </div>
   );
 }

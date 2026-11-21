@@ -82,7 +82,9 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
   }, [items, lit, onClose, anchor]);
 
   return (
-    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerLeave={() => setLit(-1)}>
+    // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
+    // menu before the row's click lands).
+    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onPointerLeave={() => setLit(-1)}>
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" />;
         if ("heading" in it) return <div key={i} className="heading">{it.heading}</div>;

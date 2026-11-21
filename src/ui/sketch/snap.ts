@@ -1,12 +1,14 @@
 // Sketch-point snapping, ported from ui-egui viewport.rs:2281-2308 (sketch_point_at) and sketch_tools.rs:316-417
 // (refine_snap): an existing point within 8 px (+2 on the open sketch); unless Ctrl/Cmd or Alt suppresses snapping,
-// a line midpoint within 7 px (Shift: midpoints only, capture × 1.5), a point on a curve within 5.6 px, horizontal
-// or vertical alignment with the tool's previous point, then the grid at minor/10. A snapped point carries the id the
+// a line midpoint within 7 px (Shift: midpoints only, capture × 1.5), the Line tool's tangent and through-centre
+// inferences, a point on a curve within 5.6 px, horizontal or vertical alignment with the tool's previous point, the
+// Line tool's parallel, perpendicular and extension inferences (inference.ts), then the grid at minor/10. A snapped point carries the id the
 // drawing command takes: the point's id, "mid:<line>" or "on:<curve>:x,y".
 
 import type { SketchCurve } from "../../sketch/model";
 import type { P2 } from "./geom";
 import { nearestOnPolyline } from "../../sketch/curves";
+import { INFERENCE_LABEL, lines as lineInferences, tangent, throughCenter, type Inference } from "./inference";
 
 export type { P2 };
 
@@ -23,6 +25,8 @@ export interface SnapCurve {
   readonly a1?: number;
   /** A free-form curve (an ellipse) as a polyline. */
   readonly poly?: readonly P2[];
+  /** A construction curve: no tangent, parallel, perpendicular or extension inference from it. */
+  readonly construction?: boolean;
 }
 
 export interface SnapInput {
@@ -43,6 +47,8 @@ export interface SnapInput {
   readonly suppress: boolean;
   /** Shift held: midpoints only (tool_modifiers.rs:346-363). */
   readonly midpointsOnly: boolean;
+  /** The Line tool: its inferences from the previous point (inference.ts) join the snaps. */
+  readonly lineTool?: boolean;
 }
 
 export interface Snapped {
@@ -54,6 +60,8 @@ export interface Snapped {
   readonly ref?: string;
   /** The inference guide (dashed), for H/V alignment: from the previous point to the cursor. */
   readonly guide?: readonly [P2, P2];
+  /** The Line tool's inference the point snapped by: placing it adds its constraint. */
+  readonly inference?: Inference;
 }
 
 /** 8 px, plus the open sketch's 2 px bonus (viewport.rs sketch_point_at): snapping only runs on the open sketch. */
@@ -80,6 +88,13 @@ export function snapPoint(s: SnapInput): Snapped {
     if (d(mid, s.cursor) <= midTol) return { pos: mid, label: "Mid", ...(s.curves ? { ref: `mid:${l.id}` } : {}) };
   }
   if (s.midpointsOnly) return { pos: s.cursor, label: null };
+  // The Line tool: a tangent point of a circle or arc, then a line through its centre, before "on the curve", which
+  // would leave a chord free to miss the centre (refine_snap).
+  const tol = ALIGN_PX * s.px;
+  const inferred = (i: Inference | null): Snapped | null => (i ? { pos: i.at, label: INFERENCE_LABEL[i.kind], guide: i.guide, inference: i, ...(i.arg ? { ref: i.arg } : {}) } : null);
+  const infer = s.lineTool && s.prev && s.curves ? { prev: s.prev, curves: s.curves } : null;
+  const round = infer && (inferred(tangent(infer.curves, infer.prev, s.cursor, tol)) ?? inferred(throughCenter(infer.curves, infer.prev, s.cursor, tol)));
+  if (round) return round;
   if (s.curves) {
     let best: { id: string; pos: P2; dist: number } | null = null;
     for (const c of s.curves) {
@@ -90,25 +105,59 @@ export function snapPoint(s: SnapInput): Snapped {
     }
     if (best) return { pos: best.pos, label: "On", ref: `on:${best.id}:${best.pos[0]},${best.pos[1]}` };
   }
-  const grid = (v: number) => {
-    // Divide by the inverse step: 33 / 10 is exactly 3.3, while 33 × 0.1 is not, and snapped values land in the log.
-    const inv = 10 / s.minor;
-    return s.snapOn ? Math.round(v * inv) / inv : v;
-  };
   if (s.prev) {
-    const tol = ALIGN_PX * s.px;
     const dx = s.cursor[0] - s.prev[0], dy = s.cursor[1] - s.prev[1];
     if (Math.abs(dy) < tol && Math.abs(dx) > tol) {
-      const pos: P2 = [grid(s.cursor[0]), s.prev[1]];
+      const pos: P2 = [s.snapOn ? gridFree(s.cursor[0], s.prev[1], s.minor) : s.cursor[0], s.prev[1]];
       return { pos, label: "H", guide: [s.prev, pos] };
     }
     if (Math.abs(dx) < tol && Math.abs(dy) > tol) {
-      const pos: P2 = [s.prev[0], grid(s.cursor[1])];
+      const pos: P2 = [s.prev[0], s.snapOn ? gridFree(s.cursor[1], s.prev[0], s.minor) : s.cursor[1]];
       return { pos, label: "V", guide: [s.prev, pos] };
     }
   }
+  // The Line tool: parallel or perpendicular to a line, or on a line's extension.
+  const straight = infer && inferred(lineInferences(infer.curves, infer.prev, s.cursor, tol));
+  if (straight) return straight;
   if (!s.snapOn) return { pos: s.cursor, label: null };
-  return { pos: [grid(s.cursor[0]), grid(s.cursor[1])], label: null };
+  return { pos: gridPoint(s.cursor, s.minor), label: null };
+}
+
+// The grid a point lands on (engine view.rs sketch_grid_point, upstream cf9706890 #7114, #9843): the crossing of the
+// drawn grid's lines (step `minor`) when the pointer means it, else the finer lattice between them (minor / 10).
+
+/** A lattice coordinate: divided by the inverse step, so 33 / 10 is exactly 3.3 where 33 × 0.1 is not (snapped values
+ *  land in the log). */
+function onStep(v: number, step: number, per: number): number {
+  const inv = per / step;
+  return Math.round(v * inv) / inv;
+}
+
+/** Whether the crossing `d` away takes the pointer, the lattice point being `l` away (sketch_grid_takes_crossing): a
+ *  pointer exactly on a lattice point keeps it; within one fine step the crossing takes it; past that only when the
+ *  lattice cannot hold it (over a quarter step off) and the crossing is no more than two fine steps away. */
+function takesCrossing(d: number, l: number, fine: number): boolean {
+  if (l <= fine * 1e-3 && d > fine * 1e-3) return false;
+  return d <= fine || (l > fine / 4 && d <= fine * 2);
+}
+
+/** The grid point a free sketch point lands on. */
+export function gridPoint(p: P2, minor: number): P2 {
+  const fine = minor / 10;
+  const crossing: P2 = [onStep(p[0], minor, 1), onStep(p[1], minor, 1)];
+  const lattice: P2 = [onStep(p[0], minor, 10), onStep(p[1], minor, 10)];
+  const d = Math.hypot(crossing[0] - p[0], crossing[1] - p[1]), l = Math.hypot(lattice[0] - p[0], lattice[1] - p[1]);
+  return takesCrossing(d, l, fine) ? crossing : lattice;
+}
+
+/** The free coordinate of a point lined up with `fixed` on the other axis: the crossing only when the line it lines up
+ *  with is a drawn grid line, else the finer lattice (sketch_grid_free). */
+export function gridFree(free: number, fixed: number, minor: number): number {
+  const fine = minor / 10;
+  const lattice = onStep(free, minor, 10);
+  if (Math.abs(onStep(fixed, minor, 1) - fixed) > minor * 1e-6) return lattice;
+  const crossing = onStep(free, minor, 1);
+  return takesCrossing(Math.abs(crossing - free), Math.abs(lattice - free), fine) ? crossing : lattice;
 }
 
 /** The nearest point of a curve to `q` (an arc's: within its span; null off it). */

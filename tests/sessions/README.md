@@ -49,7 +49,7 @@ reads it without replaying.
 |---|---|---|
 | `plate` | by hand in the app, 2026-11-18 | rectangle, four sketch fillets, finish, extrude, undo, redo |
 | `sketch-draw` | calls | every drawing tool, an extrude of every region, Edit Sketch |
-| `sketch-constrain` | calls | every constraint, a dimension and its driven toggle, construction, delete, drag, a refused finish |
+| `sketch-constrain` | calls | every constraint, a dimension, its driven toggle and its switch back to driving at a typed `value`, construction, delete, drag, a refused finish |
 | `modify-solid` | calls | chamfers, fillet, trim, break, extend, mirror, move, a region picked by a point, solid fillet, amend, undo, redo, retract, cancel, a symmetric extrude |
 | `sketch-pattern` | calls | a bolt circle about a new centre point, edited and flipped; a grid of slots along a live guide line that is then turned; a dragged and a dimensioned copy; a refused count; a refused move of a copy without its seed; a deleted copy ending its pattern; an extrude |
 | `sketch-offset` | calls | Offset of a rectangle toward a point, its copy following a dimension and an amended distance; a circle both ways; an open chain one side and two; a refused offset; the rings extruded; undo, redo |

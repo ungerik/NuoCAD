@@ -14,6 +14,7 @@ import { back, camera, gridStep, halfHeight } from "./camera";
 import { cssColor, disposeLine, lineSegments } from "./lines";
 import { bodyMaterial, lifted, srgb } from "./materials";
 import { curvePolyline } from "../sketch/geom";
+import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
 import { pixelSize } from "./view";
 
@@ -315,7 +316,7 @@ export interface SketchLit {
 /**
  * A sketch (viewport.rs:797-898, 3312-3340): curves 2 px, in `sketch` blue while edited and not determined, in
  * `sketch_fixed` when the constraints determine them or the sketch is not being edited; construction curves 1.2 px
- * dashed in `construction`; the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
+ * dashed in `construction`; while edited, what a conflicting constraint holds in `error` (sketch_conflict, #7244); the profile fill (with holes) lifted 0.01 along the normal. Points, glyphs and dimensions
  * are drawn over the canvas (SketchOverlay).
  */
 export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: boolean; lit?: SketchLit }) {
@@ -333,11 +334,15 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       style.set(key, segs);
     };
     const hideLinked = useStore.getState().hiddenProjected.has(sketch.stepId);
+    // While the constraints conflict, what a failing constraint holds is drawn in the conflict colour (#7244).
+    const conflict = active ? conflictHeld(sketch).curves : new Set<string>();
     for (const c of sketch.curves) {
       if (hideLinked && c.link !== undefined) continue;
       const poly = curvePolyline(sketch, c);
+      const failing = conflict.has(c.id) ? (c.construction ? "conflictConstruction" : "conflict") : null;
       // Linked reference geometry in sketch_projected (view.rs), dashed when it is construction.
-      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free";
+      const projected = c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : null;
+      const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
       add(key, poly);
     }
     const minor = gridStep(halfHeight(camera.get())).minor;
@@ -348,6 +353,8 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       projected: { color: t.sketch_projected, width: 2 },
       projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      conflict: { color: t.error, width: 2 },
+      conflictConstruction: { color: t.error, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       hover: { color: FIXED.hover_profile_edge, width: 3 },
       selected: { color: FIXED.sel_edge, width: 3.5 },
     };
