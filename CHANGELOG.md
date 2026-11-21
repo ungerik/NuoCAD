@@ -26,6 +26,10 @@ pin move below). Package 8 of the milestone-1 sketch split: the checks that say 
   bare, answers with a typed result; a refusal commits nothing. A read goes through the method `execute` names
   (`tests/agent-call.ts`), as an agent would call it, so `sketch.export_dxf` and later reads need no edit. Beyond upstream, each sketch command also gets a call
   that lands with one key at a time made hostile, so the value reaches the command's own checks.
+- **Milestone 1's second clause, DOF and redundancy reported** (`tests/sketch-dof.test.ts`): the eight oracle sketches,
+  read back with `sketch.inspect` as an agent reads them, are fully constrained with nothing redundant or failing; with
+  their last dimension left out each has freedom left; a constraint added twice is named redundant. It runs once
+  package 5's `sketch.inspect` (#23) lands, and passes against #23's branch.
 - **`bun scripts/ledger.ts add`** makes the `not_started` row of a new fixture or skill for `port` to fill.
 
 ## Unreleased: Offset in the sketcher (2026-11-18)
