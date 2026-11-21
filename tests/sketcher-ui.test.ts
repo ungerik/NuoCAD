@@ -10,6 +10,7 @@ import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, swit
 import { activeSketch, clickThroughBox, commitDimension, endTool, enterBoxes, setBox, toolEscape, preselectionCall, projector, setDimensionText, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { emptySpaceItems } from "../src/ui/viewport/menus.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
+import { useChoiceMenu } from "../src/ui/shell/ChoiceMenu.js";
 import { selectAllItems } from "../src/ui/selectAll.js";
 import { idlePoint, POINT_REACH, readoutText } from "../src/ui/sketch/readout.js";
 import { boxesApart, DIM_EDITOR, live, roomFits, valueBoxAt } from "../src/ui/sketch/dims.js";
@@ -1063,5 +1064,38 @@ describe("a click on a point under a value box", () => {
     await useStore.getState().settled();
     const line = activeSketch()!.curves.find((c) => c.type === "line") as { end: string };
     expect(line.end).toBe(pid);
+  });
+});
+
+describe("Edit Sketch with no one sketch picked", () => {
+  // Value: protects=upstream ab665ee3b (#9705, lib.rs start_sketch_edit): with two finished sketches and nothing
+  // selected, Edit Sketch lists them by name instead of opening the last, and a row opens that sketch; one sketch picked
+  // (here its timeline feature) opens at once; fails_when=it silently opens the last sketch, or a pick is ignored;
+  // why_new=package 7 (sketch-tool UI triage); seam=start("sketch.edit") and the choice menu's store.
+  it("asks which sketch", async () => {
+    await connected();
+    for (const plane of ["XY", "XZ"]) {
+      await mutated({ op: "sketch.create", params: { plane } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 5] } }, "a rectangle");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+    }
+    useChoiceMenu.setState(null, true);
+    await start("sketch.edit");
+    const menu = useChoiceMenu.getState()!;
+    const rows = menu.items.filter((i): i is { label: string; run: () => void } => typeof i === "object" && "label" in i);
+    expect(rows.map((r) => r.label)).toEqual(["Sketch1", "Sketch2"]);
+    rows[0]!.run();
+    await useStore.getState().settled();
+    for (let i = 0; i < 50 && useStore.getState().snapshot?.state.activeSketch == null; i++) await new Promise((r) => setTimeout(r, 2));
+    const first = useStore.getState().snapshot!.sketches[0]!.stepId;
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(first);
+    await mutated({ op: "sketch.finish", params: {} }, "done again");
+    useChoiceMenu.setState(null, true);
+    const second = useStore.getState().snapshot!.sketches[1]!.stepId;
+    useStore.setState({ selection: [{ kind: "feature", step: second }] });
+    await start("sketch.edit");
+    for (let i = 0; i < 50 && useStore.getState().snapshot?.state.activeSketch == null; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useChoiceMenu.getState()).toBeNull();
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(second);
   });
 });

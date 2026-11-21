@@ -25,6 +25,11 @@ import { selectAll } from "./selectAll";
 import { standardView } from "./viewport/gestures";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+
+/** Where the pointer last was in the window (a menu a key or a button opens goes there). */
+export function pointerAt(): { x: number; y: number } {
+  return pointer;
+}
 const MODIFIERS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 
 /** A press shorter than this is one animated step; held longer, an arrow turns the view continuously (navigation.rs

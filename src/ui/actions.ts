@@ -133,21 +133,30 @@ export async function start(id: string): Promise<void> {
       // With curves selected they switch; with nothing selected the drawing mode does (sketch/lineType.ts).
       return toggleConstruction();
     case "sketch.edit": {
-      // The selected sketch (its browser row or its timeline item), or the sketch a selected extrude was built from, else
-      // the last one, opens again (upstream edit_sketch). A selected feature built from no sketch is refused rather than
-      // opening some other sketch.
-      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      // One sketch picked opens again: a sketch's row or timeline item, the sketch a selected extrude was built from, or
+      // the open sketch for its own entities; none picked and one sketch in the design, that one; else a menu of the
+      // sketches asks which (lib.rs start_sketch_edit, upstream ab665ee3b #9705). A selected feature built from no
+      // sketch is refused rather than opening some other sketch.
       const sketches = s.snapshot!.sketches;
       const isSketch = (id: unknown): id is string => typeof id === "string" && sketches.some((k) => k.stepId === id);
-      let target = sketches.at(-1)?.stepId;
-      if (sel?.step) {
-        const from = isSketch(sel.step) ? sel.step : s.snapshot!.steps.find((x) => x.stepId === sel.step)?.params["sketch"];
-        if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
-        target = from;
+      const picked = new Set<string>();
+      for (const x of s.selection) {
+        if (x.kind === "sketch" || x.kind === "feature") {
+          const from = isSketch(x.step) ? x.step : s.snapshot!.steps.find((st) => st.stepId === x.step)?.params["sketch"];
+          if (!isSketch(from)) return s.say("Edit Sketch: the selected feature is not built from a sketch (select a sketch or an extrude)", true);
+          picked.add(from);
+        } else if ((x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid") && state.activeSketch) picked.add(state.activeSketch);
       }
-      if (!target) return s.say("Edit Sketch: there is no sketch to edit", true);
       const { editFeature } = await import("./shell/Browser");
-      await editFeature(target);
+      const only = picked.size === 1 ? [...picked][0] : picked.size === 0 && sketches.length === 1 ? sketches[0]!.stepId : undefined;
+      if (only) return editFeature(only);
+      if (!sketches.length) return s.say("Edit Sketch: there is no sketch to edit", true);
+      const { featureList } = await import("./shell/features");
+      const names = new Map(featureList(s.snapshot!).map((f) => [f.step, f.name]));
+      const choices = picked.size ? [...picked] : sketches.map((k) => k.stepId);
+      const { useChoiceMenu } = await import("./shell/ChoiceMenu");
+      const { pointerAt } = await import("./keys");
+      useChoiceMenu.setState({ at: pointerAt(), items: [{ heading: "Edit which sketch?" }, ...choices.map((id) => ({ label: names.get(id) ?? id, icon: "sketch", run: () => void editFeature(id) }))] }, true);
       return;
     }
     case "sketch.create":
