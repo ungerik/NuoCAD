@@ -8,7 +8,8 @@ import type { BodyMesh } from "../kernel/types";
 import type { EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
-import type { ErrorBase } from "../ops/errors";
+import type { ErrorBase, Result } from "../ops/errors";
+import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
 import type { History } from "../ops/player";
@@ -151,6 +152,9 @@ export interface AppState {
   /** The sketch tool's command id (sketch/tools.ts holds its state). */
   readonly tool: string | null;
   readonly dialog: Dialog | null;
+  /** The Sketch Report window (sketch_report.rs): the sketch it inspects, read again whenever the design changes. A window
+   *  of its own, not a dialog: it stays open while tools edit the sketch. */
+  readonly sketchReport: string | null;
   /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
@@ -199,6 +203,8 @@ export interface AppState {
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
   replaceDocument(req: { kind: "open"; log: string } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
+  inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
   fetchLog(): Promise<{ ok: true; log: string; revision: number } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
@@ -332,6 +338,7 @@ export const useStore = create<AppState>()((set, get) => {
     hover: null,
     tool: null,
     dialog: null,
+    sketchReport: null,
     dialogGen: 0,
     dialogError: null,
     status: null,
@@ -514,11 +521,21 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error };
         }
         get().openDialog(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), meshes: new Map() });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };
       return enqueue(run);
+    },
+
+    inspectSketch(sketch) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request({ kind: "sketch.inspect", sketch });
+        if (r.kind === "sketch.inspected") return r.ok ? { ok: true as const, value: r.report } : { ok: false as const, error: r.error };
+        return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
     },
 
     fetchLog() {

@@ -16,7 +16,10 @@ import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type StepResult } from "./replay.js";
+import { inspectSketch, solvedReport, type SketchInspected, type SketchSolved } from "../sketch/inspect.js";
+import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
+import { flipsWhenNegative } from "../sketch/negativeDimension.js";
+import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -125,7 +128,8 @@ export interface SketchView {
 }
 
 /** Params of the sketch editing commands (sketchops.ts has their rules). A point is [x, y], a point id or
- *  `<curve>.start|end|center`, "mid:<line>" or "on:<curve>:x,y". */
+ *  `<curve>.start|end|center`, "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y" (the crossing of two curves nearest x,y,
+ *  held on both). */
 export type PointRef = readonly [number, number] | string;
 /** A point sketch.constraint.horizontal_vertical aligns: a point id, or a line's midpoint (reused when a midpoint
  *  constraint already holds a point there, else placed with one). */
@@ -143,7 +147,8 @@ export interface SketchEditParams {
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.center": { center: PointRef; radius?: number; diameter?: number; through?: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.arc.three_point": { start: PointRef; end: PointRef; through: PointRef; construction?: boolean; connect?: boolean; sketch?: string };
-  "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; construction?: boolean; connect?: boolean; sketch?: string };
+  /** `clockwise`: from start to end clockwise (upstream #6645), stored reversed so `<id>.start` stays at the start. */
+  "sketch.arc.center_point": { center: PointRef; start: PointRef; end?: PointRef; sweep?: number; clockwise?: boolean; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.rectangle.center": { center: [number, number]; corner: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.rectangle.three_point": { p0: [number, number]; p1: [number, number]; p2: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.circle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
@@ -171,12 +176,19 @@ export interface SketchEditParams {
   /** `start`: the end point of a line or arc; `end`: [x, y] or a point the arc ends on; `curve`: the curve to leave
    *  (default: the drawn line or arc that ends at `start`). */
   "sketch.arc.tangent": { start: string; end: PointRef; curve?: string; construction?: boolean; sketch?: string };
-  /** `point`: [x, y], or a snap that holds the point there: "mid:<line>" or "on:<curve>:x,y". */
+  /** `point`: [x, y], or a snap that holds the point there: "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y". */
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
-  "sketch.constraint.coincident": { a: string; b: string; sketch?: string };
+  /** `a`, `b`: points, curves, or a line's middle as {midpoint: <line>} (a point tied there stands for it). */
+  "sketch.constraint.coincident": { a: AlignPoint; b: AlignPoint; sketch?: string };
   "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
   "sketch.constraint.equal": { a: string; b: string; sketch?: string } | { curves: string[]; sketch?: string };
+  /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
+  "sketch.constraint.polygon": { lines: string[]; sketch?: string };
+  /** Infer the constraints the drawing nearly has, then dimension it until nothing is left free (upstream run_auto):
+   *  `tolerance` mm (default 0.01), `angle_tolerance` degrees (default 1), `dimensions` (default true), `datum` the
+   *  point positions are measured from (default the origin). */
+  "sketch.auto_constrain": { tolerance?: number; angle_tolerance?: number; dimensions?: boolean; datum?: string; sketch?: string };
   "sketch.constraint.parallel": { a: string; b: string; sketch?: string };
   "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
   "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
@@ -186,7 +198,7 @@ export interface SketchEditParams {
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
   "sketch.constraint.symmetry": { a: string; b: string; line?: string; point?: string; sketch?: string };
-  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
+  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "length" | "radius" | "diameter" | "angle" | "arc_length"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
@@ -297,6 +309,8 @@ export interface CadOps {
     constraintCoincident: Edit<"sketch.constraint.coincident">;
     constraintTangent: Edit<"sketch.constraint.tangent">;
     constraintEqual: Edit<"sketch.constraint.equal">;
+    constraintPolygon: Edit<"sketch.constraint.polygon">;
+    autoConstrain: Edit<"sketch.auto_constrain">;
     constraintParallel: Edit<"sketch.constraint.parallel">;
     constraintPerpendicular: Edit<"sketch.constraint.perpendicular">;
     constraintConcentric: Edit<"sketch.constraint.concentric">;
@@ -330,6 +344,11 @@ export interface CadOps {
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
+    /** Upstream sketch.inspect, a read: the sketch's solve, its degrees of freedom and redundancy, and per curve and point
+     *  whether the constraints determine it (src/sketch/inspect.ts). */
+    inspect(params: { sketch?: string }): Result<SketchInspected>;
+    /** Upstream sketch.solve, a read for agents: the solver's status and degrees of freedom. */
+    solve(params: { sketch?: string }): Result<SketchSolved>;
   };
   readonly solid: {
     extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult>;
@@ -357,6 +376,8 @@ const KEYS = {
   "sketch.finish": ["sketch"],
   "sketch.cancel": [],
   "sketch.edit": ["sketch"],
+  "sketch.inspect": ["sketch"],
+  "sketch.solve": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
   "solid.fillet": ["edges", "radius"],
   "inspect.measure": ["body"],
@@ -480,6 +501,8 @@ export class PilotCadOps implements CadOps {
     constraintCoincident: this.editOp("sketch.constraint.coincident"),
     constraintTangent: this.editOp("sketch.constraint.tangent"),
     constraintEqual: this.editOp("sketch.constraint.equal"),
+    constraintPolygon: this.editOp("sketch.constraint.polygon"),
+    autoConstrain: this.editOp("sketch.auto_constrain"),
     constraintParallel: this.editOp("sketch.constraint.parallel"),
     constraintPerpendicular: this.editOp("sketch.constraint.perpendicular"),
     constraintConcentric: this.editOp("sketch.constraint.concentric"),
@@ -566,6 +589,16 @@ export class PilotCadOps implements CadOps {
         if (!sk?.closed) return fail(disabled("sketch.edit", `sketch ${id} did not build or is not finished`, "sketch.finish"));
         return this.appendOp("sketch.edit", { sketch: id }, meta);
       }),
+    inspect: (params: { sketch?: string }): Result<SketchInspected> => {
+      const sk = this.readSketch("sketch.inspect", params);
+      if (!sk.ok) return sk;
+      return ok(this.inspectOf(sk.value));
+    },
+    solve: (params: { sketch?: string }): Result<SketchSolved> => {
+      const sk = this.readSketch("sketch.solve", params);
+      if (!sk.ok) return sk;
+      return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
+    },
   };
 
   readonly solid = {
@@ -638,6 +671,8 @@ export class PilotCadOps implements CadOps {
       }
       case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
       case "sketch.export_dxf": return fail(badParams("sketch.export_dxf", "/", "a read: call ops.sketch.exportDxf, it takes no meta", undefined));
+      case "sketch.inspect": return fail(badParams("sketch.inspect", "/", "a read: call ops.sketch.inspect, it takes no meta", undefined));
+      case "sketch.solve": return fail(badParams("sketch.solve", "/", "a read: call ops.sketch.solve, it takes no meta", undefined));
       default: {
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
@@ -657,7 +692,13 @@ export class PilotCadOps implements CadOps {
       if (reference) return fail(reference);
       const kept = this.amendDecision(step, params);
       // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
-      const sent = step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } } : params;
+      // A dimension's value edit records the value signed as the side it kept (negative when flipped), so a later amend of
+      // another key, decided afresh from the params, puts the point where the value edit left it.
+      const sent =
+        step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
+        : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
+        : step.command === "sketch.dimension" ? this.flippedValueOnReDecide(step, params)
+        : params;
       const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
       // records what the re-run decided (keeping the ids it gave).
@@ -885,6 +926,41 @@ export class PilotCadOps implements CadOps {
     return edit?.stepId ?? sketch;
   }
 
+  /** The sketch a read names (its sketch.create step id or its name), else the open one (upstream sketch_store::target). */
+  private readSketch(id: "sketch.inspect" | "sketch.solve", params: { sketch?: string }): Result<SketchState> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (params.sketch === undefined) {
+      const open = this.state.openSketch;
+      if (!open) return fail(disabled(id, "no sketch is being edited; name one with `sketch`", "sketch.edit"));
+      return ok(this.state.sketches.get(open)!);
+    }
+    const key = this.sketchByKey(params.sketch);
+    const sk = key ? this.state.sketches.get(key) : undefined;
+    if (!sk) return fail(badParams(id, "/sketch", "a sketch on the path: its sketch.create step id or its name", params.sketch));
+    return ok(sk);
+  }
+
+  /** sketch.inspect's reply for a sketch on the path. */
+  private inspectOf(sk: SketchState): SketchInspected {
+    const create = this.folded.steps.find((s) => s.stepId === sk.stepId);
+    const index = [...this.state.sketches.keys()].indexOf(sk.stepId);
+    const name = typeof create?.params["name"] === "string" ? create.params["name"] : `Sketch${index + 1}`;
+    return inspectSketch({
+      id: sk.stepId,
+      name,
+      frame: sk.frame,
+      model: sk.model,
+      report: sk.report,
+      profiles: this.replayer.profiles(sk).profiles,
+      // The display's probe budget (replay.ts DETERMINED_PROBES): measuring past it, one solve per point at two poses,
+      // ran planegcs out of WebAssembly memory near 480 points (/ship adversarial review), and the module does not
+      // recover from that. A larger sketch reports determination: "skipped".
+      determined: this.replayer.determined(sk.model),
+      open: !sk.closed,
+    });
+  }
+
   /** A sketch by its sketch.create step id or its name, among the sketches on the path. */
   private sketchByKey(key: string): string | null {
     if (this.state.sketches.has(key)) return key;
@@ -969,6 +1045,26 @@ export class PilotCadOps implements CadOps {
   }
 
   /**
+   * A dimension amend decided afresh (another key changes with the value, such as text_at) reads a typed value's sign
+   * as a value edit does: from the side the point is on now, a negative value turning it over. The fresh decision reads
+   * the params' sign against the drawing before the step, so the value is recorded signed as the side it ends on: the
+   * step's recorded flip, turned over by a negative value. Not when the entities change (a new measurement, its sign
+   * read from the drawing), when the amend can change the reading (a new `type`, or an auto dimension's text moved:
+   * the reading the text picks may turn, and the old flip belongs to the old one), or for a kind that never flips (a
+   * negative length stays refused).
+   */
+  private flippedValueOnReDecide(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
+    const v = params["value"], d = sketchDecision(step);
+    const k = d?.constraints.find((c) => c.id === d.primary);
+    if (typeof v !== "number" || !d || !k || k.driven || !isDimension(k.kind) || isAngle(k.kind) || !flipsWhenNegative(k.kind)) return params;
+    const moved = (key: string, fallback: unknown) => key in params && canonical(params[key] ?? fallback) !== canonical(step.params[key] ?? fallback);
+    if (moved("entities", null) || moved("type", "auto")) return params;
+    if ((params["type"] ?? step.params["type"] ?? "auto") === "auto" && moved("text_at", null)) return params;
+    const flip = (d.flip === true) !== v < 0;
+    return { ...params, value: flip ? -Math.abs(v) : Math.abs(v) };
+  }
+
+  /**
    * The decision an amend records without trying the step, or undefined when the amended step decides afresh (a sketch
    * edit's trial then supplies it). Keys sent back unchanged change nothing. An extrude keeps the regions it recorded
    * unless the amend changes its profiles or its sketch; a fillet's picks it already had keep the edges they recorded,
@@ -994,7 +1090,13 @@ export class PilotCadOps implements CadOps {
         const k = d?.constraints.find((c) => c.id === d.primary);
         if (!d || !k || k.driven || !isDimension(k.kind) || typeof value !== "number" || Object.keys(params).some((key) => key !== "value" && changed(key))) return undefined;
         const v = isAngle(k.kind) ? (value * Math.PI) / 180 : value;
-        return { sketch: { ...d, constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: v } } : c)) } };
+        // A negative distance flips (upstream #17503) from the side the point is on now, as upstream's value edits do: the
+        // dimension keeps the magnitude, a positive value keeps the side, a negative one turns it over (a flipped step
+        // flips back). A negative value of a kind that does not flip is decided afresh (refused).
+        if (v < 0 && !(flipsWhenNegative(k.kind) && !isAngle(k.kind))) return undefined;
+        const { flip: was, ...rest } = d;
+        const flip = (was === true) !== v < 0;
+        return { sketch: { ...rest, ...(flip ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: Math.abs(v) } } : c)) } };
       }
       case "sketch.offset": {
         // A new distance is a value edit, as upstream's parameter change: the copies keep their ids and sides.
@@ -1401,6 +1503,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.constraint.midpoint":
     case "sketch.constraint.fix":
     case "sketch.constraint.symmetry":
+    case "sketch.constraint.polygon":
+    case "sketch.auto_constrain":
     case "sketch.dimension":
     case "sketch.draw.dimensioned":
     case "sketch.construction":
@@ -1447,6 +1551,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return optionalString(id, p, "body");
     case "sketch.export_dxf":
       return null; // dxfops.ts checks its params
+    case "sketch.inspect":
+    case "sketch.solve":
+      return optionalString(id, p, "sketch");
     case "edit.undo":
     case "edit.redo":
       return null;
@@ -1495,8 +1602,8 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
     if (typeof v === "string") {
       if (!(v.length > 0 && v.length <= MAX_ID_CHARS)) return badParams(id, path, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
       // A point snapped onto a curve carries its coordinates in the string: "on:<curve>:x,y".
-      const xy = snaps && v.startsWith("on:") ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
-      return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
+      const xy = snaps && (v.startsWith("on:") || v.startsWith("x:")) ? v.slice(v.lastIndexOf(":") + 1).split(",").map(Number) : [];
+      return xy.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? null : badParams(id, path, `"on:<curve>:x,y" or "x:<a>+<b>:x,y" with x and y within ±${MODEL_RANGE_MM}`, brief(v));
     }
     if (typeof v === "boolean" || v === null || v === undefined) return null;
     if (depth > 3) return badParams(id, path, "a flatter value", "(nested too deep)");
@@ -1564,7 +1671,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.arc.three_point": return point("start") ?? point("end") ?? point("through") ?? flags("construction", "connect");
     case "sketch.arc.center_point":
       if ((p["end"] === undefined) === (p["sweep"] === undefined)) return badParams(id, "/end", "an end point, or sweep: signed degrees instead", p["end"]);
-      return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? flags("construction", "connect");
+      return point("center") ?? point("start") ?? (p["end"] !== undefined ? point("end") : null) ?? (p["sweep"] === undefined || typeof p["sweep"] === "number" ? null : badParams(id, "/sweep", "signed degrees", p["sweep"])) ?? (p["clockwise"] !== undefined && p["sweep"] !== undefined ? badParams(id, "/clockwise", "absent with sweep (its sign says the way round)", p["clockwise"]) : null) ?? flags("construction", "connect", "clockwise");
     case "sketch.rectangle.center": return vec("center") ?? vec("corner") ?? flags("construction", "connect");
     case "sketch.rectangle.three_point": return vec("p0") ?? vec("p1") ?? vec("p2") ?? flags("construction", "connect");
     case "sketch.circle.two_point": return vec("p0") ?? vec("p1") ?? flags("construction", "connect");
@@ -1600,8 +1707,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.arc.tangent": return ref("start") ?? point("end") ?? (p["curve"] !== undefined ? ref("curve") : null) ?? flags("construction");
     case "sketch.point": {
       const v = p["point"];
-      const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:"));
-      return (inRangeVec(v, 2) || snap ? null : badParams(id, "/point", "[x, y] in mm, or a snap: \"mid:<line>\" or \"on:<curve>:x,y\" (snaps to the model are not ported yet)", v)) ?? flags("connect");
+      const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:") || v.startsWith("x:"));
+      return (inRangeVec(v, 2) || snap ? null : badParams(id, "/point", "[x, y] in mm, or a snap: \"mid:<line>\", \"on:<curve>:x,y\" or \"x:<a>+<b>:x,y\" (snaps to the model are not ported yet)", v)) ?? flags("connect");
     }
     case "sketch.constraint.horizontal_vertical":
       if ((p["line"] === undefined) === (p["points"] === undefined)) return badParams(id, "/line", "a line id, or points: [a, b] instead", p["line"]);
@@ -1613,13 +1720,24 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return Array.isArray(p["curves"]) && p["curves"].length >= 2 && p["curves"].length <= MAX_EQUAL_CURVES && p["curves"].every((x) => typeof x === "string")
         ? null
         : badParams(id, "/curves", `2 to ${MAX_EQUAL_CURVES} line or circle/arc ids, each made equal to the first`, p["curves"]);
-    case "sketch.constraint.coincident":
+    case "sketch.constraint.coincident": {
+      // A line's middle as {midpoint: <line>} (upstream #10311), as Horizontal/Vertical takes it.
+      const operand = (k: string) => (isAlignPoint(p[k]) ? null : badParams(id, `/${k}`, "a sketch entity id, or {midpoint: <line id>}", p[k]));
+      return operand("a") ?? operand("b");
+    }
     case "sketch.constraint.tangent":
     case "sketch.constraint.parallel":
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
     case "sketch.constraint.collinear":
     case "sketch.constraint.curvature": return ref("a") ?? ref("b");
+    case "sketch.auto_constrain":
+      for (const k of ["tolerance", "angle_tolerance"] as const) if (p[k] !== undefined && !(typeof p[k] === "number" && Number.isFinite(p[k]))) return badParams(id, `/${k}`, k === "tolerance" ? "a distance in mm (0 or less reads as 0.01)" : "degrees (0 or less reads as 1)", p[k]);
+      return (p["datum"] !== undefined ? ref("datum") : null) ?? flags("dimensions");
+    case "sketch.constraint.polygon":
+      return Array.isArray(p["lines"]) && p["lines"].length >= MIN_POLYGON_LINES && p["lines"].length <= MAX_POLYGON_LINES && p["lines"].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS)
+        ? null
+        : badParams(id, "/lines", `${MIN_POLYGON_LINES} to ${MAX_POLYGON_LINES} line ids of a closed chain`, p["lines"]);
     case "sketch.constraint.midpoint":
       if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);
@@ -1633,9 +1751,10 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.dimension": {
       const e = p["entities"];
       if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
-      if (p["value"] !== undefined && !(typeof p["value"] === "number" && (p["value"] >= 0 || p["type"] === "angle"))) return badParams(id, "/value", "a number in mm (degrees for an angle; expressions are not ported yet)", p["value"]);
+      // A negative distance flips to the other side (upstream #17503); the edit refuses it for a length or radius.
+      if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
-      return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle"]) ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
+      return oneOf(id, p, "type", ["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"]) ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
     }
     case "sketch.draw.dimensioned": {
       const create = p["command"];

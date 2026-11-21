@@ -1057,6 +1057,11 @@
                   "required": [
                     "end"
                   ]
+                },
+                {
+                  "required": [
+                    "clockwise"
+                  ]
                 }
               ]
             }
@@ -1073,7 +1078,7 @@
           },
           "end": {
             "$ref": "#/$defs/pointArg",
-            "description": "where the arc ends, counter-clockwise from start (or give sweep)"
+            "description": "where the arc ends, counter-clockwise from start (clockwise with clockwise: true), or give sweep"
           },
           "sweep": {
             "type": "number",
@@ -1097,6 +1102,10 @@
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          },
+          "clockwise": {
+            "type": "boolean",
+            "description": "default false: true runs the arc clockwise from start to end; absent with sweep (its sign says the way round)"
           }
         },
         "$defs": {
@@ -1120,7 +1129,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -1273,7 +1282,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -1293,9 +1302,38 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tolerance": {
+            "type": "number",
+            "description": "mm within which two points are made coincident; default 0.01 (0 or less, or 1e9 or more, reads as the default)"
+          },
+          "angle_tolerance": {
+            "type": "number",
+            "description": "degrees within which a line is made horizontal or vertical, or a joint tangent; default 1 (0 or less, or 1e9 or more, reads as the default)"
+          },
+          "dimensions": {
+            "type": "boolean",
+            "description": "default true: after the inferred constraints, dimension circles, arcs and lines and every point from the datum until nothing is left free; false infers constraints only"
+          },
+          "datum": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the point positions are dimensioned from; default the origin"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.break": {
       "canonicalId": "sketch.break",
@@ -2065,7 +2103,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -2142,7 +2180,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -2229,16 +2267,54 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "a point reference or curve id; this one stays put",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "midpoint"
+                ],
+                "properties": {
+                  "midpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "a line id"
+                  }
+                }
+              }
+            ],
+            "description": "a point reference, a curve id, or {midpoint: <line>} (the point a Midpoint constraint holds there); this one stays put"
           },
           "b": {
-            "type": "string",
-            "description": "a point reference or curve id; two points meet, a point lands on a curve, two lines join their nearest ends, two circles/arcs coincide",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "midpoint"
+                ],
+                "properties": {
+                  "midpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "a line id"
+                  }
+                }
+              }
+            ],
+            "description": "a point reference, a curve id, or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
           },
           "sketch": {
             "type": "string",
@@ -2816,9 +2892,34 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 3,
+            "maxItems": 200,
+            "description": "3 to 200 distinct line ids forming one closed chain: each side is made equal to the next and every corner goes on one new construction circle"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.constraint.symmetry": {
       "canonicalId": "sketch.constraint.symmetry",
@@ -3164,7 +3265,8 @@
               "length",
               "radius",
               "diameter",
-              "angle"
+              "angle",
+              "arc_length"
             ],
             "description": "what to measure; default auto, inferred from the entities (and text_at)"
           },
@@ -3172,7 +3274,7 @@
             "type": "number",
             "minimum": -1000000,
             "maximum": 1000000,
-            "description": "mm, or degrees for an angle; default what the geometry measures now"
+            "description": "mm, or degrees for an angle; default what the geometry measures now. A negative distance, horizontal, vertical or point-to-line distance puts its free side on the other side of its reference"
           },
           "text_at": {
             "$ref": "#/$defs/vec2",
@@ -3210,25 +3312,6 @@
             "maxLength": 200
           }
         },
-        "if": {
-          "required": [
-            "type"
-          ],
-          "properties": {
-            "type": {
-              "const": "angle"
-            }
-          }
-        },
-        "then": {},
-        "else": {
-          "properties": {
-            "value": {
-              "type": "number",
-              "minimum": 0
-            }
-          }
-        },
         "$defs": {
           "vec2": {
             "type": "array",
@@ -3240,6 +3323,29 @@
             "minItems": 2,
             "maxItems": 2,
             "description": "[x, y] in mm, within the modelling range"
+          }
+        },
+        "if": {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "length",
+                "radius",
+                "diameter",
+                "arc_length"
+              ]
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": 0
+            }
           }
         }
       },
@@ -4496,9 +4602,20 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.intersect": {
       "canonicalId": "sketch.intersect",
@@ -4584,7 +4701,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -4652,7 +4769,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -5270,10 +5387,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "pattern": "^(mid|on):."
+                "pattern": "^(mid|on|x):."
               }
             ],
-            "description": "[x, y], or a snap: \"mid:<line>\" or \"on:<curve>:x,y\""
+            "description": "[x, y], or a snap: \"mid:<line>\", \"on:<curve>:x,y\" or \"x:<a>+<b>:x,y\" (where curves a and b cross, nearest x,y)"
           },
           "connect": {
             "type": "boolean",
@@ -6106,9 +6223,20 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.spline.control_point": {
       "canonicalId": "sketch.spline.control_point",
@@ -6177,7 +6305,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -6253,7 +6381,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"

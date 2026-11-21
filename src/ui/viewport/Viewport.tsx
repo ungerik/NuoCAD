@@ -12,6 +12,7 @@ import type { BodyView } from "../../runtime/protocol";
 import { cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
+import { SketchReportWindow } from "../dialogs/SketchReport";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
@@ -597,6 +598,7 @@ export function Viewport() {
       <DragSnapOverlay />
       <SketchPalette />
       <DialogDock />
+      <SketchReportWindow />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
     </div>

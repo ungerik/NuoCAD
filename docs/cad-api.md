@@ -62,7 +62,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`inspect.measure`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
+Reads (`inspect.measure`, `sketch.inspect`, `sketch.solve`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
 `list_commands`) take no `Meta` and append nothing.
 
 ## 3. Results and errors are values
@@ -237,6 +237,12 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-11-19, solidcraft `578451de` (following upstream 935fe72f8, #18281; the owner's decision of 2026-11-18):
+  `sketch.constraint.coincident` on two lines makes them collinear (a `collinear` constraint; the second line moves
+  onto the first one's line, the first staying) where it joined their closest end points before. Two lines a Collinear
+  constraint already holds, and a line with a circle or arc, are refused (`BadParams`, nothing lands). A step recorded
+  before replays the coincident constraint it recorded.
+
 - 2026-11-18, solidcraft `578451de` (following upstream #17968): `sketch.create` refuses a `name` another sketch on the
   path already has, ASCII case ignored (`PlateSketch` and `platesketch` clash), and so does an `amend` that renames a
   sketch onto one (`BadParams` at `/name`, nothing lands). Both landed before, and `sketch.edit` by that name was then
@@ -294,7 +300,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (122 of 183; the schemas of the ported
+Draft until their units are ported: every `paramsSchema: null` entry (118 of 183; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no

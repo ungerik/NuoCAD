@@ -12,6 +12,7 @@ import type { OpResult, SketchView } from "../../ops/cadops";
 import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation, SKETCH_EDIT_KEYS } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, curveEnds, isAngle, type SketchModel, type SketchConstraint, resolvePoint } from "../../sketch/model";
+import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
 import { useStore } from "../store";
@@ -70,6 +71,8 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.constraint.curvature": { kind: "pick", n: 2 },
   "sketch.constraint.midpoint": { kind: "pick", n: 2 },
   "sketch.constraint.symmetry": { kind: "pick", n: 3 },
+  // Lines until right-click or Esc applies them (sketch_tools.rs Mode::Entities(0) and finish).
+  "sketch.constraint.polygon": { kind: "pick", n: 0 },
   // A click on a curve, where it lands (tools.rs Kind::Trim and the MODIFY tools).
   "sketch.trim": { kind: "at" },
   "sketch.extend": { kind: "at" },
@@ -128,6 +131,7 @@ export function hint(id: string): string {
     case "sketch.ellipse": return "Ellipse: click the centre, the end of the major axis, then a point on it";
     case "sketch.dimension": return "Dimension: pick one or two entities and type the value; click a dimension to edit it; Enter applies";
     case "sketch.constraint.horizontal_vertical": return "Horizontal/Vertical: pick a line, two points, or a point and a line; hold Shift to pick a line midpoint";
+    case "sketch.constraint.coincident": return "Coincident: pick two points, or a point and a curve; hold Shift to pick a line midpoint";
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first (with no tool, a double-click picks a curve's chain), or click circles, points and closed regions to add them; then click the mirror line";
@@ -140,6 +144,7 @@ export function hint(id: string): string {
     case "sketch.extend": return "Extend: click a line or arc near the end to extend (Shift: click two curves to extend both to where they meet)";
     case "sketch.break": return "Break: click a curve where it crosses another to split it there, or a corner to pull its curves apart";
     case "sketch.constraint.symmetry": return "Symmetry: pick two points or two curves, then the symmetry line or point";
+    case "sketch.constraint.polygon": return "Polygon: click the lines of a closed chain; right-click to apply";
     case "sketch.constraint.curvature": return "Curvature: click two curves that share an end";
     default: return id.startsWith("sketch.constraint.") ? "Constraint: pick the sketch entities" : "Click in the sketch";
   }
@@ -156,6 +161,9 @@ export interface Pt {
 export interface LiveDimension {
   readonly entities: readonly string[];
   readonly angle: boolean;
+  /** A distance with sides (horizontal, vertical, point to point, point to line): a negative value flips it to the other
+   *  side and zero is allowed (upstream dim_view.rs allows_zero, #17503). Absent: a size, more than zero. */
+  readonly sided?: boolean;
   readonly text: string;
   /** Typed into: the value replaces the measured one. */
   readonly typed: boolean;
@@ -413,9 +421,9 @@ function alignArg(pick: string): string | { midpoint: string } {
 }
 
 /** Constraints of two curves: their commands take no point, so a click on a curve's end picks the curve (tools.rs
- *  curve_operands, upstream #12092). Upstream's Tangent takes an end point too (that end then lies on the other curve);
- *  NuoCAD's core does not yet, so it stays with curves. */
-const CURVE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.tangent", "sketch.constraint.curvature", "sketch.constraint.collinear", "sketch.constraint.equal", "sketch.constraint.parallel", "sketch.constraint.perpendicular"]);
+ *  curve_operands, upstream #12092). Tangent takes a curve's end point too (that end then lies on the other curve,
+ *  upstream #13356), so it picks points first; Polygon takes lines only. */
+const CURVE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.curvature", "sketch.constraint.collinear", "sketch.constraint.equal", "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.polygon"]);
 
 /** What the tool picks: the two-curve constraints and the MODIFY tools take curves, so their hover and their click both
  *  skip points. */
@@ -458,10 +466,10 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const offered = kind.kind === "hv" && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+    const offered = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
     // Every tool tracks the snapped point under the pointer, for its ring, snap label and coordinates (tools.rs on_hover):
-    // with Shift, Horizontal/Vertical's offered midpoint.
-    const hover: Snapped | null = kind.kind === "hv" && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
+    // with Shift, Horizontal/Vertical's or Coincident's offered midpoint.
+    const hover: Snapped | null = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
     const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered, hover };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
@@ -711,9 +719,13 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return;
   }
   if (kind.kind === "pick") {
-    if (!hit || st.picks.includes(hit.id)) return;
-    const picks = [...st.picks, hit.id];
-    if (picks.length < kind.n) return void useTool.setState({ picks });
+    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (upstream #10311 sends a selected
+    // midpoint; NuoCAD selects no midpoints without a tool yet).
+    const mid = cmd === "sketch.constraint.coincident" && mods.shift ? midpointAt(sk, x, y, 12) : null;
+    const id = mid ? `mid:${mid.line}` : hit?.id;
+    if (!id || st.picks.includes(id)) return;
+    const picks = [...st.picks, id];
+    if (kind.n === 0 || picks.length < kind.n) return void useTool.setState({ picks });
     useTool.setState({ picks: [] });
     await runPick(cmd, picks);
     return;
@@ -1005,8 +1017,22 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? { a: k[0], b: k[1], line: k[2] } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetryOperands(k) : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: alignArg(k[0]!), b: alignArg(k[1]!) } : { a: k[0], b: k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
+}
+
+/** Symmetry's three picks as a, b and the line (upstream tools.rs symmetry operands, #1796): the only construction line
+ *  among three curves is the symmetry line whatever the pick order, as is the only line among two points and a line;
+ *  otherwise the last pick. */
+export function symmetryOperands(k: readonly string[]): { a: string; b: string; line: string } {
+  const sk = activeSketch();
+  const curve = (id: string) => sk?.curves.find((c) => c.id === id);
+  const lines = k.filter((id) => curve(id)?.type === "line");
+  const construction = lines.filter((id) => curve(id)!.construction);
+  const points = k.filter((id) => !curve(id));
+  const line = lines.length === 3 && construction.length === 1 ? construction[0]! : points.length === 2 && lines.length === 1 ? lines[0]! : k[2]!;
+  const [a, b] = k.filter((id) => id !== line) as [string, string];
+  return { a, b, line };
 }
 
 /** Horizontal/Vertical of a point and a line (#617): the point lined up with the line's midpoint, horizontally when the
@@ -1053,8 +1079,17 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };
       return null;
     case "sketch.constraint.coincident": return ids.length === 2 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    // A circle or arc and a point, either way round (upstream #10487, tools.rs constraint_preselection).
+    case "sketch.constraint.concentric": {
+      if (ids.length !== 2 || curve(0) === curve(1)) return null;
+      // The curve must be a circle or an arc; a line and a point is not a Concentric.
+      const c = activeSketch()?.curves.find((x) => x.id === (curve(0) ? a : b));
+      return c && c.type !== "line" ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b! } } : null;
+    }
     // Two points or two curves, then the line or point they mirror about (tools.rs constraint_preselection).
-    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: { a: a!, b: b!, line: ids[2]! } } : null;
+    case "sketch.constraint.symmetry": return ids.length === 3 ? { op: "sketch.edit", command: cmd, params: symmetryOperands(ids as string[]) } : null;
+    // The selected lines of a closed chain (sketch_selection.rs polygon).
+    case "sketch.constraint.polygon": return ids.length >= 3 && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { lines: ids as string[] } } : null;
     // Three or more curves: all equal to the first, in pick order (upstream #4985); two go through the tool.
     case "sketch.constraint.equal": return ids.length >= 3 && ids.length <= MAX_EQUAL_CURVES && sel.every((x) => x.kind === "skcurve") ? { op: "sketch.edit", command: cmd, params: { curves: ids as string[] } } : null;
     case "sketch.constraint.midpoint":
@@ -1094,27 +1129,27 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
   }
   const d = draftOf(r.preview);
   if (!d) return;
-  useTool.setState({ dim: { entities, angle: d.angle, text: d.text, typed: false, at, pinned: false, draft: d.draft }, focus: 0 });
+  useTool.setState({ dim: { entities, angle: d.angle, sided: d.sided, text: d.text, typed: false, at, pinned: false, draft: d.draft }, focus: 0 });
 }
 
-/** The dimension a dry run placed: whether it is an angle, what it measures as the value box shows it, and the draft
- *  drawn live. */
-function draftOf(p: PreviewSnapshot): { angle: boolean; text: string; driven: boolean; draft: DimensionDraft } | null {
+/** The dimension a dry run placed: whether it is an angle and whether it has sides, what it measures as the value box shows
+ *  it, and the draft drawn live. */
+function draftOf(p: PreviewSnapshot): { angle: boolean; sided: boolean; text: string; driven: boolean; draft: DimensionDraft } | null {
   const id = p.result.created?.dimensions[0];
   const sk = p.sketches.find((k) => k.stepId === useStore.getState().snapshot?.state.activeSketch);
   const c = sk?.constraints.find((x) => x.id === id);
   if (!sk || !c || !("value" in c.kind)) return null;
   const angle = isAngle(c.kind);
-  return { angle, text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven, draft: { sketch: sk, constraint: c } };
+  return { angle, sided: flipsWhenNegative(c.kind), text: angle ? formatAngle((c.kind.value * 180) / Math.PI) : formatBare(c.kind.value), driven: c.driven, draft: { sketch: sk, constraint: c } };
 }
 
 /** The draft as it is drawn now: its text where the tool has it, and the typed value once it parses (a length greater
- *  than zero, or degrees). */
+ *  than zero, or degrees; a distance with sides drawn at the magnitude of a negative value). */
 export function shownDraft(d: LiveDimension): DimensionDraft | null {
   if (!d.draft) return null;
   const c = d.draft.constraint;
   const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
-  const value = v === null || (!d.angle && !(v > 0)) ? null : d.angle ? (v * Math.PI) / 180 : v;
+  const value = v === null || (!d.angle && !(d.sided ? v !== 0 : v > 0)) ? null : d.angle ? (v * Math.PI) / 180 : Math.abs(v);
   const kind = value !== null && "value" in c.kind ? { ...c.kind, value } : c.kind;
   return { sketch: d.draft.sketch, constraint: { ...c, kind, ...(d.at ? { textAt: [d.at[0], d.at[1]] as const } : {}) } as SketchConstraint };
 }
@@ -1155,11 +1190,11 @@ async function rederive(at: P2): Promise<void> {
   // drawn follows it. An angle and a length do not trade places by moving the text.
   if (now.typed) {
     if (d2.angle !== now.angle) return;
-    const dim = { ...now, draft: d2.draft };
+    const dim = { ...now, sided: d2.sided, draft: d2.draft };
     useTool.setState({ dim });
     return void useStore.getState().requestPreview(typedDimensionCall(dim));
   }
-  useTool.setState({ dim: { ...now, angle: d2.angle, text: d2.text, draft: d2.draft } });
+  useTool.setState({ dim: { ...now, angle: d2.angle, sided: d2.sided, text: d2.text, draft: d2.draft } });
 }
 
 export function setDimensionText(text: string): void {
@@ -1175,7 +1210,8 @@ export function setDimensionText(text: string): void {
 /** The dimension at its typed value, as the preview draws the sketch with it; null until a value parses. */
 function typedDimensionCall(d: LiveDimension): OpCall | null {
   const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
-  if (v === null || (!d.angle && !(v > 0))) return null;
+  // A distance with sides takes zero and a negative value (the flip), as Enter does.
+  if (v === null || (!d.angle && !d.sided && !(v > 0))) return null;
   return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
 }
 
@@ -1192,7 +1228,9 @@ export async function commitDimension(): Promise<void> {
   if (!d || useStore.getState().busy) return;
   const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
   if (d.typed && v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
-  if (v !== null && !d.angle && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream dim_view.rs allows_zero,
+  // #17503); a size must be more than zero.
+  if (v !== null && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
   const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
   const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
@@ -1206,6 +1244,13 @@ export async function commitDimension(): Promise<void> {
  *  nothing pending, the tool ends. */
 export function toolEscape(): void {
   const st = useTool.getState();
+  // A tool that picks until finished applies its picks (sketch_tools.rs finish, Mode::Entities(0)).
+  const cmd = useStore.getState().tool;
+  if (cmd && st.picks.length && TOOLS[cmd]?.kind === "pick" && (TOOLS[cmd] as { n: number }).n === 0) {
+    const picks = st.picks;
+    useTool.setState({ picks: [] });
+    return void runPick(cmd, picks);
+  }
   // A spline finishes with the points placed so far (tools.rs finish, sketch_tools.rs run_points).
   if (isSplineTool(useStore.getState().tool) && st.pts.length >= 2) return void finishSpline(false);
   if (st.dim || st.pts.length || st.picks.length || st.trimPath) return resetToolPending();
