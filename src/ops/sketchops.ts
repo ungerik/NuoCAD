@@ -1036,9 +1036,6 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
         return Math.hypot(x - tx, y - ty) > 1e-6;
       });
       if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
-      // The copies a move places must stay in the modelling range, as a new pattern's must (pattern.ts updatePattern): one
-      // left outside would fail every later solve of the sketch.
-      if (copies.size && !m.points.every((q) => !copies.has(q.id) || q.pos.every((x) => Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM))) throw new RangeError("the move would carry a pattern copy out of range");
       return { created: created(), strict: false };
     }
     case "sketch.drag": {

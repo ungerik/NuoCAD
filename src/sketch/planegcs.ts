@@ -70,6 +70,9 @@ interface System {
   points: number;
 }
 
+/** A solve's reason for failing when a pattern copy it places would leave the modelling range. */
+export const COPY_OUT_OF_RANGE = `the change would carry a pattern copy out of range (±${MODEL_RANGE_MM} mm): move or resize less, or edit the pattern`;
+
 /** Whether `e` is planegcs's WebAssembly module aborting (out of memory): the module is unusable afterwards. */
 function isAbort(e: unknown): boolean {
   return e instanceof WebAssembly.RuntimeError || /Aborted\(/.test(String(e));
@@ -220,7 +223,7 @@ export class PlanegcsSolver implements SketchSolver {
           model.curves.forEach((c, i) => {
             if (c.type === "circle" || c.type === "ellipse") c.r = before.radii[i]!;
           });
-          return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "planegcs" };
+          return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "planegcs", reason: COPY_OUT_OF_RANGE };
         }
         refreshDriven(model);
       }

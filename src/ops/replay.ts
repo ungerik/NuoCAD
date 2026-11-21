@@ -497,6 +497,9 @@ export class Replayer {
     }
     const flat = degenerateCurve(target.model);
     if (flat) return failed(flat);
+    // A change that would put a pattern copy out of range (moving a seed, or an offset source a pattern copies) is refused
+    // like a strict one: landed, it would fail every later solve of the sketch.
+    if (!aborted && report.status !== "ok" && report.reason && target.report.status === "ok") return failed(report.reason);
     // A dimensioned shape replayed from its record whose typed value an earlier change now determines otherwise fails, as it
     // was refused when it landed (sketchops.ts drawDimensioned), rather than leave the whole sketch unsolved.
     if (decided && command === "sketch.draw.dimensioned" && !aborted && report.status !== "ok" && target.report.status === "ok") {

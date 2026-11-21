@@ -1118,6 +1118,21 @@ describe("sketch patterns, /ship run 3 review fixes", () => {
     expect(view(ops).report.status).toBe("ok");
   });
 
+  // Value: protects=a change that reaches a pattern's copies through an offset (moving the source of the offset copy the
+  // pattern copies) cannot carry them out of range either; fails_when=only sketch.move's own placement is range-checked (the
+  // offset copy follows its source in the solve, the move lands and every later solve fails); why_new=red team pass 2;
+  // seam=none; no_claim=a drag (it stretches the line and stays in range).
+  it("refuses a move of an offset source that would carry a pattern of its copy out of range", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [40, 0]] }, meta(ops, "a source")));
+    const copy = must(ops.sketch.offset({ curves: ["l1"], distance: 5, side: [20, 10] }, meta(ops, "its offset"))).created!.curves[0]!;
+    must(ops.sketch.patternRectangular({ entities: [copy], count: 2, spacing: 999_000 }, meta(ops, "a far copy of the copy")));
+    expect(refused(ops.sketch.move({ entities: ["l1"], translate: [5000, 0] }, meta(ops, "too far")), "BadParams").what).toContain("out of range");
+    expect(view(ops).report.status).toBe("ok");
+    must(ops.sketch.line({ points: [[0, 50], [10, 50]] }, meta(ops, "an unrelated line")));
+    expect(view(ops).report.status).toBe("ok");
+  });
+
   // Value: protects=a rectangular pattern of one instance is refused, as the dialog and a circular pattern refuse it;
   // fails_when=the command accepts 1 x 1 (a pattern with no copy, relation or glyph to edit it by); why_new=red team;
   // seam=none; no_claim=a recorded 1 x 1 pattern (it still replays).
