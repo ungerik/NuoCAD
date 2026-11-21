@@ -148,10 +148,11 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly check?: (params: P) => ErrorBase | null;
   /** A read: answers from the document, appends nothing. Stage 1. */
   readonly read?: (params: P, doc: ReadContext) => Result<R>;
-  /** Stage 1 only, for the two reads that existed before the registry: the pipeline skips schema
+  /** Stage 1 only, for the reads that keep the checks they had before the registry (inspect.measure,
+   *  sketch.export_dxf, and #23's sketch.inspect and sketch.solve): the pipeline skips schema
    *  validation and reference resolution, and the `PilotCadOps` handler of that name answers with
    *  the checks it always had. Stage 2 removes it. */
-  readonly ownChecks?: "measureRead" | "exportDxfRead";
+  readonly ownChecks?: "measureRead" | "exportDxfRead" | "inspectRead" | "solveRead";
   /** A mutation. Stage 2 specifies these four; they replace rows 4 to 8 of the table above. */
   readonly available?: (doc: ReadContext) => ErrorBase | null; // Disabled, naming satisfiedBy
   readonly decide?: unknown;   // what the step records when it lands
@@ -636,7 +637,7 @@ Notices, in `src/ops/notices.ts`, each a rule over `before`, `after` and `Change
 
 | Code | When | `what` | `entities` |
 |---|---|---|---|
-| `profiles_changed` | A sketch's profiles differ as a set of curve sets, and the entry neither created nor deleted a curve in it | "the regions of the sketch changed although no curve was added or removed: 1 before, 3 after" | the curves of the profiles after |
+| `profiles_changed` | A sketch's regions differ, and the entry neither created nor deleted a curve in it. A region is keyed by its outer loop's curves and each hole's curves, and the regions compare as a sorted list, so a loop moved into another region's hole (two discs becoming a ring and its hole) or a region duplicated counts | "the regions of the sketch changed although no curve was added or removed: 1 before, 3 after" | the curves of the profiles' outer loops after |
 | `open_ends` | On `sketch.finish`: `looseEnds().open` is not empty | "the sketch closes with 2 open ends" | the end points |
 | `not_fully_constrained` | On `sketch.finish`: `dof` above 0 | "the sketch closes with 4 degrees of freedom: a later change can move it" | none |
 | `steps_broke` | `changed.steps` has a step that went from `ok` to `failed`, `conflict` or `skipped` | "2 later steps no longer build" | the step ids |
