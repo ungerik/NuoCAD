@@ -1701,6 +1701,12 @@ distinction between "edit a past step" and "append a correction," or a coalescin
      commands. Fusion Compute MCP has one `execute` over about 7,000 typed endpoints.
    - **A single `run_program`:** brepjs, Zoo `execute_kcl`, and Onshape's FeatureScript MCP.
    - Nobody ships one tool per CAD operation.
+   *(2026-11-21: decided by the owner. The server exposes a few generic tools, not one tool per
+   command: `read` for read-only commands and `execute` for mutating ones, each taking a command id
+   and its params, one tool each for file and external commands, `batch`, `describe_command`,
+   `list_commands` and the tools about the document. A command's schema is read on demand from the
+   command registry (`src/ops/commands/`). This replaces gate decision d1a (`docs/cad-api.md` §6);
+   the design is stage 4 of `docs/plans/2026-11-21-agent-interface.md`.)*
 2. **How assemblies reference across parts.** IDs are first-class specifically because
    assembly needs them, but the cross-part reference format, and what happens when a
    referenced part is deleted or replaced, is unspecified. **Candidate, not an answer:** an
