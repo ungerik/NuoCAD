@@ -29,8 +29,8 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
 call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sketch/planegcs.ts`
-(the only file that loads the solver; `planegcs-ellipse.ts` and `planegcs-freeform.ts` build its primitives for
-ellipses and splines), `src/log/document.ts` (the append-only log).
+(the only file that loads the solver; `planegcs-ellipse.ts`, `planegcs-freeform.ts` and `planegcs-pattern.ts` build its
+primitives for ellipses, splines and pattern relations), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
 
@@ -348,14 +348,16 @@ and what happens to each:
 | `profiles.rs`, `ends.rs`, `shape.rs` (closed-profile detection, loose ends) | 1,788 | **partly ported** (2026-10-20): `src/sketch/profiles.ts` traces the planar faces of curves meeting at their ends (holes, islands, T-joints at vertices); since 2026-11-17 it cuts lines, arcs and circles where they cross, touch or end on each other (1e-5 mm, upstream's crossing tolerance), drops bridges, orders tangent pieces at a corner by curvature, sums areas exactly, and picks profiles by curves (`profile_by_curves`) or by a point (`profile_at_point`); since 2026-11-18 (`src/sketch/profile-joins.ts`, at `578451de`) it joins curve ends 1e-4 mm apart and tangent ends up to 1e-3 mm apart that lie on each other's curves (#14256), a third end into a corner (#16566), contracts hairline piece pairs (#14520) and counts a loop drawn twice as one hole (#10521); `src/sketch/ends.ts` (2026-11-18) reports the open and untied ends that the open sketch marks; since 2026-11-18 it takes splines and ellipses as exact Bézier pieces, cut where they cross lines, circles, arcs, each other and themselves, the exact curve kept up to each crossing (#18415; `src/sketch/profiles-freeform.ts`) |
 | `link.rs`, `link_loops.rs` (project / include / intersect / text links with face identity) | 1,417 | port with `sketch.project`, `sketch.include_3d`, `sketch.intersect` |
 | `offset.rs`, `offset_topology.rs`, `freeform_offset.rs` | 2,031 | **partly ported** (2026-11-18, solidcraft `578451de`, with `sketch.offset`): `src/sketch/offset.ts` has `offset.rs` for lines, arcs and circles (chains of at most 500 curves, sides, corners trimmed or extended, copies rebuilt from their sources after every solve and refused past the 1 km modelling range, release before Trim, Fillet and Chamfer) and `offset_topology.rs`'s convex topology of rounded outlines (corner arcs retired past their radius and revived under their ids); not ported: `freeform_offset.rs` (offsets of splines and ellipses are refused), `instances` above 1, `param`/`param2`, Break Offset Association (`TODOS.md`) |
-| `pattern.rs` | | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
-| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,983 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: dimension placement, thin walls, 3D wires, conics, text |
+| `pattern.rs` | 293 | **ported** (2026-11-18, at `578451de`): `src/sketch/pattern.ts`; its relations reach planegcs through `src/sketch/planegcs-pattern.ts`, and copies nothing else refers to are placed after the solve (planegcs's heap is fixed) |
+| `dims.rs`, `thin.rs`, `wire.rs`, `periodic.rs`, `curves.rs`, `text.rs`, `fonts.rs` | 2,779 | `curves.rs` and `periodic.rs` **ported** (2026-11-18, `src/sketch/curves.ts`: fit, periodic and control splines, ellipses; not conics, NURBS knots or tangent handles); deferred: dimension placement, thin walls, 3D wires, conics, text |
 | tests (229 in the crate, 304 in `crates/engine/src/cmd/sketch_*_tests.rs`) | ~5,000 | the corpus to port with each module, as vitest cases |
 
 **The `SketchSolver` seam** (`spec/cad-api.ts`; pilot `src/sketch/solver.ts`): `solve(model) →
 SolveReport { status, dof, redundant[], conflicting[], solver }` and `solveAfterValueEdit(model,
 dimensionId)` (upstream's dimension continuation, `continuation_tests.rs`). Positions are updated
-in place on success and left alone on failure. The report's `solver` name tags any oracle value
+in place on success and left alone on failure. The pilot's report also carries `reason` when a solve meets every
+constraint but would put a pattern copy outside the ±1,000,000 mm modelling range; an edit whose solve fails so is
+refused (`src/ops/replay.ts`), since every later solve of the sketch would fail too. The report's `solver` name tags any oracle value
 that depends on which solver produced it, because planegcs (DogLeg/LM/BFGS, FreeCAD's) and the LM
 port converge differently on under-constrained sketches.
 
@@ -374,7 +376,8 @@ curves meet at an end (FreeCAD's endpoint tangency: `tangent_la` alone lets an a
 else `tangent_lc`/`la`/`cc`/`ca`/`aa`; fix → `coordinate_x` + `coordinate_y`; distance and length →
 `p2p_distance`; horizontal/vertical distance → `difference` of the coordinates (signed as drawn); point to
 line → `p2l_distance`; line angle → `p2p_angle`; angle → `l2l_angle_ll` (`_pppp` reversed for the
-supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`; pattern radius → `equal_radius_cc`; pattern point →
+supplement); radius, diameter → `circle_`/`arc_radius`/`diameter`; pattern radius → `equal_radius_cc` for two circles,
+and for two ellipses their radii across held equal as Equal of two ellipses holds them (below); pattern point →
 constraints spelled in planegcs's terms (`src/sketch/planegcs-pattern.ts`: a turn about the centre as `equal_length` of two
 helper lines and `l2l_angle_pppp`, or near the centre as helper points with `point_on_line_ppp` and `difference`; an offset
 as `difference`; a step along a live line as `p2p_distance` and `l2l_angle_pppp`). A copy enters the solve only as far as
