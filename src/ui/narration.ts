@@ -10,6 +10,7 @@
 import { create } from "zustand";
 import { audioOf, type AudioClip } from "../project/audio";
 import type { Project } from "../project/container";
+import { overtaking } from "./latest";
 
 /** What plays the clips, replaceable in tests. */
 export interface AudioBackend {
@@ -114,19 +115,19 @@ function webAudio(): AudioBackend | null {
   let dest: MediaStreamAudioDestinationNode | null = null;
   const buffers = new Map<string, AudioBuffer>();
   const playing = new Set<AudioBufferSourceNode>();
-  /** Bumped by each clear: decodings started before it are dropped. */
-  let gen = 0;
+  /** Each clear overtakes the decodings started before it: they are dropped. */
+  const decodings = overtaking();
   const context = () => (ctx ??= new AC());
   return {
     async load(key, bytes) {
       const known = buffers.get(key);
       if (known) return known.duration * 1000;
-      const g = gen;
+      const kept = decodings.watch();
       try {
         // decodeAudioData takes (and detaches) its buffer: hand it a copy.
         const buf = await context().decodeAudioData(bytes.slice().buffer);
         // A decoding that outlived a clear (the replay ended) keeps nothing: it would never be freed.
-        if (g === gen) buffers.set(key, buf);
+        if (kept()) buffers.set(key, buf);
         return buf.duration * 1000;
       } catch {
         return null;
@@ -162,7 +163,7 @@ function webAudio(): AudioBackend | null {
     },
     clear() {
       this.stopAll();
-      gen++;
+      decodings.cancel();
       buffers.clear();
     },
   };

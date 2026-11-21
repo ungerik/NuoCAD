@@ -16,6 +16,7 @@ import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
+import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
 
@@ -219,11 +220,12 @@ let queued = 0;
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
-let previewGen = 0;
-/** Bumped by each replay show and the end: an answer to an older show is dropped. */
-let replayGen = 0;
-/** Bumped when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
-let growGen = 0;
+/** Each preview request overtakes the ones before it; closing or clearing the preview (a null call) does too. */
+const previews = overtaking();
+/** Each replay show overtakes the ones before it, and the end overtakes them all: an answer to an older show is dropped. */
+const replayShows = overtaking();
+/** Overtaken when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
+const replayGrowths = overtaking();
 
 function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
@@ -281,7 +283,7 @@ export const useStore = create<AppState>()((set, get) => {
   };
 
   const runPreview = (call: OpCall | null): void => {
-    const gen = ++previewGen;
+    const current = previews.begin();
     if (!call || !client) {
       set({ preview: null, previewError: null, previewFor: null });
       return;
@@ -293,7 +295,7 @@ export const useStore = create<AppState>()((set, get) => {
     previewInFlight = true;
     void client.request({ kind: "preview", call }).then((r: Response) => {
       previewInFlight = false;
-      if (r.kind === "preview" && gen === previewGen) {
+      if (r.kind === "preview" && current()) {
         const ev = r.ok ? r.preview.result.evaluation : null;
         if (ev && (ev.status === "failed" || ev.status === "conflict")) {
           // Accepted but unbuildable (a fillet too large to fit): an error like a refusal, so OK stays off.
@@ -303,7 +305,7 @@ export const useStore = create<AppState>()((set, get) => {
           for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
           set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
         } else failed(r.error.what);
-      } else if (r.kind === "failed" && gen === previewGen) failed(r.error.what);
+      } else if (r.kind === "failed" && current()) failed(r.error.what);
       if (previewPending !== undefined) {
         const next = previewPending;
         previewPending = undefined;
@@ -549,11 +551,11 @@ export const useStore = create<AppState>()((set, get) => {
       const rp = get().replay;
       if (!c || !rp) return Promise.resolve(false);
       const h = history ?? rp.history;
-      const gen = ++replayGen;
+      const current = replayShows.begin();
       return enqueue(async () => {
         const r = await c.request({ kind: "replay.show", history: h, upTo });
         // A later show, or the end, overtook this one: its answer is not what the bar asks for any more.
-        if (gen !== replayGen || !get().replay) return false;
+        if (!current() || !get().replay) return false;
         if (r.kind !== "replay.shown" || !r.ok) {
           get().say(`Replay: ${r.kind === "replay.shown" && !r.ok ? r.error.what : r.kind === "failed" ? r.error.what : r.kind}`, true);
           return false;
@@ -568,13 +570,14 @@ export const useStore = create<AppState>()((set, get) => {
       const rp = get().replay;
       if (fraction === null || !c || !rp) {
         // A growth still in flight is dropped when it answers.
-        growGen++;
+        replayGrowths.cancel();
         set({ preview: null, previewError: null, previewFor: null });
         return false;
       }
-      const gen = replayGen, grown = growGen;
+      // A growth overtakes nothing: a later show, a clear or the end overtakes it.
+      const shown = replayShows.watch(), kept = replayGrowths.watch();
       const r = await c.request({ kind: "replay.grow", history: rp.history, upTo, fraction });
-      if (gen !== replayGen || grown !== growGen || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
+      if (!shown() || !kept() || !get().replay || r.kind !== "replay.grown" || !r.ok) return false;
       const meshes = new Map(get().meshes);
       for (const [id, m] of Object.entries(r.preview.meshes)) meshes.set(id, m);
       set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: null });
@@ -592,8 +595,8 @@ export const useStore = create<AppState>()((set, get) => {
     endReplay() {
       const c = client;
       if (!c || !get().replay) return Promise.resolve();
-      replayGen++;
-      growGen++;
+      replayShows.cancel();
+      replayGrowths.cancel();
       set((s) => ({ replay: s.replay && { ...s.replay, playing: false } }));
       return enqueue(async () => {
         const r = await c.request({ kind: "replay.end" });
