@@ -74,7 +74,9 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   const open = new Set(snap.steps.filter((x) => x.params["sketch"] === snap.state.activeSketch).map((x) => x.stepId));
   // A dimension made driving again by a later sketch.toggle_driven drives at that step's value: the amend goes there,
   // where an amend of the step that placed it would be overridden on replay (or refused, for one placed driven).
-  const toggle = snap.steps.filter((x) => open.has(x.stepId) && x.command === "sketch.toggle_driven" && x.params["constraint"] === id).at(-1);
+  // Only live steps count: Cancel Sketch leaves its session's steps on the path, retracted (state.steps' status).
+  const live = new Set(snap.state.steps.filter((x) => x.status !== "retracted").map((x) => x.stepId));
+  const toggle = snap.steps.filter((x) => open.has(x.stepId) && live.has(x.stepId) && !x.retracted && x.command === "sketch.toggle_driven" && x.params["constraint"] === id).at(-1);
   if (toggle) return toggle.params["driven"] === false ? { stepId: toggle.stepId, params: { value } } : null;
   const step = snap.state.steps.find((x) => open.has(x.stepId) && x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;

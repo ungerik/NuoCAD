@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { start } from "../src/ui/actions.js";
+import { cancelSketch, start } from "../src/ui/actions.js";
 import { useStore } from "../src/ui/store.js";
 import { dragMove, dragPress, dragRelease } from "../src/ui/sketch/drag.js";
 import { applyDimensionEdit, glyphLabelAt, sketchSelAt, startDimensionEdit, switchDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
@@ -1355,6 +1355,34 @@ describe("fixes from the package 7 /ship review", () => {
     // The command refuses a value for a dimension that already drives, rather than dropping it.
     const r = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: other, driven: false, value: 12 } } } as never) as { ok?: boolean };
     expect(r.ok).toBe(false);
+  });
+
+  // Value: protects=dimensionAmend's toggle lookup against Cancel Sketch: a toggle_driven step of a cancelled Edit Sketch
+  // session is retracted and no longer decides where an edit goes; fails_when=the dead toggle (driven true) makes the
+  // driving dimension say it has no value to change; why_new=/ship review pass 2 (red team); seam=cancelSketch,
+  // startDimensionEdit, applyDimensionEdit.
+  it("edits a dimension whose toggle was cancelled with its sketch session", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20 } }, "its length");
+    const sketch = activeSketch()!.stepId;
+    const dim = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("sketch.edit"); // the design's one sketch opens again
+    await useStore.getState().settled();
+    expect(activeSketch()?.stepId).toBe(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: dim, driven: true } }, "make it a reference");
+    await cancelSketch();
+    await useStore.getState().settled();
+    await start("sketch.edit");
+    await useStore.getState().settled();
+    expect(activeSketch()!.constraints.find((c) => c.id === dim)!.driven).toBe(false);
+    startDimensionEdit(dim);
+    useDimEdit.setState({ text: "26" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(useStore.getState().status?.error ?? false).toBe(false);
+    expect((activeSketch()!.constraints.find((c) => c.id === dim)!.kind as { value: number }).value).toBeCloseTo(26, 9);
   });
 
   // Value: protects=the freed editor's dry run against Esc: an answer that comes back after Esc opens nothing; fails_when=
