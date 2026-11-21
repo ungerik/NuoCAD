@@ -115,6 +115,8 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.spline.control_point": () => ({ points: [[100, 80], [104, 84], [108, 80], [112, 84]] }),
   "sketch.constraint.curvature": () => ({ a: "l6", b: "l7" }),
   "sketch.offset": () => ({ curves: ["l5"], distance: 2 }),
+  "sketch.pattern.rectangular": () => ({ entities: ["c1"], count: 2, spacing: 10 }),
+  "sketch.pattern.circular": () => ({ entities: ["c1"], center: [30, 40], count: 3 }),
   // Package 5 (#23); sketch.inspect and sketch.solve are reads (agent-call.ts).
   "sketch.constraint.polygon": () => ({ lines: ["l1", "l2", "l3", "l4"] }),
   "sketch.auto_constrain": () => ({}),

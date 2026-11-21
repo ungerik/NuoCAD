@@ -16,6 +16,7 @@ import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
+import type { PatternDialogState } from "./dialogs/pattern";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -76,6 +77,7 @@ export type Dialog =
     }
   | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  | PatternDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
   | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean };

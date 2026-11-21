@@ -3,8 +3,8 @@
 // `.x/.y` halves of a fix folded back into one constraint id. Oracle values are analytic.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { addConstraint, addEllipse, addLine, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
+import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS, MAX_SOLVE_UNKNOWNS } from "../src/sketch/planegcs.js";
+import { addConstraint, addEllipse, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
 
 let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 beforeAll(async () => {
@@ -50,6 +50,25 @@ describe("PlanegcsSolver constraint mapping", () => {
     expect(new Set(report.conflicting).size).toBe(report.conflicting.length);
     expect(p.pos).toEqual([2, 2]);
   });
+
+  // Value: protects=the size check counts a group joined through lines (equal length, parallel, a point on a line name
+  // lines, not points), so a group past planegcs's heap is refused saying so rather than abort the module; fails_when=
+  // checkSize ignores constraints that name only lines (each line counts as its own group of 4 unknowns); why_new=
+  // /code-review (planegcs.ts checkSize); seam=none; no_claim=the exact heap bound (measured, MAX_GROUP_UNKNOWNS).
+  it("counts lines joined by equal, parallel and point-on-line constraints as one group", () => {
+    const lines = (n: number) => {
+      const m = emptySketch();
+      for (let i = 0; i < n; i++) addLineAt(m, { pos: [0, 3 * i] }, { pos: [10 + (i % 3), 3 * i + 1] });
+      for (let i = 1; i < n; i++) {
+        const [a, b] = [m.curves[i - 1]!.id, m.curves[i]!.id];
+        addConstraint(m, i % 3 === 0 ? { kind: "equal", a, b } : i % 3 === 1 ? { kind: "parallel", a, b } : { kind: "point_on_curve", point: (m.curves[i] as { start: string }).start, curve: a });
+      }
+      return m;
+    };
+    // Four unknowns per line: one more line than the bound allows, in one group.
+    expect(() => solver.solve(lines(MAX_GROUP_UNKNOWNS / 4 + 1))).toThrow(/in one connected group/);
+    expect(solver.solve(lines(MAX_GROUP_UNKNOWNS / 4)).status).toBe("ok");
+  });
 });
 
 describe("PlanegcsSolver ellipse layouts", () => {
@@ -68,5 +87,14 @@ describe("PlanegcsSolver ellipse layouts", () => {
     expect(solver.solve(m).status).toBe("failed");
     expect(attempts).toHaveBeenCalledTimes(1);
     attempts.mockRestore();
+  });
+
+  // Value: protects=a solve past MAX_SOLVE_UNKNOWNS in all is refused saying so, though no group is too large; fails_when=
+  // only the group bound is checked (a sketch of many separate lines runs planegcs out of memory); why_new=specialist
+  // review (only the group bound was tested); seam=none; no_claim=the measured heap bound itself.
+  it("refuses a solve with too many unknowns in all", () => {
+    const m = emptySketch();
+    for (let i = 0; i <= MAX_SOLVE_UNKNOWNS / 4; i++) addLineAt(m, { pos: [0, 3 * i] }, { pos: [10, 3 * i] });
+    expect(() => solver.solve(m)).toThrow(/split it over several sketches/);
   });
 });

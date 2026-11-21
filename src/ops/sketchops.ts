@@ -13,6 +13,8 @@
 import type { Vec2 } from "../kernel/types.js";
 import { dragEntity, type Dragged, type DragSnap } from "../sketch/drag.js";
 import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/transform.js";
+import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
+import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
@@ -100,6 +102,10 @@ export interface SketchEdit {
   /** The solve of the sketch as the edit left it, when the edit already ran one (a drag's snap): replay reuses it rather
    *  than solving the same model again. */
   readonly solved?: SolveReport;
+  /** sketch.pattern.*: the pattern made or edited, and a circular pattern's centre point. */
+  readonly pattern?: PatternMade;
+  /** sketch.pattern.*: the step made a new pattern (its id is minted, so an amended step takes its earlier one back). */
+  readonly mintedPattern?: boolean;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -162,6 +168,8 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
+  "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
   "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
 } as const;
 
@@ -241,6 +249,8 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The patterns the step made (sketch.pattern.*), with their instances, placed after its constraints. */
+  readonly patterns?: readonly SketchPattern[];
   /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
   readonly offsets?: readonly OffsetChain[];
 }
@@ -268,7 +278,7 @@ const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", 
  *  step that names one (a delete) still finds it. */
 function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.drag") return mints(command, p);
-  if (RERUNS.has(command)) return false;
+  if (RERUNS.has(command) || isPatternEdit(command, p)) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -278,6 +288,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  const kept = new Set((before.patterns ?? []).map((x) => x.id));
+  const patterns = structuredClone((after.patterns ?? []).filter((x) => !kept.has(x.id)));
   const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
   return {
     points: made(after.points),
@@ -291,6 +303,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     ...(edit.holdSecond ? { holdSecond: edit.holdSecond } : {}),
     ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}),
     ...(edit.scaledAbout ? { scaledAbout: edit.scaledAbout } : {}),
+    ...(patterns.length ? { patterns } : {}),
     ...(offsets.length ? { offsets } : {}),
   };
 }
@@ -333,6 +346,10 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
+  const patterns: unknown = d.patterns;
+  if (patterns !== undefined && !Array.isArray(patterns)) throw new RangeError("the recorded sketch patterns must be a list");
+  for (const x of (patterns ?? []) as SketchPattern[]) placePattern(m, x);
+  if (patterns) followPatternSeeds(m);
   if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
@@ -345,7 +362,14 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(command === "sketch.dimension" && p["if_redundant"] === "driven" && primary && !primary.driven ? { drivenIfRedundant: true } : {}),
     ...(big ? { scaled: d.scaled } : {}),
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
+    ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
   };
+}
+
+/** A pattern step's reply, from the pattern it recorded. */
+function patternMadeOf(m: SketchModel, id: string): PatternMade {
+  const p = m.patterns?.find((x) => x.id === id);
+  return { pattern: id, ...(p?.kind.type === "circular" ? { center: p.kind.center } : {}) };
 }
 
 /** Whether a recorded decision scales about the sketch origin: when it records no pivot; "middle" runs the rule again on
@@ -453,11 +477,20 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   }
   const recount = (ids: readonly string[]) => {
     m.counters = { ...counters };
-    for (const x of ids) {
+    // The pattern ids too: one minted afresh (no earlier one to take back) is never minted again.
+    for (const x of [...ids, ...(m.patterns ?? []).map((p) => p.id)]) {
       const n = /^([a-z]+)(\d+)$/.exec(x);
       if (n) m.counters[n[1]!] = Math.max(m.counters[n[1]!] ?? 0, Number(n[2]));
     }
   };
+  // A re-run pattern keeps the id its earlier record gave it, so a later edit by that id still finds it (the re-run minted
+  // the next `pat` id; recount puts the counter back).
+  const was: unknown = Array.isArray(prior.patterns) ? (prior.patterns[0] as { id?: unknown } | undefined)?.id : undefined;
+  if (edit.pattern && edit.mintedPattern && typeof was === "string" && /^pat\d+$/.test(was) && edit.pattern.pattern !== was && !(m.patterns ?? []).some((x) => x.id === was)) {
+    const from = edit.pattern.pattern;
+    m.patterns = (m.patterns ?? []).map((x) => (x.id === from ? { ...x, id: was } : x));
+    edit = { ...edit, pattern: { ...edit.pattern, pattern: was } };
+  }
   if (!map.size) {
     recount([...made, ...reserved]);
     return edit;
@@ -468,6 +501,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     return made.has(c.id) ? renameCurve(c, id(c.id), id) : c;
   });
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
+  if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
   recount([...made, ...reserved].map(id));
   const hold = (h: Hold | undefined): Hold | undefined =>
@@ -481,8 +515,16 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
     ...(edit.moved ? { moved: id(edit.moved) } : {}),
+    ...(edit.pattern ? { pattern: { pattern: edit.pattern.pattern, ...(edit.pattern.center ? { center: id(edit.pattern.center) } : {}) } } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
+}
+
+/** A pattern record with its entity ids passed through `id` (an amended pattern step keeping the ids it gave). */
+function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPattern {
+  const k = p.kind;
+  const kind = k.type === "circular" ? { ...k, center: id(k.center) } : { ...k, direction: k.direction === null ? null : id(k.direction), direction2: k.direction2 === null ? null : id(k.direction2) };
+  return { ...p, entities: p.entities.map(id), kind, instances: p.instances.map((i) => ({ ...i, curves: i.curves.map(id), points: i.points.map(([a, b]) => [id(a), id(b)] as const), constraints: i.constraints.map(id) })) };
 }
 
 /** Applies a sketch command to `m` in place. Throws RangeError with an upstream-worded reason when the params do
@@ -981,12 +1023,38 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       }
       const moving = entitiesOf(m, names);
       refuseMovingCopies(m, moving.curves, moving.points);
-      moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
+      const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+      const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
+      // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
+      followPatternSeeds(m);
+      // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
+      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
+      // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
+      // move does not commute with the pattern's turn.
+      const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
+      const still = (id: string) => {
+        const a = was.get(id), b = pointById(m, id).pos;
+        return a !== undefined && a[0] === b[0] && a[1] === b[1];
+      };
+      const back = moved.find((q) => {
+        const seed = seedOf.get(q);
+        if (seed === undefined || !still(seed)) return false;
+        const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
+        return Math.hypot(x - tx, y - ty) > 1e-6;
+      });
+      if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
       return { created: created(), strict: false };
     }
     case "sketch.drag": {
       if (!solve) throw new RangeError("sketch.drag needs the solver");
       return applyDrag(p, m, solve);
+    }
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular": {
+      // Upstream edit(…, strict = true): a pattern (or an edit of one) the sketch cannot hold is refused.
+      const pattern = applyPattern(command, p, m);
+      return { created: created(), strict: true, pattern, ...(p["pattern"] === undefined ? { mintedPattern: true } : {}) };
     }
     case "sketch.offset": {
       applyOffset(m, p);
@@ -1055,7 +1123,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(conflictsWith(report.conflicting, main));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, main));
     if (collapsed(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));

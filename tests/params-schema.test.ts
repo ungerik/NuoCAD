@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
+import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { agentCall } from "./agent-call.js";
 import { runScript, toScript } from "./oracle/translate.js";
 import { kernel, solver } from "./support.js";
@@ -66,12 +67,17 @@ describe("the overlay's paramsSchema", () => {
   // Value: protects=no schema refuses a call the command takes (a key marked required that is not, a type too narrow);
   // fails_when=a schema is stricter than its command for a call a session or an oracle case makes; why_new=schemas were
   // written from reading; seam=none; no_claim=calls no session or case makes (the hostile seeds add some).
+  // The calls files name earlier results by placeholder (`"$5.created.curves"`), so each is recorded first
+  // (recordCalls, as tests/sessions.test.ts does) and the params are read from the log's op entries, as they landed.
   it("takes every call the recorded sessions make", () => {
     const dir = path.join(ROOT, "tests/sessions");
     const misfits = fs.readdirSync(dir).filter((f) => f.endsWith(".calls.json")).flatMap((f) => {
-      const { calls } = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as { calls: { call: { op: string; command?: string; params?: unknown }; refused?: string }[] };
-      return calls.filter((c) => !c.refused).flatMap(({ call }) => {
-        const bad = misfit(call.op === "sketch.edit" ? call.command! : call.op, call.params ?? {});
+      const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as CallsFile);
+      if (!r.ok) return [`${f}: does not record: ${r.what}`];
+      return r.log.split("\n").filter(Boolean).flatMap((line) => {
+        const e = (JSON.parse(line) as { entry?: { kind: string; command?: string; params?: unknown } }).entry;
+        if (e?.kind !== "op" || !e.command) return [];
+        const bad = misfit(e.command, e.params ?? {});
         return bad ? [`${f}: ${bad}`] : [];
       });
     });

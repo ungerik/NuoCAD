@@ -4976,9 +4976,106 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "entities"
+            ]
+          },
+          {
+            "required": [
+              "pattern"
+            ]
+          }
+        ],
+        "if": {
+          "not": {
+            "required": [
+              "pattern"
+            ]
+          }
+        },
+        "then": {
+          "required": [
+            "count",
+            "center"
+          ]
+        },
+        "properties": {
+          "entities": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "the sketch curves and points to copy; required unless `pattern` names a pattern to edit"
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "description": "id of an existing pattern to edit; settings left out keep their values"
+          },
+          "center": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "description": "the point the copies turn about: [x, y] in mm or a point id; required for a new pattern"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 500,
+            "description": "instances around the centre, the original included, 2 to 500; required for a new pattern"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "not": {
+              "const": 0
+            },
+            "description": "the total angle in degrees, nonzero (default 360)"
+          },
+          "alignment": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the arc of copies (default right)"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "turn the other way"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.pattern.rectangular": {
       "canonicalId": "sketch.pattern.rectangular",
@@ -4990,9 +5087,162 @@
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "entities"
+            ]
+          },
+          {
+            "required": [
+              "pattern"
+            ]
+          }
+        ],
+        "if": {
+          "not": {
+            "required": [
+              "pattern"
+            ]
+          }
+        },
+        "then": {
+          "required": [
+            "count",
+            "spacing"
+          ]
+        },
+        "properties": {
+          "entities": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "the sketch curves and points to copy; required unless `pattern` names a pattern to edit"
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "description": "id of an existing pattern to edit; settings left out keep their values"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "instances along the first direction, the original included; required for a new pattern"
+          },
+          "spacing": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm between instances along the first direction; required for a new pattern"
+          },
+          "count2": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "instances along the second direction (default 1); count × count2 at most 500"
+          },
+          "spacing2": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm between instances along the second direction"
+          },
+          "dir": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "the first direction as a nonzero [x, y] vector (default +x)"
+          },
+          "dir2": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "the second direction as a nonzero [x, y] vector, or null for the first turned 90°"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the second direction as a nonzero [x, y] vector, or null for the first turned 90°"
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a sketch line whose direction the first row follows as it changes, or null"
+          },
+          "direction2": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a sketch line the second row follows, or null"
+          },
+          "alignment": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the first row (default right)"
+          },
+          "alignment2": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "description": "where the original sits in the second row (default right)"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "run the first row the other way"
+          },
+          "reversed2": {
+            "type": "boolean",
+            "description": "run the second row the other way"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the active sketch"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.point": {
       "canonicalId": "sketch.point",

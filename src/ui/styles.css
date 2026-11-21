@@ -238,3 +238,10 @@ input { font: inherit; }
 .replaybar .stepnotes { display: flex; gap: 4px; margin-left: 8px; }
 .replaybar .stepnotes .btn { min-width: 0; font-size: 12px; white-space: nowrap; }
 .replaybar .stepnotes .rec.on { color: #ff5a52; border-color: #ff5a52; }
+/* Sketch pattern dialogs (sketch_modify_ui.rs): a quantity's step buttons, and the Flip and Center toggles. */
+.dialog button.step { width: 16px; height: 10px; padding: 0; border: 1px solid var(--border); border-radius: 2px; background: var(--field); color: var(--text_dim); font-size: 7px; line-height: 8px; }
+.dialog button.icon-toggle { min-width: 0; padding: 1px 3px; display: flex; align-items: center; }
+.dialog button.icon-toggle.on { border-color: var(--accent); background: var(--accent_soft); }
+.dialog .chip button.x { border: none; background: none; color: inherit; padding: 0 2px; margin-left: auto; }
+.dialog .chip:focus-visible, .dialog .chip button.x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dialog button.step:hover { background: var(--hover); color: var(--text); }
