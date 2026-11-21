@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: seven upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: twelve upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -466,7 +466,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
   `tolerance.abs_mm` from the case (default 1e-6 of the box's diagonal; `apps/solidcraft-cli/src/oracle.rs:140-170`).
 - **FreeCAD-computed values are data.** 21 of 83 cases carry `"source": "freecad 1.1.4"`; reuse
   the numbers, keep the field, never run or read FreeCAD (§2.4).
-- **The hostile-params pattern** (`crates/engine/src/tests.rs:992-1238` at `578451de`): for every in-scope command,
+- **The hostile-params pattern** (`crates/engine/src/tests.rs:992-1280` at `578451de`): for every in-scope command,
   for every key the schema names, for every hostile value (`null`, `±1e308`, `"1/0"`,
   `"((((((((((1"`, `[]`, `{}`), on a session with a box, an open sketch and a rectangle, send
   `{key: value}` and the bare value; the result must be a typed error, never a throw and never
