@@ -138,6 +138,9 @@ export interface SolveReport {
   readonly redundant: readonly string[];
   readonly conflicting: readonly string[];
   readonly solver: string;
+  /** Why a failed solve failed when no constraint conflicts: it would put a pattern copy outside the ±1,000,000 mm
+   *  modelling range. An edit whose solve fails so is refused, since every later solve of the sketch would fail too. */
+  readonly reason?: string;
 }
 
 // ---------------------------------------------------------------------------------------------------
