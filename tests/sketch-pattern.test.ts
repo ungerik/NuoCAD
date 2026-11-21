@@ -376,6 +376,23 @@ describe("sketch.pattern.circular, centre and edits", () => {
     refused(ops.sketch.patternRectangular({ pattern: out.pattern!, count: 4 }, meta(ops, "edit what is gone")), "BadParams");
   });
 
+  // Value: protects=an agent's mistaken pattern call gets the refusal that names its mistake (an unknown pattern id, an
+  // unknown centre point, entities that are not a list (the schema answers), too many copies (the schema names count2)) and the sketch is left as it was;
+  // fails_when=applyPattern's checks are reordered or dropped so a later one (or a throw) answers instead;
+  // why_new=the hostile-params sweep checks only the error code, not which check refused; seam=none; no_claim=the
+  // wording of the other BadParams refusals.
+  it("names the mistake in a refused pattern call, changing nothing", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
+    const revision = ops.getState().revision;
+    expect(refused(ops.sketch.patternCircular({ pattern: "pat99", count: 3 }, meta(ops, "edit a ghost")), "BadParams").what).toContain("unknown sketch pattern");
+    expect(refused(ops.sketch.patternCircular({ entities: ["c1"], center: "p99", count: 3 }, meta(ops, "turn about a ghost")), "BadParams").what).toContain("unknown pattern center point");
+    expect(refused(ops.sketch.patternCircular({ entities: "c1" as never, center: [0, 0], count: 3 }, meta(ops, "one seed, not a list")), "BadParams").what).toContain("/entities must be a non-empty list");
+    expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 25, spacing: 5, count2: 25 }, meta(ops, "625 holes")), "BadParams").what).toContain("/count2 must be count × count2 at most 500");
+    expect(ops.getState().revision).toBe(revision);
+    expect(view(ops).patterns).toBeUndefined();
+  });
+
   it("refuses an expression where a number is wanted, naming the key", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [20, 0], radius: 1 }, meta(ops, "a hole")));
@@ -745,6 +762,14 @@ describe("sketch patterns, /ship review fixes (pass 2)", () => {
     expect(claims((p) => (p.instances[0]!.constraints = [...first.instances[0]!.constraints]))).toThrow(/claims k/); // its relations
     expect(claims((p) => Object.assign(p, { kind: { ...p.kind, direction: p.instances[0]!.curves[0] } }))).toThrow(/steered by one of its own copies/);
     expect(claims((p) => (p.instances[0]!.constraints = Array.from({ length: MAX_ENTITIES }, () => p.instances[0]!.constraints[0]!)))).toThrow(/more than/);
+    // Extended. Value: protects=a hand-written record with a bad id, an id the sketch already holds, or fewer instances
+    // than its settings make is refused before anything is placed; fails_when=placePattern drops its shape, duplicate or
+    // instance-count check (an edit later indexes a slot that is not there, or two patterns share an id);
+    // why_new=only claims and the size bound were tampered with; seam=none; no_claim=which step of a log reports it.
+    expect(claims((p) => Object.assign(p, { id: "pattern-1" }))).toThrow(/is malformed/);
+    expect(claims((p) => Object.assign(p, { id: first.id }))).toThrow(new RegExp(`sketch pattern ${first.id} exists`));
+    expect(claims((p) => (p.instances = []))).toThrow(/is incomplete/);
+    expect(m.patterns).toEqual([first, second]);
   });
 
   // Value: protects=every copied arc in the solve gets its own end held by angle, also in a chain of arcs drawn out of
