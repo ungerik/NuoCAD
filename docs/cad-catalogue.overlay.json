@@ -1129,7 +1129,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -1282,7 +1282,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -2103,7 +2103,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -2180,7 +2180,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -4701,7 +4701,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -4769,7 +4769,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -6305,7 +6305,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"
@@ -6381,7 +6381,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", or a spot on a curve \"on:<curve>:x,y\""
+                "description": "an existing point (\"p3\", \"l1.end\", \"origin\"), a line's midpoint \"mid:<line>\", a spot on a curve \"on:<curve>:x,y\", or where curves a and b cross \"x:<a>+<b>:x,y\" (the crossing nearest x,y)"
               }
             ],
             "description": "a new point at [x, y], or a point reference the shape ties to"

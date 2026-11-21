@@ -300,7 +300,7 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (122 of 183; the schemas of the ported
+Draft until their units are ported: every `paramsSchema: null` entry (118 of 183; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
 rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
