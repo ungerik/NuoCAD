@@ -373,6 +373,35 @@ describe("sketch.toggle_driven", () => {
     expect(refused(ops.sketch.toggleDriven({ constraint: ref.created!.dimensions[0]!, driven: false }, meta(ops, "drive it twice")), "BadParams").what).toContain("determined");
     expect(refused(ops.sketch.toggleDriven({ constraint: "k1" }, meta(ops, "the horizontal")), "BadParams").what).toContain("not a dimension");
   });
+
+  // Value: protects=toggle_driven's `value` for an angle (upstream dim_view.rs make_driving, #10018): degrees in, stored
+  // and driven in radians, the lines turning to the typed angle in the one step; a value past MAX_TYPED_VALUE or not
+  // finite is refused; fails_when=the degrees are stored as radians (30 turns the lines by 30 rad), or a huge value
+  // reaches the solver; why_new=the UI test drives a length only and checks no refusal's reason; seam=none;
+  // no_claim=expressions (not ported).
+  it("drives an angle at the typed degrees and refuses an unbounded value", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]], infer: false }, meta(ops, "a base line")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 20]], infer: false }, meta(ops, "a leaning line")));
+    must(ops.sketch.constraintCoincident({ a: "l1.start", b: "l2.start" }, meta(ops, "joined")));
+    const ref = must(ops.sketch.dimension({ entities: ["l1", "l2"], driven: true }, meta(ops, "a reference angle")));
+    const id = ref.created!.dimensions[0]!;
+    expect(view(ops).constraints.find((c) => c.id === id)!.kind.kind).toBe("angle");
+    must(ops.sketch.toggleDriven({ constraint: id, driven: false, value: 30 }, meta(ops, "drive it at 30°")));
+    const c = view(ops).constraints.find((k) => k.id === id)!;
+    expect([c.driven, (c.kind as { value: number }).value]).toEqual([false, expect.closeTo(Math.PI / 6, 12)]);
+    const heading = (l: string) => {
+      const k = view(ops).curves.find((x) => x.id === l) as { start: string; end: string };
+      const [a, b] = [pos(ops, k.start), pos(ops, k.end)];
+      return Math.atan2(b[1] - a[1], b[0] - a[0]);
+    };
+    expect(Math.abs(heading("l2") - heading("l1")) * (180 / Math.PI)).toBeCloseTo(30, 6);
+    expect(view(ops).report.status).toBe("ok");
+    must(ops.sketch.toggleDriven({ constraint: id, driven: true }, meta(ops, "a reference again")));
+    for (const value of [2e9, Infinity, Number.NaN]) {
+      expect(refused(ops.sketch.toggleDriven({ constraint: id, driven: false, value }, meta(ops, "too much")), "BadParams").what, String(value)).toMatch(/\/value must be a finite number/);
+    }
+  });
 });
 
 describe("sketch create params validation", () => {

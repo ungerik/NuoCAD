@@ -831,6 +831,43 @@ describe("Fillet and Chamfer on several corners", () => {
     expect([params["point"], params["points"]]).toEqual([undefined, undefined]);
     expect(activeSketch()!.curves.filter((c) => c.type === "arc")).toHaveLength(1);
   });
+
+  // Value: protects=#8998's let-go and the corner list for a two-value tool: the only corner clicked again leaves
+  // nothing to cut (no boxes, Enter writes nothing); two corners take both typed distances in one step, each its own
+  // chamfer, the values kept from the first corner's boxes; fails_when=a let-go corner leaves its boxes up and Enter
+  // cuts nothing or the wrong corner, a second corner resets the typed values, or `distance2` is dropped for a list;
+  // why_new=the tests above drive Fillet's one value only; seam=toolClick, setBox and enterBoxes; no_claim=which
+  // distance goes along which side (upstream's order).
+  it("lets the last corner go, and chamfers two corners at two distances", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    startTool("sketch.chamfer.two_distance");
+    const click = async (c: readonly [number, number]) => {
+      const s = screenOf(c);
+      await toolClick(s.x, s.y, false);
+    };
+    const steps = rt.ops.foldedSteps().length;
+    await click([5, 5]);
+    expect(useTool.getState().boxes).toHaveLength(2);
+    await click([5, 5]);
+    expect([useTool.getState().pts, useTool.getState().picks, useTool.getState().boxes]).toEqual([[], [], []]);
+    await enterBoxes();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps);
+    await click([5, 5]);
+    setBox(0, "2");
+    setBox(1, "3");
+    await click([25, 15]);
+    expect(useTool.getState().boxes.map((b) => b.text)).toEqual(["2", "3"]);
+    await enterBoxes();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const params = rt.ops.foldedSteps().at(-1)!.params as Record<string, unknown>;
+    expect(params).toMatchObject({ distance: 2, distance2: 3 });
+    expect((params["points"] as string[]).length).toBe(2);
+    expect(activeSketch()!.curves.filter((c) => c.type === "line")).toHaveLength(6);
+    expect(useTool.getState().pts).toEqual([]);
+  });
 });
 
 describe("typing a new dimension's value", () => {
@@ -1134,6 +1171,31 @@ describe("Edit Sketch with no one sketch picked", () => {
     for (let i = 0; i < 50 && useStore.getState().snapshot?.state.activeSketch == null; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useChoiceMenu.getState()).toBeNull();
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(second);
+  });
+
+  // Value: protects=lib.rs start_sketch_edit's other branches (#9705): two of three sketches picked, the menu offers
+  // only those two; a design with no sketch says so and opens no menu; fails_when=the menu lists every sketch whatever
+  // is picked, or opens empty with no sketch; why_new=the test above picks none or one of two, where the picked and
+  // the full list coincide; seam=start("sketch.edit") and the choice menu's store; no_claim=the open sketch's own
+  // entities picked (one open sketch is that sketch).
+  it("offers only the sketches picked, and says when there is none", async () => {
+    await connected();
+    useChoiceMenu.setState(null, true);
+    await start("sketch.edit");
+    expect(useChoiceMenu.getState()).toBeNull();
+    expect(useStore.getState().status).toMatchObject({ error: true, text: "Edit Sketch: there is no sketch to edit" });
+    for (const plane of ["XY", "XZ", "YZ"]) {
+      await mutated({ op: "sketch.create", params: { plane } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 5] } }, "a rectangle");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+    }
+    const [k1, , k3] = useStore.getState().snapshot!.sketches.map((k) => k.stepId);
+    useStore.setState({ selection: [{ kind: "feature", step: k1! }, { kind: "sketch", step: k3! }] });
+    await start("sketch.edit");
+    const rows = useChoiceMenu.getState()!.items.filter((i): i is { label: string; run: () => void } => typeof i === "object" && "label" in i);
+    expect(rows.map((r) => r.label)).toEqual(["Sketch1", "Sketch3"]);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    useChoiceMenu.setState(null, true);
   });
 });
 
