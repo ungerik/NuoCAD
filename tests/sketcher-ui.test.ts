@@ -1287,3 +1287,225 @@ describe("a whole chain or region for Mirror", () => {
     expect(useStore.getState().selection).toEqual([]);
   });
 });
+
+/** Holds every dry run the store sends until `release` (a slow worker), so a test can act while one is out. */
+function holdDryRuns(): { waiting: () => number; release: () => void; restore: () => void } {
+  const orig = useStore.getState().dryRun;
+  let gates: (() => void)[] = [];
+  useStore.setState({ dryRun: ((call: never) => new Promise((res) => gates.push(() => res(orig(call))))) as never });
+  return {
+    waiting: () => gates.length,
+    release: () => {
+      const g = gates;
+      gates = [];
+      g.forEach((f) => f());
+    },
+    restore: () => useStore.setState({ dryRun: orig }),
+  };
+}
+
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 2));
+};
+
+describe("fixes from the package 7 /ship review", () => {
+  const mods = { ctrl: false, alt: false, shift: false };
+
+  // Value: protects=the freed editor (#10018) against two review findings: an untouched one left for another dimension
+  // stays a reference, Enter without typing drives it at what it measures (no rounded value sent), and once it drives it
+  // can be edited again (the amend goes to the toggle step that set its value); fails_when=a switch makes it driving,
+  // Enter writes the 3-decimal text, or the second edit says it has no value; why_new=/ship review pass 1 (state
+  // machines, red team); seam=startDimensionEdit, switchDimensionEdit, applyDimensionEdit.
+  it("keeps an untouched freed dimension a reference, and edits it again once it drives", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25.00004, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entities: ["l1.start"] } }, "fix one end");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], driven: true } }, "a reference length");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 20], [15, 20]], infer: false } }, "another line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 10 } }, "its length");
+    const [dim, other] = activeSketch()!.constraints.filter((c) => "value" in c.kind).map((c) => c.id);
+    startDimensionEdit(dim!);
+    await until(() => useDimEdit.getState().id === dim);
+    await switchDimensionEdit(other!);
+    await useStore.getState().settled();
+    expect(activeSketch()!.constraints.find((c) => c.id === dim)!.driven).toBe(true);
+    expect(useDimEdit.getState().id).toBe(other);
+    useDimEdit.setState({ id: null });
+    startDimensionEdit(dim!);
+    await until(() => useDimEdit.getState().id === dim);
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    let c = activeSketch()!.constraints.find((x) => x.id === dim)!;
+    expect(c.driven).toBe(false);
+    expect((c.kind as { value: number }).value).toBeCloseTo(20.00004, 9); // measured, not the shown "20 mm"
+    const steps = rt.ops.foldedSteps().length;
+    startDimensionEdit(dim!);
+    useDimEdit.setState({ text: "30" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    c = activeSketch()!.constraints.find((x) => x.id === dim)!;
+    expect((c.kind as { value: number }).value).toBeCloseTo(30, 9);
+    expect(rt.ops.foldedSteps().length).toBe(steps); // an amend of the toggle step
+    expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.toggle_driven", params: { constraint: dim, value: 30 } });
+    // The command refuses a value for a dimension that already drives, rather than dropping it.
+    const r = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: other, driven: false, value: 12 } } } as never) as { ok?: boolean };
+    expect(r.ok).toBe(false);
+  });
+
+  // Value: protects=the freed editor's dry run against Esc: an answer that comes back after Esc opens nothing; fails_when=
+  // the late answer reopens the editor the user dismissed; why_new=/ship review pass 1 (state machines, outside voice);
+  // seam=a held dry run and the Esc key.
+  it("opens no freed editor after Esc", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], driven: true } }, "a reference length");
+    const dim = activeSketch()!.constraints.find((c) => "value" in c.kind)!.id;
+    const key = await standInKeys();
+    const held = holdDryRuns();
+    try {
+      startDimensionEdit(dim);
+      await until(() => held.waiting() > 0);
+      key("Escape");
+      held.release();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(useDimEdit.getState().id).toBeNull();
+    } finally {
+      held.restore();
+    }
+  });
+
+  // Value: protects=the Line chain while an inference's dry run is out: a click meanwhile starts at the new end, and an
+  // Undo that lands meanwhile leaves the inferred constraint out instead of aiming it at the undone line; fails_when=the
+  // chain still starts at the previous point (a duplicate segment) or the constraint lands on a line that is gone;
+  // why_new=/ship review pass 1 (red team, adversarial); seam=toolClick with a held dry run, start("edit.undo").
+  it("moves the chain on before an inference's dry run, and drops the inference after an Undo", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    startTool("sketch.line");
+    const first = screenOf([30, 0]);
+    toolMove(first.x, first.y, mods);
+    await toolClick(first.x, first.y, false);
+    await useStore.getState().settled();
+    const held = holdDryRuns();
+    try {
+      const s = screenOf([25.2, 10.2]);
+      toolMove(s.x, s.y, mods);
+      expect(useTool.getState().hover?.label).toBe("⊥");
+      const click = toolClick(s.x, s.y, false);
+      await until(() => held.waiting() > 0);
+      const drawn = activeSketch()!.curves.at(-1)!.id;
+      expect(useTool.getState().pts.map((p) => p.ref)).toEqual([`${drawn}.end`]);
+      await start("edit.undo");
+      await useStore.getState().settled();
+      held.release();
+      await click;
+      await useStore.getState().settled();
+      expect(activeSketch()!.constraints.some((c) => c.kind.kind === "perpendicular")).toBe(false);
+      expect(useStore.getState().status?.error ?? false).toBe(false);
+    } finally {
+      held.restore();
+    }
+  });
+
+  // Value: protects=Construction mode in the drawing's own step: a rectangle drawn in it is one step whose params say
+  // construction, one Undo takes it all away, and X pressed between a shape's clicks keeps its first corner;
+  // fails_when=the switch is a second step (Undo leaves normal, extrudable curves) or X drops the pending corner;
+  // why_new=/ship review pass 1 (outside voice, adversarial); seam=the Rectangle tool and the X key.
+  it("draws construction geometry in one step, and X keeps a shape's corner", async () => {
+    const rt = await sketchOnXY();
+    const key = await standInKeys();
+    startTool("sketch.rectangle.two_point");
+    const a = screenOf([5, 5]), b = screenOf([25, 15]);
+    toolMove(a.x, a.y, mods);
+    await toolClick(a.x, a.y, false);
+    key("x");
+    expect(drawingLineType()).toBe(1);
+    expect(useTool.getState().pts).toHaveLength(1);
+    const steps = rt.ops.foldedSteps().length;
+    toolMove(b.x, b.y, mods);
+    await toolClick(b.x, b.y, false);
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ construction: true });
+    expect(activeSketch()!.curves.every((c) => c.construction)).toBe(true);
+    await start("edit.undo");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves).toHaveLength(0);
+    key("x");
+  });
+
+  // Value: protects=a typed value's preview after its text crosses into another orientation: the draft and the preview
+  // take the kind Enter will place there; fails_when=the preview keeps the old kind while Enter places another;
+  // why_new=/ship review pass 1 (outside voice, red team); seam=the Dimension tool, toolMove, commitDimension.
+  it("previews a typed dimension as the kind its text position makes", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 10]], infer: false } }, "a slanted line");
+    startTool("sketch.dimension");
+    const on = screenOf([10, 5]);
+    await toolClick(on.x, on.y, false);
+    await until(() => useTool.getState().dim !== null);
+    const kindNow = () => useTool.getState().dim!.draft!.constraint.kind.kind;
+    const above = screenOf([10, 30]);
+    toolMove(above.x, above.y, mods);
+    await until(() => kindNow() === "distance_x");
+    setDimensionText("16");
+    const right = screenOf([45, 5]);
+    toolMove(right.x, right.y, mods);
+    await until(() => kindNow() === "distance_y");
+    expect(kindNow()).toBe("distance_y");
+    await commitDimension();
+    await useStore.getState().settled();
+    const placed = activeSketch()!.constraints.filter((c) => "value" in c.kind).at(-1)!;
+    expect(placed.kind.kind).toBe("distance_y");
+    expect((placed.kind as { value: number }).value).toBeCloseTo(16, 9);
+    expect(rt.ops.foldedSteps().at(-1)!.command).toBe("sketch.dimension");
+  });
+
+  // Value: protects=Mirror's region pick among nested loops: the hole taken is the ring's own inner square, not the
+  // innermost one that shares its centre and corner count; fails_when=holes are matched by centroid and vertex count; why_new=/ship review
+  // pass 1 (outside voice, adversarial); seam=profileCurves.
+  it("takes a ring's own hole among nested squares", async () => {
+    await sketchOnXY();
+    // Three nested squares about one centre: every loop has 4 corners and the same centroid.
+    for (const h of [15, 10, 5]) await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [15 - h, 15 - h], p1: [15 + h, 15 + h] } }, `a square of half-side ${h}`);
+    const sk = activeSketch()!;
+    const lines = (from: number) => [0, 1, 2, 3].map((k) => `l${from + k}`);
+    expect(profileCurves(sk, [2, 15])!.sort()).toEqual([...lines(1), ...lines(5)].sort());
+    expect(profileCurves(sk, [7, 15])!.sort()).toEqual([...lines(5), ...lines(9)].sort());
+  });
+
+  // Value: protects=picking on a short line with no tool out: its ends stay pickable where they lie within the midpoint's
+  // 8 px, the middle still takes the midpoint; fails_when=the midpoint wins over a nearer end; why_new=/ship review
+  // pass 1 (adversarial); seam=sketchSelAt.
+  it("lets a short line's ends win over its midpoint", async () => {
+    await sketchOnXY();
+    const px = pixelSize(camera.get());
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [5 + 10 * px, 5]], infer: false } }, "a 10 px line");
+    const sk = activeSketch()!;
+    const l = sk.curves[0] as { start: string };
+    const end = screenOf([5, 5]);
+    expect(sketchSelAt(sk, end.x, end.y)).toEqual({ kind: "skpoint", id: l.start });
+    const mid = screenOf([5 + 5 * px, 5]);
+    expect(sketchSelAt(sk, mid.x, mid.y)).toEqual({ kind: "skmid", id: sk.curves[0]!.id });
+  });
+
+  // Value: protects=the Dimension tool's click on another dimension while one's value is typed: the typed value applies
+  // first, as a double-click does (#15792); fails_when=the click opens the other editor and drops the typed value;
+  // why_new=/ship review pass 1 (red team); seam=toolClick on a dimension's text.
+  it("applies the typed value before the Dimension tool opens another", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [25, 15] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20 } }, "width");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 10 } }, "height");
+    const [w, h] = activeSketch()!.constraints.filter((c) => "value" in c.kind).map((c) => c.id);
+    startTool("sketch.dimension");
+    startDimensionEdit(w!);
+    useDimEdit.setState({ text: "24" });
+    const sk = activeSketch()!;
+    const text = layoutDimensions(sk, projector(sk), pixelSize(camera.get())).find((d) => d.id === h)!;
+    await toolClick(text.at.x, text.at.y, false);
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBe(h);
+    expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
+  });
+});

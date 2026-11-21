@@ -50,11 +50,17 @@ export function sketchSelAt(sk: SketchView, x: number, y: number): Sel | null {
   const { glyphs, dims } = annotations(sk);
   const a = pickAnnotation(glyphs, dims, x, y);
   const text = a !== null && dims.some((d) => d.id === a);
-  const mid = text ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
+  // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
+  // ends lie within the midpoint's reach and must stay pickable.
+  const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
+  const s = at ? projector(sk)(at) : null;
+  const pointPx = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
+  const near = text ? null : lineMidpointAt(sk, projector(sk), x, y);
+  const mid = near && !(pointPx + 1 < near.d) ? near : null;
   useAnnotationPointer.setState({ at: a && !mid ? { x, y } : null });
   if (mid) return { kind: "skmid", id: mid.line };
   if (a) return { kind: "skcons", id: a };
-  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true });
   if (!hit) return null;
   return hit.kind === "point" ? { kind: "skpoint", id: hit.id } : { kind: "skcurve", id: hit.id };
 }
@@ -66,6 +72,10 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   if (!snap) return null;
   // Ids are numbered per sketch: only the open sketch's steps made this dimension (another sketch has its own k6).
   const open = new Set(snap.steps.filter((x) => x.params["sketch"] === snap.state.activeSketch).map((x) => x.stepId));
+  // A dimension made driving again by a later sketch.toggle_driven drives at that step's value: the amend goes there,
+  // where an amend of the step that placed it would be overridden on replay (or refused, for one placed driven).
+  const toggle = snap.steps.filter((x) => open.has(x.stepId) && x.command === "sketch.toggle_driven" && x.params["constraint"] === id).at(-1);
+  if (toggle) return toggle.params["driven"] === false ? { stepId: toggle.stepId, params: { value } } : null;
   const step = snap.state.steps.find((x) => open.has(x.stepId) && x.sketch?.created?.dimensions.includes(id));
   const params = snap.steps.find((x) => x.stepId === step?.stepId)?.params;
   if (!step || !params) return null;
@@ -91,7 +101,16 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   return null;
 }
 
+/** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
+let editTicket = 0;
+
+/** Esc: a freed edit whose dry run is still out opens nothing when it comes back. */
+export function dropPendingDimensionEdit(): void {
+  editTicket++;
+}
+
 export function startDimensionEdit(id: string): void {
+  editTicket++;
   const sk = activeSketch();
   const c = sk?.constraints.find((x) => x.id === id);
   if (!c || !isDimension(c.kind)) return;
@@ -106,7 +125,9 @@ export function startDimensionEdit(id: string): void {
  *  make_driving, upstream ea9ea7bba, #10018). One the sketch still determines says why it has no value to change. */
 async function startFreedEdit(id: string): Promise<void> {
   const s = useStore.getState();
+  const ticket = editTicket;
   const r = await s.dryRun({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } });
+  if (ticket !== editTicket) return;
   const c = activeSketch()?.constraints.find((x) => x.id === id);
   if (!c || !isDimension(c.kind) || !(r?.kind === "preview" && r.ok)) return s.say("A driven (reference) dimension the sketch determines shows a value; it has none to change", true);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
@@ -117,7 +138,9 @@ async function startFreedEdit(id: string): Promise<void> {
     // The stored value stands.
   }
   const text = angle ? `${Number(((value * 180) / Math.PI).toFixed(3))} deg` : `${Number(value.toFixed(3))} mm`;
-  useDimEdit.setState({ id, text, opened: "", freed: true });
+  // Opened at the shown text, as a driving one: Enter without typing makes it drive at what it measures (no rounded
+  // value sent back), and a switch to another dimension leaves it driven.
+  useDimEdit.setState({ id, text, opened: text, freed: true });
 }
 
 /** Another dimension double-clicked while one is edited (upstream ce5d2733a, #15792): the typed value applies first, as
@@ -133,9 +156,11 @@ export async function switchDimensionEdit(id: string): Promise<void> {
 }
 
 export async function applyDimensionEdit(): Promise<void> {
-  const { id, text, opened } = useDimEdit.getState();
+  const { id, text, opened, freed } = useDimEdit.getState();
   // The shown value is rounded: sending it back unchanged would move the geometry and give the step a value of its own.
-  if (id && text === opened) return useDimEdit.setState({ id: null });
+  // A freed one drives again at the value it measures.
+  const untouched = text === opened;
+  if (id && untouched && !freed) return useDimEdit.setState({ id: null });
   // An edit in flight lands first: this amend reads the step's params from the snapshot it leaves. If the editor moved
   // on meanwhile (closed, another dimension, other text), that press is spent.
   if (useStore.getState().busy) {
@@ -149,9 +174,13 @@ export async function applyDimensionEdit(): Promise<void> {
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
   const v = angle ? parseAngle(text) : parseLength(text);
   const s = useStore.getState();
+  if (freed && untouched) {
+    const r = await s.mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } }, `make ${id} driving`);
+    if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
+    return;
+  }
   if (v === null || (!angle && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : "length greater than zero"} (expressions are not ported yet)`, true);
   // A freed driven dimension drives again at the typed value, in one step.
-  const freed = useDimEdit.getState().freed === true;
   const amend = freed ? null : dimensionAmend(id, v);
   if (!freed && !amend) return s.say("Dimension: this dimension has no value to change", true);
   const call: OpCall = freed ? { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } : { op: "amend", stepId: amend!.stepId, params: amend!.params };

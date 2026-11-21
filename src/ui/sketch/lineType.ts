@@ -2,8 +2,8 @@
 // drawing mode of the sketch being edited, Normal or Construction (Centerline and Infinite are upstream line types
 // NuoCAD does not have yet). X or the toolbar's Construction with curves selected switches them; with nothing selected
 // it switches the mode, and the Sketch Palette's Line Type buttons do both. Curves a CREATE tool draws in Construction
-// mode become construction geometry. Upstream folds that into the drawing's own undo step; NuoCAD's drawing commands
-// take no line type, so it is a second step (sketch.construction with `value: true`) right after the drawing.
+// mode are construction geometry in the drawing's own step (the drawing commands' `construction`; tools.ts draw), so
+// one Undo takes the whole drawing away, as upstream's.
 
 import { create } from "zustand";
 import { useStore } from "../store";
@@ -55,8 +55,3 @@ export async function chooseLineType(m: LineType): Promise<void> {
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves, value: m === 1 } }, `make ${curves.join(", ")} ${m === 1 ? "construction" : "normal"}`);
 }
 
-/** After a CREATE tool drew `curves`: in Construction mode they become construction geometry (apply_mode). */
-export async function applyLineType(curves: readonly string[]): Promise<void> {
-  if (drawingLineType() !== 1 || !curves.length) return;
-  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves: [...curves], value: true } }, `draw ${curves.join(", ")} as construction`);
-}

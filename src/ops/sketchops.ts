@@ -883,6 +883,7 @@ export function applySketchEdit(command: SketchEditCommand, p: Record<string, un
       const typed = p["value"];
       if (typed !== undefined) {
         if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
+        if (!c.driven) throw new RangeError(`value applies to a reference dimension; ${id} already drives (amend the step that set its value)`);
         if (typeof typed !== "number" || !Number.isFinite(typed) || Math.abs(typed) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
         if (!isAngle(c.kind) && !(typed > 0)) throw new RangeError("value must be a length greater than zero");
       }

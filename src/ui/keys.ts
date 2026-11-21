@@ -10,7 +10,7 @@ import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./action
 import { COMMANDS } from "./commands";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
-import { useDimEdit } from "./sketch/SketchOverlay";
+import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
 import { newDesign, openDesign, saveDesign } from "./file";
@@ -125,6 +125,7 @@ export function installKeys(): () => void {
     if (mod || e.altKey) return;
     switch (e.key) {
       case "Escape":
+        dropPendingDimensionEdit();
         // A nav-bar Orbit, Pan or Zoom mode ends first; the next Esc reaches the tool or dialog (upstream #4233).
         if (useNavMode.getState().mode) return useNavMode.setState({ mode: null });
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();

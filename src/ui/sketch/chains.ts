@@ -29,14 +29,24 @@ export function profileCurves(sk: SketchView, p: P2): string[] | null {
   const i = profileAt(sk, p);
   if (i === null) return null;
   const pr = sk.profiles[i]!;
-  const key = (poly: readonly P2[]) => {
-    const n = poly.length || 1;
-    return [poly.reduce((s, q) => s + q[0], 0) / n, poly.reduce((s, q) => s + q[1], 0) / n];
+  // A hole is the region whose outer loop has the same area, perimeter and centroid: nested loops that share a
+  // centroid (concentric circles, a frame inside a frame) differ in size, so the hole's own loop is the one taken.
+  const shape = (poly: readonly P2[]) => {
+    let a = 0, len = 0, cx = 0, cy = 0;
+    poly.forEach((q, k) => {
+      const r = poly[(k + 1) % poly.length]!, cross = q[0] * r[1] - r[0] * q[1];
+      a += cross, cx += (q[0] + r[0]) * cross, cy += (q[1] + r[1]) * cross, len += Math.hypot(r[0] - q[0], r[1] - q[1]);
+    });
+    return { area: Math.abs(a / 2), len, c: a ? ([cx / (3 * a), cy / (3 * a)] as P2) : (poly[0] ?? ([0, 0] as P2)) };
+  };
+  const same = (u: ReturnType<typeof shape>, v: ReturnType<typeof shape>) => {
+    const tol = 1e-6 * Math.max(1, u.len);
+    return Math.abs(u.area - v.area) <= 1e-6 * Math.max(1, u.area) && Math.abs(u.len - v.len) <= tol && Math.hypot(u.c[0] - v.c[0], u.c[1] - v.c[1]) <= tol;
   };
   const out = new Set(pr.curves);
   for (const h of pr.holes) {
-    const [hx, hy] = key(h);
-    const inner = sk.profiles.find((q, j) => j !== i && Math.hypot(key(q.outer)[0]! - hx!, key(q.outer)[1]! - hy!) < 1e-6 && Math.abs(q.outer.length - h.length) <= 1);
+    const hs = shape(h);
+    const inner = sk.profiles.find((q, j) => j !== i && same(shape(q.outer), hs));
     for (const c of inner?.curves ?? []) out.add(c);
   }
   return [...out];

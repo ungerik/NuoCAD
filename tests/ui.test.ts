@@ -3048,7 +3048,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending().pts).toBe(0);
       await place({ pos: [20, 0] });
-      await start("sketch.construction"); // another command (it refuses with nothing selected)
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().pts).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.rectangle.two_point");
     }],
@@ -3086,7 +3086,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending().picks).toBe(0);
       await clickMid("l1");
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().picks).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.constraint.equal");
     }],
@@ -3117,7 +3117,7 @@ describe("sketch tool states", () => {
       toolEscape();
       expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
       await clickMid("l1");
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending()).toEqual({ pts: 0, picks: 0, dim: false });
       useStore.setState({ busy: true });
       await clickMid("l1");
@@ -3162,7 +3162,7 @@ describe("sketch tool states", () => {
       expect(rt.ops.foldedSteps().at(-1)).toMatchObject({ command: "sketch.constraint.horizontal_vertical", params: { points: ["p2", "p5"] } });
       expect(pending().picks).toBe(0);
       await toolClick(a.x, a.y, false);
-      await start("sketch.construction");
+      await start("edit.redo"); // another command (Redo, with nothing to redo; Construction now keeps a shape's points)
       expect(pending().picks).toBe(0);
       expect(useStore.getState().tool).toBe("sketch.constraint.horizontal_vertical");
       await toolClick(a.x, a.y, false);

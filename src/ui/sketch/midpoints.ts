@@ -18,8 +18,8 @@ export function lineMidpoint(sk: SketchView, id: string): P2 | null {
   return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
 }
 
-/** The line whose midpoint is nearest (x, y) within MID_PICK_PX, with where the midpoint is. */
-export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: number): { line: string; at: P2 } | null {
+/** The line whose midpoint is nearest (x, y) within MID_PICK_PX, with where the midpoint is and how far (px). */
+export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: number): { line: string; at: P2; d: number } | null {
   let best: { line: string; at: P2; d: number } | null = null;
   for (const c of sk.curves) {
     const at = lineMidpoint(sk, c.id);
@@ -28,7 +28,7 @@ export function lineMidpointAt(sk: SketchView, p: Projector, x: number, y: numbe
     const d = Math.hypot(s.x - x, s.y - y);
     if (d < MID_PICK_PX && (!best || d < best.d)) best = { line: c.id, at, d };
   }
-  return best && { line: best.line, at: best.at };
+  return best;
 }
 
 /** The point a driving MidPoint constraint holds at the middle of `line`, which a drag from the midpoint moves. */

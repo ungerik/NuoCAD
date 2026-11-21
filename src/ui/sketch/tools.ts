@@ -9,7 +9,7 @@
 
 import { create } from "zustand";
 import type { OpResult, SketchView } from "../../ops/cadops";
-import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation } from "../../ops/sketchops";
+import { autoOrientation, MAX_EQUAL_CURVES, midpointOrientation, SKETCH_EDIT_KEYS } from "../../ops/sketchops";
 import type { OpCall, PreviewSnapshot } from "../../runtime/protocol";
 import { arcAngles, curveEnds, isAngle, type SketchModel, type SketchConstraint, resolvePoint } from "../../sketch/model";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
@@ -25,9 +25,9 @@ import { ellipseCurve } from "../../sketch/ellipse";
 import { alignmentPoints } from "./midpoints";
 import { profileCurves } from "./chains";
 import { inferenceConstraint, type Inference } from "./inference";
-import { applyLineType } from "./lineType";
+import { drawingLineType } from "./lineType";
 import { layoutDimensions } from "./annotate";
-import { startDimensionEdit } from "./SketchOverlay";
+import { switchDimensionEdit } from "./SketchOverlay";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 
@@ -467,7 +467,7 @@ export function toolMove(x: number, y: number, mods: Mods): void {
       const at = toSketch(sk, x, y);
       if (at) {
         patch.dim = { ...st.dim, at };
-        if (!st.dim.typed && orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) void rederive(at);
+        if (orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) void rederive(at);
       }
     }
     useTool.setState(patch);
@@ -758,7 +758,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     // Otherwise the click places the text; the value keeps the keyboard.
     if (at) {
       useTool.setState({ dim: { ...st.dim, at, pinned: true } });
-      if (!st.dim.typed && orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) await rederive(at);
+      if (orientation(sk, st.dim.entities, st.dim.at) !== orientation(sk, st.dim.entities, at)) await rederive(at);
     }
     return;
   }
@@ -766,7 +766,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   // next dimension (tools.rs on_click, upstream #5451).
   if (!st.picks.length) {
     const text = dimensionTextAt(sk, x, y);
-    if (text) return startDimensionEdit(text);
+    if (text) return switchDimensionEdit(text);
   }
   if (!target || !fresh) return;
   const picks = dimensionPicks(st, target, snap);
@@ -786,7 +786,7 @@ async function finishSpline(periodic: boolean): Promise<void> {
   if (!cmd || st.pts.length < 2) return;
   useTool.setState({ pts: [], boxes: [], history: [], stage: -1, focus: null });
   const mine = session;
-  const r = await edit({ op: "sketch.edit", command: cmd, params: splineParams(cmd, st.pts.map(arg), periodic) } as OpCall, `a ${periodic ? "closed " : ""}spline through ${st.pts.length} points`);
+  const r = await draw(cmd, splineParams(cmd, st.pts.map(arg), periodic) as Record<string, unknown>, [], `a ${periodic ? "closed " : ""}spline through ${st.pts.length} points`);
   // Refused: the points stay, so the drawing can go on or be taken back.
   if (!r && mine === session) useTool.setState({ pts: st.pts });
 }
@@ -816,13 +816,13 @@ export async function place(p: Pt): Promise<void> {
     const r = await draw(cmd, { points: [arg(a), arg(b)], infer: !angled }, st.boxes, `a line ${formatLength(Math.hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]))} long`);
     const id = r?.created?.curves[0];
     if (!id || mine !== session) return;
-    // The end snapped by an inference: its constraint joins the line (inference.rs commit), not with a typed angle.
-    if (b.inference && !angled && Math.hypot(b.inference.at[0] - b.pos[0], b.inference.at[1] - b.pos[1]) < 1e-9) await addInferred(b.inference, id);
-    if (mine !== session) return;
-    // Chain: the next segment starts at this one's end point; Undo can bring it back to this one's start (#10016).
+    // Chain: the next segment starts at this one's end point; Undo can bring it back to this one's start (#10016). It
+    // moves on before the inference's dry run below, so a click meanwhile starts from this end, not from `a` again.
     const end: Pt = { pos: b.pos, ref: `${id}.end` };
     useTool.setState({ pts: [end], boxes: [], history: [], stage: -1, focus: null, back: [...useTool.getState().back, { pos: a.pos, ...(a.ref ? { ref: a.ref } : {}) }] });
     useTool.setState(sync(cmd, useTool.getState()));
+    // The end snapped by an inference: its constraint joins the line (inference.rs commit), not with a typed angle.
+    if (b.inference && !angled && Math.hypot(b.inference.at[0] - b.pos[0], b.inference.at[1] - b.pos[1]) < 1e-9) await addInferred(b.inference, id);
     return;
   }
   if (kind.n > 0 && pts.length >= kind.n) {
@@ -842,7 +842,11 @@ async function addInferred(i: Inference, line: string): Promise<void> {
   const call = inferenceConstraint(i, line);
   const before = activeSketch()?.report;
   if (!call || !before || before.status !== "ok") return;
+  const revision = useStore.getState().snapshot?.state.revision;
   const r = await useStore.getState().dryRun(call);
+  // Anything that landed meanwhile (an Undo of the line, the next segment) makes the dry run's answer stale: the
+  // constraint is left out rather than put on a line that may be gone.
+  if (useStore.getState().snapshot?.state.revision !== revision) return;
   const after = r?.kind === "preview" && r.ok ? r.preview.sketches.find((k) => k.stepId === activeSketch()?.stepId)?.report : null;
   if (!after || after.status !== "ok" || after.dof >= before.dof) return;
   await edit(call, `${line} ${i.kind === "extension" ? "on the extension of" : i.kind === "center" ? "through the centre of" : `${i.kind} to`} ${i.curve} (inferred)`);
@@ -869,13 +873,14 @@ async function edit(call: OpCall, intent: string): Promise<OpResult | null> {
 
 /** Geometry and typed values are committed as one step (tools.rs draw): sketch.draw.dimensioned when a box is typed. */
 async function draw(cmd: string, params: Record<string, unknown>, boxes: readonly DimBox[], intent: string): Promise<OpResult | null> {
+  // In Construction mode the curves are drawn as construction geometry in the drawing's own step, so one Undo takes the
+  // whole drawing away (sketch_palette.rs apply_mode); a command without curves (Move, Point) takes no line type.
+  if (drawingLineType() === 1 && (SKETCH_EDIT_KEYS as Record<string, readonly string[]>)[cmd]?.includes("construction")) params = { ...params, construction: true };
   const dims = dimensionsOf(boxes);
   const text = Object.entries(dims).map(([k, v]) => `${k} ${k === "angle" || k === "sweep" ? `${v}°` : `${v} mm`}`).join(", ");
   const r = !Object.keys(dims).length
     ? await edit({ op: "sketch.edit", command: cmd, params } as OpCall, intent)
     : await edit({ op: "sketch.edit", command: "sketch.draw.dimensioned", params: { command: cmd as "sketch.line", params, dimensions: dims } }, `${intent} (${text})`);
-  // The curves a CREATE tool drew take the drawing line type (sketch_palette.rs apply_mode); Move draws none.
-  if (r && cmd !== "sketch.move") await applyLineType(r.created?.curves ?? []);
   return r;
 }
 
@@ -1127,13 +1132,22 @@ function entityPoint(sk: SketchView, e: string): P2 | null {
  *  no value until one is typed). One the sketch already determines keeps the draft. */
 async function rederive(at: P2): Promise<void> {
   const d = useTool.getState().dim;
-  if (!d || d.typed) return;
+  if (!d) return;
   const mine = session;
   const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]] } });
   const now = useTool.getState().dim;
-  if (!r || mine !== session || !now || now.typed || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
+  if (!r || mine !== session || !now || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
   const d2 = draftOf(r.preview);
-  if (d2 && !d2.driven) useTool.setState({ dim: { ...now, angle: d2.angle, text: d2.text, draft: d2.draft } });
+  if (!d2 || d2.driven) return;
+  // A typed value stays and is previewed as the new kind, the one Enter will place at this text position; the draft
+  // drawn follows it. An angle and a length do not trade places by moving the text.
+  if (now.typed) {
+    if (d2.angle !== now.angle) return;
+    const dim = { ...now, draft: d2.draft };
+    useTool.setState({ dim });
+    return void useStore.getState().requestPreview(typedDimensionCall(dim));
+  }
+  useTool.setState({ dim: { ...now, angle: d2.angle, text: d2.text, draft: d2.draft } });
 }
 
 export function setDimensionText(text: string): void {

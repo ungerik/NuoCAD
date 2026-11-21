@@ -34,8 +34,8 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   already have it (a dry run, as NuoCAD's constraints take no `if_redundant`), as a second step. **A Line chain survives
   Undo** (64a55392d #10016, 6b1eb5796 #11181).
 - **Construction drawing mode** (sketch_palette.rs): X with nothing selected, or the palette's new Linetype row, draws
-  construction curves until switched back; Centerline and Infinite are shown, disabled. Upstream folds the conversion
-  into the drawing's undo step; NuoCAD's drawing commands take no line type, so it is a second step.
+  construction curves until switched back; Centerline and Infinite are shown, disabled. As upstream's, a curve is drawn
+  as construction in the drawing's own step (the drawing commands' `construction`), so one Undo takes it away.
 - **Tools:** Fillet and the chamfers cut every corner clicked in one step (8be56316f, #8998); drawing tools' value boxes
   keep off the pointer and off each other, and the centre arc's Radius box sits past the cursor (46438b14a #12208,
   c6bd384a2 #10543); Horizontal/Vertical lines a point up with a line's middle (070b1414e, #617); Mirror adds clicked circles
