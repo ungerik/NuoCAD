@@ -1194,8 +1194,12 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.finish", params: {} }, "done");
     const sent: number[] = [];
     const handle = rt.handle.bind(rt);
+    /** When set, the runtime answers every preview `failed` (a defect, or a worker that died). */
+    let failing = false;
+    const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
       if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance);
+      if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
       return handle(req);
     };
     const extrude = (distance: number): OpCall => ({ op: "solid.extrude", params: { distance } });
@@ -1227,6 +1231,18 @@ describe("app state and sketch tools", () => {
     expect(sent.at(-1)).toBe(4);
     expect(useStore.getState().preview).toBeNull();
     expect(useStore.getState().previewError).toBeNull();
+    // Value (extension): protects=a runtime `failed` answer to the current preview shows as its error, and one that
+    // answers after the dialog closed is dropped like any late preview; fails_when=a failed answer skips the overtaking
+    // check (a closed dialog's defect lands in the next dialog's error row) or is not shown at all; why_new=no test
+    // answered a preview `failed`; seam=none (the in-process runtime's handle wrapped, as above); no_claim=the worker.
+    failing = true;
+    s.requestPreview(extrude(6));
+    await settle();
+    expect(useStore.getState().previewError).toBe("runtime defect");
+    s.requestPreview(extrude(8));
+    s.openDialog(null);
+    await settle();
+    expect([sent.at(-1), useStore.getState().previewError]).toEqual([8, null]);
   });
 
   // Value: protects=values typed into the centre arc's value boxes over its stages land with the arc as one
@@ -4142,7 +4158,13 @@ describe("construction replay in the app", () => {
     await first;
     await vi.waitFor(() => expect(useStore.getState().replay!.playing).toBe(false), { timeout: 5000 });
     expect([useStore.getState().replay!.at, useStore.getState().snapshot!.bodies.length]).toEqual([4, 1]);
+    // Value (extension): protects=the end of the replay overtakes a show still waiting in the queue: it is not adopted
+    // and does not count as shown; fails_when=endReplay stops overtaking the shows (the waiting show lands its prefix
+    // just before the end and reports it shown); why_new=only a later show overtook one here, and tests/latest.test.ts
+    // tests the rule apart from the store; seam=none; no_claim=the frames drawn.
+    const late = useStore.getState().showReplay(2);
     await stopReplay();
+    expect(await late).toBe(false);
     setPace({ grow: true }); // later tests play with the default growth
   });
 });
@@ -4497,6 +4519,13 @@ describe("replay edge cases found in review", () => {
     pause();
     expect(await inFlight).toBe(false);
     expect(useStore.getState().preview).toBeNull();
+    // Value (extension): protects=a growth out when a later show is asked for is dropped: the show, not the half-grown
+    // feature, is what the bar asks for; fails_when=growReplay stops watching the shows (the growth still counts and
+    // draws its preview over the step); why_new=only a pause overtook a growth here; seam=none; no_claim=the order the
+    // runtime answers in (in process the growth answers first, so the show's snapshot still clears the preview).
+    const overtaken = useStore.getState().growReplay(4, 0.5);
+    const shown = useStore.getState().showReplay(3);
+    expect([await overtaken, await shown, useStore.getState().preview]).toEqual([false, true, null]);
     useStore.getState().openDialog({ kind: "measure", items: [] });
     await grow(4);
     expect([useStore.getState().preview !== null, useStore.getState().dialog?.kind]).toEqual([true, "measure"]);
