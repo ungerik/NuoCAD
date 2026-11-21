@@ -34,11 +34,12 @@ merged from main). Each unit below landed in its own commit.
 - **Concentric with a circle or arc and a point (upstream #10487):** pick a circle (or arc) and any sketch point, the
   origin included, in either order; the centre goes to the point (a coincident constraint), the first pick staying. A
   circle and a selected point apply at once.
-- **Tangent from a line's or arc's end point (upstream #12092, #13356):** pick the end of a line or arc and a curve (or
-  two ends): the end goes onto the other curve and its curve turns tangent there, in one step. A line's end picked
-  with a curve is what moves (the line turns about its far end); at a joint only the tangent is added, and it is
-  reported redundant when it already holds. The Tangent tool now picks end points, and Parallel, Perpendicular, Equal
-  and Collinear pick the curve under a click on an end, as upstream (#12092).
+- **Tangent from a line's or arc's end point (upstream #12092, #13356):** pick the end of a line or arc and a line, circle
+  or arc (or two ends; an ellipse or a spline takes its own tangent terms): the end goes onto the other curve and its
+  curve turns tangent there, in one step. A line's end picked with a curve is what moves (the line turns about its far
+  end); at a joint only the tangent is added, and it is reported redundant when it already holds.
+  The Tangent tool now picks end points, and Parallel, Perpendicular, Equal and Collinear pick the curve under a click
+  on an end, as upstream (#12092).
 - **Coincident with a line's middle (upstream #10311):** `a` or `b` may be `{midpoint: <line>}`; the point a Midpoint
   constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve
   in one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one
