@@ -120,8 +120,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — The agent interface (MCP), derived from one command registry (the plan)
 
 - **What:** `docs/plans/2026-11-21-agent-interface.md`: one definition per command in `src/ops/commands/`, from which
-  validation, types, dispatch, the catalogue overlay and the MCP tools are derived, in six stages. Stage 1 is specified to
-  build: the schema builder and the registry seeded with four reads, `sketch.inspect` and `sketch.solve` (ported from
+  validation, types, dispatch, the catalogue overlay and the MCP tools are derived, in six stages. Stage 1 is built
+  (branch `ungerik/ai-mcp-support-improve`, 2026-11-21): the schema builder and the registry seeded with four reads, `sketch.inspect` and `sketch.solve` (ported from
   upstream, plus which coordinates are still free and the loose ends), a change report (`changed`, `notices`) on every
   mutation result, and refusals that explain. Stages 2 to 6 (every command in the registry with dry run and
   postconditions, sight and diagnosis for solids, the MCP adapter with an eval, agent-shaped authoring, vision) are

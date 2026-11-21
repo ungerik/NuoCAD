@@ -29,6 +29,7 @@ import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
+import { constraintRows } from "./rows.js";
 import { diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
@@ -823,7 +824,7 @@ export class PilotCadOps implements CadOps {
       if (isSketchEdit(step.command)) {
         // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
         const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
-        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves);
+        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves, String(step.params["sketch"]));
         if ("error" in tried) return fail(tried.error);
         return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
       }
@@ -995,7 +996,7 @@ export class PilotCadOps implements CadOps {
         if (!named.ok) return named;
         const p = named.value;
         const stepId = this.mintStep();
-        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId);
+        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId, false, sketch.value);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided);
       });
@@ -1003,7 +1004,7 @@ export class PilotCadOps implements CadOps {
 
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
    *  solve aborted), or what the replay decided for `stepId` (for the real append to record). */
-  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false): { error: ErrorBase } | { decided: Decided | undefined } {
+  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string): { error: ErrorBase } | { decided: Decided | undefined } {
     const outer = this.draft;
     this.draft = { state: this.state };
     try {
@@ -1011,7 +1012,14 @@ export class PilotCadOps implements CadOps {
       if (!r.ok) return { error: r.error };
       const e = r.value.evaluation;
       const cause = e.error?.context["cause"];
-      if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
+      if (e.status === "failed") {
+        const refused = sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined);
+        // An over-constraining edit names the constraints it conflicts with as rows, as sketch.inspect shows them.
+        const named = this.draft.state.steps.find((s) => s.stepId === stepId)?.conflicting;
+        const sk = sketch === undefined ? undefined : this.draft.state.sketches.get(sketch);
+        const rows = named && sk ? constraintRows(sk.model.constraints, named, sk.report.redundant) : [];
+        return { error: rows.length ? { ...refused, context: { ...refused.context, conflicting: rows } } : refused };
+      }
       // A reference whose source is gone or did not build is refused as it lands; on replay it is a conflict or a skip.
       if (e.status === "conflict" && e.conflict) {
         // A projection's corner, edge or face its step built but a later step took off the body (links.ts gone) is
@@ -1564,7 +1572,7 @@ export class PilotCadOps implements CadOps {
   /** A reference a fillet or a rebind may use: an extrude's role or index, or (for {all}) any step that built a body. */
   private edgeRefError(id: string, pointer: string, ref: EntityRef, wholeBody: boolean): ErrorBase | null {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
-    if (!producer || !producer.topology) return unresolvedReference(ref, ref.step, []);
+    if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
     if (producer.command !== "solid.extrude") {
       return badParams(id, pointer, `edges of a solid.extrude step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
@@ -1613,6 +1621,21 @@ export class PilotCadOps implements CadOps {
     const items: readonly { index: number; role: string }[] = kind === "edge" ? (topo?.edges ?? []) : kind === "face" ? (topo?.faces ?? []) : (topo?.vertices ?? []);
     const role = items.find((x) => x.index === to.index)?.role;
     return role === undefined ? undefined : { step: to.step, role };
+  }
+
+  /** A reference whose step built no body: a body's name where its step was meant names that step; anything else lists
+   *  the steps that built one. */
+  private unknownProducer(ref: EntityRef): ErrorBase {
+    const body = this.state.bodies.get(ref.step);
+    if (body) {
+      const e = unresolvedReference(ref, ref.step, [body.step], "steps");
+      return { ...e, fix: `${brief(ref.step)} is a body, last built by step ${body.step}: name that step` };
+    }
+    const built = this.state.steps.filter((s) => s.topology && s.status !== "retracted").map((s) => s.stepId);
+    const onPath = this.state.steps.some((s) => s.stepId === ref.step && s.status !== "retracted");
+    const e = unresolvedReference(ref, ref.step, built, "steps");
+    if (!built.length) return e;
+    return { ...e, fix: onPath ? `step ${brief(ref.step)} built no body: use one of the steps in context.candidates` : `no step ${brief(ref.step)} on the path: use one of the steps in context.candidates` };
   }
 
   /** A rebind must keep the fillet on one body: the steps its other references resolve to, when on the path. */

@@ -59,6 +59,8 @@ export interface StepResult {
   /** Why a sketch edit failed, for a caller that acts on it: a dimension the sketch already determines can be placed
    *  driven instead. */
   readonly cause?: "determined" | "not_ported";
+  /** A sketch edit refused as over-constraining: the constraints the solver named as conflicting with it. */
+  readonly conflicting?: readonly string[];
   readonly conflict?: Conflict;
   readonly bodyName?: string;
   readonly topology?: Topology;
@@ -624,7 +626,7 @@ export class Replayer {
       ctx.stepHash.set(target.stepId, target.hash);
       return { result };
     };
-    const failed = (error: string, cause?: "determined" | "not_ported") => settle({ ...base, status: "failed", error, ...(cause ? { cause } : {}), memoHit: false });
+    const failed = (error: string, cause?: "determined" | "not_ported", conflicting?: readonly string[]) => settle({ ...base, status: "failed", error, ...(cause ? { cause } : {}), ...(conflicting?.length ? { conflicting: [...conflicting] } : {}), memoHit: false });
     let edit: SketchEdit;
     try {
       edit = apply(p, decided);
@@ -677,7 +679,8 @@ export class Replayer {
           return failed(describe(e));
         }
       } else if (conflicts) {
-        return failed(report.reason ?? conflictsWith(report.conflicting, before));
+        // The rows name what the message names: the constraints the sketch had before this edit.
+        return failed(report.reason ?? conflictsWith(report.conflicting, before), undefined, report.conflicting.filter((c) => before.constraints.some((k) => k.id === c)));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }

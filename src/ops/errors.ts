@@ -105,20 +105,25 @@ export function conflict(expectedRevision: number, currentRevision: number, chan
   };
 }
 
-/** `noun` names what the candidates are: the roles a step exposes (default), the sketches a reference may name, or the
- *  bodies. */
-export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" | "bodies" = "roles"): ErrorBase {
-  const what = noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : noun === "sketches" ? `${show(ref)} names no sketch on the path that built` : `${show(ref)} names no body`;
-  const none = noun === "roles" ? "the step exposes no entities" : noun === "sketches" ? "create and finish a sketch first" : "build a body first";
+/** `noun` names what the candidates are: the roles a step exposes (default), the sketches a reference may name, the
+ *  bodies, or the steps that built one. More than LISTED_CANDIDATES are left to `context.candidates`, so a refusal does
+ *  not say them twice. */
+export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" | "bodies" | "steps" = "roles"): ErrorBase {
+  const what = noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : noun === "sketches" ? `${show(ref)} names no sketch on the path that built` : noun === "bodies" ? `${show(ref)} names no body` : `${show(ref)} names no step on the path that built a body`;
+  const none = noun === "roles" || noun === "steps" ? "the step exposes no entities" : noun === "sketches" ? "create and finish a sketch first" : "build a body first";
+  const fix = !candidates.length ? none : candidates.length > LISTED_CANDIDATES ? `use one of the ${candidates.length} ${noun} in context.candidates` : `use one of the ${noun} ${candidates.join(", ")}`;
   return {
     code: "UnresolvedReference",
     what,
-    fix: candidates.length ? `use one of the ${noun} ${candidates.join(", ")}` : none,
+    fix,
     recovery: "pick a reference from get_state and retry; nothing was changed",
     sideEffects: "none",
     context: { ref: preview(ref), step: clip(step), candidates },
   };
 }
+
+/** Candidates a refusal's `fix` lists itself; past this many it points at `context.candidates`. */
+export const LISTED_CANDIDATES = 5;
 
 export function evaluationFailed(stepId: string, command: string, detail: string, cause?: string): ErrorBase {
   return {
@@ -137,7 +142,7 @@ export function sketchRefused(id: string, reason: string, cause?: string): Error
   return {
     code: "BadParams",
     what: `${id}: ${clip(reason)}`,
-    recovery: "change the request (get_state lists the sketch's entities); nothing was changed",
+    recovery: "change the request (sketch.inspect lists the sketch's entities); nothing was changed",
     sideEffects: "none",
     context: { id, reason: clip(reason), ...(cause ? { cause } : {}) },
   };

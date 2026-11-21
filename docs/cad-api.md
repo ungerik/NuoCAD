@@ -106,9 +106,9 @@ never thrown across the interface or the MCP boundary:
 |---|---|---|---|
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
-| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema` |
+| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
-| `UnresolvedReference` | a reference names no entity of that step, no sketch or no body at call time | none | `ref`, `step`, `candidates` (the roles, sketches or bodies that exist) |
+| `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |

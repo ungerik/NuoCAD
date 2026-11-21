@@ -34,6 +34,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   pulled an outline through itself), `open_ends` and `not_fully_constrained` on `sketch.finish`, and `steps_broke`.
   Neither refuses anything; a preview carries neither. The new session `tests/sessions/sketch-distort` records the
   dimension that splits an L into three regions.
+- **Refusals that explain:** a refused sketch edit points at `sketch.inspect` (not `get_state`, which lists no sketch
+  entities); an over-constraining edit carries `context.conflicting`, a row per constraint its text names; a reference
+  refusal with more than five candidates leaves them to `context.candidates` instead of saying them twice; a body's name
+  where a step id belongs (`{all: "Plate"}`) names the step that last built the body; and an unknown step lists the
+  steps that built bodies.
 - `sketchesOf` and `profileViewParts` moved unchanged from `src/ops/cadops.ts` to `src/ops/views.ts`.
 
 ## Unreleased: the sketch packages, made to work together (2026-11-22)
