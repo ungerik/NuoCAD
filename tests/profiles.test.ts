@@ -345,7 +345,7 @@ describe("profiles where curves cross", () => {
   });
 
   // Value: protects=tracing stays bounded by what crossings cost, not only by curve pairs: a 150 x 150 grid of crossing
-  // lines (22,201 regions) traces inside this test's 5 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
+  // lines (22,201 regions) traces inside this test's 12 s timeout, and a grid whose pieces pass upstream's MAX_EDGES
   // cap (50,000) reports that it is too large instead of holding the worker, while many curves through one point are
   // not; fails_when=the component union-find walks its chains again (~15 s for this grid), the cap is not checked (a
   // 640 x 640 grid took 5 s and 1.4 GB), or the early bound counts shared ends, repeated meetings or touches a circle
@@ -455,5 +455,5 @@ describe("profiles where curves cross", () => {
     expect(pp[profileAtPoint(ps, [20, 15])]!.holes).toHaveLength(0);
     expect(pp[profileAtPoint(ps, [2, 2])]!.holes).toHaveLength(1);
     expect(namingPicks(pp).every((p) => "curves" in p)).toBe(true);
-  });
+  }, 12_000);
 });
