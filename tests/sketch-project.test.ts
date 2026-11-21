@@ -321,6 +321,25 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     must(ops.sketch.trim({ curve, at: [20, 0] }, meta(ops, "now it trims")));
   });
 
+  // Value: protects=upstream break_link keeps the geometry where it was: an edge projected and freed by Break Link stays
+  // where it was when the link was broken when an earlier step widens the plate, live and on a fresh replay; the step
+  // records the freed positions; fails_when=the freed line follows the amended edge; why_new=port (the first port let it
+  // follow); seam=replay sketchEdit → link.ts placeFreed; no_claim=none.
+  it("leaves what Break Link freed where it was when the source moves", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { rect, extrude } = plate(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l2|top" } }] }, meta(ops, "the right edge")));
+    const b = must(ops.sketch.breakLink({ entities: [r.created!.curves[0]!] }, meta(ops, "free it")));
+    expect(ops.foldedSteps().find((s) => s.stepId === b.feature)).toBeDefined();
+    expect(ops.entries().at(-1)!.entry).toMatchObject({ decided: { freed: { points: expect.any(Object) } } });
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(rect.feature, { p1: [50, 30] }, meta(ops, "a wider plate")));
+    const xs = (o: PilotCadOps) => o.sketches().at(-1)!.points.filter((p) => p.id !== "origin").map((p) => p.pos[0]);
+    for (const x of xs(ops)) expectClose(x, 40, 1e-9);
+    for (const x of xs(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)))) expectClose(x, 40, 1e-9);
+  });
+
   // Value: protects=a projected curve can start as construction (upstream projected_references_can_start_as_construction)
   // and keeps the flag when an amend makes it follow (#17751); deleting one projected edge keeps the others (upstream
   // deleting_one_edge_of_a_projected_face_keeps_the_others_as_they_were); fails_when=the flag is lost on replay or the

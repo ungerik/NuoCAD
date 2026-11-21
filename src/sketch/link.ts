@@ -209,6 +209,53 @@ function withoutLink<C extends SketchCurve>(c: C): C {
   return rest as C;
 }
 
+/** Where Break Link left what it freed, as its step records it: the freed points' positions and circles' radii. */
+export interface Freed {
+  readonly points: Readonly<Record<string, Vec2>>;
+  readonly radii: Readonly<Record<string, number>>;
+}
+
+/** The points and circles a sketch.break_link step frees (its `link`, or the links of its `entities`), as the sketch is
+ *  before it; none when the params name nothing linked (the step then fails on them). */
+export function freedBy(m: SketchModel, p: Record<string, unknown>): { points: string[]; circles: string[] } {
+  const links = new Set<string>();
+  if (typeof p["link"] === "string") links.add(p["link"]);
+  for (const id of Array.isArray(p["entities"]) ? p["entities"] : []) {
+    const owner = m.curves.find((c) => c.id === id)?.link ?? m.points.find((q) => q.id === id)?.link;
+    if (owner !== undefined) links.add(owner);
+  }
+  return { points: m.points.filter((q) => q.link !== undefined && links.has(q.link)).map((q) => q.id), circles: m.curves.filter((c) => c.type === "circle" && c.link !== undefined && links.has(c.link)).map((c) => c.id) };
+}
+
+/** What `ids` are in `m` now, as a Break Link step records them. */
+export function freedAt(m: SketchModel, ids: { points: readonly string[]; circles: readonly string[] }): Freed {
+  const points: Record<string, Vec2> = {}, radii: Record<string, number> = {};
+  for (const id of ids.points) {
+    const q = m.points.find((x) => x.id === id);
+    if (q) points[id] = [q.pos[0], q.pos[1]];
+  }
+  for (const id of ids.circles) {
+    const c = m.curves.find((x) => x.id === id);
+    if (c?.type === "circle") radii[id] = c.r;
+  }
+  return { points, radii };
+}
+
+/** A recorded Freed, when it has that shape (a log written by hand may carry anything). */
+export function isFreed(v: unknown): v is Freed {
+  if (v === null || typeof v !== "object") return false;
+  const { points, radii } = v as { points?: unknown; radii?: unknown };
+  const record = (r: unknown, ok: (x: unknown) => boolean) => r !== null && typeof r === "object" && !Array.isArray(r) && Object.values(r).every(ok);
+  return record(points, (x) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === "number" && Number.isFinite(n))) && record(radii, (x) => radiusInRange(x as number));
+}
+
+/** Upstream break_link keeps the geometry where it was: what a replayed Break Link freed goes back where it recorded,
+ *  however an earlier amend moved its source since. */
+export function placeFreed(m: SketchModel, f: Freed): void {
+  m.points = m.points.map((q) => (Object.hasOwn(f.points, q.id) && q.link === undefined ? { ...q, pos: [f.points[q.id]![0], f.points[q.id]![1]] as Vec2 } : q));
+  m.curves = m.curves.map((c) => (c.type === "circle" && c.link === undefined && Object.hasOwn(f.radii, c.id) ? { ...c, r: f.radii[c.id]! } : c));
+}
+
 /** Upstream prune_links: links that no longer own a curve or a point (a delete took them all) go. */
 export function pruneLinks(m: SketchModel): void {
   if (!m.links?.length) return;

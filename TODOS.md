@@ -60,8 +60,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     was on (`link_loops.rs`, the closed-boundary identity) and marks a link `lost` when the boundary is ambiguous.
     Geometry drawn on a link keeps its side when the link moves all alike; a stretch is left to the solver (upstream's
     `keeps_orientation` check after the solve is not ported).
-  - **Broken links:** geometry a Break Link freed sits where its projecting step put it on the last replay, so an
-    earlier amend still moves it; upstream keeps it where it was when the link was broken.
   - **3D curves for Include 3D Geometry:** an edge that leaves the sketch plane is refused (upstream keeps a 3D wire).
   - **Project's options dialog** (dialogs.rs SketchProject, behind upstream's `project_options_dialog` preference, off by
     default) is not ported; Intersect's dialog and the palette's Projected Geometries switch landed 2026-11-19 (the switch

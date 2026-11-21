@@ -19,6 +19,7 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPS
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LINK_KINDS, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipFrame, parseFacePlane } from "./sketchplane.js";
+import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
@@ -503,7 +504,10 @@ export class Replayer {
     // A step decided on this pass mints above the floor, so the floor is part of its key: the same amend after an undo and a
     // new op must not reuse ids that op has taken since.
     const floor = decided || !mints(command, p) ? undefined : this.floorOf(step, folded, ctx, prior !== undefined || step.amended === true);
-    const sources = read ? [read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)), read.floor ?? null] : undefined;
+    // Break Link records where it left what it freed (link.ts placeFreed); its record keys the run.
+    const freedRec = command === "sketch.break_link" && isFreed(step.decided?.["freed"]) ? step.decided["freed"] : undefined;
+    const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
+    const sources = read ? [read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)), read.floor ?? null] : freedRec ? [freedRec] : undefined;
     const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash(sources ? [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), sources] : [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
@@ -535,6 +539,7 @@ export class Replayer {
     }
     if (hit) {
       if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
+      if (freedIds && hit.model && hit.result.status === "ok") ctx.decided.set(step.stepId, { freed: freedAt(hit.model, freedIds) });
       if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
       markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
@@ -589,6 +594,8 @@ export class Replayer {
     } catch (e) {
       return failed(describe(e), e instanceof NotPorted ? "not_ported" : undefined);
     }
+    if (freedRec) placeFreed(target.model, freedRec);
+    else if (freedIds) ctx.decided.set(step.stepId, { freed: freedAt(target.model, freedIds) });
     let report: SolveReport;
     try {
       report = this.solveEdit(target.model, edit, solve);

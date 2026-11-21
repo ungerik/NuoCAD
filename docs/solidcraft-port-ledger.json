@@ -916,10 +916,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_project.rs:78",
       "target": "src/sketch/link.ts#breakLink",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "578451de9388ba33580966cf0a486fdaa17e9eee",
       "workflowTag": "unresolved",
-      "notes": "578451de9388: ported 2026-11-19 (owner decision 2026-11-19 to port it with the reference-geometry package; added to scope.ids): link (a link id) or entities (linked curves or points: their links); the curves and points stay, the points free, circles free to change size; an unknown link or a non-linked entity is refused. UI: Break Link in the sketch's right-click menu (context_menu.rs:1321). A broken link's geometry sits where its step put it on the last replay: an earlier amend still moves it (upstream keeps where it was broken)."
+      "notes": "578451de9388: ported 2026-11-19 (owner decision 2026-11-19 to port it with the reference-geometry package; added to scope.ids): link (a link id) or entities (linked curves or points: their links); the curves and points stay, the points free, circles free to change size; an unknown link or a non-linked entity is refused. UI: Break Link in the sketch's right-click menu (context_menu.rs:1321). A broken link's geometry sits where its step put it on the last replay: an earlier amend still moves it (upstream keeps where it was broken).; 578451de9388: 2026-11-21: the step records the freed points' positions and circles' radii (decided.freed) and replays them there, so an earlier amend of the source no longer moves what was freed (upstream keeps it where it was broken)."
     },
     {
       "id": "sketch.cancel",
