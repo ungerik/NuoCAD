@@ -19,10 +19,7 @@ const CASES: readonly { name: string; waits?: string }[] = [
   { name: "19-l-bracket-constrained" },
   { name: "20-slot-constrained" },
   { name: "25-sketch-triangle" },
-  // The solve leaves each tangent line's end 3.4e-5 mm along its circle from the touching point (point on circle and
-  // line tangent determine it only to second order); the line then touches the circle past the 1e-5 mm crossing
-  // tolerance, the circle is cut twice there, and the discs of c1 and c2 are lost: 2 profiles where upstream has 4.
-  { name: "26-sketch-belt", waits: "package 6 (profiles): tangent joins held by point-on-curve constraints, upstream #14256" },
+  { name: "26-sketch-belt" }, // two circles and their tangent lines: needs the tangent joins of package 6 (#22)
   { name: "27-sketch-trapezoid" },
   { name: "64-sketch-tangent-arc-chain" },
   { name: "65-sketch-gear-tooth" },

@@ -107,6 +107,7 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.chamfer.distance_angle": () => ({ point: "p3", distance: 1, angle: 30 }),
   "sketch.mirror": () => ({ entities: ["l5"], line: "l1" }),
   "sketch.move": () => ({ entities: ["l5"], translate: [1, 1] }),
+  "sketch.export_dxf": () => ({ units: "in", layers: "roles", join: true }),
 };
 
 const withSchema = Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) }));

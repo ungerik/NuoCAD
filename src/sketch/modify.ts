@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on a curve or at another point (upstream TOL * 10). */
 export const CUT_TOL = 1e-6;
@@ -96,11 +96,6 @@ export function crossings(p: Shape, q: Shape, tol = CUT_TOL): Vec2[] {
   return [[base[0] - u[1] * h, base[1] + u[0] * h], [base[0] + u[1] * h, base[1] - u[0] * h]];
 }
 
-/** A curve's end points: a line's or an arc's (a circle has none). */
-function endsOf(c: SketchCurve): string[] {
-  return c.type === "circle" ? [] : [c.start, c.end];
-}
-
 export interface Cut {
   readonly t: number;
   readonly at: Vec2;
@@ -166,7 +161,7 @@ function pin(m: SketchModel, p: string, by: string): void {
   addConstraint(m, { kind: "point_on_curve", point: p, curve: by });
 }
 
-function replaceCurve(m: SketchModel, id: string, next: SketchCurve): void {
+export function replaceCurve(m: SketchModel, id: string, next: SketchCurve): void {
   m.curves = m.curves.map((c) => (c.id === id ? next : c));
 }
 
@@ -257,7 +252,7 @@ function endpointTangencies(m: SketchModel, id: string): [string, string][] {
 }
 
 /** Removes curve `id`, its own points nothing else uses, and the constraints on them (upstream remove_curves). */
-function removeCurve(m: SketchModel, id: string): void {
+export function removeCurve(m: SketchModel, id: string): void {
   const own = curvePoints(curveById(m, id));
   m.curves = m.curves.filter((c) => c.id !== id);
   const used = new Set(m.curves.flatMap(curvePoints));
@@ -987,9 +982,12 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
   let la: string, lb: string;
   if (p.point !== undefined) {
     const q = resolvePointOf(m, p.point);
-    const at = lines.filter((l) => root(l.start) === root(q) || root(l.end) === root(q));
-    // A construction line ending there too (a diagonal) is not one of the corner's sides (#1026).
-    const sides = at.length === 2 ? at : at.filter((l) => !l.construction);
+    const here = (c: SketchCurve) => endsOf(c).some((e) => root(e) === root(q));
+    const at = lines.filter(here);
+    // A construction line ending there too (a diagonal) is not one of the corner's sides (#1026), nor is one beside a
+    // drawn line and a drawn arc: that corner is the line's and the arc's (corners.ts roundCorner).
+    const arcThere = m.curves.some((c) => c.type === "arc" && !c.construction && here(c));
+    const sides = at.length === 2 && !arcThere ? at : at.filter((l) => !l.construction);
     if (sides.length !== 2) throw new RangeError("the corner must join exactly two lines (or give the two lines as a and b)");
     [la, lb] = [sides[0]!.id, sides[1]!.id];
   } else {
@@ -1010,9 +1008,7 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
     if (m.constraints.some((k) => k.kind.kind !== "coincident" && constraintRefs(k.kind).points.includes(keep) && constraintRefs(k.kind).points.includes(gone))) {
       throw new RangeError("a constraint measures between the corner's two ends: delete it, or join the lines first");
     }
-    retargetPoint(m, gone, keep);
-    m.constraints = m.constraints.filter((k) => !(k.kind.kind === "coincident" && k.kind.a === k.kind.b));
-    m.points = m.points.filter((q) => q.id !== gone);
+    weldPoint(m, gone, keep);
     shared = keep;
   }
   const a2 = curveById(m, la) as typeof A, b2 = curveById(m, lb) as typeof B;
@@ -1032,11 +1028,26 @@ function renamePoint(m: SketchModel, from: string, to: string): void {
 }
 
 /** Makes every curve and constraint that names point `from` name point `to` instead. */
-function retargetPoint(m: SketchModel, from: string, to: string): void {
+export function retargetPoint(m: SketchModel, from: string, to: string): void {
   const r = (q: string) => (q === from ? to : q);
   // Curves that do not name it stay the same objects (a trim along a path keeps their traced polylines by object).
   m.curves = m.curves.map((c) => (!curvePoints(c).includes(from) ? c : c.type === "line" ? { ...c, start: r(c.start), end: r(c.end) } : c.type === "circle" ? { ...c, center: r(c.center) } : { ...c, center: r(c.center), start: r(c.start), end: r(c.end) }));
   m.constraints = m.constraints.map((k) => ({ ...k, kind: mapConstraintRefs(k.kind, r, (c) => c) }));
+}
+
+/** Point `gone` welded into point `keep` (a corner's two ends becoming one): everything that named `gone` names `keep`,
+ *  `keep` is fixed if `gone` was, and the point goes. The coincidences that now join `keep` to itself go, and a constraint
+ *  the merge made the same as another is said once (only one the merge changed can repeat another). */
+export function weldPoint(m: SketchModel, gone: string, keep: string): void {
+  if (pointById(m, gone).fixed) m.points = m.points.map((x) => (x.id === keep ? { ...x, fixed: true } : x));
+  const before = m.constraints.map((k) => JSON.stringify(k.kind));
+  retargetPoint(m, gone, keep);
+  const after = m.constraints.map((k) => JSON.stringify(k.kind));
+  m.constraints = m.constraints.filter((k, i) => {
+    if (k.kind.kind === "coincident" && k.kind.a === k.kind.b) return false;
+    return !(after[i] !== before[i] && after.some((x, j) => j !== i && x === after[i] && (j < i || after[j] === before[j])));
+  });
+  m.points = m.points.filter((x) => x.id !== gone);
 }
 
 /** Equal lengths and midpoints describe the whole side, not its shortened piece: they move to a construction line over
@@ -1068,23 +1079,35 @@ function cutCorner(m: SketchModel, k: Corner, da: number, db: number): { ta: str
     const L = curveById(m, l) as Extract<SketchCurve, { type: "line" }>;
     replaceCurve(m, l, L.start === k.c ? { ...L, start: t } : { ...L, end: t });
   }
-  const used = m.curves.some((c) => curvePoints(c).includes(k.c));
-  let moved = m.constraints.some((q) => constraintRefs(q.kind).points.includes(k.c));
-  m.constraints = m.constraints.map((q) => {
-    if (q.kind.kind !== "length" || (q.kind.curve !== k.la && q.kind.curve !== k.lb)) return q;
-    moved = true;
-    const L = curveById(m, q.kind.curve) as Extract<SketchCurve, { type: "line" }>;
-    const fresh = q.kind.curve === k.la ? ta : tb;
-    return { ...q, kind: L.start === fresh ? { kind: "distance", a: k.c, b: L.end, value: q.kind.value } : { kind: "distance", a: L.start, b: k.c, value: q.kind.value } };
-  });
-  if (!moved && !used && k.c !== ORIGIN) {
-    m.points = m.points.filter((q) => q.id !== k.c);
-    return { ta, tb };
-  }
-  for (const l of [k.la, k.lb]) if (!m.constraints.some((q) => q.kind.kind === "point_on_curve" && q.kind.point === k.c && q.kind.curve === l)) addConstraint(m, { kind: "point_on_curve", point: k.c, curve: l });
-  const own = /^(.+)\.(start|end)$/.exec(k.c);
-  if (!used && own && (own[1] === k.la || own[1] === k.lb)) renamePoint(m, k.c, fresh(m, "corner"));
+  keepCorner(m, k.c, [k.la, ta], [k.lb, tb]);
   return { ta, tb };
+}
+
+/**
+ * Upstream keep_corner: corner point `c` of curves `ca` and `cb`, whose corner ends were just moved to `na` and `nb`,
+ * stays as a virtual sharp corner held on both curves when anything measures to it or places it (a constraint on it,
+ * either line's length, which becomes the distance from the far end to it, the origin, or another curve ending there);
+ * a corner named after one of the two curves (`l1.end`) is renamed `cornerN`, so that name follows the curve's new end.
+ * Otherwise the corner point goes.
+ */
+export function keepCorner(m: SketchModel, c: string, [ca, na]: readonly [string, string], [cb, nb]: readonly [string, string]): void {
+  const used = m.curves.some((x) => curvePoints(x).includes(c));
+  let moved = m.constraints.some((q) => constraintRefs(q.kind).points.includes(c));
+  m.constraints = m.constraints.map((q) => {
+    if (q.kind.kind !== "length" || (q.kind.curve !== ca && q.kind.curve !== cb)) return q;
+    const L = curveById(m, q.kind.curve);
+    if (L.type !== "line") return q;
+    moved = true;
+    const end = q.kind.curve === ca ? na : nb;
+    return { ...q, kind: L.start === end ? { kind: "distance", a: c, b: L.end, value: q.kind.value } : { kind: "distance", a: L.start, b: c, value: q.kind.value } };
+  });
+  if (!moved && !used && c !== ORIGIN) {
+    m.points = m.points.filter((q) => q.id !== c);
+    return;
+  }
+  for (const l of [ca, cb]) if (!m.constraints.some((q) => q.kind.kind === "point_on_curve" && q.kind.point === c && q.kind.curve === l)) addConstraint(m, { kind: "point_on_curve", point: c, curve: l });
+  const own = /^(.+)\.(start|end)$/.exec(c);
+  if (!used && own && (own[1] === ca || own[1] === cb)) renamePoint(m, c, fresh(m, "corner"));
 }
 
 /** The angle between a corner's two lines, in (0, π). */
@@ -1095,25 +1118,74 @@ function cornerAngle(m: SketchModel, k: Corner): number {
 
 /**
  * Upstream fillet_corner for two lines: an arc of radius `r` tangent to both, the lines cut back to where it touches
- * them. Refused for parallel lines and a radius that needs a whole line (upstream then takes the line away, #2500).
- * Returns the arc.
+ * them. A radius that needs all of a line (the second corner of a side filleted with half its length, #2500) takes the
+ * line away: the arc ends where the line ended, tangent to the curve going on from there. Refused for parallel lines
+ * and a radius that needs more than a whole line. Returns the arc.
  */
 export function filletCorner(m: SketchModel, k: Corner, r: number): string {
   const angle = cornerAngle(m, k), half = angle / 2;
   if (!(half >= 1e-6 && half <= Math.PI / 2 - 1e-9)) throw new RangeError("the lines are parallel");
   const d = r / Math.tan(half);
   const pc = pointById(m, k.c).pos, pa = pointById(m, k.fa).pos, pb = pointById(m, k.fb).pos;
-  if (d >= dist(pc, pa) - 1e-9 || d >= dist(pc, pb) - 1e-9) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  const lenA = dist(pc, pa), lenB = dist(pc, pb), tol = 1e-7 * (1 + Math.max(lenA, lenB));
+  if (d > lenA + tol || d > lenB + tol) throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  // The arc ends at a spent line's far end along that line's direction: only a curve going on that way there (or none)
+  // can be held tangent to it. With any other, a line the radius leaves more than 1e-9 mm of is cut as before #2500
+  // (a stub stays); one it needs all of is refused as too large, and nothing moves.
+  const spent = (len: number, line: string, far: string): boolean => {
+    if (d < len - tol || continuesFrom(m, line, far, k.c)) return d >= len - tol;
+    if (d < len - 1e-9) return false;
+    throw new RangeError(`the radius is too large for that corner (it needs ${d.toFixed(3)} mm of each line)`);
+  };
+  const spentA = spent(lenA, k.la, k.fa), spentB = spent(lenB, k.lb, k.fb);
+  // A spent line is cut just short of its far end, and the stub is removed below.
+  const short = (len: number) => len - Math.max(len * 1e-6, 1e-6);
   const u = sub(pa, pc), v = sub(pb, pc), lu = Math.hypot(...u), lv = Math.hypot(...v);
   const bis: Vec2 = [u[0] / lu + v[0] / lv, u[1] / lu + v[1] / lv], lb = Math.hypot(...bis);
   const center: Vec2 = [pc[0] + (bis[0] / lb) * (r / Math.sin(half)), pc[1] + (bis[1] / lb) * (r / Math.sin(half))];
-  const { ta, tb } = cutCorner(m, k, d, d);
+  const { ta, tb } = cutCorner(m, k, spentA ? short(lenA) : d, spentB ? short(lenB) : d);
   const qa = pointById(m, ta).pos, qb = pointById(m, tb).pos;
   const ccw = (qa[0] - center[0]) * (qb[1] - center[1]) - (qa[1] - center[1]) * (qb[0] - center[0]) > 0;
   const arc = ccw ? addArc(m, { pos: center }, { pos: qa, ref: ta }, { pos: qb, ref: tb }) : addArc(m, { pos: center }, { pos: qb, ref: tb }, { pos: qa, ref: ta });
-  addConstraint(m, { kind: "tangent", a: k.la, b: arc.id });
-  addConstraint(m, { kind: "tangent", a: k.lb, b: arc.id });
+  for (const [line, t, spent, far] of [[k.la, ta, spentA, k.fa], [k.lb, tb, spentB, k.fb]] as const) {
+    if (!spent) {
+      addConstraint(m, { kind: "tangent", a: line, b: arc.id });
+      continue;
+    }
+    // The arc ends where the line did, tangent to the curve that goes on from there; the line's stub goes.
+    const a = curveById(m, arc.id) as SketchArc;
+    replaceCurve(m, arc.id, { ...a, start: a.start === t ? far : a.start, end: a.end === t ? far : a.end });
+    const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+    const next = m.curves.find((c) => c.id !== line && c.id !== arc.id && !c.construction && endsOf(c).some((e) => root(e) === root(far)));
+    if (next) addConstraint(m, { kind: "tangent", a: next.id, b: arc.id });
+    removeCurve(m, line);
+  }
   return arc.id;
+}
+
+/** Whether the drawn curves going on from line `line`'s far end `far` (away from `corner`) leave it along the line's
+ *  direction: none, or exactly one whose tangent there is the line's within 1e-6 rad. */
+function continuesFrom(m: SketchModel, line: string, far: string, corner: string): boolean {
+  // Ends held at the far end by a coincident constraint (a line drawn on in a second call) go on from it too.
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  const next = m.curves.filter((c) => c.id !== line && !c.construction && endsOf(c).some((e) => root(e) === root(far)));
+  if (!next.length) return true;
+  if (next.length > 1) return false;
+  const f = pointById(m, far).pos, cp = pointById(m, corner).pos;
+  const u = sub(f, cp), lu = Math.hypot(...u);
+  const c = next[0]!;
+  let t: Vec2;
+  const atStart = root(c.type === "circle" ? "" : c.start) === root(far);
+  if (c.type === "line") t = sub(pointById(m, atStart ? c.end : c.start).pos, f);
+  else if (c.type === "arc") {
+    const ctr = pointById(m, c.center).pos, r = sub(f, ctr);
+    // Counter-clockwise from its start: leaving its start turns left of the radius, leaving its end right of it.
+    t = atStart ? [-r[1], r[0]] : [r[1], -r[0]];
+  } else return false;
+  const lt = Math.hypot(...t);
+  if (!(lu > 0 && lt > 0)) return false;
+  const cross = (u[0] * t[1] - u[1] * t[0]) / (lu * lt), dot = (u[0] * t[0] + u[1] * t[1]) / (lu * lt);
+  return dot > 0 && Math.abs(cross) <= 1e-6;
 }
 
 /** Upstream chamfer_corner: the corner cut by a line `da` back along line a and `db` along line b (from `dists`, given
