@@ -167,7 +167,13 @@ describe("a negative distance in the Dimension tool", () => {
     await toolClick(q.x, q.y, false);
     for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useTool.getState().dim?.sided).toBe(true);
+    // The sketch preview follows the typed value, the flip included (it went blank for a negative value before).
+    const previews: unknown[] = [];
+    const request = useStore.getState().requestPreview;
+    useStore.setState({ requestPreview: (call) => (previews.push(call), request(call)) });
     setDimensionText("-10");
+    useStore.setState({ requestPreview: request });
+    expect(previews.at(-1)).toMatchObject({ command: "sketch.dimension", params: { value: -10 } });
     await commitDimension();
     await useStore.getState().settled();
     const p = rt.ops.sketches().at(-1)!.points.find((x) => x.id === pid)!.pos;

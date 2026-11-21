@@ -1045,6 +1045,26 @@ export class PilotCadOps implements CadOps {
   }
 
   /**
+   * A dimension amend decided afresh (another key changes with the value, such as text_at) reads a typed value's sign
+   * as a value edit does: from the side the point is on now, a negative value turning it over. The fresh decision reads
+   * the params' sign against the drawing before the step, so the value is recorded signed as the side it ends on: the
+   * step's recorded flip, turned over by a negative value. Not when the entities change (a new measurement, its sign
+   * read from the drawing), when the amend can change the reading (a new `type`, or an auto dimension's text moved:
+   * the reading the text picks may turn, and the old flip belongs to the old one), or for a kind that never flips (a
+   * negative length stays refused).
+   */
+  private flippedValueOnReDecide(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
+    const v = params["value"], d = sketchDecision(step);
+    const k = d?.constraints.find((c) => c.id === d.primary);
+    if (typeof v !== "number" || !d || !k || k.driven || !isDimension(k.kind) || isAngle(k.kind) || !flipsWhenNegative(k.kind)) return params;
+    const moved = (key: string, fallback: unknown) => key in params && canonical(params[key] ?? fallback) !== canonical(step.params[key] ?? fallback);
+    if (moved("entities", null) || moved("type", "auto")) return params;
+    if ((params["type"] ?? step.params["type"] ?? "auto") === "auto" && moved("text_at", null)) return params;
+    const flip = (d.flip === true) !== v < 0;
+    return { ...params, value: flip ? -Math.abs(v) : Math.abs(v) };
+  }
+
+  /**
    * The decision an amend records without trying the step, or undefined when the amended step decides afresh (a sketch
    * edit's trial then supplies it). Keys sent back unchanged change nothing. An extrude keeps the regions it recorded
    * unless the amend changes its profiles or its sketch; a fillet's picks it already had keep the edges they recorded,
@@ -1053,22 +1073,6 @@ export class PilotCadOps implements CadOps {
    * and changes the value only; so are new typed values of a dimensioned shape for the same roles. A reference's value
    * amend never gets here: referenceValueError refuses it first.
    */
-  /**
-   * A dimension amend decided afresh (another key changes with the value, such as text_at) reads a typed value's sign
-   * as a value edit does: from the side the point is on now, a negative value turning it over. The fresh decision reads
-   * the params' sign against the drawing before the step, so the value is recorded signed as the side it ends on: the
-   * step's recorded flip, turned over by a negative value. Not when the entities change (a new measurement, its sign
-   * read from the drawing) or for a kind that never flips (a negative length stays refused).
-   */
-  private flippedValueOnReDecide(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
-    const v = params["value"], d = sketchDecision(step);
-    const k = d?.constraints.find((c) => c.id === d.primary);
-    if (typeof v !== "number" || !d || !k || k.driven || !isDimension(k.kind) || isAngle(k.kind) || !flipsWhenNegative(k.kind)) return params;
-    if ("entities" in params && canonical(params["entities"]) !== canonical(step.params["entities"])) return params;
-    const flip = (d.flip === true) !== v < 0;
-    return { ...params, value: flip ? -Math.abs(v) : Math.abs(v) };
-  }
-
   private amendDecision(step: FoldedStep, params: Record<string, unknown>): Decided | undefined {
     const merged: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];

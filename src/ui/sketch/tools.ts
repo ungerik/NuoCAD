@@ -1210,7 +1210,8 @@ export function setDimensionText(text: string): void {
 /** The dimension at its typed value, as the preview draws the sketch with it; null until a value parses. */
 function typedDimensionCall(d: LiveDimension): OpCall | null {
   const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
-  if (v === null || (!d.angle && !(v > 0))) return null;
+  // A distance with sides takes zero and a negative value (the flip), as Enter does.
+  if (v === null || (!d.angle && !d.sided && !(v > 0))) return null;
   return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
 }
 

@@ -771,6 +771,29 @@ describe("negative distance dimensions flip to the other side (#17503)", () => {
     }
   });
 
+  // Value: protects=an amend that changes what the dimension reads (its type, or an auto reading's text moved so it reads
+  // the other way) decides its side from the drawing, as the first placement does, not from the old reading's flip;
+  // fails_when=the old horizontal flip is carried onto the new vertical reading, so a positive value lands below the
+  // origin and a negative one above (the /ship fix-check finding on the sign fix); why_new=the test above keeps one
+  // reading; seam=PilotCadOps.amend's recorded params; no_claim=which side an auto reading picks for a text exactly on
+  // the diagonal.
+  it("reads a new direction's side from the drawing when the amend changes the reading", () => {
+    const y = (amend: Record<string, unknown>) => {
+      const ops = open();
+      const p = must(ops.sketch.point({ point: [5, 5] }, meta(ops, "a point above the origin"))).created!.points[0]!;
+      const r = must(ops.sketch.dimension({ entities: ["origin", p], value: -10, text_at: [2.5, 10] }, meta(ops, "read horizontally, flipped left")));
+      expect(pos(ops, p)[0]).toBeCloseTo(-10, 6);
+      must(ops.amend(r.feature, amend, meta(ops, "read vertically now")));
+      const live = pos(ops, p)[1];
+      const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+      expect(fresh.sketches().at(-1)!.points.find((q) => q.id === p)!.pos[1]).toBeCloseTo(live, 6);
+      return live;
+    };
+    expect(y({ value: 15, text_at: [10, 2.5] })).toBeCloseTo(15, 6); // the text moved beside: vertical, positive keeps it above
+    expect(y({ value: -15, type: "vertical" })).toBeCloseTo(-15, 6); // vertical, negative flips it below
+    expect(y({ value: 15, type: "vertical" })).toBeCloseTo(15, 6);
+  });
+
   // Value: protects=a negative first dimension scales the drawing by its magnitude and then flips, like a positive one
   // scales it, live and on replay; fails_when=the scale factor is taken after the flip (always 1), so only one corner
   // moves (the /ship Red Team finding); why_new=the other flip tests send no scale_sketch; seam=none.
