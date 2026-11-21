@@ -22,6 +22,7 @@ import { draftView } from "./draft";
 import { useDrawingLineType } from "./lineType";
 import type { DimView } from "./annotate";
 import { READOUT, readoutText } from "./readout";
+import { lineBoxPositions, polygonBoxPositions } from "./boxPlacement";
 import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
@@ -267,7 +268,7 @@ export function ToolOverlay() {
     const values = corner ? st.boxes.map((_, i): P2 => [c[0] + 30 * px, c[1] - (14 + 30 * i) * px]) : livePositions(cmd, st, e!);
     // Each box off the pointer, and none on another (sketch_dims.rs in_view, apart).
     const room = toolRoom();
-    const positions = boxesApart(st.boxes.map((_, i) => (values[i] ? valueBoxAt(at(values[i]!), room, st.cursorPx) : null)), room);
+    const positions = shapeBoxPositions(cmd, st, e!, at, room) ?? boxesApart(st.boxes.map((_, i) => (values[i] ? valueBoxAt(at(values[i]!), room, st.cursorPx) : null)), room);
     boxes = st.boxes.map((b, i) => {
       const pos = positions[i];
       if (!pos) return null;
@@ -378,6 +379,25 @@ function DimValueBox({ dim, at }: { dim: LiveDimension; at: { x: number; y: numb
       }}
     />
   );
+}
+
+/** The Line and Polygon tools' boxes placed on screen clear of the shape and of each other (boxPlacement.ts, upstream
+ *  7c4156c0d, ec526d2b3); null for the other tools, whose boxes follow dims.ts live. */
+function shapeBoxPositions(cmd: string, st: ReturnType<typeof useTool.getState>, e: P2, at: (p: P2) => { x: number; y: number }, room: Room): ({ left: number; top: number } | null)[] | null {
+  const a = st.pts.at(-1)?.pos;
+  if (!a || !st.boxes.length) return null;
+  if (cmd === "sketch.line" || (cmd === "sketch.line.midpoint" && st.pts.length === 1)) {
+    const from: P2 = cmd === "sketch.line" ? a : [2 * a[0] - e[0], 2 * a[1] - e[1]];
+    return lineBoxPositions(at(from), at(e), room).slice(0, st.boxes.length);
+  }
+  if (cmd.startsWith("sketch.polygon.") && st.pts.length === 1) {
+    const ring = previewPolylines(cmd, [a], e, { sides: polygonSides([...st.history, ...st.boxes]), width: null, sketch: null })[0];
+    if (!ring?.length) return null;
+    const s = ring.map(at);
+    const lo = { x: Math.min(...s.map((q) => q.x)), y: Math.min(...s.map((q) => q.y)) }, hi = { x: Math.max(...s.map((q) => q.x)), y: Math.max(...s.map((q) => q.y)) };
+    return polygonBoxPositions(lo, hi, st.boxes.length, room);
+  }
+  return null;
 }
 
 /** The viewport less what floats over it, as the value boxes see it (dims.ts Room): the Sketch Palette, a docked

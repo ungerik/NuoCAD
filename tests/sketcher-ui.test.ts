@@ -16,6 +16,7 @@ import { boxesApart, DIM_EDITOR, live, roomFits, valueBoxAt } from "../src/ui/sk
 import { draftView } from "../src/ui/sketch/draft.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { previewState } from "../src/ui/sketch/ToolOverlay.js";
+import { lineBoxPositions, polygonBoxPositions } from "../src/ui/sketch/boxPlacement.js";
 import { conflictHeld, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { lineMaterial, segmentsWith } from "../src/ui/viewport/lines.js";
@@ -997,5 +998,47 @@ describe("double-clicking another dimension while editing", () => {
     await useStore.getState().settled();
     expect(useDimEdit.getState().id).toBe(h);
     expect((activeSketch()!.constraints.find((c) => c.id === w)!.kind as { value: number }).value).toBeCloseTo(24, 9);
+  });
+});
+
+describe("the Line and Polygon tools' boxes", () => {
+  const room = { width: 800, height: 600 };
+  const W = 76, H = 24;
+  /** Whether a box covers the segment from a to b (sampled along it). */
+  const covers = (box: { left: number; top: number }, a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Array.from({ length: 101 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 100, y: a.y + ((b.y - a.y) * i) / 100 })).some((p) => p.x >= box.left && p.x <= box.left + W && p.y >= box.top && p.y <= box.top + H);
+  const apart = (p: { left: number; top: number }, q: { left: number; top: number }) => Math.abs(p.left - q.left) >= W || Math.abs(p.top - q.top) >= H;
+
+  // Value: protects=upstream 7c4156c0d (#12180, line_input_positions): on a horizontal, vertical, slanted or short line,
+  // and near the view's edge, neither the Length nor the Angle box covers the line or the other, Length beside the
+  // middle and Angle on the other side; fails_when=a box sits on a vertical line (the fixed 20 px sketch offset did) or
+  // on the other box; why_new=package 7 (sketch-tool UI triage); seam=lineBoxPositions.
+  it("keep the Line tool's boxes off the line and each other", () => {
+    for (const [a, b] of [
+      [{ x: 100, y: 300 }, { x: 500, y: 300 }],
+      [{ x: 400, y: 100 }, { x: 400, y: 500 }],
+      [{ x: 100, y: 500 }, { x: 600, y: 120 }],
+      [{ x: 400, y: 300 }, { x: 412, y: 305 }],
+      [{ x: 790, y: 20 }, { x: 790, y: 580 }],
+    ] as const) {
+      const [len, ang] = lineBoxPositions(a, b, room);
+      expect(covers(len!, a, b), JSON.stringify([a, b])).toBe(false);
+      expect(covers(ang!, a, b), JSON.stringify([a, b])).toBe(false);
+      expect(apart(len!, ang!)).toBe(true);
+    }
+    // Horizontal: Length beside the middle, and the two boxes on opposite sides of the line.
+    const [len, ang] = lineBoxPositions({ x: 100, y: 300 }, { x: 500, y: 300 }, room);
+    expect(Math.sign(len!.top + H / 2 - 300)).toBe(-Math.sign(ang!.top + H / 2 - 300));
+    expect(Math.abs(len!.left + W / 2 - 300)).toBeLessThan(1);
+  });
+
+  // Value: protects=upstream ec526d2b3 (#10035, polygon_input_positions): the polygon's boxes stack in one column 8 px
+  // apart above its screen bounds, or below them at the top edge, never inside them; fails_when=the boxes sit inside
+  // the polygon (dims.ts live put them at the radius's middle); why_new=package 7; seam=polygonBoxPositions.
+  it("stack the Polygon tool's boxes beside the polygon", () => {
+    const boxes = polygonBoxPositions({ x: 300, y: 200 }, { x: 500, y: 400 }, 2, room);
+    expect(boxes).toEqual([{ left: 362, top: 136 }, { left: 362, top: 168 }]);
+    const low = polygonBoxPositions({ x: 300, y: 10 }, { x: 500, y: 200 }, 2, room);
+    expect(low[0]!.top).toBe(208); // no room above: below
   });
 });
