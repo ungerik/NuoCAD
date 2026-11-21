@@ -958,7 +958,10 @@ export class Replayer {
       ctx.bodyOfStep.set(step.stepId, { body, name, topology, hash: key });
       ctx.bodies.set(name, { body, step: step.stepId });
       const history = ctx.bodyHistory.get(name) ?? [];
-      history.push({ order: ctx.order.get(step.stepId) ?? Infinity, body });
+      // A body stands no earlier in the log than the one it was built on: a fillet rebound onto a later extrude is built
+      // right after that extrude, so a step between them reads the fillet's body, not the extrude's sharp one.
+      const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
+      history.push({ order: Math.max(ctx.order.get(step.stepId) ?? Infinity, after), body });
       ctx.bodyHistory.set(name, history);
       ctx.stepHash.set(step.stepId, key);
     };
@@ -1056,16 +1059,17 @@ export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | un
   return openers.get(step.stepId);
 }
 
-/** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
 /** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
 function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
   const order = ctx.order.get(at) ?? Infinity;
-  // Replay may build a body's steps out of log order (a step waits for a session), so the latest by log order wins.
+  // Replay may build a body's steps out of log order (a step waits for a session), so the latest by log order wins, and
+  // of two at one place the one built later (built on the other).
   let best: { order: number; body: Body } | undefined;
-  for (const h of ctx.bodyHistory.get(name) ?? []) if (h.order < order && (!best || h.order > best.order)) best = h;
+  for (const h of ctx.bodyHistory.get(name) ?? []) if (h.order < order && (!best || h.order >= best.order)) best = h;
   return best?.body;
 }
 
+/** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
 export function sessionRetracted(folded: Folded, step: FoldedStep): boolean {
   const opener = sessionOpener(folded, step);
   return opener?.command === "sketch.edit" && folded.retracted.has(opener.stepId);

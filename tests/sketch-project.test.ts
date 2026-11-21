@@ -554,6 +554,30 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expectClose(geom(view(ops, b.feature), circle.id).center!, [25, 15], 1e-9);
   });
 
+  // Value: protects=a fillet rebound onto a later extrude is built right after it, so a projection between that extrude
+  // and the next fillet reads the rebound fillet's body: the corner edge it rounded is gone and the projection is refused,
+  // as it would be had the fillet been made there; fails_when=bodyAt files the rebound fillet at its own (earlier) place in
+  // the log and returns the later extrude's sharp body, so the projection silently keeps an edge the model has rounded;
+  // why_new=/ship pass-2 Red Team finding; seam=replay buildBody's bodyHistory order; no_claim=none.
+  it("reads a fillet rebound onto a later extrude as standing after that extrude", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const e1 = box(ops, { name: "Box" }).extrude;
+    const corner = "side:l1|side:l2";
+    const fa = must(ops.solid.fillet({ edges: [{ step: e1.feature, role: corner }], radius: 2 }, meta(ops, "a corner")));
+    must(ops.retract(e1.feature, meta(ops, "orphan it")));
+    const e2 = must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "extrude again")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const p = must(ops.sketch.project({ refs: [{ edge: { step: e2.feature, role: corner } }] }, meta(ops, "e2's corner edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.fillet({ edges: { all: e2.feature }, radius: 0.5 }, meta(ops, "soften everything")));
+    expect(ops.getState().steps.find((x) => x.stepId === p.feature)!.status).toBe("ok");
+    const key = ops.getState().conflicts.find((c) => c.ownerStep === fa.feature)!.conflictKey;
+    must(ops.resolve(key, { rebind: { step: e2.feature, role: corner } }, meta(ops, "the corner onto e2")));
+    // The rebound fillet now stands right after e2, before the projection: the corner edge is rounded away.
+    expect(ops.getState().steps.find((x) => x.stepId === fa.feature)!.status).toBe("ok");
+    expect(ops.getState().steps.find((x) => x.stepId === p.feature)).toMatchObject({ status: "failed", error: expect.stringContaining("no longer on Box") });
+  });
+
   // Value: protects=geometry that no longer follows its source survives the source going: a projection made with
   // projection_link: false, or whose link a later Break Link frees (by id or by an entity), keeps its recorded curve when
   // the body's extrude is retracted, and the Break Link still finds its link, live and on a fresh replay;
