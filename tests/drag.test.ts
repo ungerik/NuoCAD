@@ -710,6 +710,29 @@ describe("sketch.drag from upstream's later drag fixes", () => {
     expect(view(ops).report.status).toBe("ok");
   });
 
+  // Value: protects=upstream keep_line_ends' fallback (sketch_drag.rs held: "only when that can't be solved lets them
+  // move"): an end of a line tangent to a circle of fixed centre and size, dragged off the line, still gets where it is
+  // dragged, the far end moving because nothing else can take the change; fails_when=the held-far-end attempt is kept
+  // although the soft drag target was not met (NuoCAD's `toward` is soft where upstream applies the path exactly), so the
+  // end stalls (origin/main reached [20, 20]; the branch reached 4 % and left it at [16.2, 1.7]); why_new=the test above
+  // has a free circle, so the held attempt always meets the target; seam=none; no_claim=which way the far end moves.
+  it("lets the far end of a tangent line move when the curve it touches cannot", () => {
+    const ops = sketch();
+    const c = must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle"))).created!.curves[0]!;
+    must(ops.sketch.constraintFix({ entities: [`${c}.center`] }, meta(ops, "pin its centre")));
+    must(ops.sketch.dimension({ entities: [c], value: 10 }, meta(ops, "its size")));
+    const l = must(ops.sketch.line({ points: [[-20, 10], [20, 10]], infer: false, connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+    must(ops.sketch.constraintTangent({ a: l, b: c }, meta(ops, "tangent")));
+    const line = view(ops).curves.find((x) => x.id === l) as { start: string; end: string };
+    const r = must(ops.sketch.drag({ entity: `${l}.end`, to: [20, 20] }, meta(ops, "pull its end up")));
+    expect(r.dragged!.reached).toBeGreaterThan(0.99);
+    expectClose(pos(ops, line.end), [20, 20], 1e-6);
+    // Still tangent: the line's distance from the fixed centre is the circle's radius.
+    const [a, b] = [pos(ops, line.start), pos(ops, line.end)];
+    expect(Math.abs(a[0] * b[1] - a[1] * b[0]) / Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(radius(ops, c), 6);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
   // Value: protects=upstream 60efbe39 (#4585): two parallelogram linkages each held parallel and equal on both pairs of
   // sides (redundant constraints), the upper hanging off the lower one's moving side and tied to a fixed pivot by a
   // 30 mm rod, one degree of freedom: its free corner and its bottom side, dragged, follow most of the way and every

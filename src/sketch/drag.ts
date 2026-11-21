@@ -123,9 +123,11 @@ export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve): Drag
   // that cannot be solved lets them move (upstream keep_line_ends, #4925). Unheld, the solver spread the change over
   // every free point, so a line's far end moved where the curve it is tangent to could have taken it.
   const keep = t.with?.length ? null : tangentLineEnds(m, t.entity);
-  /** Whether the sketch follows the path to `s` (with `hold` held); a step that does not is undone. */
+  /** Whether the sketch follows the path to `s` (with `hold` held); a step that does not is undone. Held, the step
+   *  must also meet its targets: the drag's targets are soft (`toward`), so a solve can be ok with the dragged point
+   *  short of them, where upstream, which places the path exactly, fails the held solve and retries unheld. */
   const tryStep = (s: number, hold?: readonly string[]): boolean => {
-    if (solvedToward(m, path, s, solve, hold)) {
+    if (solvedToward(m, path, s, solve, hold) && (!hold || metTargets(m, path, s))) {
       const now = Geometry.take(m);
       if (!now.shrankSince(last) && !now.wrappedSince(last) && !now.flungSince(last, reach) && !now.squashedSince(found)) {
         last = now;
@@ -349,6 +351,19 @@ function targets(path: Path, s: number): NonNullable<SolveOptions["toward"]> {
     }
   }
 }
+
+/** Whether the moved geometry is where the path puts it at `s`, within the solver's precision. */
+function metTargets(m: SketchModel, path: Path, s: number): boolean {
+  const { points = [], radii = [] } = targets(path, s);
+  const near = (a: number, b: number) => Math.abs(a - b) <= TARGET_TOL * Math.max(1, Math.abs(b));
+  return points.every(([q, p]) => {
+    const at = pointById(m, q).pos;
+    return near(at[0], p[0]) && near(at[1], p[1]);
+  }) && radii.every(([id, r]) => near(radiusOf(m, curveById(m, id)), r));
+}
+
+/** How near a held step's geometry must come to its targets (relative above 1 mm, else in mm). */
+const TARGET_TOL = 1e-7;
 
 /** Puts the moved geometry where it is at `s` along the path, unsolved. */
 function place(m: SketchModel, path: Path, s: number): void {
