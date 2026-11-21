@@ -1033,4 +1033,17 @@ describe("refusals that explain (stage 1, part 1d)", () => {
     expect(nope.fix).toBe("no step nope on the path: use one of the steps in context.candidates");
     expect(nope.context["candidates"]).toEqual([ex, fillet.feature]);
   });
+
+  // Value: protects=a fillet before any body names what to do first; fails_when=the fix says "the step exposes no
+  // entities" (the roles wording) when no step has built a body; why_new=code review of stage 1; seam=unknownProducer;
+  // no_claim=none.
+  it("says to build a body first when no step has built one", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const sk = ops.foldedSteps()[0]!.stepId;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const e = refused(ops.solid.fillet({ edges: { all: sk }, radius: 1 }, meta(ops, "round nothing")), "UnresolvedReference");
+    expect(e.fix).toBe("build a body first");
+    expect(e.context["candidates"]).toEqual([]);
+  });
 });

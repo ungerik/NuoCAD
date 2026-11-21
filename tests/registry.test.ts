@@ -8,7 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
-import { ok } from "../src/ops/errors.js";
+import { badParams, ok } from "../src/ops/errors.js";
 import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
 import { object, optional, sketchRef, text, toJsonSchema } from "../src/ops/schema.js";
 import { bracket, box, kernel, meta, must, refused, solver } from "./support.js";
@@ -69,7 +69,9 @@ describe("read(id, params)", () => {
     registry.set(probe.id, probe);
     try {
       const ops = new PilotCadOps(kernel, solver);
-      expect(refused(ops.read("sketch.probe", {}), "UnresolvedReference").context).toEqual({ ref: null, step: "", candidates: [] });
+      const noSketch = refused(ops.read("sketch.probe", {}), "UnresolvedReference");
+      expect(noSketch.context).toEqual({ ref: null, step: "", candidates: [] });
+      expect(noSketch.what).toBe("no sketch is open, and the call names none"); // not "null names no sketch"
       const { sketch } = bracket(ops);
       expect(refused(ops.read("sketch.probe", { skech: "x" }), "BadParams").context).toMatchObject({ pointer: "/skech", expected: "absent: sketch.probe takes sketch" });
       expect(refused(ops.read("sketch.probe", { sketch: 7 }), "BadParams").context["pointer"]).toBe("/sketch");
@@ -80,6 +82,44 @@ describe("read(id, params)", () => {
     } finally {
       registry.delete(probe.id);
     }
+  });
+
+  // Value: protects=a definition's cross-field check runs after its schema and before its read; fails_when=read() calls
+  // only validate and resolveReferences (the check is declared and never enforced); why_new=code review of stage 1;
+  // seam=PilotCadOps.read, over a test definition (the four stage 1 reads keep their own checks); no_claim=which
+  // definitions carry a check (none yet).
+  it("runs a definition's check before its read", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    const registry = REGISTRY as Map<string, AnyCommandDef>;
+    const checked = defineCommand({
+      id: "sketch.probe",
+      effects: "read-only",
+      summary: "A test read with a rule its schema cannot say.",
+      params: object({ sketch: optional(sketchRef()) }),
+      result: object({ sketch: text() }),
+      check: (p) => (p.sketch === "Bracket" ? badParams("sketch.probe", "/sketch", "a rule the schema cannot say", p.sketch) : null),
+      read: (p) => ok({ sketch: p.sketch! }),
+    });
+    registry.set(checked.id, checked);
+    try {
+      expect(refused(ops.read("sketch.probe", { sketch: "Bracket" }), "BadParams").what).toContain("a rule the schema cannot say");
+      must(ops.read("sketch.probe", {}));
+    } finally {
+      registry.delete(checked.id);
+    }
+  });
+
+  // Value: protects=sketch.export_dxf through read(id, params) refuses params that are not an object, as the
+  // schema-validated reads do, while absent params still mean {}; fails_when=5 or [] export the open sketch;
+  // why_new=code review of stage 1 (export_dxf became reachable through the generic read); seam=PilotCadOps.read;
+  // no_claim=the option checks of dxfops.ts.
+  it("refuses export_dxf params that are not an object", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    for (const params of [5, [], "x", true]) expect(refused(ops.read("sketch.export_dxf", params), "BadParams").context).toMatchObject({ pointer: "/" });
+    must(ops.read("sketch.export_dxf", undefined));
+    must(ops.read("sketch.export_dxf", {}));
   });
 });
 

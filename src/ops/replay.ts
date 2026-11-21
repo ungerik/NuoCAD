@@ -13,7 +13,7 @@
 import { dist, emptySketch, isDimension, lineEnds, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
-import type { Determination, Freedoms, SketchSolver, Solve, SolveReport } from "../sketch/solver.js";
+import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -970,44 +970,25 @@ export class Replayer {
   }
 
   /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
-   *  point and each circle's or ellipse's radius, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
+   *  point and each circle's or ellipse's radius, so a sketch past `budget` (DETERMINED_PROBES; or one the solver throws on) shows none. */
   determined(model: SketchModel, budget = DETERMINED_PROBES): Determination | null {
-    const probes = model.points.length + model.curves.filter((c) => c.type === "circle" || c.type === "ellipse").length;
-    if (!this.solver.determined || probes > budget) return null;
-    const key = hash(serialiseSketch(model));
-    let d = this.determinations.get(key);
-    if (d === undefined) {
-      try {
-        d = this.solver.determined(structuredClone(model));
-      } catch {
-        d = null;
-      }
-      this.determinations.set(key, d);
-      if (this.determinations.size > DISPLAY_CACHE_LIMIT) this.determinations.delete(this.determinations.keys().next().value!);
-    }
-    return d;
+    const solver = this.solver;
+    if (!solver.determined || model.points.length + radiusCurves(model) > budget) return null;
+    return probeCached(this.determinations, hash(serialiseSketch(model)), () => solver.determined!(structuredClone(model)));
   }
 
   /** Which coordinates and radii of a sketch are free (sketch.inspect), cached by content beside `determined`, whose
-   *  answer it reuses so only what that left undetermined is probed again. Null past DETERMINED_PROBES, without a solver
-   *  that answers it, or when the solver throws. */
+   *  answer it reuses so only what that left undetermined is probed again: two solves per such point (one per
+   *  coordinate), one per such circle or ellipse, within DETERMINED_PROBES. Null past that, without a solver that
+   *  answers it, or when the solver throws. */
   freedoms(model: SketchModel): Freedoms | null {
-    const probes = model.points.length + model.curves.filter((c) => c.type === "circle").length;
-    if (!this.solver.freedoms || probes > DETERMINED_PROBES) return null;
+    const solver = this.solver;
+    if (!solver.freedoms) return null;
     const determined = this.determined(model);
     if (!determined) return null;
-    const key = hash(serialiseSketch(model));
-    let f = this.freedomCache.get(key);
-    if (f === undefined) {
-      try {
-        f = this.solver.freedoms(structuredClone(model), determined);
-      } catch {
-        f = null;
-      }
-      this.freedomCache.set(key, f);
-      if (this.freedomCache.size > DISPLAY_CACHE_LIMIT) this.freedomCache.delete(this.freedomCache.keys().next().value!);
-    }
-    return f;
+    const open = 2 * model.points.filter((p) => !p.fixed && !determined.points.has(p.id)).length + model.curves.filter((c) => (c.type === "circle" || c.type === "ellipse") && !determined.curves.has(c.id)).length;
+    if (open > DETERMINED_PROBES) return null;
+    return probeCached(this.freedomCache, hash(serialiseSketch(model)), () => solver.freedoms!(structuredClone(model), determined));
   }
 
   /** A step that produces a body: memo hit, or build through the kernel; either way the body becomes `name`'s current shape. */
@@ -1315,4 +1296,25 @@ function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
 /** A recorded `decided.trimmed`, when it has that shape (a log written by hand may hold anything). */
 function trimmedRecord(v: unknown): readonly string[] | undefined {
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined;
+}
+
+/** The circles and ellipses of a sketch: one radius probe each. */
+function radiusCurves(model: SketchModel): number {
+  return model.curves.filter((c) => c.type === "circle" || c.type === "ellipse").length;
+}
+
+/** A probe's answer by sketch content, from `cache` or by `probe`. A sketch the solver throws on has none (null, cached
+ *  so it is not probed again), unless the solver is only restarting: a retry answers, so nothing is cached. */
+function probeCached<T>(cache: Map<string, T | null>, key: string, probe: () => T): T | null {
+  let found = cache.get(key);
+  if (found !== undefined) return found;
+  try {
+    found = probe();
+  } catch (e) {
+    if (e instanceof SolverRestarting) return null;
+    found = null;
+  }
+  cache.set(key, found);
+  if (cache.size > DISPLAY_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  return found;
 }

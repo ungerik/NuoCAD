@@ -46,6 +46,10 @@ export interface Freedoms {
   readonly radii: ReadonlySet<string>;
 }
 
+/** The solver cannot answer now but will on a retry (planegcs replacing a module that ran out of memory): a caller that
+ *  caches answers by sketch content caches nothing for this. */
+export class SolverRestarting extends Error {}
+
 /** A solve as callers hand it on: SketchSolver.solve, bound. */
 export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
 

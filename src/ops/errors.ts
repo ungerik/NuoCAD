@@ -109,8 +109,9 @@ export function conflict(expectedRevision: number, currentRevision: number, chan
  *  bodies, or the steps that built one. More than LISTED_CANDIDATES are left to `context.candidates`, so a refusal does
  *  not say them twice. */
 export function unresolvedReference(ref: unknown, step: string, candidates: readonly string[], noun: "roles" | "sketches" | "bodies" | "steps" = "roles"): ErrorBase {
-  const what = noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : noun === "sketches" ? `${show(ref)} names no sketch on the path that built` : noun === "bodies" ? `${show(ref)} names no body` : `${show(ref)} names no step on the path that built a body`;
-  const none = noun === "roles" || noun === "steps" ? "the step exposes no entities" : noun === "sketches" ? "create and finish a sketch first" : "build a body first";
+  // A sketch reference that is absent (null) means the open sketch: none is open, and the call named none.
+  const what = noun === "roles" ? `${show(ref)} does not name an entity of step ${clip(step)}` : noun === "sketches" ? (ref == null ? "no sketch is open, and the call names none" : `${show(ref)} names no sketch on the path that built`) : noun === "bodies" ? `${show(ref)} names no body` : `${show(ref)} names no step on the path that built a body`;
+  const none = noun === "roles" ? "the step exposes no entities" : noun === "sketches" ? "create and finish a sketch first" : "build a body first";
   const fix = !candidates.length ? none : candidates.length > LISTED_CANDIDATES ? `use one of the ${candidates.length} ${noun} in context.candidates` : `use one of the ${noun} ${candidates.join(", ")}`;
   return {
     code: "UnresolvedReference",

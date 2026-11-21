@@ -22,5 +22,5 @@ export const sketchExportDxf = defineCommand({
   result: object({ dxf: string("the DXF file's text"), entities: integer("how many entities the file holds") }),
   supported: ["sketch, units, layer, layers, join"],
   rejected: ["path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"],
-  ownChecks: true,
+  ownChecks: "exportDxfRead",
 });

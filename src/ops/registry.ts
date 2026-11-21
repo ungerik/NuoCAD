@@ -38,10 +38,11 @@ export interface CommandDef<P = unknown, R = unknown> {
   /** A read: answers from the document, appends nothing. Its params arrive validated, with every reference resolved
    *  (a sketch reference is the sketch's step id, the open sketch's when it was absent). */
   readonly read?: (params: P, doc: ReadContext) => Result<R>;
-  /** Stage 1 only, for the two reads that existed before the registry (inspect.measure, sketch.export_dxf): the pipeline
-   *  skips schema validation and reference resolution, and PilotCadOps answers with the checks it always had. Stage 2
-   *  removes it. */
-  readonly ownChecks?: true;
+  /** Stage 1 only, for the reads that keep the checks they had before the registry (inspect.measure, sketch.export_dxf,
+   *  and #23's sketch.inspect and sketch.solve): the pipeline
+   *  skips schema validation and reference resolution, and PilotCadOps answers with the handler of that name, which
+   *  holds the checks it always had. Stage 2 removes it. */
+  readonly ownChecks?: "measureRead" | "exportDxfRead" | "inspectRead" | "solveRead";
 }
 
 /** A definition, typed by its schemas. */
@@ -59,9 +60,9 @@ export function sketchesOnPath(doc: Pick<ReadContext, "state" | "folded">): { id
 }
 
 /** A sketch by its step id or its name (case matched exactly, as sketch.edit takes it), or null; absent means the open
- *  sketch. */
-export function sketchOf(doc: Pick<ReadContext, "state" | "folded">, key: string | undefined): string | null {
-  if (key === undefined) return doc.state.openSketch;
+ *  sketch. The one rule for a sketch reference: the typed mutations (PilotCadOps.sketchByKey) resolve through it too. */
+export function sketchOf(doc: Pick<ReadContext, "state" | "folded">, key: string | undefined | null): string | null {
+  if (key == null) return doc.state.openSketch;
   if (doc.state.sketches.has(key)) return key;
   const named = sketchesOnPath(doc).filter((s) => s.name === key);
   return named.length === 1 ? named[0]!.id : null;

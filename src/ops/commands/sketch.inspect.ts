@@ -92,7 +92,7 @@ export const sketchInspect = defineCommand({
     "conic curves, a spline's tangent_handles, knots and weights (not ported)",
     "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
   ],
-  ownChecks: true,
+  ownChecks: "inspectRead",
 });
 
 /** #23's report of sketch `sk` with stage 1's fields added. */

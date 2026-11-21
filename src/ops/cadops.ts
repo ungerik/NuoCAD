@@ -30,11 +30,11 @@ import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
 import { constraintRows } from "./rows.js";
-import { diffStates, type Changed } from "./changed.js";
+import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
-import { resolveReferences, type ReadContext } from "./registry.js";
+import { resolveReferences, sketchOf, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
@@ -706,15 +706,8 @@ export class PilotCadOps implements CadOps {
       if (!def && !COMMAND_IDS.has(id)) return fail(unknownCommand(id, nearestCommand(id)));
       return fail(badParams("read", "/id", "a read-only command (a mutation goes through execute, with meta)", id));
     }
-    if (def.ownChecks) {
-      switch (id) {
-        case "inspect.measure": return this.measureRead(params as { body?: string });
-        case "sketch.export_dxf": return this.exportDxfRead(params as ExportDxfParams);
-        case "sketch.inspect": return this.inspectRead(params as { sketch?: string });
-        default: return this.solveRead(params as { sketch?: string });
-      }
-    }
-    const bad = validate(id, def.params, params);
+    if (def.ownChecks) return this[def.ownChecks](params as never);
+    const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
     const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
@@ -750,7 +743,9 @@ export class PilotCadOps implements CadOps {
   }
 
   /** sketch.export_dxf with the checks it had before the registry (its definition sets ownChecks). */
-  private exportDxfRead(params: ExportDxfParams): Result<DxfExport> {
+  private exportDxfRead(params: ExportDxfParams | undefined): Result<DxfExport> {
+    // Absent params are {} (the typed exportDxf() takes none); anything else that is not an object is refused.
+    if (params != null && (typeof params !== "object" || Array.isArray(params))) return fail(badParams("sketch.export_dxf", "/", "an object of named parameters", params));
     const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
     if (!opts.ok) return opts;
     // The steps' statuses and intents only: getState would deep-copy every step and measure every body.
@@ -1220,11 +1215,10 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** A sketch by its sketch.create step id or its name, among the sketches on the path. */
+  /** A sketch by its sketch.create step id or its name, among the sketches on the path (registry.ts sketchOf, the rule
+   *  the reads use too). */
   private sketchByKey(key: string): string | null {
-    if (this.state.sketches.has(key)) return key;
-    const named = this.folded.steps.filter((s) => s.command === "sketch.create" && s.params["name"] === key && this.state.sketches.has(s.stepId));
-    return named.length === 1 ? named[0]!.stepId : null;
+    return sketchOf({ state: this.state, folded: this.folded }, key);
   }
 
   /** The sketch on the path, other than `exceptStep`, whose name is `name` with ASCII case ignored, with its name as
@@ -1682,8 +1676,6 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
-    const before = new Set(this.state.bodies.keys());
-    const beforeHashes = new Map([...this.state.bodies].map(([n, b]) => [n, b.body]));
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
     const log = this.draft ? this.log.clone() : this.log;
     const prior = this.state;
@@ -1695,11 +1687,10 @@ export class PilotCadOps implements CadOps {
       this.folded = folded;
       this.state = state;
     }
-    const after = new Set(state.bodies.keys());
     const step = state.steps.find((s) => s.stepId === feature);
-    const created_bodies = [...after].filter((n) => !before.has(n));
-    const removed_bodies = [...before].filter((n) => !after.has(n));
-    const changed_bodies = [...after].filter((n) => before.has(n) && beforeHashes.get(n) !== state.bodies.get(n)!.body);
+    const bodies = [...bodyChanges(prior, state)];
+    const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
+    const created_bodies = named("created"), changed_bodies = named("changed"), removed_bodies = named("removed");
     const evaluation: OpResult["evaluation"] = step
       ? {
           status: step.status,

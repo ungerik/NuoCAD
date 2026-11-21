@@ -25,8 +25,10 @@ for (let i = 0; i < 36; i++) {
 const dim = must(ops.sketch.dimension({ entities: ["l1"], value: 20 }, meta("the first plate's width")));
 const times: number[] = [];
 for (let i = 1; i <= 20; i++) {
+  // meta reads the revision through getState, which copies every step: built before the clock starts.
+  const m = meta(`width ${20 + i * 0.25}`);
   const t0 = performance.now();
-  must(ops.amend(dim.feature, { value: 20 + i * 0.25 }, meta(`width ${20 + i * 0.25}`)));
+  must(ops.amend(dim.feature, { value: 20 + i * 0.25 }, m));
   times.push(performance.now() - t0);
 }
 times.sort((a, b) => a - b);

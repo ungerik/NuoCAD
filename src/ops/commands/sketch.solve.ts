@@ -25,5 +25,5 @@ export const sketchSolve = defineCommand({
     "planar_dof and wires_solve (3D sketch curves are not ported)",
     "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
   ],
-  ownChecks: true,
+  ownChecks: "solveRead",
 });

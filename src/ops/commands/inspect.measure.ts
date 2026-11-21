@@ -30,5 +30,5 @@ export const inspectMeasure = defineCommand({
     "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
     "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)",
   ],
-  ownChecks: true,
+  ownChecks: "measureRead",
 });

@@ -7,7 +7,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
 import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
-import type { Determination, Freedoms, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
+import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
@@ -122,7 +122,7 @@ export class PlanegcsSolver implements SketchSolver {
   /** Runs `f` on the module; an abort replaces the module and rethrows. */
   private guarded<T>(f: () => T): T {
     if (this.broken) this.restart();
-    if (this.restarting) throw new Error("the sketch solver ran out of memory and is restarting; try the step again");
+    if (this.restarting) throw new SolverRestarting("the sketch solver ran out of memory and is restarting; try the step again");
     try {
       return f();
     } catch (e) {

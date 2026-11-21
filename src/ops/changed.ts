@@ -68,6 +68,19 @@ export function ownStep(entry: Entry): string | null {
   return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
 }
 
+/** The bodies an entry created, removed or rebuilt as another shape (a body whose handle differs), in the order of the
+ *  bodies after it, then those removed. The one rule: an OpResult's created_bodies, changed_bodies and removed_bodies
+ *  and its change report's bodies both come from it. */
+export function bodyChanges(before: Pick<ReplayState, "bodies">, after: Pick<ReplayState, "bodies">): Map<string, "created" | "changed" | "removed"> {
+  const out = new Map<string, "created" | "changed" | "removed">();
+  for (const name of new Set([...after.bodies.keys(), ...before.bodies.keys()])) {
+    const b = before.bodies.get(name), a = after.bodies.get(name);
+    if (b && a && b.body === a.body) continue;
+    out.set(name, !b ? "created" : !a ? "removed" : "changed");
+  }
+  return out;
+}
+
 /** What `entry` changed between the replay states `before` and `after`. */
 export function diffStates(before: ReplayState, after: ReplayState, entry: Entry, replayer: Pick<Replayer, "profiles" | "measure">): Changed {
   const sketches: SketchChange[] = [];
@@ -84,13 +97,11 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
   const bodies: BodyChange[] = [];
   const measured = (body: { body: unknown } | undefined) => (body ? replayer.measure(body.body as never) : undefined);
   const side = (m: ReturnType<typeof measured>, key: "volume_mm3" | "faces" | "edges", when: "before" | "after") => (m ? { [when]: m[key] } : {});
-  for (const name of new Set([...after.bodies.keys(), ...before.bodies.keys()])) {
-    const b = before.bodies.get(name), a = after.bodies.get(name);
-    if (b && a && b.body === a.body) continue;
-    const mb = measured(b), ma = measured(a);
+  for (const [name, change] of bodyChanges(before, after)) {
+    const mb = measured(before.bodies.get(name)), ma = measured(after.bodies.get(name));
     bodies.push({
       name,
-      change: !b ? "created" : !a ? "removed" : "changed",
+      change,
       volume_mm3: { ...side(mb, "volume_mm3", "before"), ...side(ma, "volume_mm3", "after") },
       faces: { ...side(mb, "faces", "before"), ...side(ma, "faces", "after") },
       edges: { ...side(mb, "edges", "before"), ...side(ma, "edges", "after") },
