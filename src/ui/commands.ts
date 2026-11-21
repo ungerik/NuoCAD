@@ -13,7 +13,11 @@ export interface Command {
   readonly icon: string;
 }
 
-export const COMMANDS: readonly Command[] = registry.commands;
+/** Where upstream puts in-scope commands that the vendored registry (e9b1a077) lists off the toolbar; regenerating it waits
+ *  for the shell redesign (TODOS.md). sketch.inspect: `.at("SKETCH", "INSPECT")` at 578451de (inspect.rs). */
+const NEWER_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = { "sketch.inspect": { tab: "SKETCH", panel: "INSPECT" } };
+
+export const COMMANDS: readonly Command[] = registry.commands.map((c) => (NEWER_PLACES[c.id] ? { ...c, ...NEWER_PLACES[c.id] } : c));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
@@ -54,6 +58,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.constraint.collinear",
   "sketch.constraint.curvature",
   "sketch.constraint.symmetry",
+  "sketch.constraint.polygon",
+  "sketch.auto_constrain",
   "sketch.trim",
   "sketch.extend",
   "sketch.break",
@@ -76,6 +82,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.extrude",
   "solid.fillet",
   "inspect.measure",
+  "sketch.inspect",
   "edit.undo",
   "edit.redo",
 ]);

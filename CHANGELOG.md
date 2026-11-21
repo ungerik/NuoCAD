@@ -67,6 +67,129 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the OCCT objects they make.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
+## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the pin move
+merged from main). Each unit below landed in its own commit.
+
+- **Inspect Sketch (`sketch.inspect`) and the Sketch Report window.** What the solver says about a sketch: solved or
+  failed, the degrees of freedom left, whether it is fully constrained, the constraints that conflict or add nothing
+  (redundant), and per curve and per point whether the constraints determine it, with its constraints and profiles.
+  On the SKETCH tab's INSPECT panel (where upstream puts it now; the vendored registry lists it off the toolbar) it
+  opens a window of its own that follows every edit, stays open while the sketch tools work and copies the whole
+  report as JSON; NuoCAD's window also lists the redundant and conflicting constraints. It reads again after edits
+  with at most one read pending, and says so plainly when a sketch is too large to measure point by point. An agent calls
+  `ops.sketch.inspect({sketch?})`. Determination is measured by holding each point (planegcs) within the live
+  display's 150-probe budget (more ran planegcs out of memory near 480 points); a larger sketch reports
+  `determination: "skipped"`, its fixed points still determined.
+- **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
+  and redundant constraints, profile count). Not offered in the UI, as upstream.
+- **A point at the crossing of two curves, `"x:<a>+<b>:x,y"` (upstream #15387, 53941c82e):** every drawing command that
+  takes `"on:<curve>:x,y"` (and `sketch.point`) now also takes the crossing of two lines, circles or arcs nearest x,y. The
+  new point is held on both curves by point-on-curve constraints, so it follows them when they move or are resized.
+  Curves that do not meet, a curve named twice, an unknown curve and a malformed reference are refused (`BadParams`).
+  The step records the point and its two holds, so an amend of an earlier step keeps them. The UI's intersection
+  snap, which sends this reference, belongs to the sketcher UI package.
+- **Polygon (`sketch.constraint.polygon`):** the lines of a closed chain become a regular polygon: each side equal to
+  the next, every corner on one new construction circle. In the app: CONSTRAINTS › Polygon, click the lines, then
+  right-click (or Esc) to apply; with three or more lines selected first it applies at once. An agent sends
+  `{lines: [...]}`, 3 to 200 lines; a non-line, a repeat or an open chain is refused.
+- **Concentric with a circle or arc and a point (upstream #10487):** pick a circle (or arc) and any sketch point, the
+  origin included, in either order; the centre goes to the point (a coincident constraint), the first pick staying. A
+  circle and a selected point apply at once.
+- **Tangent from a line's or arc's end point (upstream #12092, #13356):** pick the end of a line or arc and a line, circle
+  or arc (or two ends; an ellipse or a spline takes its own tangent terms): the end goes onto the other curve and its
+  curve turns tangent there, in one step. A line's end picked with a curve is what moves (the line turns about its far
+  end); at a joint only the tangent is added, and it is reported redundant when it already holds.
+  The Tangent tool now picks end points, and Parallel, Perpendicular, Equal and Collinear pick the curve under a click
+  on an end, as upstream (#12092).
+- **Coincident with a line's middle (upstream #10311):** `a` or `b` may be `{midpoint: <line>}`; the point a Midpoint
+  constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve
+  in one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one
+  (upstream sends a selected midpoint; selecting a midpoint without a tool is not ported).
+- **Dimensions to a circle's edge, and an arc's length (upstream #4064, #1803, #754, #7464):** `sketch.dimension` with
+  a point and a circle or arc measures from the point to the edge (or how far inside it lies), a line and a circle
+  from the line to the edge (or how far the edge reaches past a line that cuts it; refused before), two circles the
+  gap between their edges (how far they overlap when they cross, the narrowest gap when one is inside the other; the
+  centre-to-centre length for a slot's two caps), and an arc with one of its own end points, or `type: "arc_length"`
+  on the arc, its length. Each records how the entities lie when it lands, so a value change keeps the point inside
+  or the circles crossing. Four new dimension kinds (`point_circle_distance`, `line_circle_distance`,
+  `circle_distance`, `arc_length`), solved with planegcs's own constraints and drawn in the sketch. The Dimension tool
+  takes these picks as it is.
+- **Negative distance dimensions (upstream #17503, f35909ecb):** a negative distance, horizontal or vertical distance,
+  or point-to-line distance puts its free side on the other side of its reference at that distance; the dimension
+  keeps the magnitude. A length, radius, diameter or arc length is still never negative. The step records that it
+  flipped (`flip` in its decision), so the flip holds on replay and after an amend of an earlier step. A value edit
+  works from the side the point is on now, as upstream's do: a positive value keeps a flipped point flipped (the
+  click-to-edit box shows the magnitude), a negative one turns it over again. A negative first dimension scales the
+  drawing by its magnitude, then flips; with `if_redundant: "driven"` between held points it becomes a reference. The
+  Dimension tool and the click-to-edit box take a minus sign, and zero, for a distance with sides, as upstream's
+  editor does.
+- **First-dimension scaling moves dimension texts too** (the gap left open at `22aa00d0`): when the first length
+  dimension scales the sketch, a dimension text placed before it scales about the same point, so it keeps its place
+  next to what it measures, as upstream's `scaled_for_first_dimension` does.
+- **Clockwise arcs.** `sketch.arc.center_point` takes `clockwise: true` (upstream #6645): the arc runs clockwise from
+  start to end, stored reversed as a negative sweep is, `<id>.start` at the start and the end on the start's circle;
+  `clockwise` with `sweep` is refused. A clockwise three-point arc now names its own points by the order they were
+  drawn (TODOS.md "Name a clockwise three-point arc's own points by role"): `a1.start` is where the drawing started.
+  Before, the point minted as `a1.start` sat at the other end, and a constraint, dimension or Break that named it
+  acted there. Designs saved before keep their recorded ids; the `sketch-draw` session was recorded again for this
+  (its arc's points are named the other way round, its bodies are unchanged).
+- **Symmetry moves what can move (upstream #1796, #4030).** A free line between two fixed lines is centred between
+  them (NuoCAD did this already; now pinned by upstream's tests), and a rectangle whose width is dimensioned slides
+  onto the symmetry axis instead of being refused. The Symmetry tool and a three-item preselection take the only
+  construction line among three lines, or the only line beside two points, as the symmetry line, whatever the pick
+  order.
+- **The solver tries harder before it fails:** when planegcs's DogLeg does not converge and no constraint conflicts,
+  Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg,
+  started from it, converges too. Since the merge with sketch patterns (#25), this holds for sketches without pattern
+  copies and of at most 150 points (Levenberg-Marquardt's matrices exhaust the solver's fixed memory past that), inside
+  #25's out-of-memory recovery; a sketch holding pattern copies keeps #25's own Levenberg-Marquardt retry. A sketch with redundant constraints (a symmetry that already levels a rectangle's
+  sides, #4030) used to stall DogLeg and be refused.
+- **AutoConstrain (`sketch.auto_constrain`):** infers the constraints a drawing nearly has (points within 0.01 mm
+  coincident, lines within 1° horizontal or vertical, tangent joints of lines and arcs), then dimensions it until
+  nothing is left free (each circle's diameter, arc's radius and line's length, then every point's horizontal and
+  vertical distance from the origin or `datum`), keeping each constraint only when the sketch still solves and loses a
+  degree of freedom, in upstream's order. `tolerance`, `angle_tolerance` and `dimensions: false` adjust it. The step
+  records what it added, so a replay after an earlier change applies the same constraints. In the app,
+  CONSTRAINTS › AutoConstrain runs it at once on the open sketch, as upstream's ribbon button does.
+- **Upstream's four solver fixes since the pin, pinned on planegcs** (`tests/solver-behaviour.test.ts`): a circle
+  tangent to two lines stays inside the angle when a dimension is added (0f5a5e22d, #18631; NuoCAD already did); a
+  distance driven to zero and back keeps its side (8265105ba #18034, 3f1b48944 #18077; NuoCAD already did, as an amend
+  replays from the drawing). Two were NuoCAD's faults too and are fixed: **a mirror axis no longer drifts** when the
+  geometry it mirrors is dimensioned (2f2cf36d3, #18189; the solve first holds every symmetry line's ends and keeps
+  that result when it solves, falling back to the ordinary solve, never while something is dragged), and **a point
+  hung off a line that can still move is no longer reported fixed** when a distance dimension holding the line is at
+  its longest (91005b0bf, #17842; what the constraints determine is measured again a short step along the sketch's
+  freedoms, and only what is determined at both poses counts, so the fixed colour and `sketch.inspect` agree). One
+  difference stays: driving a horizontal distance between two free points, planegcs moves the two ends unevenly where
+  upstream's solver shares the change equally; the sides are kept either way.
+- **Coincident on two lines makes them collinear** (upstream 935fe72f8, #18281; your decision of 2026-11-18, recorded
+  with the pin move): the second line moves onto the first one's line, the first staying; no endpoint is joined. Before,
+  NuoCAD joined the lines' closest ends. A step saved before replays the joint it recorded. Two lines already
+  collinear are refused, and so is a line with a circle. The ledger's pending Coincident event is cleared.
+- **AutoConstrain makes a drawn line and arc tangent** where their ends are tied by a coincident constraint (how NuoCAD
+  joins drawn ends), not only where they share one point; found by /ship's coverage audit.
+- **Two solver fixes these needed.** An arc that moves to satisfy a constraint keeps its radius in the first tries, as
+  upstream's `apply_in_order` holds every moving curve's radius (NuoCAD held circles' only, so an arc centred on a
+  fixed point grew). A tangent at a line's or arc's end held on a circle maps to planegcs `angle_via_point` there
+  (FreeCAD's endpoint-to-curve tangency): `tangent_lc` with the point-on-circle is degenerate at the touch, and
+  planegcs called such a tangent redundant although it removes a degree of freedom. Designs saved before replay as
+  recorded (no recorded session moved).
+- **Parameter schemas for the four new commands:** `sketch.inspect`, `sketch.solve`, `sketch.auto_constrain` and
+  `sketch.constraint.polygon` have authored `paramsSchema` entries in `docs/cad-catalogue.overlay.json` naming exactly
+  the keys each takes, so an agent's tool list describes them (`docs/generated/cad-tools.md` regenerated). The existing
+  schemas take this package's wider inputs: `"x:<a>+<b>:x,y"` wherever a point is taken, `{midpoint: <line>}` in
+  Coincident, a negative `value` for a distance with sides and type `arc_length` in `sketch.dimension`, and `clockwise`
+  on `sketch.arc.center_point`.
+- **Trim and Break release an arc's length dimension**, as upstream drops ArcLength: it stayed on the piece that keeps
+  the arc's id, and the solve stretched that piece back to the old length, moving the arc.
+- **A negative amend of a flipped distance reads its sign the same way** whether it is sent alone or with a new text
+  place, as long as the reading stays (the same type, an automatic reading's text unmoved): from the side the point is
+  on now. An amend that changes the reading is decided from the drawing, as the first placement is.
+- **The Dimension tool previews a typed negative distance** (the flip) instead of clearing the sketch preview, and a
+  dimension whose text move turns a length into a horizontal or vertical distance takes a negative value.
+
 ## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour; the ledger pin

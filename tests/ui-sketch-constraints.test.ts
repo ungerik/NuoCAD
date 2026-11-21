@@ -1,0 +1,265 @@
+// The UI of package 5's constraint commands: the Sketch Report window (ui-egui sketch_report.rs), which opens
+// sketch.inspect of the open sketch in a window that follows edits, and the Polygon tool (sketch_tools.rs). Drives the
+// store through an in-process CadRuntime, as tests/ui.test.ts does.
+
+import { describe, expect, it } from "vitest";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { disabledReason, start } from "../src/ui/actions.js";
+import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
+import { reportRows } from "../src/ui/dialogs/reportRows.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { syncCamera, view } from "../src/ui/viewport/view.js";
+import { useStore } from "../src/ui/store.js";
+import type { Transport } from "../src/runtime/client.js";
+import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
+import { kernel, solver } from "./support.js";
+
+function inProcess(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(message) {
+      const { id, body } = message as Envelope<Request>;
+      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  return t;
+}
+
+async function connected(): Promise<CadRuntime> {
+  const rt = new CadRuntime(kernel, solver);
+  endTool();
+  useStore.setState({ dialog: null, sketchReport: null, selection: [], busy: false, messages: [], status: null, replay: null });
+  await useStore.getState().connect(inProcess(rt));
+  view.width = 800;
+  view.height = 600;
+  camera.set({ ...DEFAULT_CAMERA, distance: 60 });
+  syncCamera(camera.get());
+  return rt;
+}
+
+async function mutated(call: OpCall, intent: string): Promise<void> {
+  const r = await useStore.getState().mutate(call, intent);
+  if (!r.ok) throw new Error(r.error.what);
+}
+
+describe("the Sketch Report window", () => {
+  // Value: protects=a person reads DOF and what is not fully constrained without an agent; fails_when=Inspect stays
+  // disabled in a sketch, opens on another sketch, the rows miss the free line, or closing appends an entry;
+  // why_new=sketch.inspect is new; seam=actions.start → store.inspectSketch → the runtime's sketch.inspect;
+  // no_claim=the React rendering (reportRows is what it shows).
+  it("opens on the open sketch, lists what is not fully constrained and follows edits (upstream the_ribbon_button_opens_a_report_that_follows_the_sketch)", async () => {
+    const rt = await connected();
+    expect(IMPLEMENTED.has("sketch.inspect")).toBe(true);
+    expect(disabledReason("sketch.inspect")).toBe("no sketch is being edited");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]], connect: false } }, "a free line");
+    expect(disabledReason("sketch.inspect")).toBeNull();
+    await start("sketch.inspect");
+    expect(useStore.getState().sketchReport).toBe(rt.ops.getState().activeSketch);
+    // A window of its own: a sketch tool starting keeps it open (upstream draws it beside the dialogs).
+    await start("sketch.line");
+    expect(useStore.getState().sketchReport).toBe(rt.ops.getState().activeSketch);
+    endTool();
+    let r = await useStore.getState().inspectSketch(rt.ops.getState().activeSketch!);
+    if (!r.ok) throw new Error(r.error.what);
+    let rows = reportRows(r.value);
+    expect(rows.rows).toContainEqual(["Degrees of freedom", "4"]);
+    expect(rows.rows).toContainEqual(["Curves", "1"]);
+    expect(rows.loose).toContainEqual(["Curve", "l1 (line)"]);
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 0], [10, 10]] } }, "a second line");
+    r = await useStore.getState().inspectSketch(rt.ops.getState().activeSketch!);
+    if (!r.ok) throw new Error(r.error.what);
+    rows = reportRows(r.value);
+    expect(rows.rows).toContainEqual(["Curves", "2"]);
+    const revision = rt.ops.getState().revision;
+    useStore.setState({ sketchReport: null });
+    expect(rt.ops.getState().revision).toBe(revision);
+  });
+
+  // Value: protects=sketch.solve stays off the UI (upstream workspace.rs AGENT_ONLY): sketches solve on every edit;
+  // fails_when=the S box offers it; why_new=sketch.solve is new; seam=commands.ts AGENT_ONLY; no_claim=the toolbar.
+  it("keeps Solve Sketch for agents", () => {
+    expect(AGENT_ONLY.has("sketch.solve")).toBe(true);
+    expect(searchCommands("solve", () => true, []).map((c) => c.id)).not.toContain("sketch.solve");
+  });
+});
+
+describe("the Polygon tool", () => {
+  // Value: protects=a person makes a polygon regular by clicking its lines and right-clicking, or with the lines
+  // selected first; fails_when=the tool applies after two picks, right-click drops the picks, or a selection of points
+  // is taken; why_new=sketch.constraint.polygon is new; seam=TOOLS kind pick n 0, toolEscape, preselectionCall;
+  // no_claim=hit-testing (geom.ts pickSketch, shared with every pick tool).
+  it("applies the picked lines on right-click, and a selection of three or more lines at once", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [11, 1], [10, 9], [-1, 10]], closed: true } }, "a rough quadrilateral");
+    expect(IMPLEMENTED.has("sketch.constraint.polygon")).toBe(true);
+    const sel = ["l1", "l2", "l3", "l4"].map((id) => ({ kind: "skcurve", id }));
+    expect(preselectionCall("sketch.constraint.polygon", sel)).toEqual({ op: "sketch.edit", command: "sketch.constraint.polygon", params: { lines: ["l1", "l2", "l3", "l4"] } });
+    expect(preselectionCall("sketch.constraint.polygon", sel.slice(0, 2))).toBeNull();
+    // Concentric takes a circle or arc and a point, never a line and a point (the /ship adversarial finding).
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [30, 30], radius: 3 } }, "a circle");
+    expect(preselectionCall("sketch.constraint.concentric", [{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: "origin" }])).toBeNull();
+    expect(preselectionCall("sketch.constraint.concentric", [{ kind: "skcurve", id: "c1" }, { kind: "skpoint", id: "origin" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.concentric", params: { a: "c1", b: "origin" } });
+    expect(preselectionCall("sketch.constraint.polygon", [...sel.slice(0, 3), { kind: "skpoint", id: "p1" }])).toBeNull();
+    startTool("sketch.constraint.polygon");
+    useTool.setState({ picks: ["l1", "l2", "l3", "l4"] });
+    const before = rt.ops.getState().revision;
+    toolEscape(); // right-click
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    expect(useStore.getState().tool).toBe("sketch.constraint.polygon"); // the tool stays for the next polygon
+    expect(rt.ops.sketches().at(-1)!.curves.some((c) => c.type === "circle" && c.construction)).toBe(true);
+    toolEscape(); // nothing picked: the tool ends
+    expect(useStore.getState().tool).toBeNull();
+  });
+});
+
+describe("the Coincident tool and a line's middle", () => {
+  // Value: protects=a person puts a line's middle on a point by Shift-clicking the middle, then the point; fails_when=the
+  // Shift-click picks the line or an end, or the call sends "mid:" text the command refuses; why_new=upstream #10311's
+  // {midpoint: line} operand; seam=the pick tool's Shift branch and runPick's alignArg; no_claim=selecting a midpoint
+  // without a tool (not ported).
+  it("Shift-clicks a line's middle and a point", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-10, 5], [10, 15]], connect: false } }, "a slanted line");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [3, -8] } }, "a point");
+    startTool("sketch.constraint.coincident");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const mid = at([0, 10]);
+    await toolClick(mid.x, mid.y, false, { shift: true });
+    expect(useTool.getState().picks).toEqual(["mid:l1"]);
+    const pointId = sk.points.find((q) => q.pos[0] === 3 && q.pos[1] === -8)!.id;
+    const pt = at([3, -8]);
+    const before = rt.ops.getState().revision;
+    await toolClick(pt.x, pt.y, false);
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    const after = rt.ops.sketches().at(-1)!;
+    const l = after.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const p = (id: string) => after.points.find((q) => q.id === id)!.pos;
+    const m: [number, number] = [(p(l.start)[0] + p(l.end)[0]) / 2, (p(l.start)[1] + p(l.end)[1]) / 2];
+    const target = p(pointId);
+    expect(Math.hypot(m[0] - target[0], m[1] - target[1])).toBeLessThan(1e-6);
+    endTool();
+  });
+});
+
+describe("a negative distance in the Dimension tool", () => {
+  // Value: protects=a person types a negative horizontal distance and the point flips across, as upstream's
+  // negative_and_zero_distance_dimensions_are_accepted_in_editor; fails_when=the tool refuses the minus sign or sends the
+  // magnitude; why_new=#17503; seam=LiveDimension.sided and commitDimension; no_claim=the click-to-edit editor (the same
+  // rule in SketchOverlay.tsx).
+  it("flips the point when -10 is typed", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [15, 0] } }, "a point");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const pid = sk.points.find((q) => q.pos[0] === 15)!.id;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const o = at([0, 0]), q = at([15, 0]);
+    await toolClick(o.x, o.y, false);
+    await toolClick(q.x, q.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim?.sided).toBe(true);
+    // The sketch preview follows the typed value, the flip included (it went blank for a negative value before).
+    const previews: unknown[] = [];
+    const request = useStore.getState().requestPreview;
+    useStore.setState({ requestPreview: (call) => (previews.push(call), request(call)) });
+    setDimensionText("-10");
+    useStore.setState({ requestPreview: request });
+    expect(previews.at(-1)).toMatchObject({ command: "sketch.dimension", params: { value: -10 } });
+    await commitDimension();
+    await useStore.getState().settled();
+    const p = rt.ops.sketches().at(-1)!.points.find((x) => x.id === pid)!.pos;
+    expect(Math.hypot(p[0] + 10, p[1])).toBeLessThan(1e-6);
+    endTool();
+  });
+
+  // Value: protects=a dimension whose reading changes as its text moves takes the new reading's sides: a line's length
+  // (no sides) turned into its horizontal distance (sides) by moving the text above takes -10 and flips;
+  // fails_when=the re-derived reading keeps the first reading's `sided` (the box refuses -10 as "greater than zero",
+  // the /ship pass-3 Red Team finding); why_new=the test above picks two points, read as one kind throughout;
+  // seam=an in-process runtime; no_claim=which end moves.
+  it("takes -10 once moving the text turns a length into a horizontal distance", async () => {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 15]], connect: false } }, "a slanted line");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const mid = at([15, 10]);
+    await toolClick(mid.x, mid.y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim?.sided ?? false).toBe(false); // a length first
+    const above = at([15, 40]);
+    toolMove(above.x, above.y, { ctrl: false, alt: false, shift: false });
+    for (let i = 0; i < 100 && useTool.getState().dim?.text !== "20"; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim).toMatchObject({ text: "20", sided: true });
+    setDimensionText("-10");
+    await commitDimension();
+    await useStore.getState().settled();
+    const v = rt.ops.sketches().at(-1)!;
+    const kind = v.constraints.find((c) => c.kind.kind === "distance_x")!.kind as { value: number };
+    expect(kind.value).toBeCloseTo(10, 9);
+    const l = v.curves.find((c) => c.id === "l1") as { start: string; end: string };
+    const s0 = v.points.find((q) => q.id === l.start)!.pos, e0 = v.points.find((q) => q.id === l.end)!.pos;
+    expect(e0[0] - s0[0]).toBeCloseTo(-10, 6);
+    endTool();
+  });
+});
+
+describe("the Symmetry tool's line", () => {
+  // Value: protects=the only construction line among three picked lines is the symmetry line whatever the pick order,
+  // and the only line among two points and a line (upstream #1796's tool side); fails_when=picking the construction
+  // line first mirrors it out past the other line; why_new=52e496d0; seam=symmetryOperands.
+  it("takes the only construction line, or the only line beside two points, as the line", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 20]] } }, "left");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 20], [10, 0]], connect: false } }, "right");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[3, 2], [3, 18]], construction: true, connect: false } }, "between");
+    for (const order of [["l3", "l1", "l2"], ["l1", "l3", "l2"], ["l1", "l2", "l3"]]) expect(symmetryOperands(order), order.join()).toEqual({ a: order.filter((x) => x !== "l3")[0], b: order.filter((x) => x !== "l3")[1], line: "l3" });
+    expect(symmetryOperands(["l1", "l1.start", "l2.start"])).toEqual({ a: "l1.start", b: "l2.start", line: "l1" });
+    expect(preselectionCall("sketch.constraint.symmetry", [{ kind: "skcurve", id: "l3" }, { kind: "skcurve", id: "l1" }, { kind: "skcurve", id: "l2" }])).toEqual({ op: "sketch.edit", command: "sketch.constraint.symmetry", params: { a: "l1", b: "l2", line: "l3" } });
+  });
+});
+
+describe("AutoConstrain from the ribbon", () => {
+  // Value: protects=a person constrains a rough drawing in one click: the button runs the command at once on the open
+  // sketch with upstream's defaults, one undo step; fails_when=it is disabled in a sketch, opens nothing and does
+  // nothing, or leaves freedom on a closed rectangle; why_new=sketch.auto_constrain is new; seam=actions.start.
+  it("runs on the open sketch in one step", async () => {
+    const rt = await connected();
+    expect(disabledReason("sketch.auto_constrain")).toBe("no sketch is being edited");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [40, 0.004], [40.003, 30], [0, 30.002]], closed: true } }, "a crooked rectangle");
+    expect(disabledReason("sketch.auto_constrain")).toBeNull();
+    const before = rt.ops.getState().revision;
+    await start("sketch.auto_constrain");
+    await useStore.getState().settled();
+    expect(rt.ops.getState().revision).toBe(before + 1);
+    expect(rt.ops.sketches().at(-1)!.report.dof).toBe(0);
+  });
+});
+
+describe("the Sketch Report's rows", () => {
+  // Value: protects=what the window lists beyond dof: redundant and conflicting ids, the construction count, and the
+  // unmeasured flag that replaces the free list on a sketch too large to measure; fails_when=a row drops or an unmeasured
+  // sketch reads as everything free; why_new=the /ship coverage audit's U2 gap and the design review's finding;
+  // seam=none (reportRows is what the window renders); no_claim=the React layout.
+  it("lists redundancy, conflicts and construction, and flags an unmeasured sketch", () => {
+    const base = { id: "s", name: "Sketch1", plane: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, status: "solved", dof: 2, fully_constrained: false, failing: ["k9"], redundant: ["k3"], solver: "planegcs", determination: "skipped", points: [{ id: "p1", at: [0, 0], world: [0, 0, 0], fixed: false, fully_constrained: false }], constraints: [], profiles: [], open: true, curves: [{ id: "l1", type: "line", start: "p1", end: "p2", start_at: [0, 0], end_at: [1, 0], construction: true, fixed: false, fully_constrained: false }] } as const;
+    const r = reportRows(base as never);
+    expect(r.rows).toContainEqual(["Redundant", "k3"]);
+    expect(r.rows).toContainEqual(["Conflicting", "k9"]);
+    expect(r.rows).toContainEqual(["Curves", "1 (1 construction)"]);
+    expect(r.unmeasured).toBe(true);
+    expect(reportRows({ ...base, determination: "measured" } as never).unmeasured).toBe(false);
+  });
+});

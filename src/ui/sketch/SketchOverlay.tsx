@@ -11,6 +11,7 @@ import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
 import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
+import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { Icon } from "../icons/Icon";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
@@ -183,7 +184,10 @@ export async function applyDimensionEdit(): Promise<void> {
     if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
     return;
   }
-  if (v === null || (!angle && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : "length greater than zero"} (expressions are not ported yet)`, true);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503); a size must be
+  // more than zero, and so must a freed dimension's value (it drives again at that value, with no flip).
+  const sided = flipsWhenNegative(c.kind) && !freed;
+  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
   // A freed driven dimension drives again at the typed value, in one step.
   const amend = freed ? null : dimensionAmend(id, v);
   if (!freed && !amend) return s.say("Dimension: this dimension has no value to change", true);

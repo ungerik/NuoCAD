@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
-import { coincidentGroups, constraintRefs, curveById, curvePoints, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { coincidentGroups, constraintRefs, curveById, curvePoints, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
@@ -30,6 +30,10 @@ function pinRadius(m: SketchModel, L: EllipseLayouts, tag: string, c: SketchCurv
   if (c.type === "ellipse") return ellipseRadiusPrims(c, L.get(c.id) ?? true, `${tag}.r`, radius, temporary ? { temporary } : {});
   return [{ id: `${tag}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: c.id, radius, ...(temporary ? { temporary } : {}) }];
 }
+
+/** How far determined() steps off the pose to read the rank again, as a fraction of the largest coordinate (upstream
+ *  NEARBY_STEP). */
+const NEARBY_STEP = 1e-4;
 
 let modulePromise: Promise<unknown> | null = null;
 let moduleOptions: { locateFile?: (file: string) => string } | undefined;
@@ -139,6 +143,21 @@ export class PlanegcsSolver implements SketchSolver {
 
   /** One solve, an ellipse's axes tried the other way round where the first layout fails. */
   private solveOnce(model: SketchModel, options: SolveOptions = {}): SolveReport {
+    // Upstream 2f2cf36d3 (#17852, #18189): a mirror axis resists moving, so it stays put when the geometry it mirrors is
+    // edited. planegcs has no per-variable weights: the solve first holds the axes' ends, and its result stands when it
+    // solves; an edit the axis must follow (a dimension on the axis itself) falls through to the ordinary solve. Not
+    // while something is dragged or held for apply_in_order: the drag of an axis moves it.
+    const axes = options.toward || options.hold?.length || options.holdRadii?.length ? [] : mirrorAxisEnds(model);
+    if (axes.length) {
+      const trial = structuredClone(model);
+      const trialAims = aimsOf(trial, options);
+      const trialLayouts = new Map([...trialAims].map(([id, aim]) => [id, layoutFor(aim)]));
+      const held = this.attempt(trial, options, trialLayouts, trialAims, undefined, axes.flatMap((id) => pinPoint(`#axis.${id}`, id, pointById(model, id).pos)));
+      if (held.status === "ok") {
+        model.points = trial.points;
+        model.curves = trial.curves;
+      }
+    }
     const aims = aimsOf(model, options);
     const layouts = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const raw: string[] = [];
@@ -163,8 +182,9 @@ export class PlanegcsSolver implements SketchSolver {
     return ranged ?? first;
   }
 
-  /** One solve in layouts `L`; `raw` receives planegcs's conflicting ids as it gives them (hidden ones too). */
-  private attempt(model: SketchModel, options: SolveOptions, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[]): SolveReport {
+  /** One solve in layouts `L`, with `pins` held too; `raw` receives planegcs's conflicting ids as it gives them (hidden
+   *  ones too). */
+  private attempt(model: SketchModel, options: SolveOptions, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[], pins: Primitive[] = []): SolveReport {
     const extra: Primitive[] = [];
     for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
@@ -174,21 +194,29 @@ export class PlanegcsSolver implements SketchSolver {
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
     for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(model, L, `#drag.${id}`, curveById(model, id), radius, true));
-    const s = this.system(model, extra, L, aims, offsetSolveTerms(model));
+    extra.push(...pins);
+    const terms = offsetSolveTerms(model);
+    let s = this.system(model, extra, L, aims, terms);
     try {
-      // FreeCAD's sketcher tries Levenberg–Marquardt when DogLeg does not converge (status Failed). Here only for a solve
-      // that holds pattern copies, whose linear relations reached from afar can stall DogLeg, and only for a small
-      // system: LM's dense matrices exhaust planegcs's fixed heap long before DogLeg's, and a sketch that cannot be met
-      // would pay a second, slower failure on every refusal. LM succeeds only on a small residual; BFGS, which FreeCAD
-      // tries next, reports success at a least-squares compromise that breaks constraints, so it is not tried.
-      let status = s.gcs.solve();
-      if (status === SolveStatus.Failed && s.patternCopies && s.points <= LM_FALLBACK_POINTS) {
-        try {
-          status = s.gcs.solve(Algorithm.LevenbergMarquardt);
-        } catch (e) {
-          // An abort leaves the module unusable: guarded replaces it. Anything else is LM failing to converge.
-          if (isAbort(e)) throw e;
-          status = SolveStatus.Failed;
+      let status: number = s.gcs.solve();
+      const converged = (st: number) => st === 0 || st === 1;
+      if (s.points <= LM_FALLBACK_POINTS && !converged(status)) {
+        if (s.patternCopies) {
+          // FreeCAD's sketcher tries Levenberg–Marquardt when DogLeg does not converge (status Failed). A solve that holds
+          // pattern copies, whose linear relations reached from afar can stall DogLeg, takes LM's answer as it is: LM
+          // succeeds only on a small residual. BFGS, which FreeCAD tries next, reports success at a least-squares
+          // compromise that breaks constraints, so it is not tried here.
+          if (status === SolveStatus.Failed) {
+            try {
+              status = s.gcs.solve(Algorithm.LevenbergMarquardt);
+            } catch (e) {
+              // An abort leaves the module unusable: guarded replaces it. Anything else is LM failing to converge.
+              if (isAbort(e)) throw e;
+              status = SolveStatus.Failed;
+            }
+          }
+        } else {
+          ({ s, status } = this.fallBack(s, status, model, extra, L, options, terms));
         }
       }
       const all = s.gcs.get_gcs_conflicting_constraints().map(String);
@@ -196,30 +224,13 @@ export class PlanegcsSolver implements SketchSolver {
       const conflicting = tags(all);
       const redundant = tags(s.gcs.get_gcs_redundant_constraints());
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
-      const ok = (status === 0 || status === 1) && conflicting.length === 0;
+      const ok = converged(status) && conflicting.length === 0;
       // Copies placed after the solve must stay in the modelling range (pattern.ts updatePattern checks a new pattern's): a
       // solve that would put one out of it fails and leaves the model as it was. What the solver itself moves is the
       // caller's to judge (a drag refuses geometry it carries out of range).
       const before = ok ? structuredClone({ points: model.points.map((p) => p.pos), radii: model.curves.map((c) => (c.type === "circle" || c.type === "ellipse" ? c.r : 0)) }) : null;
       if (ok) {
-        s.gcs.apply_solution();
-        const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
-        const points = new Map(model.points.map((p) => [p.id, p]));
-        const curves = new Map(model.curves.map((c) => [c.id, c]));
-        // An ellipse's radius across, read in the layout its primitives were built in.
-        const byId = new Map(solved.map((x) => [x.id, x]));
-        // Ellipses left out of the solve (pattern copies placed after it) keep theirs.
-        const radii = model.curves.flatMap((c) => (c.type === "ellipse" && byId.has(c.id) ? [[c, solvedEllipseRadius(model, c, L.get(c.id) ?? true, byId)] as const] : []));
-        for (const x of solved) {
-          if (x.type === "point") {
-            const p = points.get(x.id);
-            if (p && !p.fixed) p.pos = [x["x"] as number, x["y"] as number];
-          } else if (x.type === "circle") {
-            const c = curves.get(x.id);
-            if (c?.type === "circle") c.r = x["radius"] as number;
-          }
-        }
-        for (const [c, r] of radii) c.r = r;
+        writeSolution(model, s, L);
         followPatternSeeds(model);
         // The copies are what the pattern relations hold, not what a (possibly hand-written) record lists.
         const copies = new Set(model.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [c.kind.q] : [])));
@@ -238,12 +249,81 @@ export class PlanegcsSolver implements SketchSolver {
     }
   }
 
-  /** A point is determined when holding it removes no degree of freedom; a circle's radius likewise. */
+  /**
+   * FreeCAD's sketch solve for a sketch without pattern copies: when DogLeg does not converge and nothing conflicts,
+   * Levenberg-Marquardt and then BFGS try the same system afresh (a sketch with redundant constraints, such as a symmetry
+   * that already levels a rectangle's sides, can stall DogLeg where both solve it). Their answer stands only when
+   * DogLeg, started from it, converges too: either may report success at a least-squares compromise of equations that
+   * cannot all hold, which DogLeg then does not accept. The caller keeps this to LM_FALLBACK_POINTS (LM's dense
+   * matrices exhaust planegcs's fixed heap first); an abort is thrown on to `guarded`, which replaces the module, and any
+   * other error is that algorithm failing. Returns the system that stands (the one given when nothing better solved) and
+   * its status; a replaced system is destroyed here.
+   */
+  private fallBack(s: System, status: number, model: SketchModel, extra: Primitive[], L: EllipseLayouts, options: SolveOptions, terms: OffsetSolveTerms): { s: System; status: number } {
+    const converged = (st: number) => st === 0 || st === 1;
+    for (const algorithm of [Algorithm.LevenbergMarquardt, Algorithm.BFGS]) {
+      if (converged(status) || s.gcs.get_gcs_conflicting_constraints().length) break;
+      const alt = this.system(model, extra, L, aimsOf(model, options), terms);
+      let check: System | null = null;
+      try {
+        let st: number;
+        try {
+          st = alt.gcs.solve(algorithm);
+        } catch (e) {
+          if (isAbort(e)) throw e;
+          continue;
+        }
+        if (!converged(st) || alt.gcs.get_gcs_conflicting_constraints().length) continue;
+        const trial = structuredClone(model);
+        writeSolution(trial, alt, L);
+        // Each ellipse in the same layout, seeded where the other algorithm left it.
+        check = this.system(trial, extra, L, aimsOf(trial, options), terms);
+        const confirmed = check.gcs.solve();
+        if (!converged(confirmed)) continue;
+        s.gcs.destroy_gcs_module();
+        s = check;
+        check = null;
+        status = confirmed;
+      } finally {
+        alt.gcs.destroy_gcs_module();
+        check?.gcs.destroy_gcs_module();
+      }
+    }
+    return { s, status };
+  }
+
+  /**
+   * A point is determined when holding it removes no degree of freedom; a circle's radius likewise. The rank this reads
+   * is the Jacobian's at one pose: where a dimension is at a turning point along a freedom (a distance at its longest),
+   * that freedom leaves it unchanged to first order and what it does move reads as fixed. So the sketch is measured again
+   * a short step along its freedoms, solved back onto its constraints, and only what is determined at both poses counts
+   * (upstream 91005b0bf, #17842, Nearby::determined).
+   */
   determined(model: SketchModel): Determination {
     return this.guarded(() => this.determinedNow(model));
   }
 
   private determinedNow(model: SketchModel): Determination {
+    prunePatterns(model);
+    const here = this.determinedAt(model);
+    if (here.base === 0 || (here.points.size === 0 && here.curves.size === 0)) return offsetDetermination(model, here);
+    const near = structuredClone(model);
+    const size = model.points.reduce((m, p) => Math.max(m, Math.abs(p.pos[0]), Math.abs(p.pos[1])), 1);
+    const step = NEARBY_STEP * size;
+    // Weights no simple relation ties together, so the step mixes every freedom (upstream null_mix's weights).
+    let k = 0;
+    const w = () => (k++ % 2 ? -1 : 1) * (1 + 0.5 * ((k * 0.618033988749895) % 1));
+    for (const p of near.points) if (!p.fixed) p.pos = [p.pos[0] + step * w(), p.pos[1] + step * w()];
+    for (const c of near.curves) if (c.type === "circle" || c.type === "ellipse") c.r += step * w();
+    const back = this.solve(near);
+    if (back.status !== "ok") return offsetDetermination(model, here);
+    const there = this.determinedAt(near);
+    if (there.base !== here.base) return offsetDetermination(model, here);
+    return offsetDetermination(model, { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) });
+  }
+
+  /** What holding each point (and each circle's or ellipse's radius) in turn reads at this pose, and the dof (`base`). */
+  private determinedAt(model: SketchModel): { points: Set<string>; curves: Set<string>; base: number } {
     prunePatterns(model);
     const aims = aimsOf(model, {});
     const L = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
@@ -274,7 +354,7 @@ export class PlanegcsSolver implements SketchSolver {
       if ((c.type === "circle" || c.type === "ellipse") && base !== 0 && dofWith(pinRadius(model, L, "#probe", c, c.r)) !== base) continue;
       curves.add(c.id);
     }
-    return offsetDetermination(model, { points, curves });
+    return { points, curves, base };
   }
 
   /** The planegcs system of the model and `extra`, each ellipse in its layout and seeded at its aim. */
@@ -305,6 +385,41 @@ export class PlanegcsSolver implements SketchSolver {
     }
     return { gcs, system, patternCopies: model.constraints.some((c) => c.kind.kind === "pattern_point" && !out.has(c.id)), points: prims.filter((x) => x.type === "point").length };
   }
+}
+
+/** The free end points of every line a symmetry mirrors about. */
+function mirrorAxisEnds(model: SketchModel): string[] {
+  const out = new Set<string>();
+  for (const c of model.constraints) {
+    if (c.driven || c.kind.kind !== "symmetric") continue;
+    const l = model.curves.find((x) => x.id === (c.kind as { curve: string }).curve);
+    if (l?.type !== "line") continue;
+    for (const p of [l.start, l.end]) if (!pointById(model, p).fixed) out.add(p);
+  }
+  return [...out];
+}
+
+/** The solved positions of a system built in layouts `L` into `model`: every free point's position, every circle's
+ *  radius and every ellipse's radius across. */
+function writeSolution(model: SketchModel, s: System, L: EllipseLayouts): void {
+  s.gcs.apply_solution();
+  const solved = s.gcs.sketch_index.get_primitives() as unknown as Primitive[];
+  const points = new Map(model.points.map((p) => [p.id, p]));
+  const curves = new Map(model.curves.map((c) => [c.id, c]));
+  // An ellipse's radius across, read in the layout its primitives were built in.
+  const byId = new Map(solved.map((x) => [x.id, x]));
+  // Ellipses left out of the solve (pattern copies placed after it) keep theirs.
+  const radii = model.curves.flatMap((c) => (c.type === "ellipse" && byId.has(c.id) ? [[c, solvedEllipseRadius(model, c, L.get(c.id) ?? true, byId)] as const] : []));
+  for (const x of solved) {
+    if (x.type === "point") {
+      const p = points.get(x.id);
+      if (p && !p.fixed) p.pos = [x["x"] as number, x["y"] as number];
+    } else if (x.type === "circle") {
+      const c = curves.get(x.id);
+      if (c?.type === "circle") c.r = x["radius"] as number;
+    }
+  }
+  for (const [c, r] of radii) c.r = r;
 }
 
 /** The ellipses a failed solve flips one at a time: those a driving constraint or a drag target names first, each group
@@ -413,7 +528,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
     case "tangent": {
       // A control point spline, through its end leg (planegcs-freeform.ts).
       if (type(k.a) === "spline" || type(k.b) === "spline") return splineTangentPrims(m, c as SketchConstraint & { kind: { kind: "tangent" } }, driving);
-      const at = sharedEnd(m, k.a, k.b);
+      const at = sharedEnd(m, k.a, k.b) ?? endOnCurve(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];
       const order = { line: 0, circle: 1, arc: 2, spline: 3, ellipse: 4 } as const;
@@ -478,6 +593,13 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
       return one(e.type === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
     }
     case "diameter": return one(type(k.curve) === "circle" ? { type: "circle_diameter", c_id: k.curve, diameter: k.value } : { type: "arc_diameter", a_id: k.curve, diameter: k.value });
+    // The distances to a circle's edge (upstream #4064). planegcs reads p2cdistance as |d − r| and c2ldistance as
+    // |d| − r, so a point inside or a line cutting the circle keeps its side by continuity, and the cut's reach is the
+    // negative gap; c2cdistance reads crossing circles as apart, so an overlap is the negative gap too.
+    case "point_circle_distance": return one({ type: "p2cdistance", p_id: k.point, c_id: k.curve, distance: k.value });
+    case "line_circle_distance": return one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
+    case "circle_distance": return one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
+    case "arc_length": return one({ type: "arc_length", a_id: k.curve, dist: k.value });
     case "angle": {
       if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });
       const a = curveById(m, k.a), b = curveById(m, k.b);
@@ -518,6 +640,39 @@ function sharedEnd(m: SketchModel, aId: string, bId: string): { point: string; a
     return { point: p, angle: Math.abs(angle) > Math.PI / 2 ? Math.PI : 0 };
   }
   return null;
+}
+
+/**
+ * A line's or an arc's end held on the other curve (a driving point-on-curve, the touch Tangent from an end adds,
+ * upstream #12092): FreeCAD's endpoint-to-curve tangency, the angle between the tangents at that end held at 0 or π.
+ * tangent_lc there is degenerate with the point-on-curve (both read the same distance at the touch), so planegcs would
+ * call the tangent redundant although it removes a degree of freedom.
+ */
+function endOnCurve(m: SketchModel, aId: string, bId: string): { point: string; angle: number } | null {
+  for (const [own, other] of [[aId, bId], [bId, aId]] as const) {
+    const c = curveById(m, own), o = curveById(m, other);
+    // A line's or an arc's end on a line, a circle or an arc (an ellipse or a spline takes its own tangent terms).
+    if ((c.type !== "line" && c.type !== "arc") || o.type === "ellipse" || o.type === "spline") continue;
+    for (const p of [c.start, c.end]) {
+      if (!m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === p && k.kind.curve === other)) continue;
+      const ta = tangentAt(m, c, p), tb = tangentOn(m, o, pointById(m, p).pos);
+      // 0 or π: parallel either way, so the order the curves are read in does not matter.
+      const angle = Math.atan2(ta[0] * tb[1] - ta[1] * tb[0], ta[0] * tb[0] + ta[1] * tb[1]);
+      return { point: p, angle: Math.abs(angle) > Math.PI / 2 ? Math.PI : 0 };
+    }
+  }
+  return null;
+}
+
+/** A curve's direction at a point on it, as planegcs parametrises it: a line from start to end, a circle or an arc
+ *  counter-clockwise. */
+function tangentOn(m: SketchModel, c: SketchLine | SketchCircle | SketchArc, q: Vec2): [number, number] {
+  if (c.type === "line") {
+    const [s, e] = lineEnds(m, c);
+    return [e[0] - s[0], e[1] - s[1]];
+  }
+  const ctr = pointById(m, c.center).pos;
+  return [-(q[1] - ctr[1]), q[0] - ctr[0]];
 }
 
 /** A curve's direction at one of its ends, as planegcs parametrises it: a line from start to end, an arc counter-clockwise. */

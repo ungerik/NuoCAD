@@ -5,7 +5,7 @@
 // the hit test. Lines whose midpoints meet share one MidPoint glyph (sketch_tools.rs glyph_group, upstream #3836).
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, radiusOf, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, type DimensionKind, type SketchConstraint } from "../../sketch/model";
+import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 import { patternGlyphs } from "./patterns";
 import { offsetDimensionPoints } from "../../sketch/offset";
@@ -216,6 +216,45 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
   return out;
 }
 
+/** The two points a distance to a circle's edge measures between (upstream circle_edge geometry, #4064): the point and
+ *  the edge along the radius through it; the line's foot and the edge nearest it; the two edges along the centres' line
+ *  (for nested circles, the narrowest gap). Null when an entity is missing. */
+export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "point_circle_distance" | "line_circle_distance" | "circle_distance" }>): [P2, P2] | null {
+  const m = asModel(sk);
+  const round = (id: string) => {
+    const c = sk.curves.find((x) => x.id === id);
+    if (!c || (c.type !== "circle" && c.type !== "arc")) return null;
+    const ctr = pointAt(sk, c.center);
+    return ctr ? { c: ctr, r: radiusOf(m, c) } : null;
+  };
+  const toward = (from: P2, to: P2): P2 => {
+    const d: P2 = [to[0] - from[0], to[1] - from[1]], l = Math.hypot(d[0], d[1]);
+    return l > 1e-12 ? [d[0] / l, d[1] / l] : [1, 0];
+  };
+  const along = (o: P2, u: P2, t: number): P2 => [o[0] + u[0] * t, o[1] + u[1] * t];
+  if (k.kind === "point_circle_distance") {
+    const q = pointAt(sk, k.point), c = round(k.curve);
+    return q && c ? [q, along(c.c, toward(c.c, q), c.r)] : null;
+  }
+  if (k.kind === "line_circle_distance") {
+    const l = sk.curves.find((x) => x.id === k.a), c = round(k.b);
+    if (l?.type !== "line" || !c) return null;
+    const a = pointAt(sk, l.start), b = pointAt(sk, l.end);
+    if (!a || !b) return null;
+    const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2 || 1;
+    const t = ((c.c[0] - a[0]) * d[0] + (c.c[1] - a[1]) * d[1]) / l2, foot: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
+    return [foot, along(c.c, toward(c.c, foot), c.r)];
+  }
+  const ca = round(k.a), cb = round(k.b);
+  if (!ca || !cb) return null;
+  if (k.circles === "nested") {
+    const [big, small] = ca.r >= cb.r ? [ca, cb] : [cb, ca], u = toward(big.c, small.c);
+    return [along(big.c, u, big.r), along(small.c, u, small.r)];
+  }
+  const u = toward(ca.c, cb.c);
+  return [along(ca.c, u, ca.r), along(cb.c, u, -cb.r)];
+}
+
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
 export function dimensionText(k: DimensionKind, driven: boolean, value = k.value): string {
   // A length says its unit, with the design's 2 decimals, as the value inputs and the pointer's coordinates do
@@ -327,6 +366,41 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
         const s = (at[0] - f[0]) * u[0] + (at[1] - f[1]) * u[1];
         const qa: P2 = [q[0] + u[0] * s, q[1] + u[1] * s], fa: P2 = [f[0] + u[0] * s, f[1] + u[1] * s];
         seg(q, qa), seg(f, fa), seg(qa, fa), arrow(qa, fa), arrow(fa, qa);
+        break;
+      }
+      // To a circle's edge (upstream #4064): an aligned dimension between the two points it measures between.
+      case "point_circle_distance":
+      case "line_circle_distance":
+      case "circle_distance": {
+        const ends = edgeEnds(sk, k);
+        if (!ends) return null;
+        const [a, b] = ends;
+        const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]);
+        const u: P2 = l > 1e-12 ? [d[0] / l, d[1] / l] : [1, 0], n: P2 = [-u[1], u[0]];
+        at ??= [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off];
+        const h = (at[0] - a[0]) * n[0] + (at[1] - a[1]) * n[1];
+        const ea: P2 = [a[0] + n[0] * h, a[1] + n[1] * h], eb: P2 = [b[0] + n[0] * h, b[1] + n[1] * h];
+        seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
+        break;
+      }
+      // An arc's length: an arc beside it, its text at the middle (dim_view.rs ArcLength).
+      case "arc_length": {
+        const cu = sk.curves.find((x) => x.id === k.curve);
+        if (cu?.type !== "arc") return null;
+        const ctr = P(cu.center), st = P(cu.start);
+        if (!ctr || !st) return null;
+        const [a0, a1] = arcAngles(m, cu), r = Math.hypot(st[0] - ctr[0], st[1] - ctr[1]);
+        const mid = (a0 + a1) / 2;
+        const rr = at ? Math.hypot(at[0] - ctr[0], at[1] - ctr[1]) : r + off;
+        at ??= [ctr[0] + rr * Math.cos(mid), ctr[1] + rr * Math.sin(mid)];
+        const n = Math.max(4, Math.ceil((a1 - a0) / (Math.PI / 36)));
+        const arc: S[] = [];
+        for (let i = 0; i <= n; i++) {
+          const t = a0 + ((a1 - a0) * i) / n, q = project([ctr[0] + rr * Math.cos(t), ctr[1] + rr * Math.sin(t)]);
+          if (q) arc.push(q);
+        }
+        arcs.push(arc);
+        for (const t of [a0, a1]) seg([ctr[0] + r * Math.cos(t), ctr[1] + r * Math.sin(t)], [ctr[0] + rr * Math.cos(t), ctr[1] + rr * Math.sin(t)]);
         break;
       }
       case "radius":

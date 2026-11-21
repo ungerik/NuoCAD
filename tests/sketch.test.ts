@@ -962,22 +962,25 @@ describe("constraints and dimensions", () => {
     expectClose((a1[0] - a0[0]) * (b1[1] - a0[1]) - (a1[1] - a0[1]) * (b1[0] - a0[0]), 0, 1e-6);
   });
 
-  // Value: protects=the forms of sketch.constraint.coincident: two lines join their nearest endpoints with the first
-  // line held, a curve then a point or a point then a curve puts the point on the curve, and the same point twice, a
-  // pair already tied (either order) or an unknown point is refused with nothing appended; fails_when=the line pair
-  // ties other endpoints or moves the first line, point-on-curve is built as a point pair, or a duplicate lands;
+  // Value: protects=the forms of sketch.constraint.coincident: two lines become collinear with the first line held
+  // (upstream 935fe72f8, #18281: no endpoint is joined), a curve then a point or a point then a curve puts the point on the curve, and the same point twice, a
+  // pair already tied or two lines already collinear (either order), a line with a circle, or an unknown point is refused
+  // with nothing appended; fails_when=the line pair ties endpoints, leaves the second line off the first's line, or
+  // moves the first line, point-on-curve is built as a point pair, or a duplicate lands;
   // why_new=the Coincident tool and preselection send all these picks, and repeating the two-line form on ends a
   // coincident already ties is refused like the point form (it added a duplicate); seam=none.
-  it("joins lines at their nearest ends, puts points on curves and refuses duplicates", () => {
+  it("makes two lines collinear, puts points on curves and refuses duplicates", () => {
     const ops = new PilotCadOps(kernel, solver);
     sketchOn(ops);
     must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a")));
     must(ops.sketch.line({ points: [[21, 1], [30, 15]] }, meta(ops, "b")));
     const kindOf = (r: OpResult) => view(ops).constraints.find((c) => c.id === r.created!.constraints[0])!.kind;
-    const join = must(ops.sketch.constraintCoincident({ a: "l1", b: "l2" }, meta(ops, "join the lines")));
-    expect(kindOf(join)).toEqual({ kind: "coincident", a: "l1.end", b: "l2.start" });
-    expectClose(pos(ops, "l1.end"), [20, 0], 1e-9); // the first line held
-    expectClose(pos(ops, "l2.start"), [20, 0], 1e-9);
+    const join = must(ops.sketch.constraintCoincident({ a: "l1", b: "l2" }, meta(ops, "the lines along one line")));
+    expect(kindOf(join)).toEqual({ kind: "collinear", a: "l1", b: "l2" });
+    expect(join.created!.constraints).toHaveLength(1); // no endpoint joined
+    expectClose(pos(ops, "l1.start"), [0, 0], 1e-9); // the first line held
+    expectClose(pos(ops, "l1.end"), [20, 0], 1e-9);
+    for (const end of ["l2.start", "l2.end"]) expectClose(pos(ops, end)[1], 0, 1e-6); // the second on the first's line
     must(ops.sketch.circleCenter({ center: [10, 20], radius: 5 }, meta(ops, "a circle")));
     must(ops.sketch.point({ point: [3, 30] }, meta(ops, "a point")));
     for (const [a, b, point] of [["c1", "p1", "p1"], ["l2.end", "c1", "l2.end"]] as const) {
@@ -986,10 +989,12 @@ describe("constraints and dimensions", () => {
       const [q, c] = [pos(ops, point), pos(ops, "c1.center")];
       expectClose(Math.hypot(q[0] - c[0], q[1] - c[1]), (view(ops).curves.find((x) => x.id === "c1") as { r: number }).r, 1e-9);
     }
-    const rev = ops.getState().revision;
     expect(refused(ops.sketch.constraintCoincident({ a: "l1.end", b: "l1.end" }, meta(ops, "a point to itself")), "BadParams").what).toContain("distinct");
+    must(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "join two ends")));
+    const rev = ops.getState().revision;
     expect(refused(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "the joint again")), "BadParams").what).toContain("already coincident");
-    expect(refused(ops.sketch.constraintCoincident({ a: "l2", b: "l1" }, meta(ops, "join the lines again")), "BadParams").what).toContain("already share an endpoint");
+    expect(refused(ops.sketch.constraintCoincident({ a: "l2", b: "l1" }, meta(ops, "collinear again")), "BadParams").what).toContain("already collinear");
+    expect(refused(ops.sketch.constraintCoincident({ a: "l1", b: "c1" }, meta(ops, "a line and a circle")), "BadParams").what).toContain("both be straight lines");
     expect(refused(ops.sketch.constraintCoincident({ a: "p9", b: "p1" }, meta(ops, "a point that is not there")), "BadParams").what).toContain("unknown sketch point p9");
     expect(ops.getState().revision).toBe(rev);
   });
@@ -2175,6 +2180,9 @@ describe("amend and retract of each sketch edit kind", () => {
   for (const [name, row] of rows) it(name, row);
 });
 
+/** Sketch edits whose params are all optional, so a bare {} is a call that lands. */
+const ALL_OPTIONAL: ReadonlySet<string> = new Set(["sketch.auto_constrain"]);
+
 describe("hostile params", () => {
   // Value: protects=the guide's §10 hostile-params pattern over every sketch edit: each key alone with null, ±1e308,
   // an expression, an unbalanced string, [] and {}, and the bare value as params, on a sketch with a rectangle, comes
@@ -2195,6 +2203,8 @@ describe("hostile params", () => {
       }
       for (const v of hostile) {
         const r = ops.execute(cmd, v as Record<string, unknown>, meta(ops, `bare ${cmd}`));
+        // A command whose params are all optional takes {} (AutoConstrain with its defaults, as its ribbon button sends).
+        if (ALL_OPTIONAL.has(cmd) && JSON.stringify(v) === "{}") continue;
         expect(r.ok, `${cmd} bare ${JSON.stringify(v)}`).toBe(false);
         if (!r.ok) expect(r.error.code).toBe("BadParams");
       }

@@ -1,0 +1,235 @@
+// What `sketch.inspect` and `sketch.solve` answer (upstream crates/engine/src/cmd/inspect.rs sketch_json, the
+// SketchInspected and SolveResult schemas): the solver's status and degrees of freedom, which constraints conflict or
+// add nothing, and, per curve and point, whether the constraints determine it. Built from a sketch as the replay holds
+// it; the shape follows upstream's keys where NuoCAD has the thing, and leaves out what it has not (3D wires, links,
+// parameters and expressions). Angles are degrees, as every command takes and reports them.
+
+import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
+import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchModel } from "./model.js";
+import { loopPolyline, type Profile } from "./profiles.js";
+import type { Determination, SolveReport } from "./solver.js";
+
+/** A curve as the report lists it: its id, its kind and points (ids and positions), and how it is held. */
+export type InspectedCurve = {
+  readonly id: string;
+  readonly construction: boolean;
+  /** Every point of it fixed (a curve is fixed through its points). */
+  readonly fixed: boolean;
+  /** Everything that defines it is determined by the constraints. */
+  readonly fully_constrained: boolean;
+} & (
+  | { readonly type: "line"; readonly start: string; readonly end: string; readonly start_at: Vec2; readonly end_at: Vec2 }
+  | { readonly type: "circle"; readonly center: string; readonly center_at: Vec2; readonly radius: number }
+  | { readonly type: "arc"; readonly center: string; readonly start: string; readonly end: string; readonly center_at: Vec2; readonly start_at: Vec2; readonly end_at: Vec2; readonly radius: number }
+  /** `major` the end of the axis as drawn, `radius` the radius across it (upstream's minor radius). */
+  | { readonly type: "ellipse"; readonly center: string; readonly major: string; readonly center_at: Vec2; readonly major_at: Vec2; readonly radius: number }
+  /** Fit points, or control points when `control`; a periodic spline's last point is its first. */
+  | { readonly type: "spline"; readonly points: readonly string[]; readonly points_at: readonly Vec2[]; readonly control: boolean; readonly degree: number; readonly periodic: boolean }
+);
+
+export interface InspectedPoint {
+  readonly id: string;
+  /** Its position in the sketch's plane (mm). */
+  readonly at: Vec2;
+  /** Where that is in the design (mm). */
+  readonly world: Vec3;
+  readonly fixed: boolean;
+  readonly fully_constrained: boolean;
+}
+
+/** A constraint: its id, its kind in short (upstream's `name`, such as `Horizontal`), and the kind's own fields. A
+ *  dimension's `value` is mm, or degrees for an angle; `driven` marks a reference dimension. */
+export type InspectedConstraint = { readonly id: string; readonly name: string; readonly driven: boolean } & Record<string, unknown>;
+
+export interface InspectedProfile {
+  readonly index: number;
+  readonly area_mm2: number;
+  /** Its centroid in the sketch's plane. */
+  readonly centroid_sketch: Vec2;
+  /** The curves of its outer loop, each once, in loop order. */
+  readonly curves: readonly string[];
+  /** The curves of each hole's loop. */
+  readonly holes: readonly (readonly string[])[];
+}
+
+export interface SketchSolved {
+  /** "solved", or "failed" when the constraints conflict or the solver did not converge. */
+  readonly status: "solved" | "failed";
+  /** The degrees of freedom left (0: fully constrained); null when the solve failed. */
+  readonly dof: number | null;
+  /** Constraint ids the solver names as conflicting (upstream `failing`). */
+  readonly failing: readonly string[];
+  /** Constraint ids that hold but add nothing: the sketch is determined without them (upstream redundancy). */
+  readonly redundant: readonly string[];
+  /** The solver that produced the positions (oracle values that depend on it are tagged with this name). */
+  readonly solver: string;
+  /** How many profiles the sketch has. */
+  readonly profiles: number;
+}
+
+export interface SketchInspected {
+  /** The sketch's sketch.create step id. */
+  readonly id: string;
+  readonly name: string;
+  /** Its plane in the design: origin, x and y directions, normal. */
+  readonly plane: Frame;
+  readonly status: "solved" | "failed";
+  readonly dof: number | null;
+  readonly fully_constrained: boolean;
+  readonly failing: readonly string[];
+  readonly redundant: readonly string[];
+  readonly solver: string;
+  /** Whether `fully_constrained` of each curve and point was measured. Measuring holds each point in turn and solves
+   *  again, so a sketch past the probe budget reports "skipped": then only fixed points (and every entity when dof is 0)
+   *  read fully_constrained, and the curves' flags are false. */
+  readonly determination: "measured" | "skipped";
+  readonly curves: readonly InspectedCurve[];
+  readonly points: readonly InspectedPoint[];
+  readonly constraints: readonly InspectedConstraint[];
+  readonly profiles: readonly InspectedProfile[];
+  /** Whether the sketch is open for editing (not finished). */
+  readonly open: boolean;
+}
+
+/** A sketch as the replay holds it, with what the report needs beside the model. */
+export interface InspectInput {
+  readonly id: string;
+  readonly name: string;
+  readonly frame: Frame;
+  readonly model: SketchModel;
+  readonly report: SolveReport;
+  readonly profiles: readonly Profile[];
+  /** Null when not measured (past the probe budget, or the solver cannot say). */
+  readonly determined: Determination | null;
+  readonly open: boolean;
+}
+
+const DEG = 180 / Math.PI;
+
+function status(r: SolveReport): "solved" | "failed" {
+  return r.status === "ok" ? "solved" : "failed";
+}
+
+/** sketch.solve's reply: the last solve of the sketch. */
+export function solvedReport(report: SolveReport, profiles: number): SketchSolved {
+  return {
+    status: status(report),
+    dof: report.status === "ok" && report.dof >= 0 ? report.dof : null,
+    failing: [...report.conflicting],
+    redundant: [...report.redundant],
+    solver: report.solver,
+    profiles,
+  };
+}
+
+/** sketch.inspect's reply. */
+export function inspectSketch(s: InspectInput): SketchInspected {
+  const m = s.model;
+  const solved = solvedReport(s.report, s.profiles.length);
+  const whole = solved.dof === 0;
+  const pos = new Map(m.points.map((p) => [p.id, p.pos] as const));
+  const at = (id: string): Vec2 => {
+    const p = pos.get(id)!;
+    return [p[0], p[1]];
+  };
+  const fixedPoints = new Set(m.points.filter((p) => p.fixed).map((p) => p.id));
+  for (const c of m.constraints) if (c.kind.kind === "fix" && !c.driven) fixedPoints.add(c.kind.point);
+  // A fixed point is determined whether or not the rest was measured.
+  const pointDetermined = (id: string) => whole || fixedPoints.has(id) || (s.determined?.points.has(id) ?? false);
+  const curves = m.curves.map((c): InspectedCurve => {
+    const own = curvePoints(c);
+    const held = {
+      id: c.id,
+      construction: c.construction,
+      // A circle's or an ellipse's radius is free whatever holds its points.
+      fixed: own.every((p) => fixedPoints.has(p)) && c.type !== "circle" && c.type !== "ellipse",
+      fully_constrained: whole || (s.determined?.curves.has(c.id) ?? false),
+    };
+    switch (c.type) {
+      case "line":
+        return { ...held, type: "line", start: c.start, end: c.end, start_at: at(c.start), end_at: at(c.end) };
+      case "circle":
+        return { ...held, type: "circle", center: c.center, center_at: at(c.center), radius: c.r };
+      case "arc": {
+        // A clockwise-drawn arc is stored reversed: its own start is the stored end (model.ts SketchArc).
+        const [start, end] = c.reversed ? [c.end, c.start] : [c.start, c.end];
+        const ctr = at(c.center), st = at(c.start);
+        return { ...held, type: "arc", center: c.center, start, end, center_at: ctr, start_at: at(start), end_at: at(end), radius: Math.hypot(st[0] - ctr[0], st[1] - ctr[1]) };
+      }
+      case "ellipse":
+        return { ...held, type: "ellipse", center: c.center, major: c.major, center_at: at(c.center), major_at: at(c.major), radius: c.r };
+      case "spline":
+        return { ...held, type: "spline", points: [...c.points], points_at: c.points.map(at), control: c.control, degree: c.degree, periodic: c.periodic };
+    }
+  });
+  const points = m.points.map((p): InspectedPoint => ({
+    id: p.id,
+    at: [p.pos[0], p.pos[1]],
+    world: toWorld(s.frame, p.pos),
+    fixed: fixedPoints.has(p.id),
+    fully_constrained: pointDetermined(p.id),
+  }));
+  return {
+    id: s.id,
+    name: s.name,
+    plane: structuredClone(s.frame),
+    status: solved.status,
+    dof: solved.dof,
+    fully_constrained: whole,
+    failing: solved.failing,
+    redundant: solved.redundant,
+    solver: solved.solver,
+    determination: s.determined || whole ? "measured" : "skipped",
+    curves,
+    points,
+    constraints: m.constraints.map(inspectedConstraint),
+    profiles: s.profiles.map((p, index) => ({
+      index,
+      area_mm2: p.area,
+      centroid_sketch: regionCentroid(p),
+      curves: distinct(p.outer.segments.map((x) => x.curveId)),
+      holes: p.holes.map((h) => distinct(h.segments.map((x) => x.curveId))),
+    })),
+    open: s.open,
+  };
+}
+
+function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
+  const { kind, ...fields } = c.kind as { kind: string } & Record<string, unknown>;
+  const out: Record<string, unknown> = { id: c.id, name: constraintName(c.kind), type: kind, driven: c.driven };
+  for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? [...v] : v;
+  if (isDimension(c.kind) && isAngle(c.kind)) out["value"] = c.kind.value * DEG;
+  if (c.textAt) out["text_at"] = [c.textAt[0], c.textAt[1]];
+  return out as InspectedConstraint;
+}
+
+/** The area centroid of a region: its outer loop's polygon less its holes'. */
+function regionCentroid(p: Profile): Vec2 {
+  let a = 0, x = 0, y = 0;
+  const add = (poly: readonly Vec2[], sign: number) => {
+    let pa = 0, px = 0, py = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const [x0, y0] = poly[i]!, [x1, y1] = poly[(i + 1) % poly.length]!;
+      const cr = x0 * y1 - x1 * y0;
+      pa += cr;
+      px += (x0 + x1) * cr;
+      py += (y0 + y1) * cr;
+    }
+    // Orientation-free: each loop counts by its own absolute area.
+    const s = Math.sign(pa) || 1;
+    a += (sign * s * pa) / 2;
+    x += (sign * s * px) / 6;
+    y += (sign * s * py) / 6;
+  };
+  add(loopPolyline(p.outer), 1);
+  for (const h of p.holes) add(loopPolyline(h), -1);
+  return Math.abs(a) > 1e-12 ? [x / a, y / a] : [0, 0];
+}
+
+function distinct(ids: readonly string[]): string[] {
+  return [...new Set(ids)];
+}
+
+function toWorld(f: Frame, [u, v]: Vec2): Vec3 {
+  return [f.origin[0] + u * f.xDir[0] + v * f.yDir[0], f.origin[1] + u * f.xDir[1] + v * f.yDir[1], f.origin[2] + u * f.xDir[2] + v * f.yDir[2]];
+}

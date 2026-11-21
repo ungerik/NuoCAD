@@ -934,10 +934,10 @@ export class Replayer {
   }
 
   /** What the constraints of a sketch determine (for display), cached by content. It solves the sketch once per
-   *  point and circle, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
-  determined(model: SketchModel): Determination | null {
-    const probes = model.points.length + model.curves.filter((c) => c.type === "circle").length;
-    if (!this.solver.determined || probes > DETERMINED_PROBES) return null;
+   *  point and each circle's or ellipse's radius, so a sketch past DETERMINED_PROBES (or one the solver throws on) shows none. */
+  determined(model: SketchModel, budget = DETERMINED_PROBES): Determination | null {
+    const probes = model.points.length + model.curves.filter((c) => c.type === "circle" || c.type === "ellipse").length;
+    if (!this.solver.determined || probes > budget) return null;
     const key = hash(serialiseSketch(model));
     let d = this.determinations.get(key);
     if (d === undefined) {

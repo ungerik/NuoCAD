@@ -924,11 +924,12 @@ describe("app state and sketch tools", () => {
     expect(dragSnapAt({ entity: "l2.start", from: [30, -5], with: [] }, [20.2, 10.1], px, { ctrl: false, alt: false })).toBeNull();
   });
 
-  // Value: protects=a sketch tool ignores clicks while an edit is in flight, and Tangent's click picks curves as its
-  // hover does (a corner click names a side, not the corner point); fails_when=a click during an edit builds on the
-  // sketch before it, or the click picks the corner point that the hover skipped; why_new=pre-landing review;
-  // seam=an in-process transport; no_claim=the hover drawing.
-  it("ignores clicks while busy and picks Tangent's curves on click as on hover", async () => {
+  // Value: protects=a sketch tool ignores clicks while an edit is in flight, and the curve-pair constraints' click picks
+  // curves as their hover does (a corner click names a side, not the corner point), while Tangent takes the corner
+  // point (upstream tools.rs curve_operands, #12092); fails_when=a click during an edit builds on the sketch before it,
+  // Parallel picks the corner point, or Tangent cannot pick an end; why_new=pre-landing review, the pick rule moved
+  // with upstream #12092; seam=an in-process transport; no_claim=the hover drawing.
+  it("ignores clicks while busy and picks Parallel's curves and Tangent's end points on click as on hover", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
@@ -940,10 +941,13 @@ describe("app state and sketch tools", () => {
     useStore.setState({ busy: false });
     await toolClick(corner.x, corner.y, false);
     expect(useTool.getState().picks).toEqual(["p2"]); // points first for the pick tools that take points (#12092)
+    startTool("sketch.constraint.parallel");
+    await toolClick(corner.x, corner.y, false);
+    expect(useTool.getState().picks).toHaveLength(1); // Parallel takes no point: the side under the corner
+    expect(activeSketch()!.curves.map((c) => c.id)).toContain(useTool.getState().picks[0]);
     startTool("sketch.constraint.tangent");
     await toolClick(corner.x, corner.y, false);
-    expect(useTool.getState().picks).toHaveLength(1);
-    expect(activeSketch()!.curves.map((c) => c.id)).toContain(useTool.getState().picks[0]);
+    expect(useTool.getState().picks).toEqual(["p2"]); // Tangent takes a curve's end point
   });
 
   // Value: protects=undo, redo and other commands drop what the tool has pending, and a chained line whose edit was
@@ -1419,8 +1423,8 @@ describe("app state and sketch tools", () => {
     toolEscape();
     // A circle and a line's midpoint in either order, as upstream's
     // midpoint_selection_keeps_line_circle_gap_dimensions_in_both_orders: the line, not its midpoint, goes with the
-    // circle, so the refusal is the line-to-circle gap NuoCAD has not ported, not a point's distance to a circle; after
-    // the circle no midpoint is offered.
+    // circle, so the dimension is the line-to-circle gap (#1803), not a point's distance to the circle; after the circle
+    // no midpoint is offered.
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -20], [50, -20]], connect: false } }, "a rail");
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, -10], radius: 3, connect: false } }, "a disc");
     const rim = at([43, -10]), m3 = at([40, -20]);
@@ -1430,13 +1434,13 @@ describe("app state and sketch tools", () => {
     move(m3);
     expect(useTool.getState().hoverMid).toBeNull();
     await toolClick(m3.x, m3.y, false);
-    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
-    useStore.getState().say("");
+    expect(useTool.getState().dim).toMatchObject({ entities: ["c1", "l3"], text: "7" }); // the rail 10 from the centre, radius 3
+    toolEscape();
     move(m3);
     await toolClick(m3.x, m3.y, false);
     expect(useTool.getState()).toMatchObject({ picks: ["l3"], midSnap: "mid:l3" });
     await toolClick(rim.x, rim.y, false);
-    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("line-to-circle distances are not ported") });
+    expect(useTool.getState().dim).toMatchObject({ entities: ["l3", "c1"], text: "7" });
     expect(sk().constraints.filter((c) => c.kind.kind === "midpoint").map((c) => (c.kind as { curve: string }).curve)).toEqual(["l1", "l2"]);
     toolEscape();
     endTool();
