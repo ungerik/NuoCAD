@@ -13,6 +13,9 @@
 import type { Profile, ProfileLoop, ProfileSegment, Vec2 } from "../kernel/types.js";
 import { arcAngles, coincidentGroups, pointById, type SketchCurve, type SketchModel } from "./model.js";
 import { JOIN_TOL, joinEnds, TANGENT_JOIN_TOL, type Carrier as JoinCarrier, type CurveEnd, type Joins } from "./profile-joins.js";
+import { freeBox, freeBulge, freeLeaving, freeMeetsCircle, freeMeetsFree, freeMeetsLine, freeNearest, freePolyline, freeSelfCrossings, freeSub, type FreeCurve } from "./profiles-freeform.js";
+import { splinePieces } from "./spline.js";
+import { ellipseQuarters } from "./ellipse.js";
 
 export type { Profile, ProfileLoop, ProfileSegment };
 
@@ -34,6 +37,8 @@ interface Edge {
   readonly seg: (forward: boolean) => ProfileSegment;
   /** The circle an arc piece lies on, and its middle; absent for a line. */
   readonly round?: { readonly center: Vec2; readonly r: number; readonly mid: Vec2 };
+  /** A free-form piece's middle, to tell pieces on one path apart. */
+  readonly free?: { readonly mid: Vec2 };
   /** The area between an arc piece and its chord, left of it run forward (0 for a line): faces sum their exact area
    *  from their chords and these. */
   readonly bulge: number;
@@ -64,6 +69,11 @@ interface Carrier {
   readonly id: string;
   readonly line?: { readonly a: Vec2; readonly b: Vec2 };
   readonly round?: { readonly c: Vec2; readonly r: number; readonly a0: number; readonly sweep: number };
+  /** A free-form curve (profiles-freeform.ts): its parameter runs from 0 to its piece count. */
+  readonly free?: FreeCurve;
+  /** The sketch curve it is part of, when that is not `id`: a spline that crosses itself is one carrier per stretch
+   *  between its crossings (`<curve>#<n>`), each a piece of the spline. */
+  readonly curveId?: string;
   readonly ends: readonly [string, string] | null;
   readonly box: Box;
   readonly cuts: { at: number; v: string; by: string }[];
@@ -85,6 +95,10 @@ export interface ProfileResult {
  *  than holding the worker. Pairs whose boxes are apart, and circles and arcs whose circles cannot meet (concentric
  *  rings), cost nothing. */
 export const PROFILE_WORK = 4_000_000;
+
+/** The most times one spline may cross itself before the sketch is too large to find its profiles: each crossing splits
+ *  it in two more curves, compared pairwise. */
+export const MAX_SELF_CROSSINGS = 1000;
 
 /** The most pieces the cut curves may make (upstream profiles.rs MAX_EDGES): crossings, not pairs, set the cost of
  *  tracing, so a grid of crossing lines well inside PROFILE_WORK is refused here rather than holding the worker. */
@@ -138,7 +152,8 @@ export function profileVertices(m: SketchModel, pos: (pid: string) => Vec2 = (pi
 export function curveEnds(curves: readonly SketchCurve[], vertex: (pid: string) => string, pos: (pid: string) => Vec2): CurveEnd[] {
   const ends: CurveEnd[] = [];
   for (const c of curves) {
-    if (c.type === "circle") continue;
+    // Splines and ellipses join no ends (upstream joins lines and arcs); a spline's end in a corner they form joins it.
+    if (c.type !== "line" && c.type !== "arc") continue;
     const u = vertex(c.start), v = vertex(c.end);
     if (u === v) continue;
     let carrier: JoinCarrier | null;
@@ -170,12 +185,58 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     return { v, pos: joins.corners.get(v) ?? pointById(m, pid).pos };
   };
 
+  // `left`: the crossing work (a spline's self-crossing search spends from it too). `cuts`: a bound on the places curves
+  // are cut at (each starts a piece; twice the cap, for circles a lonely partner leaves whole), so a grid far past
+  // MAX_PIECES stops comparing early. Curves that only share ends, or meet one another at one place, count once per
+  // curve and place, and cuts on or by a whole circle count once it is cut at two places.
+  const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   const carriers: Carrier[] = [];
   for (const c of curves) {
     if (c.type === "line") {
       const { v: u, pos: a } = corner(c.start), { v, pos: b } = corner(c.end);
       if (u === v) continue; // a line whose ends are tied: no boundary
       carriers.push({ id: c.id, line: { a, b }, ends: [u, v], box: grown(boxOf([a, b])), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+    } else if (c.type === "spline") {
+      const pieces = splinePieces(m, c);
+      if (!pieces.length) continue;
+      // Its ends take part in a joined corner as the lines and arcs ending there do.
+      const ends = c.periodic ? null : ([corner(c.points[0]!).v, corner(c.points.at(-1)!).v] as const);
+      // A spline whose ends are tied is a closed loop, as a whole circle is.
+      const closed = !ends || ends[0] === ends[1];
+      const free: FreeCurve = { pieces, closed };
+      const selfs = freeSelfCrossings(free, work, MAX_SELF_CROSSINGS);
+      if (!selfs) return { profiles: [], error: `the sketch is too large to find its profiles (spline ${c.id} crosses itself more than ${MAX_SELF_CROSSINGS} times, or its search passes the work cap)` };
+      if (!selfs.length) {
+        carriers.push({ id: c.id, free, ends: closed ? null : ends, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
+        continue;
+      }
+      // A spline that crosses itself is cut there before anything else: each stretch between crossings is a curve of its
+      // own (a loop when it starts and ends at one crossing), so a figure-eight is two regions, not one face that
+      // crosses itself. Lines and arcs cannot cross themselves.
+      const n = pieces.length;
+      const cutsAt = selfs
+        .flatMap((x) => {
+          const v = crossing(x.p);
+          return [{ at: x.u, v }, { at: x.v, v }];
+        })
+        .sort((a, b) => a.at - b.at)
+        .filter((x, i, all) => i === 0 || x.at - all[i - 1]!.at > 1e-9)
+        // On a closed curve, a cut just short of its end is the first cut, round again.
+        .filter((x, _, all) => !closed || x === all[0] || all[0]!.at + n - x.at > 1e-9);
+      const stops = closed ? [...cutsAt, { at: cutsAt[0]!.at + n, v: cutsAt[0]!.v }] : [{ at: 0, v: ends![0] }, ...cutsAt, { at: n, v: ends![1] }];
+      for (let i = 0; i + 1 < stops.length; i++) {
+        const s0 = stops[i]!, s1 = stops[i + 1]!;
+        if (s1.at - s0.at < 1e-9) continue;
+        const sub = freeSub(free, s0.at, s1.at, true);
+        const loop = s0.v === s1.v;
+        const part: FreeCurve = { pieces: sub.pieces, closed: loop };
+        // A loop keeps its crossing as a cut, so a curve that also crosses it joins the graph at that vertex.
+        carriers.push({ id: `${c.id}#${i}`, curveId: c.id, free: part, ends: loop ? null : [s0.v, s1.v], box: grown(freeBox(part)), cuts: loop ? [{ at: 0, v: s0.v, by: c.id }] : [], cutAt: new Set(loop ? [s0.v] : []), pending: 0, sure: false });
+      }
+    } else if (c.type === "ellipse") {
+      // Four exact rational quarters (upstream exact_segs), a closed loop as a whole circle is.
+      const free: FreeCurve = { ...ellipseQuarters(m, c), closed: true };
+      carriers.push({ id: c.id, free, ends: null, box: grown(freeBox(free)), cuts: [], cutAt: new Set(), pending: 0, sure: false });
     } else if (c.type === "circle") {
       const ctr = pointById(m, c.center).pos;
       carriers.push({ id: c.id, round: { c: ctr, r: c.r, a0: 0, sweep: TAU }, ends: null, box: roundBox(ctr, c.r), cuts: [], cutAt: new Set(), pending: 0, sure: false });
@@ -195,17 +256,13 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   }
 
   // Cut every pair of curves where they meet.
-  // `cuts`: a bound on the places curves are cut at (each starts a piece; twice the cap, for circles a lonely partner
-  // leaves whole), so a grid far past MAX_PIECES stops comparing early. Curves that only share ends, or meet one another
-  // at one place, count once per curve and place, and cuts on or by a whole circle count once it is cut at two places.
-  const work = { left: opts.work ?? PROFILE_WORK, cuts: 2 * MAX_PIECES };
   try {
     for (let i = 0; i < carriers.length; i++) {
       for (let j = i + 1; j < carriers.length; j++) cutPair(carriers[i]!, carriers[j]!, at, crossing, work);
     }
   } catch (e) {
     if (e instanceof TooManyCuts) return { profiles: [], error: tooManyPieces };
-    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} curve pairs to compare)` };
+    if (e instanceof OutOfWork) return { profiles: [], error: `the sketch is too large to find its profiles (more than ${opts.work ?? PROFILE_WORK} units of crossing work: a curve pair, and each spline or ellipse piece, one)` };
     throw e;
   }
   // A whole circle met at fewer than two points stays a loop, and does not cut what it touches. Its cuts dropped, another
@@ -232,18 +289,24 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
   if (pieces > MAX_PIECES) return { profiles: [], error: tooManyPieces };
 
   const edges: Edge[] = [];
-  const loops: { curveId: string; poly: Vec2[]; seg: ProfileSegment & { kind: "circle" } }[] = [];
+  const loops: { curveId: string; key: string; poly: Vec2[]; seg: ProfileSegment & { kind: "circle" | "bezier" }; area?: number }[] = [];
   const loopOf = (k: Carrier) => {
+    if (k.free) {
+      const n = k.free.pieces.length, at = freePolyline(k.free, 0, 0)[0]!;
+      const curveId = k.curveId ?? k.id;
+      loops.push({ curveId, key: k.id, poly: freePolyline(k.free, 0, n), seg: { kind: "bezier", from: at, to: at, ...freeSub(k.free, 0, n, true), curveId }, area: freeBulge(k.free, 0, n) });
+      return;
+    }
     const { c, r } = k.round!;
-    loops.push({ curveId: k.id, poly: arcPoly(c, r, 0, TAU), seg: { kind: "circle", center: c, r, curveId: k.id } });
+    loops.push({ curveId: k.id, key: k.id, poly: arcPoly(c, r, 0, TAU), seg: { kind: "circle", center: c, r, curveId: k.id }, area: Math.PI * r * r });
   };
   for (const k of carriers) {
     if (lonely.has(k.id)) {
       loopOf(k);
       continue;
     }
-    const last = k.line ? 1 : k.round!.sweep;
-    const stops = k.ends ? [{ at: 0, v: k.ends[0] }, ...k.cuts, { at: last, v: k.ends[1] }] : [...k.cuts, { at: k.cuts[0]!.at + TAU, v: k.cuts[0]!.v }];
+    const last = k.line ? 1 : k.free ? k.free.pieces.length : k.round!.sweep;
+    const stops = k.ends ? [{ at: 0, v: k.ends[0] }, ...k.cuts, { at: last, v: k.ends[1] }] : [...k.cuts, { at: k.cuts[0]!.at + period(k), v: k.cuts[0]!.v }];
     for (let n = 0; n + 1 < stops.length; n++) if (stops[n]!.v !== stops[n + 1]!.v) edges.push(piece(k, stops[n]!, stops[n + 1]!, at));
   }
 
@@ -303,8 +366,19 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
     else if (f.area < -1e-12) outlines.push({ loop, poly: f.poly, area: -f.area, comp, probe: interiorPoint(f.poly, []) ?? f.poly[0]! });
   }
   for (const l of loops) {
+    const comp = `#loop:${l.key}`;
+    if (l.seg.kind === "bezier") {
+      // A closed free-form curve on its own: counter-clockwise as a region, clockwise as a hole.
+      const ccw = (l.area ?? 0) >= 0, area = Math.abs(l.area ?? 0);
+      const back = reversedSegment(l.seg);
+      const [region, hole] = ccw ? [l.seg, back] : [back, l.seg];
+      const poly = ccw ? l.poly : [...l.poly].reverse();
+      const probe = interiorPoint(poly, []) ?? poly[0]!;
+      regions.push({ loop: { segments: [region] }, poly, area, comp, probe, holes: [] });
+      outlines.push({ loop: { segments: [hole] }, poly: [...poly].reverse(), area, comp, probe });
+      continue;
+    }
     const area = Math.PI * l.seg.r * l.seg.r;
-    const comp = `#loop:${l.curveId}`;
     regions.push({ loop: { segments: [l.seg] }, poly: l.poly, area, comp, probe: l.seg.center, holes: [] });
     outlines.push({ loop: { segments: [l.seg] }, poly: [...l.poly].reverse(), area, comp, probe: l.seg.center });
   }
@@ -329,8 +403,16 @@ export function findProfiles(m: SketchModel, opts: { readonly work?: number } = 
  *  starts and ends exactly at its vertices' positions (`at`), so pieces meeting at a vertex close a loop exactly, as
  *  upstream's loops close (an arc's end may lie a solver's residual off its circle, a cut's vertex a hair off the curve). */
 function piece(k: Carrier, from: { at: number; v: string }, to: { at: number; v: string }, at: ReadonlyMap<string, Vec2>): Edge {
-  const { at: t0, v: u } = from, { at: t1, v } = to, id = k.id;
+  const { at: t0, v: u } = from, { at: t1, v } = to, id = k.curveId ?? k.id;
   const base = { curveId: id, u, v, carrier: k, t0, t1 };
+  if (k.free) {
+    const fc = k.free, poly = freePolyline(fc, t0, t1);
+    poly[0] = at.get(u) ?? poly[0]!;
+    poly[poly.length - 1] = at.get(v) ?? poly.at(-1)!;
+    const fw = freeSub(fc, t0, t1, true), bw = freeSub(fc, t0, t1, false);
+    const s = poly[0]!, e = poly.at(-1)!;
+    return { ...base, poly, bulge: freeBulge(fc, t0, t1), free: { mid: freePolyline(fc, (t0 + t1) / 2, (t0 + t1) / 2)[0]! }, seg: (f) => ({ kind: "bezier", from: f ? s : e, to: f ? e : s, ...(f ? fw : bw), curveId: id }) };
+  }
   if (k.line) {
     const a = at.get(u)!, b = at.get(v)!;
     return { ...base, poly: [a, b], bulge: 0, seg: (f) => ({ kind: "line", from: f ? a : b, to: f ? b : a, curveId: id }) };
@@ -367,7 +449,9 @@ function contractHairlines(edges: readonly Edge[], at: Map<string, Vec2>): Edge[
   for (const e of edges) between.set(pair(e), (between.get(pair(e)) ?? 0) + 1);
   const into = new Map<string, string>();
   const find = (x: string): string => (into.has(x) ? find(into.get(x)!) : x);
-  const short = (e: Edge) => (e.carrier.line ? dist(e.poly[0]!, e.poly.at(-1)!) : e.carrier.round!.r * Math.abs(e.t1 - e.t0)) <= JOIN_TOL;
+  // A free-form piece's length is its polyline's.
+  const length = (e: Edge) => (e.carrier.line ? dist(e.poly[0]!, e.poly.at(-1)!) : e.carrier.round ? e.carrier.round.r * Math.abs(e.t1 - e.t0) : e.poly.reduce((sum, p, i) => sum + (i ? dist(e.poly[i - 1]!, p) : 0), 0));
+  const short = (e: Edge) => length(e) <= JOIN_TOL;
   const kept = edges.filter((e) => {
     if (e.u === e.v || between.get(pair(e))! < 2 || !short(e)) return true;
     const a = find(e.u), b = find(e.v);
@@ -419,7 +503,7 @@ function rejoined(edges: readonly Edge[], pos: ReadonlyMap<string, Vec2>): { edg
       continue;
     }
     // Round a whole circle the second piece's angles follow the first's past a full turn.
-    const shift = second.t0 < first.t1 - 1e-9 ? TAU : 0;
+    const shift = second.t0 < first.t1 - 1e-9 ? period(first.carrier) : 0;
     const merged = piece(first.carrier, { at: first.t0, v: first.u }, { at: second.t1 + shift, v: second.v }, pos);
     live.add(merged);
     link(merged);
@@ -443,6 +527,7 @@ function sameWay(angle: number, dk: number, reach: number): boolean {
 /** The direction a piece leaves its start (or, run backward, its end) and how it bends there. */
 function leaving(e: Edge, forward: boolean): { angle: number; bend: number } {
   const k = e.carrier;
+  if (k.free) return freeLeaving(k.free, forward ? e.t0 : e.t1, forward);
   if (k.line) {
     const [a, b] = forward ? [e.poly[0]!, e.poly.at(-1)!] : [e.poly.at(-1)!, e.poly[0]!];
     return { angle: Math.atan2(b[1] - a[1], b[0] - a[0]), bend: 0 };
@@ -540,6 +625,7 @@ function traceFaces(live: readonly Edge[]): { halves: HalfEdge[]; poly: Vec2[]; 
 function withoutOverlaps(edges: readonly Edge[]): Edge[] {
   const tol = 1e-6;
   const samePath = (a: Edge, b: Edge): boolean => {
+    if (a.free || b.free) return !!a.free && !!b.free && Math.hypot(a.free.mid[0] - b.free.mid[0], a.free.mid[1] - b.free.mid[1]) <= 2 * tol;
     if (!a.round || !b.round) return !a.round && !b.round;
     const d = (x: Vec2, y: Vec2) => Math.hypot(x[0] - y[0], x[1] - y[1]);
     return d(a.round.center, b.round.center) + Math.abs(a.round.r - b.round.r) <= tol && d(a.round.mid, b.round.mid) <= 2 * tol;
@@ -568,6 +654,12 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
     if (x.kind === "circle" || y.kind === "circle") return x.kind === "circle" && y.kind === "circle" && near(x.center, y.center) && Math.abs(x.r - y.r) <= tol;
     const ends = (near(x.from, y.from) && near(x.to, y.to)) || (near(x.from, y.to) && near(x.to, y.from));
     if (x.kind === "line" || y.kind === "line") return x.kind === y.kind && ends;
+    // Free-form pieces: the same control points, either way round.
+    if (x.kind === "bezier" || y.kind === "bezier") {
+      if (x.kind !== "bezier" || y.kind !== "bezier" || !ends) return false;
+      const px = x.pieces.flat(), py = y.pieces.flat();
+      return px.length === py.length && (px.every((p, i) => near(p, py[i]!)) || px.every((p, i) => near(p, py[py.length - 1 - i]!)));
+    }
     return ends && near(x.center, y.center) && near(x.mid, y.mid);
   };
   return a.loop.segments.every((x) => b.loop.segments.some((y) => same(x, y)));
@@ -618,6 +710,7 @@ export function loopPolyline(loop: ProfileLoop): Vec2[] {
   const pts: Vec2[] = [];
   for (const s of loop.segments) {
     if (s.kind === "line") pts.push(s.from);
+    else if (s.kind === "bezier") pts.push(...freePolyline({ pieces: s.pieces, ...(s.weights ? { weights: s.weights } : {}), closed: false }, 0, s.pieces.length).slice(0, -1));
     else if (s.kind === "circle") pts.push(...arcPoly(s.center, s.r, 0, 2 * Math.PI).slice(0, -1));
     else {
       const r = Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
@@ -713,7 +806,9 @@ function cutPair(a: Carrier, b: Carrier, at: ReadonlyMap<string, Vec2>, crossing
     const d = dist(a.round.c, b.round.c);
     if (d > a.round.r + b.round.r + ON || d < Math.abs(a.round.r - b.round.r) - ON) return;
   }
-  if (--work.left < 0) throw new OutOfWork();
+  // A free-form curve costs its pieces (its crossings are searched sample by sample), so a sketch of long splines is
+  // refused as too large rather than holding the worker.
+  if ((work.left -= 1 + (a.free?.pieces.length ?? 0) + (b.free?.pieces.length ?? 0)) < 0) throw new OutOfWork();
   const found = new Set<string>();
   for (const [k, other] of [[a, b], [b, a]] as const) for (const v of k.ends ?? []) if (paramOn(other, at.get(v)!) !== null) found.add(v);
   const ends = [...(a.ends ?? []), ...(b.ends ?? [])];
@@ -747,6 +842,12 @@ function spend(work: { cuts: number }, n: number): void {
 
 /** Where the curves' carriers (a line's infinite line, an arc's circle) meet: none, one where they touch, or two. */
 function meetPoints(a: Carrier, b: Carrier): Vec2[] {
+  if (a.free || b.free) {
+    const [f, o] = a.free ? [a.free, b] : [b.free!, a];
+    if (o.free) return freeMeetsFree(f, o.free);
+    if (o.line) return freeMeetsLine(f, o.line.a, o.line.b, ON);
+    return freeMeetsCircle(f, o.round!.c, o.round!.r, ON);
+  }
   if (a.line && b.line) {
     const r: Vec2 = [a.line.b[0] - a.line.a[0], a.line.b[1] - a.line.a[1]], s: Vec2 = [b.line.b[0] - b.line.a[0], b.line.b[1] - b.line.a[1]];
     const den = r[0] * s[1] - r[1] * s[0];
@@ -782,6 +883,10 @@ function meetPoints(a: Carrier, b: Carrier): Vec2[] {
 /** The parameter of `p` on the curve (a line's fraction from its start, an arc's angle past its start), within its
  *  span, when `p` lies within ON of the curve; else null. */
 function paramOn(k: Carrier, p: Vec2): number | null {
+  if (k.free) {
+    const { u, d } = freeNearest(k.free, p);
+    return d <= ON ? u : null;
+  }
   if (k.line) {
     const { a, b } = k.line, len = dist(a, b);
     const t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (len * len);
@@ -799,12 +904,23 @@ function paramOn(k: Carrier, p: Vec2): number | null {
 
 /** The parameter of a point known to lie on the curve: its projection, held inside the curve's span. */
 function paramOf(k: Carrier, p: Vec2): number {
+  if (k.free) return freeNearest(k.free, p).u;
   if (k.line) {
     const { a, b } = k.line, len = dist(a, b);
     return Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (len * len)));
   }
   const th = angleOn(k, p), { sweep } = k.round!;
   return sweep >= TAU || th <= sweep ? th : th - sweep < TAU - th ? sweep : 0;
+}
+
+/** How far round a closed curve's parameter runs: a circle's 2π, a closed free-form curve's piece count. */
+function period(k: Carrier): number {
+  return k.free ? k.free.pieces.length : TAU;
+}
+
+/** A free-form segment run the other way. */
+function reversedSegment(s: ProfileSegment & { kind: "bezier" }): ProfileSegment {
+  return { ...s, from: s.to, to: s.from, pieces: [...s.pieces].reverse().map((p) => [...p].reverse()), ...(s.weights ? { weights: [...s.weights].reverse().map((w) => [...w].reverse()) } : {}) };
 }
 
 function angleOn(k: Carrier, p: Vec2): number {

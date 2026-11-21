@@ -2,7 +2,8 @@
 
 Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
-planned, nothing built. Three of its parts are port units seen in one picture: solids (milestone 2
+planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), the rest not
+built. Three of its parts are port units seen in one picture: solids (milestone 2
 of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
 are outside the ledger's scope today. The rest is NuoCAD's own.
 
@@ -394,7 +395,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 
 | Step | What | Waits for | Size |
 |---|---|---|---|
-| **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments | nothing | M |
+| **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments. **Done** 2026-11-18: the solver holds a spline's points, not a fit spline's curve (planegcs has no natural cubic) | nothing | M |
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |

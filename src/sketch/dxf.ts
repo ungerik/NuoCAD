@@ -8,6 +8,9 @@
 import type { ProfileLoop, Vec2 } from "../kernel/types.js";
 import { arcAngles, dist, pointById, type SketchModel } from "./model.js";
 import { findProfiles } from "./profiles.js";
+import { freePolyline } from "./profiles-freeform.js";
+import { ellipseCurve } from "./ellipse.js";
+import { splineCurve } from "./spline.js";
 
 export type DxfUnits = "design" | "in" | "inch" | "mm" | "cm" | "m" | "ft";
 export const DXF_UNITS: readonly DxfUnits[] = ["design", "mm", "in", "inch", "cm", "m", "ft"];
@@ -72,7 +75,11 @@ function curveEntities(m: SketchModel, k: number, layerOf: (id: string) => strin
     if (layer === null) continue;
     if (c.type === "line") out.push({ layer, shape: { kind: "line", a: scaled(pointById(m, c.start).pos, k), b: scaled(pointById(m, c.end).pos, k) } });
     else if (c.type === "circle") out.push({ layer, shape: { kind: "circle", c: scaled(pointById(m, c.center).pos, k), r: c.r * k } });
-    else {
+    else if (c.type === "spline" || c.type === "ellipse") {
+      // NuoCAD's: R12 has no SPLINE or ELLIPSE entity, so a free-form curve is written as LINEs along its polyline.
+      const poly = c.type === "spline" ? splineCurve(m, c) : ellipseCurve(m, c);
+      for (let i = 1; i < poly.length; i++) out.push({ layer, shape: { kind: "line", a: scaled(poly[i - 1]!, k), b: scaled(poly[i]!, k) } });
+    } else {
       const ctr = pointById(m, c.center).pos, [a0, a1] = arcAngles(m, c);
       out.push({ layer, shape: { kind: "arc", c: scaled(ctr, k), r: dist(ctr, pointById(m, c.start).pos) * k, a0: deg(a0), a1: deg(a1) } });
     }
@@ -86,7 +93,12 @@ function loopPolyline(loop: ProfileLoop, k: number): Shape {
   const verts: [Vec2, number][] = [];
   for (const s of loop.segments) {
     if (s.kind === "line") verts.push([scaled(s.from, k), 0]);
-    else if (s.kind === "circle") {
+    else if (s.kind === "bezier") {
+      // NuoCAD's: a free-form piece as straight vertices along its polyline (an LWPOLYLINE bulges only into arcs).
+      const poly = freePolyline({ pieces: s.pieces, ...(s.weights ? { weights: s.weights } : {}), closed: false }, 0, s.pieces.length);
+      poly[0] = s.from;
+      for (const q of poly.slice(0, -1)) verts.push([scaled(q, k), 0]);
+    } else if (s.kind === "circle") {
       verts.push([scaled([s.center[0] + s.r, s.center[1]], k), 1], [scaled([s.center[0] - s.r, s.center[1]], k), 1]);
     } else {
       const r = dist(s.from, s.center);

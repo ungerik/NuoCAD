@@ -20,7 +20,7 @@
 // than MAX_STEPS quarter-lengths (16 times the smallest moved length or radius) takes longer steps than that.
 
 import type { Vec2 } from "../kernel/types.js";
-import { along, arcAnglesAt, centerOf, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
@@ -50,7 +50,7 @@ export interface DragTarget {
    *  when absent. Ignored for a point, which moves from where it is. */
   readonly from?: Vec2;
   readonly to: Vec2;
-  /** The rest of a selection, moved with the entity by the cursor's move as one; circles keep their radii. */
+  /** The rest of a selection, moved with the entity by the cursor's move as one; circles and ellipses keep their radii. */
   readonly with?: readonly string[];
 }
 
@@ -234,7 +234,7 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     return e;
   };
   const e = entity(t.entity);
-  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : centerOf(m, e)));
+  const start = typeof e === "string" ? pos(e) : (t.from ?? (e.type === "line" ? midpoint(...lineEnds(m, e)) : e.type === "spline" ? pos(e.points[0]!) : e.type === "ellipse" ? pos(e.center) : centerOf(m, e)));
   // A selection, a point and a line slide by the cursor's move from where the grab starts.
   const d = sub(t.to, start);
   const follow = (q: string): Grab => ({ kind: "point", point: q, was: pos(q), from: start });
@@ -250,13 +250,15 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
       for (const q of curvePoints(x)) pts.add(q);
       if (x.type === "circle") radii.set(x.id, x.r);
     }
-    const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : follow(e.center);
+    for (const [id, r] of ellipseRadii(m, pts)) radii.set(id, r);
+    const grab = typeof e === "string" ? follow(e) : e.type === "line" ? lineGrab(m, e, start) : e.type === "spline" ? follow(e.points[0]!) : follow(e.center);
     return { path: { kind: "slide", pts: [...pts].map((q) => [q, pos(q)] as const), d, radii: [...radii] }, grab, start };
   }
-  if (typeof e === "string" || e.type === "line") {
-    const pts = typeof e === "string" ? [e] : [e.start, e.end];
-    const grab = typeof e === "string" ? follow(e) : lineGrab(m, e, start);
-    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: [] }, grab, start };
+  if (typeof e === "string" || e.type === "line" || e.type === "spline" || e.type === "ellipse") {
+    // A spline or an ellipse slides whole, every one of its points by the cursor's move (an ellipse keeps its size).
+    const pts = typeof e === "string" ? [e] : curvePoints(e);
+    const grab = typeof e === "string" ? follow(e) : e.type === "spline" ? follow(e.points[0]!) : e.type === "ellipse" ? follow(e.center) : lineGrab(m, e, start);
+    return { path: { kind: "slide", pts: pts.map((q) => [q, pos(q)] as const), d, radii: ellipseRadii(m, new Set(pts)) }, grab, start };
   }
   // A cursor on the centre leaves the radius as it is.
   const o = pos(e.center), r = radiusOf(m, e);
@@ -268,6 +270,15 @@ function plan(m: SketchModel, t: DragTarget): { path: Path; grab: Grab; start: V
     return u ? [[q, u] as const] : [];
   });
   return { path: { kind: "arc", center: [e.center, o], ends, from: r, to: r1 }, grab, start };
+}
+
+/** The radius across of each ellipse whose centre or major end is among the moved points `pts` (or coincident with one),
+ *  held where it is: planegcs solves it as a free radius or from a focus (planegcs-ellipse.ts), so a drag that moves the
+ *  ellipse's axis would reshape it otherwise. A circle's radius needs no hold: moving its centre leaves it. */
+function ellipseRadii(m: SketchModel, pts: ReadonlySet<string>): [string, number][] {
+  const groups = coincidentGroups(m), root = (p: string) => groups.get(p) ?? p;
+  const moved = new Set([...pts].map(root));
+  return m.curves.flatMap((c) => (c.type === "ellipse" && (moved.has(root(c.center)) || moved.has(root(c.major))) ? [[c.id, c.r] as [string, number]] : []));
 }
 
 /** The spot `at` grabbed on line `l`, in the line's own frame (upstream LineGrab::new); a line with no length has no
@@ -314,7 +325,8 @@ function stepCount(m: SketchModel, path: Path, length: number): number {
   let size = Infinity;
   for (const c of m.curves) {
     if (!curvePoints(c).some((q) => moved.has(q))) continue;
-    const s = c.type === "line" ? dist(...lineEnds(m, c)) : radiusOf(m, c);
+    // A spline's size is its shortest span between consecutive points.
+    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : c.type === "ellipse" ? ellipseSize(m, c) : radiusOf(m, c);
     if (s > 1e-9) size = Math.min(size, s);
   }
   if (!Number.isFinite(size)) return 1;
@@ -361,7 +373,11 @@ class Geometry {
     for (const c of m.curves) {
       if (c.type === "line") lengths.set(c.id, dist(at(c.start), at(c.end)));
       else if (c.type === "circle") radii.set(c.id, c.r);
-      else {
+      else if (c.type === "ellipse") {
+        // Its radius across is undone with the step, and its major axis guarded as a line's length is.
+        radii.set(c.id, c.r);
+        lengths.set(`${c.id}#axis`, dist(at(c.center), at(c.major)));
+      } else if (c.type === "arc") {
         radii.set(c.id, dist(at(c.center), at(c.start)));
         const [a0, a1] = arcAnglesAt(at(c.center), at(c.start), at(c.end));
         sweeps.set(c.id, a1 - a0);
@@ -377,7 +393,7 @@ class Geometry {
     }
     for (const c of m.curves) {
       const r = this.radii.get(c.id);
-      if (c.type === "circle" && r !== undefined) c.r = r;
+      if ((c.type === "circle" || c.type === "ellipse") && r !== undefined) c.r = r;
     }
   }
 

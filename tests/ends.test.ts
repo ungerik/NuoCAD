@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import { looseEnds } from "../src/sketch/ends.js";
-import { addArc, addCircle, addConstraint, addLine, addLineAt, addPoint, emptySketch, type SketchLine, type SketchModel } from "../src/sketch/model.js";
+import { addArc, addCircle, addConstraint, addEllipse, addLine, addLineAt, addPoint, addSpline, emptySketch, type SketchLine, type SketchModel } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
 
 const at = (pos: Vec2) => ({ pos });
@@ -185,5 +185,29 @@ describe("loose ends", () => {
     const r = looseEnds(m);
     expect(r.untied).toEqual([]);
     expect(r.open.map((e) => e.point).sort()).toEqual([a.start, a.end, b.start, b.end].sort());
+  });
+});
+
+describe("loose ends of splines and ellipses", () => {
+  // Value: protects=an open spline's ends are marked as a line's are, and a closed curve has none; fails_when=the markers
+  // read a spline's `start`/`end` (it has none) or skip splines, so an open spline outline shows no warning;
+  // why_new=#22's markers met #21's splines and ellipses in the rebase; seam=none.
+  it("marks an open spline's ends, an end touching a line by position as untied, and nothing on closed curves", () => {
+    const m = emptySketch();
+    const s = addSpline(m, [at([0, 0]), at([5, 4]), at([10, 0])], false, 3, false);
+    expect(looseEnds(m).open.map((e) => e.point).sort()).toEqual([s.points[0]!, s.points.at(-1)!].sort());
+    // A line from the spline's last point, by position only: that end is untied, the spline's start stays open.
+    const l = addLineAt(m, at([10, 0]), at([10, 10]));
+    const r = looseEnds(m);
+    expect(r.open.map((e) => e.point).sort()).toEqual([s.points[0]!, l.end].sort());
+    // One marker per place (as for corners above), at either end there.
+    expect(r.untied).toHaveLength(1);
+    expect([s.points.at(-1)!, l.start]).toContain(r.untied[0]!.point);
+    const closed = emptySketch();
+    const first = addPoint(closed, [0, 0]);
+    const ref = { pos: first.pos, ref: first.id };
+    addSpline(closed, [ref, at([5, 4]), at([10, 0]), ref], false, 3, true);
+    addEllipse(closed, at([30, 0]), at([40, 0]), 4);
+    expect(looseEnds(closed)).toEqual({ open: [], untied: [] });
   });
 });
