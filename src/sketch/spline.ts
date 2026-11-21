@@ -3,19 +3,15 @@
 // the checks upstream's add_curve makes. The curve maths are in curves.ts; this file knows the model's ids.
 
 import type { Vec2 } from "../kernel/types.js";
-import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splineEndTangent, splinePolyline, validatePeriodicPoints } from "./curves.js";
-import { coincidentGroups, curveEnds, type ConstraintKind, type SketchCurve, type SketchModel, type SketchSpline } from "./model.js";
+import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splinePolyline, validatePeriodicPoints } from "./curves.js";
+import { coincidentGroups, curveEnds, pointById, type ConstraintKind, type SketchCurve, type SketchModel, type SketchSpline } from "./model.js";
 
 /** The fit point spline's degree; a control point spline is cubic too (`sketch.spline.control_point`). */
 export const SPLINE_DEGREE = 3;
 
 /** The positions of a spline's points, in order (a periodic one's last is its first). */
 export function splinePositions(m: SketchModel, s: SketchSpline): Vec2[] {
-  return s.points.map((id) => {
-    const p = m.points.find((x) => x.id === id);
-    if (!p) throw new RangeError(`no sketch point ${id}`);
-    return p.pos;
-  });
+  return s.points.map((id) => pointById(m, id).pos);
 }
 
 /** The spline's curve sampled as a polyline from its start to its end. */
@@ -26,11 +22,6 @@ export function splineCurve(m: SketchModel, s: SketchSpline): Vec2[] {
 /** The spline's curve as exact Bézier pieces, in order (cubic for a fit spline, `degree + 1` points for a control one). */
 export function splinePieces(m: SketchModel, s: SketchSpline): Vec2[][] {
   return splineBeziers(splinePositions(m, s), s.control, s.degree, s.periodic);
-}
-
-/** The unit direction the spline leaves its start in (`atEnd`: arrives at its end in); null when it has none. */
-export function splineTangent(m: SketchModel, s: SketchSpline, atEnd: boolean): Vec2 | null {
-  return splineEndTangent(splinePositions(m, s), s.control, s.periodic, atEnd);
 }
 
 /** The point of the spline's curve nearest `q`. */
@@ -72,10 +63,6 @@ export function splineDefect(m: SketchModel, s: SketchSpline): string | null {
   } catch (e) {
     return `that would leave periodic spline ${s.id} unable to close: ${(e as Error).message}`;
   }
-}
-
-export function isSpline(c: SketchCurve): c is SketchSpline {
-  return c.type === "spline";
 }
 
 /** The ends where curves `a` and `b` meet: an end of each in one coincident group (a shared point or a Coincident). */

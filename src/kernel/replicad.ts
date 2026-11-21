@@ -21,6 +21,7 @@ import {
   Vector,
   type Shape3D,
 } from "replicad";
+import { homogeneous, homogeneousAt } from "./bezier.js";
 import {
   KernelFailure,
   MIN_LENGTH_MM,
@@ -104,12 +105,10 @@ function segmentDistance(s: ProfileSegment, q: readonly [number, number]): numbe
 function bezierPolyline(s: ProfileSegment & { kind: "bezier" }): Vec2[] {
   const out: Vec2[] = [];
   s.pieces.forEach((pts, k) => {
-    const w = s.weights?.[k] ?? pts.map(() => 1);
+    const h = homogeneous(pts, s.weights?.[k]);
     for (let i = k ? 1 : 0; i <= 16; i++) {
-      const t = i / 16;
-      let v = pts.map((p, j) => [p[0] * w[j]!, p[1] * w[j]!, w[j]!]);
-      while (v.length > 1) v = v.slice(1).map((b, j) => b.map((x, c) => v[j]![c]! * (1 - t) + x * t));
-      out.push([v[0]![0]! / v[0]![2]!, v[0]![1]! / v[0]![2]!]);
+      const [x, y, w] = homogeneousAt(h, i / 16);
+      out.push([x / w, y / w]);
     }
   });
   return out;

@@ -367,4 +367,27 @@ describe("ellipses the third review pass found faults in", () => {
       expectClose(pos(ops, "e1.major"), [30, 20], 1e-6);
     }
   });
+
+  // Value: protects=an ellipse whose radius across lands an ulp past its half-axis (a minor point snapped onto the
+  // circle) stays a circle; fails_when=layoutFor puts it in the layout where the radius across is planegcs's major radius,
+  // seeded a tenth past the axis with nothing pulling it back, and the next edit reads 11 for 10; why_new=code review of
+  // #21; seam=none; no_claim=a radius across further past the axis (the tests above).
+  it("drawn a hair past a circle, it stays one through the next edit", () => {
+    for (const axes of [false, true]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 10.000000000000002, axes }, meta(ops, "a near-circle")));
+      must(ops.sketch.line({ points: [[30, 0], [35, 5]] }, meta(ops, "a line apart")));
+      expectClose(ellipse(ops).r, 10, 1e-6);
+      expectClose(pos(ops, "e1.major"), [10, 0], 1e-6);
+    }
+  });
+
+  // Value: protects=Break on an ellipse crossed once says why it is refused; fails_when=the circle check (a closed curve
+  // needs two cuts) runs first and names a circle the user does not have; why_new=code review of #21; seam=none.
+  it("Break where one line crosses it is refused as an ellipse, not as a circle", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.line({ points: [[5, -10], [5, 0]], connect: false }, meta(ops, "a line into it, crossing once")));
+    expect(refused(ops.sketch.break({ curve: "e1", at: [-10, 0] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
+  });
 });

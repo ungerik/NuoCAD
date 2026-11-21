@@ -272,15 +272,32 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
         const ctr = P(cu.center);
         if (!ctr) continue;
         const r = k.kind === "radius" ? value : value / 2;
-        at ??= [ctr[0] + (r + off) * Math.SQRT1_2, ctr[1] + (r + off) * Math.SQRT1_2];
-        const d: P2 = [at[0] - ctr[0], at[1] - ctr[1]], l = Math.hypot(d[0], d[1]) || 1;
-        const u: P2 = [d[0] / l, d[1] / l];
+        let u: P2, l: number, out: P2;
+        if (cu.type === "ellipse") {
+          // An ellipse's radius is its radius across: the arrow points at the vertex across the major axis, on the side
+          // the label is, and its line runs on along the axis as far as the label reaches.
+          const mj = P(cu.major);
+          if (!mj) continue;
+          const ml = Math.hypot(mj[0] - ctr[0], mj[1] - ctr[1]) || 1;
+          const across: P2 = [-(mj[1] - ctr[1]) / ml, (mj[0] - ctr[0]) / ml];
+          const side = at && (at[0] - ctr[0]) * across[0] + (at[1] - ctr[1]) * across[1] < 0 ? -1 : 1;
+          u = [across[0] * side, across[1] * side];
+          at ??= [ctr[0] + u[0] * (r + off), ctr[1] + u[1] * (r + off)];
+          l = (at[0] - ctr[0]) * u[0] + (at[1] - ctr[1]) * u[1];
+          out = [ctr[0] + u[0] * l, ctr[1] + u[1] * l];
+        } else {
+          at ??= [ctr[0] + (r + off) * Math.SQRT1_2, ctr[1] + (r + off) * Math.SQRT1_2];
+          const d: P2 = [at[0] - ctr[0], at[1] - ctr[1]];
+          l = Math.hypot(d[0], d[1]) || 1;
+          u = [d[0] / l, d[1] / l];
+          out = at;
+        }
         const rim: P2 = [ctr[0] + u[0] * r, ctr[1] + u[1] * r];
         if (k.kind === "radius") {
-          seg(ctr, l > r ? at : rim), arrow(rim, ctr);
+          seg(ctr, l > r ? out : rim), arrow(rim, ctr);
         } else {
           const other: P2 = [ctr[0] - u[0] * r, ctr[1] - u[1] * r];
-          seg(other, l > r ? at : rim), arrow(rim, other), arrow(other, rim);
+          seg(other, l > r ? out : rim), arrow(rim, other), arrow(other, rim);
         }
         // An arrow past an arc's ends points at the arc continued round to it (upstream #3393).
         if (cu.type === "arc") {

@@ -50,6 +50,15 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   closed curve's seam (an ellipse's major end) cuts as anywhere else; self-crossing parameters stay within one turn.
   A failed solve retries ellipse layouts only for ellipses its conflict reaches (a conflict between lines cost eight
   more solves).
+- **Fourth review pass (PR #21 code review):** an ellipse whose radius across lands an ulp past its major half-axis (a
+  minor point snapped onto the circle) stays a circle (the next edit grew it 10%); a solve that fails without planegcs
+  naming a conflict retries two ellipse layouts, not eight; the hold try that keeps lengths and lets radii go is made
+  only for a mover with an ellipse, so a line and circle mover keeps upstream's tries. A double-click with the spline
+  tools places one point (a repeated one got the finished spline refused). Break on an ellipse or a periodic spline
+  crossed once says it is not ported, not that a circle needs two points. An ellipse's radius dimension points at the
+  vertex across its major axis. Control splines evaluate without rebuilding their knots per point (a 500-point one
+  allocated 12k arrays per polyline). `radiusOf` reads an ellipse's radius across; unused spline helpers are gone and
+  the rational de Casteljau is one function (`src/kernel/bezier.ts`) for the sketch and the kernel.
 - **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
   the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
   once it lands.

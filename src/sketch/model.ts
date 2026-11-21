@@ -491,11 +491,16 @@ export interface PointArg {
   readonly ref?: string;
 }
 
-/** Radius of a circle or arc. */
+/** Radius of a circle or arc; an ellipse's radius across (its radius as a radius dimension holds it, upstream). */
 export function radiusOf(m: SketchModel, c: SketchCurve): number {
-  if (c.type === "circle") return c.r;
+  if (c.type === "circle" || c.type === "ellipse") return c.r;
   if (c.type === "arc") return dist(pointById(m, c.center).pos, pointById(m, c.start).pos);
   throw new RangeError(`${c.id} is not round`);
+}
+
+/** An ellipse's size: the smaller of its radius across and its major half-axis (either at zero leaves no ellipse). */
+export function ellipseSize(m: SketchModel, e: SketchEllipse): number {
+  return Math.min(e.r, dist(pointById(m, e.center).pos, pointById(m, e.major).pos));
 }
 
 export function centerOf(m: SketchModel, c: SketchCurve): Vec2 {
@@ -740,10 +745,7 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
       return Math.atan2(d[1], d[0]);
     }
     // On an ellipse, a radius holds its minor radius (upstream).
-    case "radius": {
-      const c = curveById(m, k.curve);
-      return c.type === "ellipse" ? c.r : radiusOf(m, c);
-    }
+    case "radius": return radiusOf(m, curveById(m, k.curve));
     case "diameter": return 2 * radiusOf(m, curveById(m, k.curve));
     case "angle": {
       const da = dir(k.a), d = dir(k.b), db: Vec2 = k.flip ? [-d[0], -d[1]] : d;

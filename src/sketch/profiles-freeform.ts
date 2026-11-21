@@ -6,6 +6,7 @@
 // start to `pieces.length` at its end: piece index plus the parameter inside the piece. Kept apart from profiles.ts,
 // whose line and arc cases another port changes.
 
+import { homogeneous, homogeneousAt } from "../kernel/bezier.js";
 import type { Vec2 } from "../kernel/types.js";
 
 /** Exact Bézier pieces end to end; `weights` per piece makes them rational (an ellipse's conics); `closed` when the last
@@ -21,15 +22,11 @@ const SAMPLES = 32;
 
 /** The point and the first two derivatives of piece `k` at `t` (homogeneous de Casteljau for a rational piece). */
 function pieceAt(fc: FreeCurve, k: number, t: number): { p: Vec2; d1: Vec2; d2: Vec2 } {
-  const pts = fc.pieces[k]!, w = fc.weights?.[k] ?? pts.map(() => 1);
+  const pts = fc.pieces[k]!;
   const n = pts.length - 1;
   // Bernstein derivatives of the homogeneous curve (x·w, y·w, w).
-  const h = pts.map((q, i) => [q[0] * w[i]!, q[1] * w[i]!, w[i]!] as [number, number, number]);
-  const evalB = (c: [number, number, number][], s: number): [number, number, number] => {
-    let v = c.map((x) => [...x] as [number, number, number]);
-    while (v.length > 1) v = v.slice(1).map((b, i) => [v[i]![0] * (1 - s) + b[0] * s, v[i]![1] * (1 - s) + b[1] * s, v[i]![2] * (1 - s) + b[2] * s]);
-    return v[0] ?? [0, 0, 1];
-  };
+  const h = homogeneous(pts, fc.weights?.[k]);
+  const evalB = homogeneousAt;
   const diff = (c: [number, number, number][]) => c.slice(1).map((b, i) => [(b[0] - c[i]![0]) * (c.length - 1), (b[1] - c[i]![1]) * (c.length - 1), (b[2] - c[i]![2]) * (c.length - 1)] as [number, number, number]);
   const c0 = evalB(h, t);
   const h1 = n >= 1 ? diff(h) : [], h2 = n >= 2 ? diff(h1) : [];

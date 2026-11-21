@@ -20,7 +20,7 @@
 // than MAX_STEPS quarter-lengths (16 times the smallest moved length or radius) takes longer steps than that.
 
 import type { Vec2 } from "../kernel/types.js";
-import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
+import { along, arcAnglesAt, centerOf, coincidentGroups, curveById, curvePoints, dist, lineEnds, MODEL_RANGE_MM, pointById, radiusInRange, radiusOf, ellipseSize, resolvePoint, sub, type SketchCurve, type SketchModel } from "./model.js";
 import type { Solve, SolveOptions } from "./solver.js";
 
 /** Longest step, as a fraction of the smallest length or radius of the dragged geometry (upstream STEP_FRACTION). */
@@ -326,7 +326,7 @@ function stepCount(m: SketchModel, path: Path, length: number): number {
   for (const c of m.curves) {
     if (!curvePoints(c).some((q) => moved.has(q))) continue;
     // A spline's size is its shortest span between consecutive points.
-    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : c.type === "ellipse" ? Math.min(c.r, dist(pointById(m, c.center).pos, pointById(m, c.major).pos)) : radiusOf(m, c);
+    const s = c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "spline" ? Math.min(...c.points.slice(1).map((q, i) => dist(pointById(m, q).pos, pointById(m, c.points[i]!).pos))) : c.type === "ellipse" ? ellipseSize(m, c) : radiusOf(m, c);
     if (s > 1e-9) size = Math.min(size, s);
   }
   if (!Number.isFinite(size)) return 1;

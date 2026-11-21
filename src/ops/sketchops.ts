@@ -49,6 +49,7 @@ import {
   pointById,
   projectOnCurve,
   radiusOf,
+  ellipseSize,
   rectangleTwoPoint,
   renameCurve,
   reflect,
@@ -191,9 +192,11 @@ export function holdTries(h: Hold): { points: readonly string[]; radii: readonly
   const radii = [...h.radii, ...m.radii];
   const sized = m.lines.length > 0 || m.radii.length > 0;
   const tries: { points: readonly string[]; radii: readonly string[]; keep: readonly string[]; sized: boolean }[] = [{ points: h.points, radii, keep: m.lines, sized }];
-  // A mover that both keeps lengths and holds radii (an ellipse keeps its major axis and holds its radius across) next
-  // keeps the lengths alone, so a tangency grows the ellipse across rather than stretching its axis.
-  if (m.lines.length && m.radii.length) tries.push({ points: h.points, radii: h.radii, keep: m.lines, sized: true });
+  // A mover with an ellipse (holdOf lists it under both lines and radii: it keeps its major axis and holds its radius
+  // across) next keeps its lengths with the ellipses' radii let go, so a tangency grows the ellipse across rather than
+  // stretching its axis. NuoCAD's: upstream has no ellipse mover, and a mover without one keeps upstream's tries.
+  const ellipses = new Set(m.radii.filter((id) => m.lines.includes(id)));
+  if (ellipses.size) tries.push({ points: h.points, radii: [...h.radii, ...m.radii.filter((id) => !ellipses.has(id))], keep: m.lines, sized: true });
   tries.push({ points: h.points, radii: h.radii, keep: [], sized: false });
   const shared = new Set(m.points.filter((p) => h.points.includes(p)));
   if (shared.size) {
@@ -1055,7 +1058,7 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
     const c = m.curves.find((x) => x.id === id);
     // A spline has no size of its own to shrink: its points are held as points are.
     // An ellipse's size is the smaller of its radius across and its major half-axis: either at zero leaves no ellipse.
-    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? Math.min(c.r, dist(pointById(m, c.center).pos, pointById(m, c.major).pos)) : radiusOf(m, c);
+    return !c || c.type === "spline" ? null : c.type === "line" ? dist(...lineEnds(m, c)) : c.type === "ellipse" ? ellipseSize(m, c) : radiusOf(m, c);
   };
   return before.curves.some((c) => {
     const b = size(before, c.id), a = size(after, c.id);
@@ -1602,7 +1605,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
       if (c.type === "spline") throw new RangeError(`${c.id} is a spline: dimension its points instead`);
       // An ellipse's dimension is its minor radius (upstream: a radius on an ellipse holds its minor radius).
       if (c.type === "ellipse" && ty === "diameter") throw new RangeError(`${c.id} is an ellipse: dimension its minor radius (a radius dimension) instead`);
-      const r = c.type === "ellipse" ? c.r : radiusOf(m, c);
+      const r = radiusOf(m, c);
       const diameter = ty === "diameter" || (ty !== "radius" && c.type === "circle");
       k = diameter ? { kind: "diameter", curve: c.id, value: 2 * r } : { kind: "radius", curve: c.id, value: r };
     }

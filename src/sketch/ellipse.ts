@@ -3,22 +3,12 @@
 // polyline, the nearest point, and which constraints may name it. The maths are in curves.ts.
 
 import type { Vec2 } from "../kernel/types.js";
-import { ellipsePolyline, nearestOnPolyline } from "./curves.js";
-import type { ConstraintKind, SketchEllipse, SketchModel } from "./model.js";
-
-/** The length of (x, y) as `Math.sqrt` rounds it: `Math.hypot` may differ by an ulp between JavaScript engines, and
- *  these values seed the solver, whose result a recorded step keeps to the last bit. */
-const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
-
-const pos = (m: SketchModel, id: string): Vec2 => {
-  const p = m.points.find((x) => x.id === id);
-  if (!p) throw new RangeError(`no sketch point ${id}`);
-  return p.pos;
-};
+import { ellipsePolyline, len, nearestOnPolyline } from "./curves.js";
+import { pointById, type ConstraintKind, type SketchEllipse, type SketchModel } from "./model.js";
 
 /** The ellipse's centre, the end of its major axis and the radius across it. */
 export function ellipseFrame(m: SketchModel, e: SketchEllipse): { c: Vec2; major: Vec2; r: number } {
-  return { c: pos(m, e.center), major: pos(m, e.major), r: e.r };
+  return { c: pointById(m, e.center).pos, major: pointById(m, e.major).pos, r: e.r };
 }
 
 /** Upstream exact_segs of an ellipse: the quarter from each axis end to the next, counter-clockwise from the major end,

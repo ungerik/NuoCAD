@@ -535,7 +535,10 @@ export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: 
     separateEnd(m, id, shared);
     return [id];
   }
-  const c = curveById(m, id), sh = shapeOf(m, c);
+  const c = curveById(m, id);
+  // Before the cuts are counted: a closed one (an ellipse, a periodic spline) crossed once was told about a circle.
+  if (c.type === "spline" || c.type === "ellipse") throw new RangeError(SPLINE_UNCUT);
+  const sh = shapeOf(m, c);
   let cuts: { t: number; by: string | null }[];
   if (points) {
     const ts = [...points.map((q) => paramOf(sh, q))].sort((a, b) => a - b).filter((t, i, xs) => i === 0 || Math.abs(t - xs[i - 1]!) > 1e-9);

@@ -4,21 +4,16 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "../src/kernel/types.js";
 import {
-  MAX_SPLINE_POINTS, bsplineBeziers, ellipseMinorFromPoint, ellipsePoint, ellipsePolyline, endCurvature, fitBeziers, fitBeziersMode,
-  nearestOnPolyline, periodicBeziers, splineBeziers, splineEndTangent, splinePoint, splinePolyline,
+  MAX_SPLINE_POINTS, bsplineAt, bsplineBeziers, ellipseMinorFromPoint, ellipsePoint, ellipsePolyline, fitBeziers, fitBeziersMode,
+  nearestOnPolyline, periodicBeziers, splineBeziers, splinePolyline,
 } from "../src/sketch/curves.js";
+import { bez, endCurvature, splineAt } from "./curve-eval.js";
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const len = (a: Vec2) => Math.hypot(a[0], a[1]);
 const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 const mul = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 const unit = (a: Vec2): Vec2 => mul(a, 1 / len(a));
-/** de Casteljau, as upstream's test evaluates a Bézier piece. */
-const bez = (c: Vec2[], t: number): Vec2 => {
-  let v = c;
-  while (v.length > 1) v = v.slice(1).map((b, i) => [v[i]![0] * (1 - t) + b[0] * t, v[i]![1] * (1 - t) + b[1] * t] as Vec2);
-  return v[0]!;
-};
 
 describe("fit splines (curves.rs)", () => {
   it("pass through their points, and a straight row of points stays straight", () => {
@@ -28,13 +23,13 @@ describe("fit splines (curves.rs)", () => {
 
     const line: Vec2[] = [[0, 0], [1, 1], [3, 3]];
     expect(splinePolyline(line, false, 3, false).every((q) => Math.abs(q[0] - q[1]) < 1e-9)).toBe(true);
-    const t = splineEndTangent(line, false, false, false)!;
+    const [first] = fitBeziers(line), t = sub(first![1], first![0]);
     expect(Math.abs(t[0] - t[1])).toBeLessThan(1e-9);
   });
 
   it("have natural (straight) ends: end curvature ≈ 0", () => {
     const p: Vec2[] = [[0, 0], [10, 5], [20, 0]];
-    expect(len(endCurvature((t) => splinePoint(p, false, 3, false, t), false))).toBeLessThan(1e-3);
+    expect(len(endCurvature((t) => splineAt(p, false, 3, false, t), false))).toBeLessThan(1e-3);
   });
 
   it("Bézier pieces match the spline, fit and control (degree 2 and 3)", () => {
@@ -45,12 +40,11 @@ describe("fit splines (curves.rs)", () => {
       pieces.forEach((c, i) => {
         expect(c.length).toBe(degree + 1);
         for (const t of [0, 0.3, 0.7, 1]) {
-          const want = splinePoint(p, true, degree, false, (i + t) / pieces.length);
+          const want = bsplineAt(p, degree, (i + t) / pieces.length); // de Boor, independent of the knot insertion
           expect(dist(bez(c, t), want)).toBeLessThan(1e-9);
         }
       });
     }
-    fitBeziers(p).forEach((c, i) => expect(dist(bez(c, 0.4), splinePoint(p, false, 3, false, (i + 0.4) / 4))).toBeLessThan(1e-9));
     expect(splineBeziers(p, false, 3, false)).toEqual(fitBeziers(p));
   });
 
@@ -73,8 +67,9 @@ describe("control splines (curves.rs)", () => {
 
   it("run along their end legs", () => {
     const p: Vec2[] = [[0, 0], [0, 10], [10, 10], [10, 0]];
-    expect(splineEndTangent(p, true, false, false)).toEqual([0, 1]);
-    expect(splineEndTangent(p, true, false, true)).toEqual([0, -1]);
+    const pieces = bsplineBeziers(p, 3), last = pieces.at(-1)!;
+    expect(unit(sub(pieces[0]![1]!, pieces[0]![0]!))).toEqual([0, 1]);
+    expect(unit(sub(last.at(-1)!, last.at(-2)!))).toEqual([0, -1]);
   });
 });
 
@@ -118,7 +113,7 @@ describe("periodic fit splines (periodic.rs)", () => {
     const legacy = fitBeziers(p);
     const last = legacy[legacy.length - 1]!;
     expect(dist(unit(sub(legacy[0]![1], legacy[0]![0])), unit(sub(last[3], last[2])))).toBeGreaterThan(0.01);
-    const global = (t: number) => splinePoint(p, false, 3, true, t);
+    const global = (t: number) => splineAt(p, false, 3, true, t);
     const h = 1e-5;
     const d0 = mul(sub(global(h), global(0)), 1 / h), d1 = mul(sub(global(1), global(1 - h)), 1 / h);
     expect(len(sub(d0, d1))).toBeLessThan(0.002);
@@ -133,8 +128,7 @@ describe("periodic fit splines (periodic.rs)", () => {
     expect(() => periodicBeziers([a, b, [0, 1], b])).toThrow(RangeError);
     expect(() => periodicBeziers([a, b, [Infinity, 1], a])).toThrow(RangeError);
     expect(() => periodicBeziers(Array.from({ length: MAX_SPLINE_POINTS + 1 }, () => a))).toThrow(RangeError);
-    // Evaluation of an invalid periodic spline does not throw: the first point, and no polyline.
-    expect(splinePoint([a, b, a, b, a], false, 3, true, 0.5)).toEqual(a);
+    // Sampling an invalid periodic spline does not throw: no polyline.
     expect(splinePolyline([a, b, a, b, a], false, 3, true)).toEqual([]);
   });
 });

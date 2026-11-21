@@ -7,11 +7,8 @@
 // tagged `#<ellipse>.<role>`, so a report names none of them.
 
 import type { Vec2 } from "../kernel/types.js";
+import { len } from "./curves.js";
 import { pointById, type SketchEllipse, type SketchModel } from "./model.js";
-
-/** The length of (x, y) as `Math.sqrt` rounds it: `Math.hypot` may differ by an ulp between JavaScript engines, and
- *  these values seed the solver, whose result a recorded step keeps to the last bit. */
-export const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -30,9 +27,11 @@ export interface EllipseAim {
   readonly a: number;
 }
 
-/** An ellipse's layout for what a solve aims it at. */
+/** An ellipse's layout for what a solve aims it at. An aim within a millionth of a circle takes the major layout, which
+ *  seeds a circle as one: the other layout seeds a radius across that is not past the half-axis a tenth past it, and with
+ *  nothing pulling it back, a near-circle (a minor point snapped onto the circle, r an ulp past a) kept that 10%. */
 export function layoutFor(aim: EllipseAim): boolean {
-  return aim.r <= aim.a;
+  return aim.r <= aim.a * (1 + 1e-6);
 }
 
 /** The major half-axis's unit direction and length; +x for an axis of no length (degenerateCurve refuses that state,

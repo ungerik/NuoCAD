@@ -8,7 +8,8 @@ import type { Vec2 } from "../kernel/types.js";
 import { DebugMode, GcsWrapper, init_planegcs_module } from "@salusoft89/planegcs";
 import { coincidentGroups, constraintRefs, curveById, curvePoints, isDimension, lineEnds, pointById, radiusOf, refreshDriven, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
-import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, len, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
+import { len } from "./curves.js";
+import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
@@ -41,8 +42,13 @@ interface System {
   system: { dof: () => number };
 }
 
-/** The most ellipses a failed solve tries the other layout of, one each (a sketch of many ellipses fails at this cost). */
+/** The most ellipses a failed solve tries the other layout of, one each, when planegcs names the constraints in
+ *  conflict (only the ellipses they reach are tried). */
 const MAX_LAYOUT_RETRIES = 8;
+/** The same when planegcs names none (a solve that did not converge): any ellipse may be the one, and a failure the
+ *  caller expects (a hold try, a conflict probe, a drag step) pays every retry, so only the first ones in retryOrder
+ *  (those a constraint or a drag target names) are tried. */
+const MAX_BLIND_LAYOUT_RETRIES = 2;
 
 export class PlanegcsSolver implements SketchSolver {
   constructor(private readonly mod: { GcsSystem: new () => unknown }) {}
@@ -56,11 +62,12 @@ export class PlanegcsSolver implements SketchSolver {
     // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, the others keeping
     // theirs: flipping all would reseed an ellipse the step never touched (and reshape it). Ellipses a constraint or a
     // drag target names go first, so a ninth ellipse a Tangent names is tried before eight it does not. When planegcs names
-    // the constraints in conflict, only the ellipses they reach are tried: a conflict between two lines costs no retry. A
-    // failed attempt leaves the model as it was.
+    // the constraints in conflict, only the ellipses they reach are tried: a conflict between two lines costs no retry.
+    // When it names none, two at most. A failed attempt leaves the model as it was.
     if (first.status === "ok") return first;
     const reached = conflictReach(model, raw);
-    for (const id of retryOrder(model, options, layouts).filter((e) => !reached || reached.has(e)).slice(0, MAX_LAYOUT_RETRIES)) {
+    const tries = reached ? retryOrder(model, options, layouts).filter((e) => reached.has(e)).slice(0, MAX_LAYOUT_RETRIES) : retryOrder(model, options, layouts).slice(0, MAX_BLIND_LAYOUT_RETRIES);
+    for (const id of tries) {
       const next = this.attempt(model, options, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims);
       if (next.status === "ok") return next;
     }
@@ -73,7 +80,7 @@ export class PlanegcsSolver implements SketchSolver {
     for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
       const c = curveById(model, id);
-      extra.push(...pinRadius(model, L, `#hold.${id}`, c, c.type === "ellipse" ? c.r : radiusOf(model, c)));
+      extra.push(...pinRadius(model, L, `#hold.${id}`, c, radiusOf(model, c)));
     }
     // planegcs solves `temporary` constraints as a second, least-squares subsystem under the others (FreeCAD's drag).
     for (const [id, at] of options.toward?.points ?? []) extra.push(...pinPoint(`#drag.${id}`, id, at, true));

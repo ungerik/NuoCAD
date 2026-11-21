@@ -421,6 +421,28 @@ describe("sketch tool logic", () => {
     expect(layoutDimensions(dia, id, 0.1)[0]!.arcs).toHaveLength(2);
   });
 
+  // Value: protects=an ellipse's radius dimension points at the vertex across its major axis, on the label's side;
+  // fails_when=it is drawn as a circle's, the tip at the minor radius along 45° (inside the ellipse, at nothing);
+  // why_new=code review of #21; seam=none; no_claim=the label's text.
+  it("points an ellipse's radius arrow at the vertex across its major axis", () => {
+    const oval = (textAt: [number, number] | null): SketchView => ({
+      ...sketch,
+      points: [{ id: "e1.center", pos: [0, 0], fixed: false }, { id: "e1.major", pos: [0, 20], fixed: false }],
+      curves: [{ id: "e1", type: "ellipse", center: "e1.center", major: "e1.major", r: 5, construction: false }],
+      constraints: [{ id: "k1", kind: { kind: "radius", curve: "e1", value: 5 }, driven: false, ...(textAt ? { textAt } : {}) }],
+      profiles: [],
+    });
+    const id = (p: readonly [number, number]) => ({ x: p[0], y: p[1] });
+    // Major axis along +y: the vertex across is (-5, 0) by default, (5, 0) with the label on that side.
+    for (const [textAt, tip] of [[null, [-5, 0]], [[12, 3], [5, 0]]] as const) {
+      const d = layoutDimensions(oval(textAt as [number, number] | null), id, 0.1)[0]!;
+      expect(d.arrows).toHaveLength(1);
+      expect(d.arrows[0]![0]!.x).toBeCloseTo(tip[0], 9);
+      expect(d.arrows[0]![0]!.y).toBeCloseTo(tip[1], 9);
+      expect(d.arcs).toEqual([]);
+    }
+  });
+
   // Value: protects=upstream #3267 and #3198 (ported at e94900933daf): a finished sketch shows the points no curve uses
   // (not the origin, not a curve's ends), and Look At centres on the sketch's geometry, zooming out to fit but never in;
   // a sketch without geometry keeps its plane's origin; fails_when=a placed point vanishes after Finish, Look At zooms
@@ -1757,6 +1779,14 @@ describe("app state and sketch tools", () => {
     key("Backspace", 20000);
     expect(useTool.getState().pts.map((p) => p.pos)).toEqual([[5, 5], [15, 12], [25, 5]]);
     expect(steps()).toHaveLength(before);
+    // A double-click (two clicks on one spot) places one point: a spline's consecutive points must differ, and a
+    // repeated one made the finished spline refused.
+    const spot = projector(activeSketch()!)([28, 15])!;
+    toolMove(spot.x, spot.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(spot.x, spot.y, false);
+    await toolClick(spot.x, spot.y, false);
+    expect(useTool.getState().pts).toHaveLength(4);
+    key("Backspace", 20500);
     // Esc finishes with the points so far: an open spline, and the tool stays out for the next.
     key("Escape", 21000);
     await settled();

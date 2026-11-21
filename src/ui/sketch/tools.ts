@@ -537,6 +537,9 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     // A repeated first point supplies no extent: keep waiting rather than try a degenerate shape (tools.rs:198).
     const first = st.pts[0];
     if (kind.n !== 1 && st.pts.length === 1 && first && first.pos[0] === p.pos[0] && first.pos[1] === p.pos[1] && !st.boxes.some((b) => b.locked)) return;
+    // A spline's consecutive points must differ (checkSpline): a repeated click (a double-click to finish) adds none.
+    const last = st.pts.at(-1);
+    if (isSplineTool(cmd) && last && last.pos[0] === p.pos[0] && last.pos[1] === p.pos[1]) return;
     return place(p);
   }
   const hit = pickSketch(sk, projector(sk), x, y, pickOptions(cmd));

@@ -27,17 +27,18 @@ const sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 const mul = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 const dot = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1];
 const cross = (a: Vec2, b: Vec2): number => a[0] * b[1] - a[1] * b[0];
-/** Lengths as `Math.sqrt` rounds them: `Math.hypot` may differ by an ulp between JavaScript engines, and a recorded
- *  step keeps what these give (an ellipse's minor radius) to the last bit. */
-const hyp = (x: number, y: number): number => Math.sqrt(x * x + y * y);
-const dist = (a: Vec2, b: Vec2): number => hyp(a[0] - b[0], a[1] - b[1]);
+/** The length of (x, y) as `Math.sqrt` rounds it: `Math.hypot` may differ by an ulp between JavaScript engines, and a
+ *  recorded step keeps what lengths give (an ellipse's minor radius, the solver's seeds) to the last bit. Every sketch
+ *  module that must round so takes this one. */
+export const len = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+const dist = (a: Vec2, b: Vec2): number => len(a[0] - b[0], a[1] - b[1]);
 const lerp = (a: Vec2, b: Vec2, t: number): Vec2 => [a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t];
 const same = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
 const inRange = (p: Vec2): boolean => p.every((x) => Number.isFinite(x) && Math.abs(x) < RANGE);
 
 /** The unit vector along `v`, or null for a zero or non-finite one. */
 function normalized(v: Vec2): Vec2 | null {
-  const l = hyp(v[0], v[1]);
+  const l = len(v[0], v[1]);
   return Number.isFinite(l) && l > 1e-300 ? [v[0] / l, v[1] / l] : null;
 }
 
@@ -81,11 +82,6 @@ export function fitSpans(p: readonly Vec2[]): HermiteSpan[] {
     out.push([p[i]!, p[i + 1]!, mul(d0, hi), mul(d1, hi)]);
   }
   return out;
-}
-
-function hermite([p0, p1, t0, t1]: HermiteSpan, s: number): Vec2 {
-  const s2 = s * s, s3 = s2 * s;
-  return add(add(mul(p0, 2 * s3 - 3 * s2 + 1), mul(t0, s3 - 2 * s2 + s)), add(mul(p1, -2 * s3 + 3 * s2), mul(t1, s3 - s2)));
 }
 
 /** The cubic Bézier pieces of a natural fit spline (exact: each span is a cubic Hermite). */
@@ -193,16 +189,20 @@ export function bsplineAt(p: readonly Vec2[], degree: number, t: number): Vec2 {
   const n = p.length;
   if (n === 0) return [0, 0];
   if (n === 1) return p[0]!;
-  const k = effectiveDegree(n, degree);
-  const knots = clampedKnots(n, k);
-  let s = k;
-  while (s + 1 < n && knots[s + 1]! <= t) s++;
+  const k = effectiveDegree(n, degree), spans = n - k;
+  // clampedKnots(n, k)[i] without building it: a polyline evaluates thousands of points, each in O(degree²).
+  const knot = (i: number): number => (i <= k ? 0 : i >= n ? 1 : (i - k) / spans);
+  // The span holding t (the last knot ≤ t), from its estimate, settled against the knots as they round.
+  const guess = k + Math.floor(t * spans);
+  let s = Number.isFinite(guess) ? Math.min(Math.max(guess, k), n - 1) : k;
+  while (s + 1 < n && knot(s + 1) <= t) s++;
+  while (s > k && knot(s) > t) s--;
   const d: Vec2[] = [];
   for (let j = 0; j <= k; j++) d.push(p[j + s - k] ?? [0, 0]);
   for (let r = 1; r <= k; r++) {
     for (let j = k; j >= r; j--) {
       const i0 = j + s - k;
-      const lo = knots[i0] ?? 0, hi = knots[i0 + k + 1 - r] ?? 1;
+      const lo = knot(i0), hi = knot(i0 + k + 1 - r);
       const a = hi - lo > 1e-15 ? (t - lo) / (hi - lo) : 0;
       d[j] = lerp(d[j - 1]!, d[j]!, a);
     }
@@ -253,34 +253,7 @@ function bezierAt(c: readonly Vec2[], t: number): Vec2 {
   return v[0] ?? [0, 0];
 }
 
-/** Point of a spline at global parameter `t` in [0, 1]: through its points (`control` false; periodic pieces are
- *  shared out by chord length), or over them as a clamped uniform B-spline of `degree`. */
-export function splinePoint(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean, t: number): Vec2 {
-  t = Math.min(Math.max(t, 0), 1);
-  if (p.length < 2) return p[0] ?? [0, 0];
-  if (control) return bsplineAt(p, degree, t);
-  if (periodic) {
-    let pieces: Cubic[];
-    try {
-      pieces = periodicBeziers(p);
-    } catch {
-      return p[0]!;
-    }
-    const lengths = p.slice(1).map((q, i) => dist(p[i]!, q));
-    let left = t * lengths.reduce((a, b) => a + b, 0);
-    let i = 0;
-    while (i + 1 < pieces.length && left > lengths[i]!) left -= lengths[i++]!;
-    return bezierAt(pieces[i]!, Math.min(Math.max(left / lengths[i]!, 0), 1));
-  }
-  const spans = fitSpans(p);
-  const n = Math.max(spans.length, 1);
-  const x = t * n;
-  const i = Math.min(Math.floor(x), n - 1);
-  const span = spans[i];
-  return span ? hermite(span, x - i) : p[0]!;
-}
-
-/** Polyline of a spline as `splinePoint` reads it: SPAN_SAMPLES per span, ending on the curve's end. */
+/** Polyline of a spline: SPAN_SAMPLES per span, ending on the curve's end. */
 export function splinePolyline(p: readonly Vec2[], control: boolean, degree: number, periodic: boolean): Vec2[] {
   if (p.length < 2) return p.slice();
   if (control) {
@@ -305,45 +278,11 @@ export function splineBeziers(p: readonly Vec2[], control: boolean, degree: numb
   return control ? bsplineBeziers(p, degree) : fitBeziersMode(p, periodic);
 }
 
-/** Unit tangent of a spline at its start (`atEnd` false) or end, pointing along the curve; null when degenerate. A
- *  control spline's runs along its end leg. */
-export function splineEndTangent(p: readonly Vec2[], control: boolean, periodic: boolean, atEnd: boolean): Vec2 | null {
-  const n = p.length;
-  if (n < 2) return null;
-  if (control) return atEnd ? normalized(sub(p[n - 1]!, p[n - 2]!)) : normalized(sub(p[1]!, p[0]!));
-  if (periodic) {
-    let pieces: Cubic[];
-    try {
-      pieces = periodicBeziers(p);
-    } catch {
-      return null;
-    }
-    const c = atEnd ? pieces[pieces.length - 1]! : pieces[0]!;
-    return atEnd ? normalized(sub(c[3], c[2])) : normalized(sub(c[1], c[0]));
-  }
-  const spans = fitSpans(p);
-  return atEnd ? normalized(spans[spans.length - 1]![3]) : normalized(spans[0]![2]);
-}
-
-/** Curvature vector (towards the centre of curvature, length 1/radius) of a parametric curve `f` on [0, 1] at its
- *  start or end (`atEnd`), by one-sided second-order differences. */
-export function endCurvature(f: (t: number) => Vec2, atEnd: boolean): Vec2 {
-  const h = 1e-3;
-  const [t0, sgn] = atEnd ? [1, -1] : [0, 1];
-  const f0 = f(t0), f1 = f(t0 + sgn * h), f2 = f(t0 + sgn * 2 * h), f3 = f(t0 + sgn * 3 * h);
-  const d1 = mul(add(add(mul(f0, -3), mul(f1, 4)), mul(f2, -1)), sgn / (2 * h));
-  const d2 = mul(add(add(mul(f0, 2), mul(f1, -5)), add(mul(f2, 4), mul(f3, -1))), 1 / (h * h));
-  const l2 = dot(d1, d1);
-  if (l2 < 1e-24) return [0, 0];
-  const t = mul(d1, 1 / Math.sqrt(l2));
-  return mul(sub(d2, mul(t, dot(t, d2))), 1 / l2);
-}
-
 /** Point on the ellipse with centre `c`, major-axis end `m` and minor radius `r` at angle `t` (radians, from `m`
  *  counter-clockwise). */
 export function ellipsePoint(c: Vec2, m: Vec2, r: number, t: number): Vec2 {
   const u = sub(m, c);
-  const a = Math.max(hyp(u[0], u[1]), 1e-12);
+  const a = Math.max(len(u[0], u[1]), 1e-12);
   const v = mul([-u[1], u[0]], r / a);
   return add(add(c, mul(u, Math.cos(t))), mul(v, Math.sin(t)));
 }

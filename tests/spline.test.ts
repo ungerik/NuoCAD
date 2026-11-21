@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { splinePoint } from "../src/sketch/curves.js";
+import { splineAt } from "./curve-eval.js";
 import { SPLINE_UNCUT } from "../src/sketch/modify.js";
 import { addCircle, addLine, addPoint, addSpline, emptySketch, type SketchSpline } from "../src/sketch/model.js";
 import { findProfiles } from "../src/sketch/profiles.js";
@@ -31,7 +31,7 @@ const areas = (ops: PilotCadOps) => view(ops).profiles.map((p) => p.area).sort((
 /** The spline's curve at `t` in [0, 1], from where its points are now. */
 const at = (ops: PilotCadOps, id: string, t: number) => {
   const s = spline(ops, id);
-  return splinePoint(s.points.map((p) => pos(ops, p)), s.control, s.degree, s.periodic, t);
+  return splineAt(s.points.map((p) => pos(ops, p)), s.control, s.degree, s.periodic, t);
 };
 
 function extrudeAll(ops: PilotCadOps): number {
