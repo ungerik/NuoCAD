@@ -419,7 +419,11 @@ export function mapConstraintRefs(kind: ConstraintKind, point: (id: string) => s
     case "angle": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     case "symmetric": return { ...kind, a: point(kind.a), b: point(kind.b), curve: curve(kind.curve) };
     case "fix": return { ...kind, point: point(kind.point) };
-    case "pattern_point": return { ...kind, p: point(kind.p), q: point(kind.q), center: kind.center === null ? null : point(kind.center), directions: kind.directions.map((d) => (d ? [curve(d[0]), d[1]] as const : null)) };
+    case "pattern_point": {
+      // A recorded relation from a log written by hand may carry anything here: validate names the rule.
+      if (!Array.isArray(kind.directions) || !kind.directions.every((d) => d === null || (Array.isArray(d) && typeof d[0] === "string"))) throw new RangeError("a pattern direction must be [line, [along, across]]");
+      return { ...kind, p: point(kind.p), q: point(kind.q), center: kind.center === null ? null : point(kind.center), directions: kind.directions.map((d) => (d ? [curve(d[0]), d[1]] as const : null)) };
+    }
     case "pattern_radius": return { ...kind, a: curve(kind.a), b: curve(kind.b) };
     default:
       // A recorded constraint from a log written by hand may name any kind.

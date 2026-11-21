@@ -580,6 +580,10 @@ describe("sketch patterns in the log", () => {
     expect(replayed((d) => (d.constraints[0]!.kind["offset"] = [1]))).toContain("offset must be [x, y]");
     expect(replayed((d) => (d.constraints[0]!.kind["directions"] = [null, null, null]))).toContain("at most two directions");
     expect(replayed((d) => (d.constraints[0]!.kind = { kind: "pattern_radius", a: "l1", b: "l2" }))).toContain("needs two circles");
+    // A hand-written record's shape is refused as such, never a TypeError's engine-dependent text (/ship run 3).
+    expect(replayed((_, p) => (p.kind = { type: "rectangular", count: 3, count2: 1, spacing: 1, spacing2: 1 } as never))).toContain("settings are malformed");
+    expect(replayed((_, p) => Object.assign(p.kind, { alignment: "sideways" }))).toContain("settings are malformed");
+    expect(replayed((d) => (d.constraints[0]!.kind["directions"] = null))).toContain("must be [line, [along, across]]");
   });
 
   // Value: protects=amending the pattern step itself keeps the pattern's id and its copies' ids, so a later edit naming the
@@ -1082,5 +1086,44 @@ describe("sketch patterns of splines and ellipses", () => {
     const s = must(ops.sketch.splineFitPoint({ points: [[0, 30], [5, 35], [10, 30]] }, meta(ops, "a spline"))).created!.curves[0]!;
     must(ops.sketch.patternCircular({ entities: [s], center: [0, 0], count: 3 }, meta(ops, "three")));
     checkRelations(ops);
+  });
+});
+
+describe("sketch patterns, /ship run 3 review fixes", () => {
+  // Value: protects=a pattern steered by an offset's copy line follows that line when the offset's source turns, in the same
+  // solve; fails_when=the offset solve's attached check reads only a constraint's top-level strings and misses the
+  // directions (the copies stay put and the solve says ok); why_new=red team on the merge of offsets (#20) and patterns;
+  // seam=none; no_claim=an offset of a pattern copy (the offset follows the copy as any source).
+  it("moves a pattern steered by an offset copy when the offset's source turns", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [40, 0]] }, meta(ops, "a source line")));
+    must(ops.sketch.constraintFix({ entity: "l1.start" } as never, meta(ops, "hold its start")));
+    const copy = must(ops.sketch.offset({ curves: ["l1"], distance: 5, side: [20, 10] }, meta(ops, "its offset"))).created!.curves[0]!;
+    const c = must(ops.sketch.circleCenter({ center: [0, 20], radius: 2 }, meta(ops, "a hole"))).created!.curves[0]!;
+    must(ops.sketch.patternRectangular({ entities: [c], count: 3, spacing: 10, direction: copy }, meta(ops, "along the offset")));
+    must(ops.sketch.move({ entities: ["l1.end"], angle: 30, center: "l1.start" }, meta(ops, "turn the source")));
+    checkRelations(ops);
+  });
+
+  // Value: protects=a move that would carry a pattern copy past the modelling range is refused and the sketch still solves;
+  // fails_when=sketch.move places copies with no range check (the step lands and every later solve fails); why_new=red team;
+  // seam=none; no_claim=a drag (it refuses geometry it carries out of range itself, tested above).
+  it("refuses a move that would carry a pattern copy out of range", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 1 }, meta(ops, "a hole")));
+    must(ops.sketch.patternRectangular({ entities: ["c1"], count: 2, spacing: 999_000 }, meta(ops, "a far copy")));
+    expect(refused(ops.sketch.move({ entities: ["c1"], translate: [5000, 0] }, meta(ops, "too far")), "BadParams").what).toContain("out of range");
+    must(ops.sketch.line({ points: [[0, 50], [10, 50]] }, meta(ops, "an unrelated line")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 12 }, meta(ops, "its length")));
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=a rectangular pattern of one instance is refused, as the dialog and a circular pattern refuse it;
+  // fails_when=the command accepts 1 x 1 (a pattern with no copy, relation or glyph to edit it by); why_new=red team;
+  // seam=none; no_claim=a recorded 1 x 1 pattern (it still replays).
+  it("refuses a rectangular pattern of one instance", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 1 }, meta(ops, "a hole")));
+    expect(refused(ops.sketch.patternRectangular({ entities: ["c1"], count: 1, spacing: 5 }, meta(ops, "one")), "BadParams").what).toContain("at least 2 instances");
   });
 });

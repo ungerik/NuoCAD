@@ -182,6 +182,9 @@ export function applyPattern(command: PatternCommand, params: Record<string, unk
     const spacing2 = p["spacing2"] === undefined ? spacing : p["spacing2"];
     if (typeof spacing2 !== "number" || !Number.isFinite(spacing2)) throw new RangeError(`\`spacing2\` must be ${EXPRESSIONS}`);
     if (n * count2 > MAX_PATTERN_INSTANCES) throw new RangeError("too many copies");
+    // As the dialog and a circular pattern refuse it: one instance is the original alone, with no copy, relation or glyph to
+    // edit it by (upstream accepts it). A recorded one still replays (pattern.ts placePattern).
+    if (n * count2 < 2) throw new RangeError("a pattern needs at least 2 instances: count × count2 is 1");
     kind = {
       type: "rectangular",
       dir: p["dir"] === undefined ? [1, 0] : unit(p["dir"], "dir"),

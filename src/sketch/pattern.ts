@@ -77,6 +77,19 @@ export function patternsOf(m: SketchModel): SketchPattern[] {
 
 /** The settings' own limits (upstream update_pattern's checks); a RangeError names the first one broken. */
 export function checkPatternKind(kind: SketchPatternKind): void {
+  // A recorded kind comes from a log that may be written by hand: its shape is checked before its values.
+  const k = kind as unknown as Record<string, unknown>;
+  const flags = (...keys: string[]) => keys.every((x) => typeof k[x] === "boolean");
+  const aligned = (...keys: string[]) => keys.every((x) => PATTERN_ALIGNMENTS.includes(k[x] as PatternAlignment));
+  const vec = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number");
+  const shaped =
+    kind !== null && typeof kind === "object" &&
+    (kind.type === "circular"
+      ? typeof k["center"] === "string" && aligned("alignment") && flags("reversed")
+      : kind.type === "rectangular" &&
+        vec(k["dir"]) && (k["dir2"] === null || vec(k["dir2"])) && [k["direction"], k["direction2"]].every((d) => d === null || typeof d === "string") &&
+        aligned("alignment", "alignment2") && flags("reversed", "reversed2"));
+  if (!shaped) throw new RangeError("the pattern settings are malformed");
   const count = (n: number) => {
     if (!(Number.isInteger(n) && n >= 1 && n <= MAX_PATTERN_INSTANCES)) throw new RangeError(`pattern count must be a positive integer from 1 to ${MAX_PATTERN_INSTANCES}`);
   };

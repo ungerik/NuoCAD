@@ -3,7 +3,7 @@
 // `.x/.y` halves of a fix folded back into one constraint id. Oracle values are analytic.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS } from "../src/sketch/planegcs.js";
+import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS, MAX_SOLVE_UNKNOWNS } from "../src/sketch/planegcs.js";
 import { addConstraint, addEllipse, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
 
 let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
@@ -87,5 +87,14 @@ describe("PlanegcsSolver ellipse layouts", () => {
     expect(solver.solve(m).status).toBe("failed");
     expect(attempts).toHaveBeenCalledTimes(1);
     attempts.mockRestore();
+  });
+
+  // Value: protects=a solve past MAX_SOLVE_UNKNOWNS in all is refused saying so, though no group is too large; fails_when=
+  // only the group bound is checked (a sketch of many separate lines runs planegcs out of memory); why_new=specialist
+  // review (only the group bound was tested); seam=none; no_claim=the measured heap bound itself.
+  it("refuses a solve with too many unknowns in all", () => {
+    const m = emptySketch();
+    for (let i = 0; i <= MAX_SOLVE_UNKNOWNS / 4; i++) addLineAt(m, { pos: [0, 3 * i] }, { pos: [10, 3 * i] });
+    expect(() => solver.solve(m)).toThrow(/split it over several sketches/);
   });
 });

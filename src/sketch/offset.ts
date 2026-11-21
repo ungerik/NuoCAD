@@ -137,11 +137,13 @@ export function solveFollowingSources(m: SketchModel, options: SolveOptions, onc
   const { ignored } = offsetSolveTerms(m);
   // Attached: a constraint on a copy or its points, or a curve of another kind drawn on a copy's point (an arc started
   // on a copy's corner keeps its own condition only once it is solved with the corner where it now is).
+  // Every point and curve a constraint names counts, nested ones too: a pattern steered by a copy line names it in its
+  // `directions`.
   const attached =
     m.constraints.some((c) => {
       if (ignored.has(c.id)) return false;
-      const k = c.kind as unknown as Record<string, unknown>;
-      return Object.values(k).some((v) => typeof v === "string" && (outputs.has(v) || pts.has(v)));
+      const r = constraintRefs(c.kind);
+      return r.curves.some((v) => outputs.has(v)) || r.points.some((v) => pts.has(v));
     }) || m.curves.some((c) => !outputs.has(c.id) && curvePoints(c).some((p) => pts.has(p)));
   const failed = (solver: string): SolveReport => {
     restoreSolveState(m, saved);
