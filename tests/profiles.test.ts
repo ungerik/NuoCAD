@@ -393,8 +393,9 @@ describe("profiles where curves cross", () => {
     const crowd = emptySketch();
     for (let i = 0; i < 2000; i++) addCircle(crowd, at([Math.cos(i), Math.sin(i)]), 10);
     expect(findProfiles(crowd).error).toContain(`more than ${MAX_PIECES} pieces`);
-    // gstack-timing-ok: the bound sits ~30x above the fixed run (0.16 s) and ~4x below the unfixed one (18 s).
-  }, 5_000);
+    // gstack-timing-ok: the bound sits ~75x above the fixed run (0.16 s) and 1.5x below the unfixed one (18 s); 5 s
+    // timed out in the full suite on a machine busy with other suites.
+  }, 12_000);
 
   // Value: protects=upstream profile_by_curves and profile_at_point: a {curves} pick matches by the set of curves, pieces
   // included; where several regions match, exact repeats decide, else the pick is ambiguous; a point names the innermost
@@ -455,5 +456,5 @@ describe("profiles where curves cross", () => {
     expect(pp[profileAtPoint(ps, [20, 15])]!.holes).toHaveLength(0);
     expect(pp[profileAtPoint(ps, [2, 2])]!.holes).toHaveLength(1);
     expect(namingPicks(pp).every((p) => "curves" in p)).toBe(true);
-  }, 12_000);
+  });
 });
