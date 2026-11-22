@@ -19,6 +19,11 @@ export function drawingLineType(): LineType {
   return sketch !== null && sketch === useStore.getState().snapshot?.state.activeSketch ? mode : 0;
 }
 
+/** Calls `fn` whenever the mode, or the sketch it was set in, changes; returns the unsubscribe (the session track). */
+export function onDrawingLineType(fn: () => void): () => void {
+  return useMode.subscribe(fn);
+}
+
 /** The mode as a React hook (the palette's buttons and the tool preview's dashes follow it). */
 export function useDrawingLineType(): LineType {
   const active = useStore((s) => s.snapshot?.state.activeSketch ?? null);

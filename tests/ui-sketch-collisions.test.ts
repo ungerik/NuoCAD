@@ -8,7 +8,9 @@ import { createSketchOn, disabledReason, pendingToolAfterSketch, start } from ".
 import { IMPLEMENTED, label, searchCommands } from "../src/ui/commands.js";
 import { intersectCall } from "../src/ui/dialogs/Dialogs.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
-import { chooseLineType } from "../src/ui/sketch/lineType.js";
+import { chooseLineType, setDrawingLineType } from "../src/ui/sketch/lineType.js";
+import { eventShapeOk, TrackRecorder, type TrackEvent } from "../src/ui/track.js";
+import { outLabel } from "../src/ui/shell/ReplayBar.js";
 import { referencePreselection } from "../src/ui/sketch/reference.js";
 import { applyDimensionEdit, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
@@ -216,3 +218,45 @@ describe("the S box's sketch commands", () => {
     expect(useStore.getState().dialog?.kind).toBe("offset");
   });
 });
+
+describe("a replay of the sketch packages' view state", () => {
+  // Value: protects=the session track's display event carries the Projected Geometries switch (the sketches whose linked
+  // geometry is hidden), the construction drawing mode and the sketch the Sketch Report window shows, each recorded when
+  // it changes; a track without them (recorded before) still reads, one with them malformed is skipped; the replay
+  // bar names a dialog by its title; fails_when=switching one of the three leaves no event, or the bar prints
+  // "sketchPattern dialog"; why_new=TODOS.md P2 (Replays); seam=TrackRecorder, eventShapeOk, ReplayBar's outLabel.
+  it("records the Projected Geometries switch, the drawing mode and the Sketch Report window", async () => {
+    await sketchOnXY();
+    const sketch = activeSketch()!.stepId;
+    const rec = new TrackRecorder();
+    rec.start();
+    try {
+      const display = () => rec.recorded().filter((e): e is Extract<TrackEvent, { kind: "display" }> => e.kind === "display").at(-1)!;
+      expect(display()).toMatchObject({ projected: [], construction: false, report: null });
+      const n = rec.recorded().length;
+      useStore.getState().toggleProjected(sketch);
+      expect(rec.recorded().length).toBe(n + 1);
+      expect(display().projected).toEqual([sketch]);
+      setDrawingLineType(1);
+      expect(rec.recorded().length).toBe(n + 2);
+      expect(display().construction).toBe(true);
+      useStore.setState({ sketchReport: sketch });
+      expect(rec.recorded().length).toBe(n + 3);
+      expect(display().report).toBe(sketch);
+      expect(eventShapeOk(display())).toBe(true);
+    } finally {
+      rec.dispose();
+      setDrawingLineType(0);
+      useStore.setState({ sketchReport: null });
+    }
+    const base = { rev: 0, t: 0, kind: "display", hidden: [], origin: true, theme: "dark", snap: true } as const;
+    expect(eventShapeOk(base)).toBe(true);
+    expect(eventShapeOk({ ...base, projected: [5] } as never)).toBe(false);
+    expect(eventShapeOk({ ...base, construction: "yes" } as never)).toBe(false);
+    expect(eventShapeOk({ ...base, report: 7 } as never)).toBe(false);
+    expect(outLabel({ dialog: { rev: 0, t: 0, kind: "dialog", dialog: { kind: "offset", curves: [], mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true } } })).toBe("the Offset dialog");
+    expect(outLabel({ tool: { rev: 0, t: 0, kind: "tool", tool: "sketch.line" } })).toBe("Line");
+    expect(outLabel({})).toBeNull();
+  });
+});
+
