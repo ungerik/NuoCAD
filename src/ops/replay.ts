@@ -18,7 +18,7 @@ import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type 
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
-import { isLinkCommand, LINK_KINDS, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
+import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "./sketchplane.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
@@ -266,7 +266,8 @@ export class Replayer {
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
   private producersOf(step: FoldedStep, folded: Folded): string[] {
     const p = step.params;
-    if (isLinkCommand(step.command)) return [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)];
+    // A constraint or dimension on model geometry reads it as a projection does.
+    if (isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, p))) return [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)];
     if (isSketchEdit(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
     if (step.command === "sketch.create" || step.command === "sketch.edit") {
       // A session waits, as a whole, for what its projections read: a sketch's steps run in their order and only one sketch
@@ -308,7 +309,7 @@ export class Replayer {
     if (!byOpener) {
       byOpener = new Map();
       for (const s of folded.steps) {
-        if (!isLinkCommand(s.command)) continue;
+        if (!stepRefs(s.command, s.params)) continue;
         const o = sessionOpener(folded, s);
         if (o) byOpener.set(o.stepId, [...(byOpener.get(o.stepId) ?? []), ...this.linkProducers(s, folded)]);
       }
@@ -320,8 +321,8 @@ export class Replayer {
   /** The steps a Project, Intersect or Include 3D step reads (after resolutions): a model reference's step, and an earlier
    *  sketch with its last finish on the path, so an Edit Sketch of it further down the log is what the projection sees. */
   private linkProducers(step: FoldedStep, folded: Folded): string[] {
-    const list = step.params["refs"];
-    if (!Array.isArray(list)) return [];
+    const list = stepRefs(step.command, step.params);
+    if (!list) return [];
     const out: string[] = [];
     for (const v of list) {
       const r = parseLinkRef(v);
@@ -523,7 +524,7 @@ export class Replayer {
     if (target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is already finished`, memoHit: false } };
     // Project, Intersect and Include 3D read their references from the design as it stands: what they read keys the memo.
     let read: ReadRefs | undefined;
-    if (isLinkCommand(command)) {
+    if (stepRefs(command, p)) {
       const r = this.readRefs(step, command, target, folded, ctx);
       if ("result" in r) return r;
       read = r.read;
@@ -768,10 +769,11 @@ export class Replayer {
    * one takes the step off the path. Anything else a reference cannot give is kept as its error, thrown when the edit
    * reaches it.
    */
-  private readRefs(step: FoldedStep, command: keyof typeof LINK_KINDS, target: SketchState, folded: Folded, ctx: Ctx): { read: ReadRefs } | { result: StepResult } {
+  private readRefs(step: FoldedStep, command: SketchEditCommand, target: SketchState, folded: Folded, ctx: Ctx): { read: ReadRefs } | { result: StepResult } {
     const base = { stepId: step.stepId, command: step.command };
-    const list = step.params["refs"];
-    if (!Array.isArray(list) || !list.length) return { result: { ...base, status: "failed", error: "refs must list what to project", memoHit: false } };
+    // A Project, Intersect or Include 3D step's refs, or a constraint's or dimension's model operands (links.ts stepRefs).
+    const list = stepRefs(command, step.params);
+    if (!list || !list.length) return { result: { ...base, status: "failed", error: "refs must list what to project", memoHit: false } };
     const world: LinkWorld = {
       kernel: this.reads,
       frame: target.frame,
@@ -813,7 +815,7 @@ export class Replayer {
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
       try {
-        geom.push(readLink(world, effective, LINK_KINDS[command]));
+        geom.push(readLink(world, effective, stepLinkKind(command)));
       } catch (e) {
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
@@ -845,8 +847,8 @@ export class Replayer {
    */
   private detachedRefs(step: FoldedStep, folded: Folded, ctx: Ctx): Map<number, string[]> {
     const d = step.decided?.["sketch"];
-    const list = step.params["refs"];
-    if (!isSketchDecision(d) || !Array.isArray(list)) return new Map();
+    const list = stepRefs(step.command, step.params);
+    if (!isSketchDecision(d) || !list) return new Map();
     const links = Array.isArray(d.links) ? d.links : [];
     const owner = new Map<string, string>();
     for (const x of [...d.curves, ...d.points] as { id: string; link?: unknown }[]) if (typeof x.link === "string") owner.set(x.id, x.link);

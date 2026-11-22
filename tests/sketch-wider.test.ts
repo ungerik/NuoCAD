@@ -990,7 +990,7 @@ describe("Symmetry moves what can move (#1796, #4030)", () => {
 
   // Value: protects=a rectangle whose width is dimensioned slides sideways onto the axis, keeping its 42 mm width;
   // fails_when=it is refused because neither side moves alone; why_new=a5f9ff45 #4030; seam=replay's plain solve after
-  // the held tries; no_claim=the sketch's own y axis as the line (axes are not constraint targets yet: a fixed line on it).
+  // the held tries; no_claim=the sketch's own y axis as the line (a fixed line on it stands in; sketch-axes.test.ts takes the axis).
   it("slides a dimensioned rectangle onto the axis (symmetry_slides_a_rectangle_whose_width_is_dimensioned)", () => {
     const ops = open();
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [-19, -16], p1: [23, 10], construction: true }, meta(ops, "a rectangle")));

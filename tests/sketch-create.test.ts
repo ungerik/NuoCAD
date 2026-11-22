@@ -335,12 +335,14 @@ describe("sketch.constraint.symmetry", () => {
     expect(join).toMatchObject({ type: "line", construction: true });
   });
 
-  it("refuses the sketch axes (not constraint targets yet), a point on itself and mixed picks", () => {
+  it("takes the sketch axes, and refuses a point on itself and mixed picks", () => {
     const ops = open();
     must(ops.sketch.point({ point: [4, 2] }, meta(ops, "a")));
     must(ops.sketch.point({ point: [-3, -3] }, meta(ops, "b")));
     must(ops.sketch.circleCenter({ center: [9, 9], radius: 1 }, meta(ops, "a circle")));
-    expect(refused(ops.sketch.constraintSymmetry({ a: "p1", b: "p2", line: "y" }, meta(ops, "the y axis")), "BadParams").what).toContain("axes");
+    // The sketch's y axis (sketch-axes.test.ts has upstream's cases): p2 goes to p1's mirror image across it.
+    must(ops.sketch.constraintSymmetry({ a: "p1", b: "p2", line: "y" }, meta(ops, "the y axis")));
+    expectClose(pos(ops, "p2"), [-4, 2], 1e-6);
     expect(refused(ops.sketch.constraintSymmetry({ a: "p1", b: "c1", line: "origin" }, meta(ops, "mixed")), "BadParams").what).toContain("two points or two curves");
     refused(ops.sketch.constraintSymmetry({ a: "p1", b: "p2" }, meta(ops, "no line")), "BadParams");
   });

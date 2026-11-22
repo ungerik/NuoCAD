@@ -1,7 +1,8 @@
 // Project, Intersect and Include 3D Geometry: what a reference of `sketch.project`, `sketch.intersect` and
-// `sketch.include_3d` names, read against the design as replay has built it so far, and laid onto the sketch plane as
-// link geometry (sketch/link.ts). Ported from solidcraft's crates/engine/src/cmd/sketch_project.rs (ref_form, source,
-// run_links) and crates/doc/src/project.rs (resolve_uncached, plane_trace, section_of_polyline, AXIS_HALF), with NuoCAD's
+// `sketch.include_3d` names, or a model edge, vertex or origin axis a constraint or dimension takes as an operand, read
+// against the design as replay has built it so far, and laid onto the sketch plane as link geometry (sketch/link.ts).
+// Ported from solidcraft's crates/engine/src/cmd/sketch_project.rs (ref_form, source, run_links, project_operands,
+// project_entities, model_ref) and crates/doc/src/project.rs (resolve_uncached, plane_trace, section_of_polyline, AXIS_HALF), with NuoCAD's
 // reference rule (porting guide §6): model geometry is named by a step and a role, never found again by where a point
 // was, and a role that is gone is a conflict on replay (§7), answered by a resolution entry. The kernel reads edges, faces,
 // sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
@@ -90,6 +91,139 @@ export function parseLinkRef(v: unknown): LinkRef | string {
   }
   if ("origin" in o && only("origin")) return { kind: "origin" };
   return `cannot project ${JSON.stringify(v).slice(0, 80)}`;
+}
+
+/**
+ * The keys of the constraint and dimension commands whose operands may name model geometry (upstream project_operands'
+ * keys, #6348; `entities` for sketch.dimension, project_entities, #7912): an `{edge}`, a `{vertex}` or an origin axis
+ * `{axis: "X" | "Y" | "Z"}` there is projected into the sketch first, in the same step, and stands for the projected
+ * curve (a point when an edge is seen end on) or point. Coincident also takes an edge's middle, `{midpoint: {edge}}`
+ * (#17920).
+ */
+export const OPERAND_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "sketch.constraint.coincident": ["a", "b"],
+  "sketch.constraint.tangent": ["a", "b"],
+  "sketch.constraint.equal": ["a", "b"],
+  "sketch.constraint.parallel": ["a", "b"],
+  "sketch.constraint.perpendicular": ["a", "b"],
+  "sketch.constraint.concentric": ["a", "b"],
+  "sketch.constraint.collinear": ["a", "b"],
+  "sketch.constraint.midpoint": ["a", "b", "point", "line"],
+  "sketch.constraint.symmetry": ["a", "b", "line", "point"],
+  "sketch.dimension": ["entities"],
+};
+
+/** Most model operands one call may project (upstream MAX_PROJECTED_ENTITIES). */
+export const MAX_OPERAND_REFS = MAX_REFS;
+
+/** A model operand where it sits in a command's params: its key (and index in `entities`), the reference, and whether it
+ *  names the edge's middle. */
+export interface ModelOperand {
+  readonly key: string;
+  readonly index?: number;
+  readonly ref: LinkRef;
+  /** The operand as the params give it, without a `{midpoint}` around it. */
+  readonly raw: unknown;
+  readonly midpoint: boolean;
+}
+
+/** Whether `v` is an object that names model geometry as an operand: `{edge}`, `{vertex}`, `{axis}`, or `{midpoint}`
+ *  around an `{edge}` (upstream model_ref). */
+export function isModelOperand(v: unknown): boolean {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if ("midpoint" in o) return isModelOperand(o["midpoint"]) && o["midpoint"] !== null && typeof o["midpoint"] === "object" && "edge" in (o["midpoint"] as object);
+  return "edge" in o || "vertex" in o || "axis" in o;
+}
+
+/** One model operand, or why it is not one: upstream's `{axis}` here is exactly "X", "Y" or "Z" (lowercase x / y name the
+ *  sketch's own axes, as plain strings). */
+function parseOperand(v: unknown): LinkRef | string {
+  const o = v as Record<string, unknown>;
+  if ("axis" in o && !(o["axis"] === "X" || o["axis"] === "Y" || o["axis"] === "Z")) return `{axis: "X" | "Y" | "Z"} (an origin axis; "x" and "y" name the sketch's own axes as plain strings)`;
+  const r = parseLinkRef(v);
+  if (typeof r === "string") return r;
+  if (r.kind !== "edge" && r.kind !== "vertex" && r.kind !== "axis") return "{edge: {step, role}}, {vertex: {step, role}} or {axis: \"X\" | \"Y\" | \"Z\"}";
+  return r;
+}
+
+/** The model operands of a constraint or dimension call, in the order a step's links number them (`ref`), or why one is
+ *  malformed (with its params path). None for any other command. */
+export function modelOperands(command: string, p: Record<string, unknown>): ModelOperand[] | { readonly path: string; readonly expected: string; readonly got: unknown } {
+  const keys = OPERAND_KEYS[command];
+  if (!keys) return [];
+  const out: ModelOperand[] = [];
+  const take = (key: string, v: unknown, index?: number): string | null => {
+    if (!isModelOperand(v)) return null;
+    const midpoint = "midpoint" in (v as object);
+    if (midpoint && command !== "sketch.constraint.coincident") return "a sketch entity id: only Coincident takes an edge's middle, {midpoint: {edge}}";
+    const raw = midpoint ? (v as { midpoint: unknown }).midpoint : v;
+    const r = parseOperand(raw);
+    if (typeof r === "string") return r;
+    out.push({ key, ...(index !== undefined ? { index } : {}), ref: r, raw, midpoint });
+    return null;
+  };
+  for (const key of keys) {
+    const v = p[key];
+    if (key === "entities") {
+      if (!Array.isArray(v)) continue;
+      if (v.length > MAX_OPERAND_REFS) return { path: "/entities", expected: `at most ${MAX_OPERAND_REFS} entities`, got: v.length };
+      for (const [i, x] of v.entries()) {
+        const bad = take(key, x, i);
+        if (bad) return { path: `/entities/${i}`, expected: bad, got: x };
+      }
+    } else {
+      const bad = take(key, v);
+      if (bad) return { path: `/${key}`, expected: bad, got: v };
+    }
+  }
+  return out;
+}
+
+/** The references a sketch step reads from the design: a Project, Intersect or Include 3D step's `refs`, a constraint's
+ *  or dimension's model operands (each as its link records it); null when it reads none. */
+export function stepRefs(command: string, p: Record<string, unknown>): unknown[] | null {
+  if (isLinkCommand(command)) return Array.isArray(p["refs"]) ? p["refs"] : [];
+  const ops = modelOperands(command, p);
+  return Array.isArray(ops) && ops.length ? ops.map((o) => o.raw) : null;
+}
+
+/** The link kind a step that reads references makes: Project for a constraint's or dimension's model operands. */
+export function stepLinkKind(command: string): LinkKind {
+  return isLinkCommand(command) ? LINK_KINDS[command] : "project";
+}
+
+/**
+ * Upstream project_operands and project_entities: each model operand of a constraint or dimension linked into the sketch
+ * as Project links it (its link's `ref` the operand's place in modelOperands), and the params with each operand replaced
+ * by what it stands for: an edge or axis by its projected curve (a point when it is seen end on), a vertex by its point,
+ * `{midpoint: {edge}}` by `{midpoint: <curve>}`. `read`: the operands as replay read them, after resolutions.
+ */
+export function projectOperands(command: string, p: Record<string, unknown>, m: SketchModel, read: ReadRefs | undefined): Record<string, unknown> {
+  const ops = modelOperands(command, p);
+  if (!Array.isArray(ops)) throw new RangeError(`${ops.path.slice(1)}: ${ops.expected}`);
+  if (!ops.length) return p;
+  if (!read) throw new RangeError("model geometry as an operand is read by the step itself (not inside a drag's snap)");
+  const out: Record<string, unknown> = { ...p };
+  if (Array.isArray(p["entities"])) out["entities"] = [...p["entities"]];
+  ops.forEach((o, i) => {
+    const g = read.geom[i];
+    const r = read.refs[i] ?? o.ref;
+    if (g instanceof Error) throw g;
+    if (!g) throw new RangeError(`${describeRef(r)} cannot be read`);
+    let made;
+    try {
+      made = addLink(m, "project", refJson(r), g, i);
+    } catch (e) {
+      throw new RangeError(`${describeRef(r)}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const id = (r.kind === "vertex" ? undefined : made.curves[0]) ?? made.points[0];
+    if (id === undefined) throw new RangeError(`${describeRef(r)} projects to nothing on this sketch`);
+    const v = o.midpoint ? { midpoint: id } : id;
+    if (o.index !== undefined) (out["entities"] as unknown[])[o.index] = v;
+    else out[o.key] = v;
+  });
+  return out;
 }
 
 /** The step reference a resolution answers for `r`, when it names a step at all (a sketch's curve or point counts as
@@ -534,13 +668,14 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
   return { present };
 }
 
-/** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection names what
- *  its reference at that key is (refEntity); a fillet names edges. */
+/** What a conflict's reference names, by the step that owns it: a sketch on a face names a face; a projection, or a
+ *  constraint or dimension on model geometry, names what its reference at that key is (refEntity); a fillet names edges. */
 export type ReferenceKind = "edge" | "face" | "vertex" | "body" | "curve" | "point";
 export function referenceKind(owner: { readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> }, ref: EntityRef): ReferenceKind {
   if (owner.command === "sketch.create") return "face";
-  if (!isLinkCommand(owner.command)) return "edge";
-  for (const v of Array.isArray(owner.params["refs"]) ? owner.params["refs"] : []) {
+  const refs = stepRefs(owner.command, owner.params);
+  if (!refs) return "edge";
+  for (const v of refs) {
     const r = parseLinkRef(v);
     if (typeof r === "string") continue;
     const named = refEntity(r);

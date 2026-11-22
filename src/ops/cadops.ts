@@ -23,7 +23,7 @@ import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { isLinkCommand, MAX_REFS, parseLinkRef, referenceKind, refJson, type LinkRef, type ReferenceKind } from "./links.js";
+import { isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -145,6 +145,11 @@ export interface CornerParams {
   b?: string;
   sketch?: string;
 }
+/** Model geometry a constraint or dimension takes as an operand: projected into the sketch first, in the same step, it
+ *  stands for the projected curve or point (links.ts OPERAND_KEYS; upstream #6348, #7912). */
+export type ModelOperandRef = { edge: EntityRef } | { vertex: EntityRef } | { axis: "X" | "Y" | "Z" };
+/** A sketch entity id, or model geometry. */
+type Operand = string | ModelOperandRef;
 export interface SketchEditParams {
   "sketch.rectangle.two_point": { p0: [number, number]; p1: [number, number]; construction?: boolean; connect?: boolean; sketch?: string };
   "sketch.line": { points: PointRef[]; closed?: boolean; construction?: boolean; infer?: boolean; connect?: boolean; sketch?: string };
@@ -183,25 +188,25 @@ export interface SketchEditParams {
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
   /** `a`, `b`: points, curves, or a line's middle as {midpoint: <line>} (a point tied there stands for it). */
-  "sketch.constraint.coincident": { a: AlignPoint; b: AlignPoint; sketch?: string };
-  "sketch.constraint.tangent": { a: string; b: string; sketch?: string };
-  "sketch.constraint.equal": { a: string; b: string; sketch?: string } | { curves: string[]; sketch?: string };
+  "sketch.constraint.coincident": { a: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; b: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; sketch?: string };
+  "sketch.constraint.tangent": { a: Operand; b: Operand; sketch?: string };
+  "sketch.constraint.equal": { a: Operand; b: Operand; sketch?: string } | { curves: string[]; sketch?: string };
   /** The lines of a closed chain made a regular polygon: equal sides, every corner on one new construction circle. */
   "sketch.constraint.polygon": { lines: string[]; sketch?: string };
   /** Infer the constraints the drawing nearly has, then dimension it until nothing is left free (upstream run_auto):
    *  `tolerance` mm (default 0.01), `angle_tolerance` degrees (default 1), `dimensions` (default true), `datum` the
    *  point positions are measured from (default the origin). */
   "sketch.auto_constrain": { tolerance?: number; angle_tolerance?: number; dimensions?: boolean; datum?: string; sketch?: string };
-  "sketch.constraint.parallel": { a: string; b: string; sketch?: string };
-  "sketch.constraint.perpendicular": { a: string; b: string; sketch?: string };
-  "sketch.constraint.concentric": { a: string; b: string; sketch?: string };
-  "sketch.constraint.collinear": { a: string; b: string; sketch?: string };
+  "sketch.constraint.parallel": { a: Operand; b: Operand; sketch?: string };
+  "sketch.constraint.perpendicular": { a: Operand; b: Operand; sketch?: string };
+  "sketch.constraint.concentric": { a: Operand; b: Operand; sketch?: string };
+  "sketch.constraint.collinear": { a: Operand; b: Operand; sketch?: string };
   "sketch.constraint.curvature": { a: string; b: string; sketch?: string };
-  "sketch.constraint.midpoint": { point: string; line: string; sketch?: string } | { a: string; b: string; sketch?: string };
+  "sketch.constraint.midpoint": { point: Operand; line: Operand; sketch?: string } | { a: Operand; b: Operand; sketch?: string };
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
-  "sketch.constraint.symmetry": { a: string; b: string; line?: string; point?: string; sketch?: string };
-  "sketch.dimension": { entities: string[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
+  "sketch.constraint.symmetry": { a: Operand; b: Operand; line?: Operand; point?: Operand; sketch?: string };
+  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
@@ -800,7 +805,7 @@ export class PilotCadOps implements CadOps {
       let decided: ResolutionChoice | undefined;
       // A projection's references (an edge's too) and a sketch's face name geometry before the sketch; a fillet's edges may
       // be rebound to a later producer (guide §6).
-      const linked = owner !== undefined && (isLinkCommand(owner.command) || owner.command === "sketch.create");
+      const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create");
       if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind);
@@ -932,7 +937,7 @@ export class PilotCadOps implements CadOps {
         const model = this.state.sketches.get(sketch.value)?.model;
         const given = { ...(params as Record<string, unknown>), sketch: sketch.value };
         const toggled = model ? frozenToggle(command, given, model) : given;
-        const named = isLinkCommand(command) ? this.namedRefs(command, toggled) : ok(toggled);
+        const named = isLinkCommand(command) ? this.namedRefs(command, toggled) : this.namedOperands(command, toggled);
         if (!named.ok) return named;
         const p = named.value;
         const stepId = this.mintStep();
@@ -958,7 +963,7 @@ export class PilotCadOps implements CadOps {
         // A projection's corner, edge or face its step built but a later step took off the body (links.ts gone) is
         // refused with why, as upstream refuses it; a role the step never had is an unresolved reference.
         const ref = e.conflict.ref;
-        const built = isLinkCommand(command) ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
+        const built = isLinkCommand(command) || OPERAND_KEYS[command] ? this.draft.state.steps.find((s) => s.stepId === ref.step)?.topology : undefined;
         const names = built ? [...built.faces, ...built.edges, ...(built.vertices ?? [])].some((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index)) : false;
         const why = this.draft.state.steps.find((s) => s.stepId === stepId)?.error;
         if (names && why) return { error: sketchRefused(command, why) };
@@ -1063,26 +1068,53 @@ export class PilotCadOps implements CadOps {
     for (const [i, v] of list.entries()) {
       const r = parseLinkRef(v);
       if (typeof r === "string") return fail(badParams(id, `/refs/${i}`, r, v));
-      let named: LinkRef = r;
-      if (r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body") {
-        const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
-        if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
-        if (r.kind !== "body") {
-          const unstable = positionalRoles(id, `/refs/${i}/${r.kind}/step`, producer, r.kind, r.ref.step);
-          if (unstable) return fail(unstable);
-          const items: readonly { index: number; role: string }[] = r.kind === "edge" ? producer.topology.edges : r.kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
-          const hit = items.find((x) => (r.ref.role !== undefined ? x.role === r.ref.role : x.index === r.ref.index));
-          if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
-          named = { kind: r.kind, ref: { step: r.ref.step, role: hit.role } };
-        }
-      } else if (r.kind === "sketch") {
-        const sk = this.sketchByKey(r.sketch);
-        if (!sk) return fail(badParams(id, `/refs/${i}/sketch`, `a sketch on the path (no sketch \`${r.sketch}\`)`, r.sketch));
-        named = { ...r, sketch: sk };
-      }
-      out.push(refJson(named));
+      const named = this.namedRef(id, `/refs/${i}`, r);
+      if (!named.ok) return named;
+      out.push(refJson(named.value));
     }
     return ok({ ...p, refs: out });
+  }
+
+  /** One reference as a step records it (namedRefs): a face, edge or vertex picked by index named by its role, a sketch
+   *  named by its name named by its sketch.create step id; refused when it names a step that built no body, or no such
+   *  face, edge or vertex. `path`: where it sits in the params. */
+  private namedRef(id: string, path: string, r: LinkRef): Result<LinkRef> {
+    if (r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body") {
+      const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
+      if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      if (r.kind === "body") return ok(r);
+      const unstable = positionalRoles(id, `${path}/${r.kind}/step`, producer, r.kind, r.ref.step);
+      if (unstable) return fail(unstable);
+      const items: readonly { index: number; role: string }[] = r.kind === "edge" ? producer.topology.edges : r.kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+      const hit = items.find((x) => (r.ref.role !== undefined ? x.role === r.ref.role : x.index === r.ref.index));
+      if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
+      return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role } });
+    }
+    if (r.kind === "sketch") {
+      const sk = this.sketchByKey(r.sketch);
+      if (!sk) return fail(badParams(id, `${path}/sketch`, `a sketch on the path (no sketch \`${r.sketch}\`)`, r.sketch));
+      return ok({ ...r, sketch: sk });
+    }
+    return ok(r);
+  }
+
+  /** A constraint's or dimension's model operands (links.ts modelOperands) as its step records them, each named as
+   *  namedRef names a projection's reference; the params unchanged when it has none. */
+  private namedOperands(id: string, p: Record<string, unknown>): Result<Record<string, unknown>> {
+    const ops = modelOperands(id, p);
+    if (!Array.isArray(ops)) return fail(badParams(id, ops.path, ops.expected, ops.got));
+    if (!ops.length) return ok(p);
+    const out: Record<string, unknown> = { ...p };
+    if (Array.isArray(p["entities"])) out["entities"] = [...p["entities"]];
+    for (const o of ops) {
+      const path = o.index !== undefined ? `/${o.key}/${o.index}` : `/${o.key}`;
+      const named = this.namedRef(id, o.midpoint ? `${path}/midpoint` : path, o.ref);
+      if (!named.ok) return named;
+      const v = o.midpoint ? { midpoint: refJson(named.value) } : refJson(named.value);
+      if (o.index !== undefined) (out["entities"] as unknown[])[o.index] = v;
+      else out[o.key] = v;
+    }
+    return ok(out);
   }
 
   /** The step that opened the open sketch's session: its sketch.create, or the last sketch.edit on the path. */
@@ -1896,6 +1928,9 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
 function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): ErrorBase | null {
   const point = (k: string) => (inRangeVec(p[k], 2) || typeof p[k] === "string" ? null : badParams(id, `/${k}`, "[x, y] in mm, a point id like \"l1.end\", \"mid:<line>\" or \"on:<curve>:x,y\"", p[k]));
   const ref = (k: string) => (typeof p[k] === "string" ? null : badParams(id, `/${k}`, "a sketch entity id", p[k]));
+  /** A sketch entity id, or model geometry the step projects first (links.ts OPERAND_KEYS). */
+  const MODEL = "{edge: {step, role}}, {vertex: {step, role}} or {axis: \"X\" | \"Y\" | \"Z\"}";
+  const operand = (k: string) => (typeof p[k] === "string" || isModelOperand(p[k]) ? null : badParams(id, `/${k}`, `a sketch entity id, or model geometry: ${MODEL}`, p[k]));
   const ids = (k: string) => (Array.isArray(p[k]) && p[k].length > 0 && p[k].every((x) => typeof x === "string") ? null : badParams(id, `/${k}`, "a non-empty list of sketch entity ids", p[k]));
   const flag = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : badParams(id, `/${k}`, "true or false", p[k]));
   const flags = (...ks: string[]) => ks.map(flag).find(Boolean) ?? null;
@@ -1971,21 +2006,21 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (p["points"] !== undefined && !(Array.isArray(p["points"]) && p["points"].length === 2 && p["points"].every(isAlignPoint))) return badParams(id, "/points", "two point ids [a, b], either of them {midpoint: <line id>}", p["points"]);
       return (p["line"] !== undefined ? ref("line") : null) ?? oneOf(id, p, "mode", ["horizontal", "vertical"]);
     case "sketch.constraint.equal":
-      if (p["curves"] === undefined) return ref("a") ?? ref("b");
+      if (p["curves"] === undefined) return operand("a") ?? operand("b");
       if (p["a"] !== undefined || p["b"] !== undefined) return badParams(id, "/a", "a and b, or curves: [ids], not both", p["a"] ?? p["b"]);
       return Array.isArray(p["curves"]) && p["curves"].length >= 2 && p["curves"].length <= MAX_EQUAL_CURVES && p["curves"].every((x) => typeof x === "string")
         ? null
         : badParams(id, "/curves", `2 to ${MAX_EQUAL_CURVES} line or circle/arc ids, each made equal to the first`, p["curves"]);
     case "sketch.constraint.coincident": {
       // A line's middle as {midpoint: <line>} (upstream #10311), as Horizontal/Vertical takes it.
-      const operand = (k: string) => (isAlignPoint(p[k]) ? null : badParams(id, `/${k}`, "a sketch entity id, or {midpoint: <line id>}", p[k]));
-      return operand("a") ?? operand("b");
+      const pick = (k: string) => (isAlignPoint(p[k]) || isModelOperand(p[k]) ? null : badParams(id, `/${k}`, `a sketch entity id, {midpoint: <line id>}, model geometry (${MODEL}) or an edge's middle, {midpoint: {edge}}`, p[k]));
+      return pick("a") ?? pick("b");
     }
     case "sketch.constraint.tangent":
     case "sketch.constraint.parallel":
     case "sketch.constraint.perpendicular":
     case "sketch.constraint.concentric":
-    case "sketch.constraint.collinear":
+    case "sketch.constraint.collinear": return operand("a") ?? operand("b");
     case "sketch.constraint.curvature": return ref("a") ?? ref("b");
     case "sketch.auto_constrain":
       for (const k of ["tolerance", "angle_tolerance"] as const) if (p[k] !== undefined && !(typeof p[k] === "number" && Number.isFinite(p[k]))) return badParams(id, `/${k}`, k === "tolerance" ? "a distance in mm (0 or less reads as 0.01)" : "degrees (0 or less reads as 1)", p[k]);
@@ -1995,18 +2030,18 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
         ? null
         : badParams(id, "/lines", `${MIN_POLYGON_LINES} to ${MAX_POLYGON_LINES} line ids of a closed chain`, p["lines"]);
     case "sketch.constraint.midpoint":
-      if (p["a"] === undefined && p["b"] === undefined) return ref("point") ?? ref("line");
+      if (p["a"] === undefined && p["b"] === undefined) return operand("point") ?? operand("line");
       if (p["point"] !== undefined || p["line"] !== undefined) return badParams(id, "/a", "point and line, or a and b in pick order, not both", p["a"]);
-      return ref("a") ?? ref("b");
+      return operand("a") ?? operand("b");
     case "sketch.constraint.symmetry":
       if (p["line"] === undefined && p["point"] === undefined) return badParams(id, "/line", "the symmetry line's id, or point: a point id", undefined);
-      return ref("a") ?? ref("b") ?? (p["line"] !== undefined ? ref("line") : null) ?? (p["point"] !== undefined ? ref("point") : null);
+      return operand("a") ?? operand("b") ?? (p["line"] !== undefined ? operand("line") : null) ?? (p["point"] !== undefined ? operand("point") : null);
     case "sketch.constraint.fix":
       if (p["entity"] === undefined && p["entities"] === undefined) return badParams(id, "/entity", "a point or curve id (or entities: [ids])", undefined);
       return (p["entity"] !== undefined ? ref("entity") : null) ?? (p["entities"] !== undefined ? ids("entities") : null) ?? flag("fixed");
     case "sketch.dimension": {
       const e = p["entities"];
-      if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string"))) return badParams(id, "/entities", "one or two sketch entity ids", e);
+      if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string" || isModelOperand(x)))) return badParams(id, "/entities", `one or two sketch entity ids, or model geometry (${MODEL})`, e);
       // A negative distance flips to the other side (upstream #17503); the edit refuses it for a length or radius.
       if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
