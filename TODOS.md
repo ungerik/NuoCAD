@@ -79,12 +79,21 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps wait for nothing: E1 (packaging), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed).
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
+## P2 — The MCP support as a library (the plan)
+
+- **What:** `docs/plans/2026-11-22-mcp-library.md`: stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` built as parts a host picks from, changes and extends: `nuocad/mcp` (the tools as values, the context they run in, the renderer, wrappers; no MCP SDK), `nuocad/mcp/server` (an MCP server and transports over a tool list) and the `nuocad-mcp` command as their default assembly.
+- **Why:** The owner wants the MCP functionality usable as a library (2026-11-22): Wingwright Studio and other hosts serve NuoCAD's tools beside their own, limit them to some commands, and agent harnesses without MCP call the same tools.
+- **Pros:** One tool list for NuoCAD's server, a host's server and harnesses without MCP; commands registered by extensions reach agents without new tools.
+- **Cons:** A public tools API to keep stable from stage 4 on; an optional peer dependency on the MCP SDK.
+- **Context:** Draft for the owner's review, with three open decisions in the plan (the official SDK or NuoCAD's own protocol code, the neutral tool shape, no replacing a default handler). Waits where stage 4 waits: stage 2 (every command in the registry) and the agent-interface plan's open decision 1 (when stage 4 is built).
+- **Effort:** about +2 days human / +2 h CC on stage 4. **Priority:** P2. **Depends on:** stage 2 of the agent-interface plan; E1 (packaging, done).
 
 ## P1 — Sketch: what the 2026-11-22 round left
 

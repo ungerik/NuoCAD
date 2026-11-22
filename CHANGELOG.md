@@ -4,6 +4,33 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: NuoCAD as a package an embedding app installs (2026-11-22)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step
+E1 (packaging) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
+
+- **The package `nuocad` 0.1.0** (`package.json`, was `nuocad-port-tooling`) with four entries (`src/lib`): `nuocad`,
+  the CAD runtime without a DOM (`loadCadRuntime`, `CadRuntime`, `PilotCadOps`, `RuntimeClient`, the log and project
+  file readers and writers); `nuocad/sdk`, the protocol's types; `nuocad/worker`, `serveRuntime` for a host's Web
+  Worker; `nuocad/ui`, `mountNuoCAD`, with `nuocad/ui/style.css`. How a host uses them: `docs/library.md`.
+- **Real dependency declarations:** OCCT (`replicad`, `replicad-opencascadejs`), planegcs, React, react-dom,
+  `@react-three/fiber` and three are peer dependencies, the four UI ones optional, so a host's single OCCT is used;
+  `fflate` and `zustand` are dependencies.
+- **A build that emits:** `bun run build:lib` (`vite.lib.config.ts` for the JavaScript, `tsconfig.lib.json` for the
+  declarations) into `dist/lib` and `dist/types`. The app now builds into `dist/app`.
+- **The runtime's worker split:** `src/runtime/load.ts` loads the two WebAssembly modules and makes a runtime;
+  `src/runtime/serve.ts` serves it over a worker's messages with the `.wasm` locations as parameters;
+  `src/runtime/worker.ts` is the app's three-line worker on top. The app mounts through `nuocad/ui` as a host does
+  (`src/ui/mount.tsx`); its stylesheet is imported by `App.tsx`.
+- **Checks:** `tests/library.test.ts` (the plate built through the core entry and through `serveRuntime` and a
+  `RuntimeClient`; a failed load reported in the hello; the entries without a DOM import nothing of the app or of
+  React and three). `scripts/package-check.sh` (network) installs the packed tarball into a fresh npm project with
+  only Node, builds the plate there, type-checks a host under two module resolutions and bundles a host page with
+  Vite. A host page bundled that way was opened in Chrome: a sketch, a rectangle and an extrude ran in its worker.
+- **Releases:** `.github/workflows/release.yml` on a tag `vX.Y.Z` equal to `package.json`'s version runs the check
+  lane and the package check and attaches the tarball to the tag's GitHub release. No version is tagged until the repository is public
+  (owner, 2026-11-22); until then a host installs a tarball packed from a checkout (`docs/library.md`).
+
 ## Unreleased: the sketch packages, made to work together (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), the pin, unchanged. Ported from it:

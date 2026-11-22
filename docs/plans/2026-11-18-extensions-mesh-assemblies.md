@@ -2,8 +2,8 @@
 
 Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
-planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), the rest not
-built. Three of its parts are port units seen in one picture: solids (milestone 2
+planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
+2026-11-22 (`docs/library.md`), the rest not built. Three of its parts are port units seen in one picture: solids (milestone 2
 of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
 are outside the ledger's scope today. The rest is NuoCAD's own.
 
@@ -50,8 +50,8 @@ assemblies, and parameters.
 - **A core that knows no UI.** `src/kernel`, `src/sketch`, `src/ops`, `src/log` and `src/runtime`
   import nothing from `src/ui` and run under bun; the two WASM modules take their file location as
   a parameter.
-- **A package that cannot be depended on.** `package.json` is `private`, has no `exports`, lists
-  replicad and planegcs under `devDependencies`, and `tsconfig.json` sets `noEmit`.
+- **A package that cannot be depended on** (as of 2026-11-18; E1 built it, `docs/library.md`). `package.json` was
+  `private`, had no `exports`, listed replicad and planegcs under `devDependencies`, and `tsconfig.json` set `noEmit`.
 - **A UI that is one app.** The viewport and the sketch tools read NuoCAD's own store
   (`src/ui/store.ts`) and carry solidcraft's look.
 - **`BodyMesh`** (`src/kernel/types.ts`): what `tessellate` returns for display, with normals,
@@ -234,7 +234,8 @@ shows on the next edit of the step, and the hash in `decided` tells the UI to sa
 makes a command a value: id, value schema, effects, what it names (faces, edges, bodies), and
 either a kernel implementation (NuoCAD's own commands and the ported ones) or a builder (an
 extension's). `COMMAND_IDS`, the overlay's entries and the MCP tool list are derived from it, so an
-extension's steps are MCP tools without further work. NuoCAD's first own commands (the point-list
+extension's steps reach an agent without further work (since 2026-11-21 through the generic MCP tools, not a tool
+per command; `docs/plans/2026-11-22-mcp-library.md` makes those tools a library a host picks from and extends). NuoCAD's first own commands (the point-list
 loft K1, the mesh steps M2 and M3) are the first to diverge `canonicalId` from `upstreamId`, which
 `docs/cad-api.md` §1 says adds a canonical id union to the generator.
 
@@ -399,7 +400,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
-| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | nothing | S |
+| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app | E2 | M |
 | **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository (its step W2); the mirrored half is a mirrored placement (A1) | E3, K1 | M |
