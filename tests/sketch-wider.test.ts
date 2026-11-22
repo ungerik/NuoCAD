@@ -33,7 +33,7 @@ function onCurve(ops: PilotCadOps, point: string, curve: string): boolean {
 describe("a point at the crossing of two curves, \"x:<a>+<b>:x,y\" (#15387)", () => {
   // Value: protects=a line drawn from a crossing stays on both curves when one changes; fails_when=the start is a free
   // point, sits on one curve only, or jumps to the lower crossing; why_new=the reference is new; seam=pointArg's "x:"
-  // branch; no_claim=the UI's intersection snap (package 7 sends this reference).
+  // branch; no_claim=the UI's crossing snap that sends it (snap.ts crossingNear, tests/ui-sketch-collisions.test.ts).
   it("starts a line at the crossing of two circles and keeps it on both (drawing_at_a_curve_crossing_keeps_the_point_on_both)", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "circle a")));
