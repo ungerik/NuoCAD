@@ -3,7 +3,9 @@
 // NuoCAD does not have yet). X or the toolbar's Construction with curves selected switches them; with nothing selected
 // it switches the mode, and the Sketch Palette's Line Type buttons do both. Curves a CREATE tool draws in Construction
 // mode are construction geometry in the drawing's own step (the drawing commands' `construction`; tools.ts draw), so
-// one Undo takes the whole drawing away, as upstream's.
+// one Undo takes the whole drawing away, as upstream's. So are the curves Project, Intersect and Include 3D Geometry
+// make (reference.ts lineTypeParams, upstream 07fa5e4f1 #9945).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import { useStore } from "../store";

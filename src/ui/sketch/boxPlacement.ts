@@ -9,6 +9,7 @@
 // clamped box that lands exactly on the line is not ported: such a box falls back to its preferred place.
 // Polygon: the boxes stacked in one column with 8 px between them, above the polygon's screen bounds (centred), else
 // below, left or right of them, the first that does not touch the bounds grown by 4 px.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { roomClamp, roomFits, VALUE_BOX, type Room } from "./dims";
 
