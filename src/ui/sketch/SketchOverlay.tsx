@@ -108,11 +108,19 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
     if (o.command !== "sketch.offset" || !open.has(o.stepId) || !live.has(o.stepId) || !made || !oParams || !ofCopy(made)) continue;
     // The side whose own released dimension holds a copy of the same chain: the copies joined end to end with the one
     // this dimension holds (a side's distance is one value, so two equal sides tell apart only by their copies).
+    // A point no copy ends at any more (a fillet's or chamfer's kept corner) joins no chain: then the side whose own
+    // released dimension reads the same distance, as one release sets the same value on all of a side's.
     const chain = copyChain(sk, made.curves, k.kind === "point_line_distance" ? k.point : k.b);
-    const first = made.dimensions.find((d) => {
-      const x = sk.constraints.find((y) => y.id === d)?.kind;
-      return (x?.kind === "point_line_distance" && chain.points.has(x.point)) || (x?.kind === "radius_gap" && chain.curves.has(x.b));
-    });
+    const kindOf = (d: string) => sk.constraints.find((y) => y.id === d)?.kind;
+    const first =
+      made.dimensions.find((d) => {
+        const x = kindOf(d);
+        return (x?.kind === "point_line_distance" && chain.points.has(x.point)) || (x?.kind === "radius_gap" && chain.curves.has(x.b));
+      }) ??
+      made.dimensions.find((d) => {
+        const x = kindOf(d);
+        return (x?.kind === "point_line_distance" || x?.kind === "radius_gap") && x.value === k.value;
+      });
     if (first) return offsetAmend(o.stepId, made.dimensions, oParams, first, value);
   }
   return null;

@@ -109,6 +109,33 @@ describe("the inline editor on a dimension another step placed", () => {
     box.forEach((v, i) => expect(v).toBeCloseTo([-5, -5, 45, 35][i]!, 6));
   });
 
+  // Value: protects=a dimension a Fillet leaves at a copy's rounded corner (its point no copy ends at any more) still
+  // amends the offset's distance, so every copy follows; fails_when=the side is found only through copies joined end to
+  // end, which the fillet arc broke, and the edit falls back to moving one copy; why_new=the 2026-11-22 /ship fix-check
+  // of the two-sided fix; seam=none; no_claim=chamfers (the same keepCorner path).
+  it("edits the offset through a dimension a Fillet left at a copy's corner", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 40 } }, "40 wide");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 30 } }, "30 high");
+    const o = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "l2", "l3", "l4"], distance: 2, side: [-5, -5] } }, "2 mm out");
+    const [c1, c2] = o.created!.curves.map((id) => activeSketch()!.curves.find((c) => c.id === id) as { id: string; start: string; end: string });
+    const shared = [c1!.start, c1!.end].find((q) => q === c2!.start || q === c2!.end)!;
+    const fillet = await mutated({ op: "sketch.edit", command: "sketch.fillet", params: { point: shared, radius: 1 } }, "round a copy's corner");
+    const dims = fillet.created!.dimensions.filter((id) => activeSketch()!.constraints.find((c) => c.id === id)?.kind.kind === "point_line_distance");
+    expect(dims.length).toBeGreaterThan(0);
+    await typeInto(dims[0]!, "5");
+    expect(useDimEdit.getState().id).toBeNull();
+    const sk = activeSketch()!;
+    const lines = o.created!.curves.map((id) => sk.curves.find((x) => x.id === id)).filter((c): c is Extract<SketchView["curves"][number], { type: "line" }> => c?.type === "line");
+    const pts = lines.flatMap((c) => [at(sk, c.start), at(sk, c.end)]);
+    // Every copy moved to 5 mm out: the outline's box grows to [-5, -5, 45, 35] (the rounded corner's lines end short of it).
+    expect(Math.min(...pts.map((p) => p[0]))).toBeCloseTo(-5, 6);
+    expect(Math.min(...pts.map((p) => p[1]))).toBeCloseTo(-5, 6);
+    expect(Math.max(...pts.map((p) => p[0]))).toBeCloseTo(45, 6);
+    expect(Math.max(...pts.map((p) => p[1]))).toBeCloseTo(35, 6);
+  });
+
   // Value: protects=a Trim-left dimension of a two-sided offset amends its own side's distance (distance2 for the second
   // side) when both sides are the same size; fails_when=the side is picked by the value the dimension reads, so an edit
   // of the inner copy's dimension moves the outer copy; why_new=the red team of 2026-11-22's /ship found the value match
