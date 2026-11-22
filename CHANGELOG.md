@@ -19,17 +19,29 @@ E1 (packaging) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
 - **A build that emits:** `bun run build:lib` (`vite.lib.config.ts` for the JavaScript, `tsconfig.lib.json` for the
   declarations) into `dist/lib` and `dist/types`. The app now builds into `dist/app`.
 - **The runtime's worker split:** `src/runtime/load.ts` loads the two WebAssembly modules and makes a runtime;
-  `src/runtime/serve.ts` serves it over a worker's messages with the `.wasm` locations as parameters;
-  `src/runtime/worker.ts` is the app's three-line worker on top. The app mounts through `nuocad/ui` as a host does
-  (`src/ui/mount.tsx`); its stylesheet is imported by `App.tsx`.
+  `src/runtime/serve.ts` serves it over a worker's messages with the `.wasm` locations as parameters, and ignores a
+  message that is no request envelope (the host's own code shares the worker); `src/runtime/worker.ts` is the app's
+  three-line worker on top. The app mounts through `nuocad/ui` as a host does (`src/ui/mount.tsx`); its stylesheet is
+  imported by `App.tsx`.
+- **Mounting into a host page:** `mountNuoCAD` mounts one NuoCAD per page and mounts again only on the runtime it was
+  first mounted on (the app's state holds that runtime's design; a host that replaces its worker reloads the page). A
+  second mount on that runtime connects again although the worker said its hello once. Unmount puts back only the
+  theme properties and `data-theme` it set on the page root, and keeps a voice note being recorded (it lands in the
+  design) while a note whose microphone is still opening records nothing.
 - **Checks:** `tests/library.test.ts` (the plate built through the core entry and through `serveRuntime` and a
   `RuntimeClient`; a failed load reported in the hello; the entries without a DOM import nothing of the app or of
-  React and three). `scripts/package-check.sh` (network) installs the packed tarball into a fresh npm project with
-  only Node, builds the plate there, type-checks a host under two module resolutions and bundles a host page with
-  Vite. A host page bundled that way was opened in Chrome: a sketch, a rectangle and an extrude ran in its worker.
+  React and three; `package.json`'s exports, the package build and the declarations agree) and `tests/mount.test.ts`
+  (`mountNuoCAD` under happy-dom, a test-only dev dependency). `scripts/package-check.sh` (network) installs the
+  packed tarball into a fresh npm project with only Node, builds the plate there, type-checks a host under two module
+  resolutions, bundles a host page with Vite and refuses a tarball that carries TypeScript (the package has no source
+  maps). A host page bundled that way was opened in Chrome: a sketch, a rectangle and an extrude ran in its worker.
 - **Releases:** `.github/workflows/release.yml` on a tag `vX.Y.Z` equal to `package.json`'s version runs the check
-  lane and the package check and attaches the tarball to the tag's GitHub release. No version is tagged until the repository is public
-  (owner, 2026-11-22); until then a host installs a tarball packed from a checkout (`docs/library.md`).
+  lane and the package check and attaches the tarball to the tag's GitHub release; a manual run checks a branch's
+  package and never publishes. No version is tagged until the repository is public (owner, 2026-11-22); until then a
+  host installs a tarball packed from a checkout (`docs/library.md`).
+- **The MCP support as a library (plan only, no code):** `docs/plans/2026-11-22-mcp-library.md` plans the MCP tools as
+  `nuocad/mcp` and `nuocad/mcp/server` entries a host picks from, changes and extends, and what an embedding app
+  (Wingwright Studio's own MCP server) needs of them; the agent-interface and extensions plans and TODOS link to it.
 
 ## Unreleased: an agent can read a sketch (2026-11-21)
 
