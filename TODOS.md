@@ -549,16 +549,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship pre-landing review pass 2, 2026-10-20 (Codex design voice, deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P3 — Collapse toolbar panels as upstream does in a narrow window
-
-- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
-- **What:** In a narrow window the toolbar's panel strip scrolls sideways (wheel or trackpad). Upstream instead moves promoted buttons into each panel's dropdown, drops the Sketch > Create labels, collapses panels to a caret, and finally adds a "»" menu of the remaining panels (`toolbar.rs:770-800, 1030-1056`). Port that.
-- **Why:** Scrolling hides SELECT and FINISH SKETCH without saying they are there.
-- **Pros:** Upstream parity; nothing is ever off-screen.
-- **Cons:** Measuring panel widths in React.
-- **Context:** /ship pre-landing review pass 3, 2026-10-20 (design; owner decision: keep scrolling for now).
-- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-
 ## P3 — One operationId per user action
 
 - **What:** The runtime mints the idempotency key for every mutation, so a retry after an unclear failure (a `failed` answer whose mutation may have landed) is a new operation and can land twice. Let the client mint the operationId per user action, carry it in `Mutation`, and reuse it when retrying.
@@ -569,6 +559,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## Completed
+
+### P3 — Collapse toolbar panels as upstream does in a narrow window
+
+- **What:** In a narrow window the toolbar's panel strip scrolls sideways (wheel or trackpad). Upstream instead moves promoted buttons into each panel's dropdown, drops the Sketch > Create labels, collapses panels to a caret, and finally adds a "»" menu of the remaining panels (`toolbar.rs:770-800, 1030-1056`). Port that.
+- **Why:** Scrolling hides SELECT and FINISH SKETCH without saying they are there.
+- **Pros:** Upstream parity; nothing is ever off-screen.
+- **Cons:** Measuring panel widths in React.
+- **Context:** /ship pre-landing review pass 3, 2026-10-20 (design; owner decision: keep scrolling for now).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `src/ui/shell/toolbarFit.ts` ports `fit` (e9b1a077, #2108) and the toolbar draws its plan: Sketch > Create's labels shorten and go, panels hand buttons to their drop-down one at a time and collapse to one button over a caret, and the last panels go into a » menu; the strip no longer scrolls. The » menu lists its panels under headings, where upstream nests submenus (NuoCAD's menu has none). `tests/ui-toolbar.test.ts` checks upstream's fill_width_tests invariants over NuoCAD's SOLID and SKETCH panels at 700 to 1920 px. Found meanwhile: below about 650 px the window's grid column is wider than the window (the browser and viewport row's minimum width), so the toolbar fits the app's width rather than its own; and in a narrow window the app bar's document tab runs under its right-hand buttons, which upstream's test also checks (not ported).
 
 ### P3 — Allowlist the vendored icon markup
 

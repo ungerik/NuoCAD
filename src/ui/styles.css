@@ -67,21 +67,31 @@ input { font: inherit; }
 .tbtab.sketch { color: var(--sketch_accent); }
 .tbtab.sketch.active::after { background: var(--sketch_accent); }
 /* Narrower than the panels: the strip scrolls sideways rather than cutting off SELECT and FINISH SKETCH. */
-.panels { position: absolute; left: 112px; top: 26px; right: 0; height: 64px; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.panels::-webkit-scrollbar { display: none; } /* a scrollbar would cover the panel labels */
+/* Panels take the width their plan gives them (shell/toolbarFit.ts, toolbar.rs fit): nothing runs past the toolbar. */
+.panels { position: absolute; left: 112px; top: 26px; right: 0; height: 64px; display: flex; overflow: hidden; }
 .panel { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 4px; margin-right: 2px; flex-shrink: 0; }
 .panel::after { content: ""; position: absolute; right: -2px; top: 4px; height: 54px; width: 1px; background: var(--border); }
-.panel .buttons { display: flex; height: 40px; padding-top: 2px; justify-content: center; min-width: 64px; }
+.panel .buttons { display: flex; gap: 2px; height: 40px; padding-top: 2px; justify-content: center; min-width: 64px; }
 .tbbtn { width: 38px; height: 38px; border: none; background: none; border-radius: 4px; display: flex; align-items: center; justify-content: center; padding: 0; position: relative; }
 .tbbtn:hover:not(.disabled) { background: var(--hover); }
 .tbbtn.active { background: color-mix(in srgb, var(--border) 70%, transparent); }
 .tbbtn.labelled { width: 66px; height: 50px; flex-direction: column; justify-content: flex-start; padding-top: 2px; }
 .tbbtn.labelled .lbl { font-size: 10px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62px; margin-top: 2px; }
-.panel .plabel { height: 18px; border: none; background: none; font-size: 10.5px; color: var(--text); padding: 0 4px; border-radius: 3px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.panel .plabel { min-height: 18px; line-height: 11px; text-align: center; border: none; background: none; font-size: 10.5px; color: var(--text); padding: 0 4px; border-radius: 3px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .panel.sketchcreate .buttons { height: 54px; }
 .panel .plabel:not(.empty):hover { background: var(--hover); }
 .panel .plabel.empty { color: var(--text_dim); }
 .panel .plabel.finish { color: var(--sketch_accent); }
+/* A label wider than its panel wraps between words onto a second line (toolbar.rs: max_rows 2, centred). */
+.panel .plabel span:first-child { white-space: normal; }
+/* A collapsed panel: its first command's icon over a caret, opening the drop-down (toolbar.rs Fit::Collapsed). */
+.tbbtn.fold { flex-direction: column; gap: 0; }
+.tbbtn.fold .icon { margin-top: -3px; }
+.tbbtn.fold .caret { position: absolute; bottom: 1px; color: var(--text_dim); line-height: 1; }
+.tbbtn.fold:hover { background: var(--hover); }
+/* The » menu of the panels that did not fit, 38 x 52 after the last panel. */
+.tbmore { flex: none; width: 38px; height: 52px; margin-top: 4px; border: none; background: none; border-radius: 4px; font-size: 16px; color: var(--text); }
+.tbmore:hover { background: var(--hover); }
 .panel .dash { color: var(--border); font-size: 14px; line-height: 38px; }
 .caret { font-size: 8px; }
 
