@@ -153,6 +153,16 @@ describe("read(id, params)", () => {
     must(ops.read("sketch.export_dxf", undefined));
     must(ops.read("sketch.export_dxf", {}));
   });
+
+  // Value: protects=every read takes absent params as {}, so the generic read tool of the MCP server may leave them out;
+  // fails_when=a read refuses undefined (sketch.inspect, sketch.solve and inspect.measure did) or answers otherwise than
+  // with {}; why_new=review note of PR #29 (only sketch.export_dxf took absent params); seam=PilotCadOps.read;
+  // no_claim=null params (refused by all but sketch.export_dxf until stage 2 unifies the checks).
+  it("takes absent params as {} for every read", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    bracket(ops);
+    for (const d of DEFINITIONS.filter((x) => x.effects === "read-only")) expect(must(ops.read(d.id)), d.id).toEqual(must(ops.read(d.id, {})));
+  });
 });
 
 describe("a read's reply and its published schema", () => {

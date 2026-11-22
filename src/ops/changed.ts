@@ -25,8 +25,10 @@ export interface SketchChange {
   /** Circles in both whose radius changed more than MOVED_MM, ordered as `moved`. */
   readonly resized?: { curve: string; from: number; to: number }[];
   readonly resized_omitted?: number;
-  /** Ids in the sketch before and gone after. */
+  /** Ids in the sketch before and gone after, in the sketch's order; each list at most CHANGED_LIMIT. */
   readonly deleted?: { points: string[]; curves: string[]; constraints: string[] };
+  /** How many deleted ids the three lists leave out, together. */
+  readonly deleted_omitted?: number;
   /** Constraints this entry created that its params did not ask for (ties to points it landed on, what a line
    *  inferred): only on an op entry whose recorded decision lists them as incidental. */
   readonly inferred?: ConstraintRow[];
@@ -146,8 +148,12 @@ function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry:
     const now = new Set(ys.map((y) => y.id));
     return xs.filter((x) => !now.has(x.id)).map((x) => x.id);
   };
-  const deleted = { points: gone(b.model.points, a.model.points), curves: gone(b.model.curves, a.model.curves), constraints: gone(b.model.constraints, a.model.constraints) };
-  if (deleted.points.length || deleted.curves.length || deleted.constraints.length) row.deleted = deleted;
+  const all = { points: gone(b.model.points, a.model.points), curves: gone(b.model.curves, a.model.curves), constraints: gone(b.model.constraints, a.model.constraints) };
+  if (all.points.length || all.curves.length || all.constraints.length) {
+    row.deleted = { points: all.points.slice(0, CHANGED_LIMIT), curves: all.curves.slice(0, CHANGED_LIMIT), constraints: all.constraints.slice(0, CHANGED_LIMIT) };
+    const omitted = [all.points, all.curves, all.constraints].reduce((n, xs) => n + Math.max(0, xs.length - CHANGED_LIMIT), 0);
+    if (omitted) row.deleted_omitted = omitted;
+  }
   const decision = entry.kind === "op" && entry.params["sketch"] === a.stepId ? entry.decided?.["sketch"] : undefined;
   if (isSketchDecision(decision) && decision.incidental?.length) {
     const inferred = constraintRows(a.model.constraints, decision.incidental, a.report.redundant, CHANGED_LIMIT);

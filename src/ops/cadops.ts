@@ -395,7 +395,7 @@ export interface CadOps {
   };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
-  read(id: string, params: unknown): Result<unknown>;
+  read(id: string, params?: unknown): Result<unknown>;
   amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   retract(stepId: string, meta: Meta): Result<OpResult>;
   resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;
@@ -698,14 +698,16 @@ export class PilotCadOps implements CadOps {
    * A read-only command of the registry (src/ops/commands/): looked up by id, its params validated against its schema,
    * its references resolved (a sketch by step id or name, the open sketch when absent), then answered from the document.
    * Nothing is appended. An id no command has is UnknownCommand with the nearest; a mutating command is BadParams at /id.
+   * Absent params are {} for every read, so a caller (the MCP read tool) may leave them out.
    */
-  read(id: string, params: unknown): Result<unknown> {
+  read(id: string, params?: unknown): Result<unknown> {
     if (typeof id !== "string" || !id) return fail(badParams("read", "/id", "a read-only command id from list_commands", id));
     const def = REGISTRY.get(id);
     if (!def || def.effects !== "read-only" || (!def.read && !def.ownChecks)) {
       if (!def && !COMMAND_IDS.has(id)) return fail(unknownCommand(id, nearestCommand(id)));
       return fail(badParams("read", "/id", "a read-only command (a mutation goes through execute, with meta)", id));
     }
+    if (params === undefined) params = {};
     if (def.ownChecks) return this[def.ownChecks](params as never);
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
@@ -1094,7 +1096,7 @@ export class PilotCadOps implements CadOps {
     const face = parseFacePlane(plane);
     if (face) {
       const producer = this.state.steps.find((s) => s.stepId === face.step);
-      if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
       const unstable = positionalRoles(id, "/plane/face/step", producer, "face", face.step);
       if (unstable) return fail(unstable);
       const hit = producer.topology.faces.find((f) => (face.role !== undefined ? f.role === face.role : f.index === face.index));
@@ -1138,7 +1140,7 @@ export class PilotCadOps implements CadOps {
   private namedRef(id: string, path: string, r: LinkRef): Result<LinkRef> {
     if (r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body") {
       const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
-      if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
       if (r.kind === "body") return ok(r);
       const unstable = positionalRoles(id, `${path}/${r.kind}/step`, producer, r.kind, r.ref.step);
       if (unstable) return fail(unstable);
@@ -1592,7 +1594,7 @@ export class PilotCadOps implements CadOps {
       return to.role !== undefined && ids.includes(to.role) ? null : unresolvedReference(to, to.step, ids);
     }
     const producer = this.state.steps.find((s) => s.stepId === to.step);
-    if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches");
+    if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps");
     if (kind === "body") return null;
     const unstable = positionalRoles("resolve", "/choice/rebind/step", producer, kind, to.step);
     if (unstable) return unstable;

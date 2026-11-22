@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
+import type { ErrorBase } from "../src/ops/errors.js";
 import { box, expectClose, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 /** The open (or named) sketch as the UI draws it. */
@@ -1589,5 +1590,35 @@ describe("sketch.inspect of linked geometry", () => {
     expect(after.curves.some((c) => "link" in c)).toBe(false);
     expect(after.points.every((q) => q.link === null)).toBe(true);
     expect(after.curves.find((c) => c.id === rim)!.fixed).toBe(false);
+  });
+});
+
+describe("a body's geometry named by a step that built no body", () => {
+  // Value: protects=a face plane, a projection's edge and a conflict's rebind that name a sketch step where a body's step
+  // belongs are refused in the words of steps that built a body ("use one of the steps …", "build a body first"), with
+  // those steps as candidates; fails_when=the refusal calls the candidates sketches (they are extrudes) and tells the
+  // agent to create a sketch; why_new=review note of PR #29 (the three refusals used the sketches noun);
+  // seam=PilotCadOps placedPlane, the link refs' check and rebindError → errors.ts unresolvedReference; no_claim=a step that
+  // is off the path.
+  it("names the steps that built a body, for a face plane, a projected edge and a rebind", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch: outline, extrude } = box(ops);
+    const steps = (e: ErrorBase) => {
+      expect(e.what).toContain("names no step on the path that built a body");
+      // With no body on the path there is nothing to list: build one first.
+      expect(e.fix).toMatch(/^(use one of the steps |build a body first)/);
+      expect(e.fix).not.toContain("sketch");
+      return e.context["candidates"];
+    };
+    expect(steps(refused(ops.sketch.create({ plane: { face: { step: outline.feature, role: "top" } } }, meta(ops, "on the outline's top")), "UnresolvedReference"))).toEqual([extrude.feature]);
+
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    expect(steps(refused(ops.sketch.project({ refs: [{ edge: { step: outline.feature, role: "side:l3|top" } }] }, meta(ops, "an edge of the outline")), "UnresolvedReference"))).toEqual([extrude.feature]);
+
+    must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no box")));
+    const key = ops.getState().conflicts[0]!.conflictKey;
+    expect(steps(refused(ops.resolve(key, { rebind: { step: outline.feature, role: "side:l3|top" } }, meta(ops, "onto the outline")), "UnresolvedReference"))).toEqual([]);
   });
 });

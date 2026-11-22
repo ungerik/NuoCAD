@@ -587,8 +587,9 @@ interface Changed {
     /** Circles in both whose radius changed more than 0.000001 mm; at most 20, as `moved`. */
     resized?: { curve: string; from: number; to: number }[];
     resized_omitted?: number;
-    /** Ids in the sketch before and gone after. */
+    /** Ids in the sketch before and gone after, in the sketch's order; at most 20 per list. */
     deleted?: { points: string[]; curves: string[]; constraints: string[] };
+    deleted_omitted?: number;  // the ids the three lists leave out, together
     /** Constraints this entry created that its params did not ask for: ties to points it landed
      *  on and what a line inferred. Only on an op entry that recorded a decision with an
      *  `incidental` list (SketchDecision.incidental, src/ops/sketchops.ts:224); absent on amend,
@@ -613,7 +614,7 @@ interface Changed {
   steps?: { step: string; command: string; before: StepStatus; after: StepStatus; error?: string }[];
 }
 
-interface Notice { code: string; what: string; entities?: string[] }
+interface Notice { code: string; what: string; entities?: string[]; entities_omitted?: number }  // entities: at most 20
 ```
 
 How:

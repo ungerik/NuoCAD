@@ -73,6 +73,54 @@ describe("the change report of a sketch edit", () => {
     expect(row.moved!.map((m) => m.point)).toEqual(ids.slice(0, 20));
     for (const m of row.moved!) expectClose([m.to[0] - m.from[0], m.to[1] - m.from[1]], [5, 0], 1e-9);
   });
+
+  // Value: protects=a large delete lists at most 20 ids per list, in the sketch's order, and counts the rest in
+  // deleted_omitted, as moved and resized do; fails_when=deleted grows with the sketch (a reply the size of the design in
+  // an agent's context) or the count is off; why_new=deleted had no cap (review note of PR #29); seam=PilotCadOps →
+  // changed.ts; no_claim=which ids an agent needs (it can read the sketch).
+  it("cuts a large delete at 20 ids per list and counts the rest", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a grid")));
+    for (let i = 0; i < 12; i++) must(ops.sketch.rectangleTwoPoint({ p0: [10 + (i % 4) * 20, 10 + Math.floor(i / 4) * 20], p1: [20 + (i % 4) * 20, 20 + Math.floor(i / 4) * 20] }, meta(ops, `plate ${i}`)));
+    const before = must(ops.sketch.inspect({}));
+    const lines = before.curves.map((c) => c.id);
+    const r = must(ops.sketch.delete({ entities: lines }, meta(ops, "clear the grid")));
+    const after = must(ops.sketch.inspect({}));
+    const gone = <T extends { id: string }>(xs: readonly T[], ys: readonly T[]) => xs.filter((x) => !ys.some((y) => y.id === x.id)).map((x) => x.id);
+    const all = { points: gone(before.points, after.points), curves: gone(before.curves, after.curves), constraints: gone(before.constraints, after.constraints) };
+    expect(all.curves).toHaveLength(48);
+    const row = sketchRow(r);
+    expect(row.deleted).toEqual({ points: all.points.slice(0, 20), curves: all.curves.slice(0, 20), constraints: all.constraints.slice(0, 20) });
+    const total = all.points.length + all.curves.length + all.constraints.length;
+    expect(row.deleted_omitted).toBe(total - row.deleted!.points.length - row.deleted!.curves.length - row.deleted!.constraints.length);
+  });
+});
+
+describe("notices name at most 20 entities", () => {
+  // Value: protects=a notice's entities stop at 20 and entities_omitted counts the rest; fails_when=a sketch with many
+  // open ends floods the notice; why_new=notice entities had no cap (review note of PR #29); seam=PilotCadOps →
+  // notices.ts; no_claim=which ends are listed first (the sketch's order).
+  it("cuts the open ends of a finish at 20", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "loose strokes")));
+    for (let i = 0; i < 15; i++) must(ops.sketch.line({ points: [[i * 10, 0], [i * 10 + 5, 20]] }, meta(ops, `stroke ${i}`)));
+    const r = must(ops.sketch.finish({}, meta(ops, "done")));
+    const open = r.notices!.find((n) => n.code === "open_ends")!;
+    expect(open.what).toBe("the sketch closes with 30 open ends");
+    expect([open.entities!.length, open.entities_omitted]).toEqual([20, 10]);
+  });
+
+  // Value: protects=a notice with 20 or fewer entities carries no entities_omitted; fails_when=the key is always set;
+  // why_new=the cap is new; seam=notices.ts; no_claim=none.
+  it("leaves entities_omitted off when nothing is cut", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "one stroke")));
+    must(ops.sketch.line({ points: [[0, 0], [5, 20]] }, meta(ops, "a stroke")));
+    const r = must(ops.sketch.finish({}, meta(ops, "done")));
+    const open = r.notices!.find((n) => n.code === "open_ends")!;
+    expect(open.entities).toHaveLength(2);
+    expect("entities_omitted" in open).toBe(false);
+  });
 });
 
 describe("the change report of a solid edit, undo and amend", () => {

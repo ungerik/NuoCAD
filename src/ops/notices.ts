@@ -5,13 +5,21 @@
 import type { Entry } from "../log/document.js";
 import { looseEnds } from "../sketch/ends.js";
 import { outerCurves } from "../sketch/profiles.js";
-import type { Changed } from "./changed.js";
+import { CHANGED_LIMIT, type Changed } from "./changed.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
 export interface Notice {
   readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke";
   readonly what: string;
+  /** What it points at; at most CHANGED_LIMIT, the rest counted in `entities_omitted`. */
   readonly entities?: string[];
+  readonly entities_omitted?: number;
+}
+
+/** A notice naming `entities`, cut to CHANGED_LIMIT as the change report's lists are. */
+function notice(code: Notice["code"], what: string, entities: readonly string[]): Notice {
+  const omitted = entities.length - CHANGED_LIMIT;
+  return { code, what, entities: entities.slice(0, CHANGED_LIMIT), ...(omitted > 0 ? { entities_omitted: omitted } : {}) };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -33,19 +41,19 @@ export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry,
     const rb = regions(b), ra = regions(a);
     if (rb.length === ra.length && rb.every((r, i) => r === ra[i])) continue;
     const curves = [...new Set(replayer.profiles(a).profiles.flatMap(outerCurves))];
-    out.push({ code: "profiles_changed", what: `the regions of the sketch changed although no curve was added or removed: ${rb.length} before, ${ra.length} after`, entities: curves });
+    out.push(notice("profiles_changed", `the regions of the sketch changed although no curve was added or removed: ${rb.length} before, ${ra.length} after`, curves));
   }
   // On sketch.finish: open ends and freedom left.
   if (entry.kind === "op" && entry.command === "sketch.finish") {
     const sk = after.sketches.get(String(entry.params["sketch"]));
     if (sk) {
       const open = looseEnds(sk.model).open;
-      if (open.length) out.push({ code: "open_ends", what: `the sketch closes with ${plural(open.length, "open end")}`, entities: open.map((e) => e.point) });
+      if (open.length) out.push(notice("open_ends", `the sketch closes with ${plural(open.length, "open end")}`, open.map((e) => e.point)));
       if (sk.report.dof > 0) out.push({ code: "not_fully_constrained", what: `the sketch closes with ${plural(sk.report.dof, "degree", "degrees")} of freedom: a later change can move it` });
     }
   }
   // steps_broke: a later step that built before does not now.
   const broke = (changed.steps ?? []).filter((s) => s.before === "ok" && (s.after === "failed" || s.after === "conflict" || s.after === "skipped"));
-  if (broke.length) out.push({ code: "steps_broke", what: `${plural(broke.length, "later step")} no longer ${broke.length === 1 ? "builds" : "build"}`, entities: broke.map((s) => s.step) });
+  if (broke.length) out.push(notice("steps_broke", `${plural(broke.length, "later step")} no longer ${broke.length === 1 ? "builds" : "build"}`, broke.map((s) => s.step)));
   return out;
 }
