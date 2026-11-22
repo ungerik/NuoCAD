@@ -1,0 +1,32 @@
+{
+  "description": "The sketch packages in one sketch (TODOS.md, a recorded session that mixes the packages): on the top face of an 80 x 50 x 10 plate whose width is a sketch dimension, the face's border projected, a fit point arch closed by its chord, an ellipse with its axes, a pocket with an offset wall inside it, a bolt circle of four holes, a rough quadrilateral made a regular polygon, its corner dimensioned to the sketch's own x axis and the bolt circle's centre to the plate's right top edge; an offset of the arch and a fillet at the projected border's corner refused; AutoConstrain over all of it, leaving the sketch fully constrained. Then the wall's ring and the arch extruded, the plate made thicker (the sketch rises with its top) and 4 mm wider (the border and the bolt circle's centre follow its right edge), undone and redone.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [80, 50] } } },
+    { "intent": "80 wide", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "value": 80 } } },
+    { "intent": "done with the outline", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 10 thick", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Plate" } } },
+    { "intent": "a sketch on the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "Mixed" } } },
+    { "intent": "the top's border", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$4", "role": "top" } }] } } },
+    { "intent": "an arch through three points", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[10, 30], [20, 42], [30, 30]], "connect": false } } },
+    { "intent": "its chord closes it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["s1.end", "s1.start"] } } },
+    { "intent": "an ellipse with its axes", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [60, 32], "major": [68, 32], "minor_radius": 4 } } },
+    { "intent": "a pocket", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [6, 6], "p1": [26, 20] } } },
+    { "intent": "a wall 2 mm inside it", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$10.created.curves.0"], "distance": 2, "side": [16, 13] } } },
+    { "intent": "a hole", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [45, 10], "radius": 2, "connect": false } } },
+    { "intent": "four holes about a centre", "call": { "op": "sketch.edit", "command": "sketch.pattern.circular", "params": { "entities": ["$12.created.curves.0"], "center": [50, 15], "count": 4 } } },
+    { "intent": "a rough quadrilateral", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[36, 30], [45, 30.5], [45, 39], [36, 38.5]], "closed": true, "infer": false } } },
+    { "intent": "make it a regular polygon", "call": { "op": "sketch.edit", "command": "sketch.constraint.polygon", "params": { "lines": ["$14.created.curves.0", "$14.created.curves.1", "$14.created.curves.2", "$14.created.curves.3"] } } },
+    { "intent": "its first corner 30 from the sketch's x axis", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$14.created.points.0", "x"], "value": 30 } } },
+    { "intent": "the bolt circle's centre 28 from the plate's right top edge", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$13.center", { "edge": { "step": "$4", "role": "side:l2|top" } }], "value": 28 } } },
+    { "intent": "offset the arch", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["s1"], "distance": 1 } } },
+    { "intent": "fillet the border's corner", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "point": "$6.created.points.0", "radius": 3 } } },
+    { "intent": "constrain the rest", "call": { "op": "sketch.edit", "command": "sketch.auto_constrain", "params": {} } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the wall's ring and the arch, 3 high", "call": { "op": "solid.extrude", "params": { "distance": 3, "profiles": [{ "point": [7, 13] }, { "point": [20, 33] }], "name": "Bosses" } } },
+    { "intent": "a thicker plate: the sketch rises with the top", "call": { "op": "amend", "stepId": "$4", "params": { "distance": 12 } } },
+    { "intent": "a plate 4 wider: the border and the bolt circle's centre follow its right edge", "call": { "op": "amend", "stepId": "$2", "params": { "value": 84 } } },
+    { "intent": "undo the wider plate", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}
