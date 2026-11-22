@@ -20,7 +20,7 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
+import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
@@ -654,6 +654,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
+  // A constraint's or dimension's model operands are projected first, in the same step, and stand for what they project to.
+  if (OPERAND_KEYS[command]) p = projectOperands(command, p, m, read);
   const connect = p["connect"] !== false;
   /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. The ties
    *  and `inferred` are incidental (SketchDecision); any other constraint the drawing made (a snap's) holds what the user

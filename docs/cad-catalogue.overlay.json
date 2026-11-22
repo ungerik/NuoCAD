@@ -2347,6 +2347,31 @@
                     "description": "a line id"
                   }
                 }
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "midpoint"
+                ],
+                "properties": {
+                  "midpoint": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "edge"
+                    ],
+                    "properties": {
+                      "edge": {
+                        "$ref": "#/$defs/model_entity"
+                      }
+                    },
+                    "description": "a model edge's middle: the point goes to the middle of its projection"
+                  }
+                }
               }
             ],
             "description": "a point reference, a curve id, or {midpoint: <line>} (the point a Midpoint constraint holds there); this one stays put"
@@ -2372,6 +2397,31 @@
                     "description": "a line id"
                   }
                 }
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "midpoint"
+                ],
+                "properties": {
+                  "midpoint": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "edge"
+                    ],
+                    "properties": {
+                      "edge": {
+                        "$ref": "#/$defs/model_entity"
+                      }
+                    },
+                    "description": "a model edge's middle: the point goes to the middle of its projection"
+                  }
+                }
               }
             ],
             "description": "a point reference, a curve id, x / y (a sketch axis, for a point in a), or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
@@ -2381,6 +2431,94 @@
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2406,22 +2544,124 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first curve; two lines on one straight line; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first curve; two lines on one straight line; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
-            "type": "string",
-            "description": "second curve; it is the one that moves to meet the first",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second curve; it is the one that moves to meet the first"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2447,22 +2687,124 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first curve; two circles or arcs sharing a centre",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first curve; two circles or arcs sharing a centre"
           },
           "b": {
-            "type": "string",
-            "description": "second curve; it is the one that moves to meet the first",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second curve; it is the one that moves to meet the first"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2561,16 +2903,30 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first line or circle/arc; with b (or give curves)",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first line or circle/arc; with b (or give curves)"
           },
           "b": {
-            "type": "string",
-            "description": "second line or circle/arc, made equal to a",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second line or circle/arc, made equal to a"
           },
           "curves": {
             "type": "array",
@@ -2595,6 +2951,92 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "a sketch entity id"
+          },
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2826,34 +3268,150 @@
         ],
         "properties": {
           "point": {
-            "type": "string",
-            "description": "the point held at the line's middle; with line",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "the point held at the line's middle; with line"
           },
           "line": {
-            "type": "string",
-            "description": "the line whose middle holds point",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "the line whose middle holds point"
           },
           "a": {
-            "type": "string",
-            "description": "first pick, a point or a line (instead of point and line); with b",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first pick, a point or a line (instead of point and line); with b"
           },
           "b": {
-            "type": "string",
-            "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second pick: a line for a point, or a point for a line, or a second line sharing a midpoint with a"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2879,22 +3437,124 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first curve; two lines made parallel; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first curve; two lines made parallel; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
-            "type": "string",
-            "description": "second curve; it is the one that moves to meet the first",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second curve; it is the one that moves to meet the first"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -2920,22 +3580,124 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first curve; two lines made perpendicular; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first curve; two lines made perpendicular; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
-            "type": "string",
-            "description": "second curve; it is the one that moves to meet the first",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second curve; it is the one that moves to meet the first"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -3012,34 +3774,150 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first of two points or two curves (lines, or circles/arcs); it stays put",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first of two points or two curves (lines, or circles/arcs); it stays put"
           },
           "b": {
-            "type": "string",
-            "description": "second point or curve, mirrored onto a",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second point or curve, mirrored onto a"
           },
           "line": {
-            "type": "string",
-            "description": "the mirror line's id, or x / y for the sketch's own axes (a point id here is taken as point)",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "the mirror line's id, or x / y for the sketch's own axes (a point id here is taken as point)"
           },
           "point": {
-            "type": "string",
-            "description": "a point to be symmetric about, instead of a line; overrides line",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "a point to be symmetric about, instead of a line; overrides line"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -3065,22 +3943,124 @@
         ],
         "properties": {
           "a": {
-            "type": "string",
-            "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
-            "type": "string",
-            "description": "second curve; it is the one that moves to meet the first",
-            "minLength": 1,
-            "maxLength": 200
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "$ref": "#/$defs/model_operand"
+              }
+            ],
+            "description": "second curve; it is the one that moves to meet the first"
           },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",
             "minLength": 1,
             "maxLength": 200
+          }
+        },
+        "$defs": {
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -3390,9 +4370,16 @@
           "entities": {
             "type": "array",
             "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "$ref": "#/$defs/model_operand"
+                }
+              ]
             },
             "minItems": 1,
             "maxItems": 2,
@@ -3465,6 +4452,92 @@
             "minItems": 2,
             "maxItems": 2,
             "description": "[x, y] in mm, within the modelling range"
+          },
+          "model_entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          },
+          "model_operand": {
+            "description": "model geometry, projected into the sketch first in the same step (linked, so the constraint follows it): a body's edge, a corner, or an origin axis",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model edge: its projected curve (a point when seen end on)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/model_entity",
+                    "description": "a model corner: its projected point"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "axis"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ],
+                    "description": "an origin axis (uppercase; x and y as plain strings are the sketch's own axes)"
+                  }
+                }
+              }
+            ]
           }
         },
         "if": {
