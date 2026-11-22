@@ -232,7 +232,13 @@ input { font: inherit; }
 .sbox .row .where { margin-left: auto; font-size: 10.5px; color: var(--text_dim); white-space: nowrap; }
 
 /* ---- tooltips ------------------------------------------------------------------------------------------------- */
-.tip { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; font-size: 13px; white-space: pre; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+/* egui's popup frame (Frame::popup, style.rs): the panel fill, a 1 px border, menu radius 6, menu margin 6 and the popup
+   shadow ([6, 10] offset, blur 8, black at 96/255 dark and 25/255 light). Wraps at tooltip_width 500, a tool's help
+   at 300 (command_help.rs), in the weak colour 2 px below the tip. */
+.tip { position: fixed; z-index: 70; max-width: 500px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; font-size: 13px; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 6px 10px 8px rgba(0,0,0,0.376); }
+[data-theme="light"] .tip { box-shadow: 6px 10px 8px rgba(0,0,0,0.098); }
+.tip.help { max-width: 300px; }
+.tip .weak { margin-top: 2px; color: var(--text_dim); }
 
 .startup { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text_dim); font-size: 13px; pointer-events: none; }
 .startup.error { color: var(--error); }
