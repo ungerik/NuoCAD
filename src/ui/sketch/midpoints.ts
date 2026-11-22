@@ -1,8 +1,9 @@
 // A line's midpoint as something to select with no tool out (ui-egui viewport.rs pick_hits, upstream #5159): within
 // 8 px of the middle of a line of the open sketch, the midpoint ("MID") is what a hover lights and a click selects, ahead
 // of a point held there and of a constraint glyph. Selecting it makes no geometry; Horizontal/Vertical takes two of them
-// (or one and a point) as `{midpoint: <line>}`. A drag that starts on it moves the point a driving MidPoint holds there,
-// else the line (viewport.rs point_at_midpoint, #10510).
+// (or one and a point) as `{midpoint: <line>}`, and Coincident one with a point or a curve (sketch_selection.rs
+// coincident_operands, #10311). A drag that starts on it moves the point a driving MidPoint holds there, else the line
+// (viewport.rs point_at_midpoint, #10510).
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { SketchView } from "../../ops/cadops";

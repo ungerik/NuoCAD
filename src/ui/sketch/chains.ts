@@ -1,5 +1,8 @@
 // Picking a whole chain or profile at once (ui-egui sketch_modify_ui.rs, upstream 6c764dce0 #8390): a curve's chain is
 // every curve joined to it end to end (a circle is its own); a profile's curves are its outer loop's and its holes'.
+// With Projected Geometries off, a region whose outline runs along hidden linked geometry is not on screen, so a click in
+// it takes nothing, and a hidden hole's curves are left out (upstream view.rs sketch_curve_visible: geometry that is not
+// on screen is never clickable).
 
 import type { SketchView } from "../../ops/cadops";
 import { curveEnds } from "../../sketch/model";
@@ -24,11 +27,14 @@ export function curveChain(sk: SketchView, id: string): string[] {
 }
 
 /** The curves of the closed region at `p`: its outer loop and its holes (a hole is the outer loop of the region inside
- *  it), or null outside every region. */
-export function profileCurves(sk: SketchView, p: P2): string[] | null {
+ *  it), or null outside every region. `skipLinked` (Projected Geometries off, tools.ts hidesLinked): null for a region
+ *  whose outer loop has a linked curve, and a hole's linked curves left out. */
+export function profileCurves(sk: SketchView, p: P2, skipLinked = false): string[] | null {
   const i = profileAt(sk, p);
   if (i === null) return null;
   const pr = sk.profiles[i]!;
+  const linked = new Set(skipLinked ? sk.curves.filter((c) => c.link !== undefined).map((c) => c.id) : []);
+  if (pr.curves.some((c) => linked.has(c))) return null;
   // A hole is the region whose outer loop has the same area, perimeter and centroid: nested loops that share a
   // centroid (concentric circles, a frame inside a frame) differ in size, so the hole's own loop is the one taken.
   const shape = (poly: readonly P2[]) => {
@@ -47,7 +53,7 @@ export function profileCurves(sk: SketchView, p: P2): string[] | null {
   for (const h of pr.holes) {
     const hs = shape(h);
     const inner = sk.profiles.find((q, j) => j !== i && same(shape(q.outer), hs));
-    for (const c of inner?.curves ?? []) out.add(c);
+    for (const c of inner?.curves ?? []) if (!linked.has(c)) out.add(c);
   }
   return [...out];
 }

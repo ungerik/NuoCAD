@@ -1,13 +1,15 @@
 // Sketch-point snapping, ported from ui-egui viewport.rs:2281-2308 (sketch_point_at) and sketch_tools.rs:316-417
 // (refine_snap): an existing point within 8 px (+2 on the open sketch); unless Ctrl/Cmd or Alt suppresses snapping,
-// a line midpoint within 7 px (Shift: midpoints only, capture × 1.5), the Line tool's tangent and through-centre
-// inferences, a point on a curve within 5.6 px, horizontal or vertical alignment with the tool's previous point, the
-// Line tool's parallel, perpendicular and extension inferences (inference.ts), then the grid at minor/10. A snapped point carries the id the
-// drawing command takes: the point's id, "mid:<line>" or "on:<curve>:x,y".
+// where two lines, circles or arcs cross within 7 px (upstream 43565cd33, #4967; not with Shift), a line midpoint within
+// 7 px (Shift: midpoints only, capture × 1.5), the Line tool's tangent and through-centre inferences, a point on a curve
+// within 5.6 px, horizontal or vertical alignment with the tool's previous point, the Line tool's parallel, perpendicular
+// and extension inferences (inference.ts), then the grid at minor/10. A snapped point carries the id the drawing command
+// takes: the point's id, "x:<a>+<b>:x,y" (held on both curves, #15387), "mid:<line>" or "on:<curve>:x,y".
 
 import type { SketchCurve } from "../../sketch/model";
 import type { P2 } from "./geom";
 import { nearestOnPolyline } from "../../sketch/curves";
+import { intersectionsWithin, type AnalyticShape } from "../../sketch/shape";
 import { INFERENCE_LABEL, lines as lineInferences, tangent, throughCenter, type Inference } from "./inference";
 
 export type { P2 };
@@ -53,10 +55,12 @@ export interface SnapInput {
 
 export interface Snapped {
   readonly pos: P2;
-  /** The snapped feature's label as the glyph shows it ("Pt", "Mid", "On", "H", "V"), or null for grid and free points. */
+  /** The snapped feature's label as the glyph shows it ("Pt", "X", "Mid", "On", "H", "V"), or null for grid and free
+   *  points. */
   readonly label: string | null;
   readonly pointId?: string;
-  /** What the drawing command takes for this point instead of [x, y]: a point id, "mid:<line>", "on:<curve>:x,y". */
+  /** What the drawing command takes for this point instead of [x, y]: a point id, "x:<a>+<b>:x,y", "mid:<line>",
+   *  "on:<curve>:x,y". */
   readonly ref?: string;
   /** The inference guide (dashed), for H/V alignment: from the previous point to the cursor. */
   readonly guide?: readonly [P2, P2];
@@ -69,6 +73,68 @@ const POINT_PX = 8 + 2;
 const MID_PX = 7;
 const ON_PX = 5.6;
 const ALIGN_PX = 7;
+/** How near (px) the pointer takes a crossing of two curves (refine_snap's `tol`). */
+const CROSS_PX = 7;
+/** Curves considered for a crossing, so a hostile sketch cannot stall the pointer (shape.rs MAX_INTERSECTION_CANDIDATES). */
+const MAX_CROSSING_CANDIDATES = 256;
+/** How near (mm) a crossing lies to both curves to count, and to a point to be that point's (shape.rs ON_CURVE). */
+const ON_CURVE = 1e-4;
+
+/** A line, circle or arc as the core's shape (shape.ts); null for a free-form curve, which has no crossing snap. */
+function analytic(c: SnapCurve): AnalyticShape | null {
+  if (c.poly) return null;
+  if (c.type === "line" && c.a && c.b) return { kind: "line", a: c.a, b: c.b };
+  if (!c.center || c.r === undefined) return null;
+  if (c.type === "circle") return { kind: "round", c: c.center, r: c.r, start: 0, sweep: 2 * Math.PI };
+  if (c.type === "arc" && c.a0 !== undefined && c.a1 !== undefined) return { kind: "round", c: c.center, r: c.r, start: c.a0, sweep: c.a1 - c.a0 };
+  return null;
+}
+
+/** The distance from `q` to the curve as drawn: a segment between its ends, an arc within its span (shape.rs dist). */
+function boundedDistance(sh: AnalyticShape, q: P2): number {
+  if (sh.kind === "line") {
+    const dx = sh.b[0] - sh.a[0], dy = sh.b[1] - sh.a[1], l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((q[0] - sh.a[0]) * dx + (q[1] - sh.a[1]) * dy) / l2)) : 0;
+    return Math.hypot(sh.a[0] + dx * t - q[0], sh.a[1] + dy * t - q[1]);
+  }
+  const off = (((Math.atan2(q[1] - sh.c[1], q[0] - sh.c[0]) - sh.start) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  if (sh.sweep >= 2 * Math.PI - 1e-12 || off <= sh.sweep) return Math.abs(Math.hypot(q[0] - sh.c[0], q[1] - sh.c[1]) - sh.r);
+  const end = (t: number): number => Math.hypot(sh.c[0] + sh.r * Math.cos(t) - q[0], sh.c[1] + sh.r * Math.sin(t) - q[1]);
+  return Math.min(end(sh.start), end(sh.start + sh.sweep));
+}
+
+/**
+ * The crossing of two lines, circles or arcs nearest `p` within `tol` (shape.rs nearest_curve_intersection): only curves
+ * within `tol` of `p` can cross near it, a crossing counts on both curves as drawn, and one that already has a point of
+ * the sketch is left to that point. The curves come in sketch order, the earlier first.
+ */
+export function crossingNear(curves: readonly SnapCurve[], points: readonly { readonly pos: P2 }[], p: P2, tol: number): { pos: P2; a: string; b: string } | null {
+  if (!(tol > 0) || !Number.isFinite(tol) || !p.every(Number.isFinite)) return null;
+  const near: { id: string; sh: AnalyticShape }[] = [];
+  for (const c of curves) {
+    if (near.length >= MAX_CROSSING_CANDIDATES) break;
+    const sh = analytic(c);
+    if (sh && boundedDistance(sh, p) <= tol) near.push({ id: c.id, sh });
+  }
+  let best: { d: number; pos: P2; a: string; b: string } | null = null;
+  for (let i = 0; i < near.length; i++) {
+    for (let j = i + 1; j < near.length; j++) {
+      const x = near[i]!, y = near[j]!;
+      // The pair's crossing nearest p (shape.rs nearest_crossing).
+      let q: P2 | null = null, d = Infinity;
+      for (const c of intersectionsWithin(x.sh, y.sh)) {
+        if (!c.every(Number.isFinite) || boundedDistance(x.sh, c) > ON_CURVE || boundedDistance(y.sh, c) > ON_CURVE) continue;
+        const dc = Math.hypot(c[0] - p[0], c[1] - p[1]);
+        if (dc < d) (q = c), (d = dc);
+      }
+      if (!q || d > tol || (best && d >= best.d)) continue;
+      const at = q;
+      if (points.some((pt) => Math.hypot(pt.pos[0] - at[0], pt.pos[1] - at[1]) <= ON_CURVE)) continue;
+      best = { d, pos: [at[0], at[1]], a: x.id, b: y.id };
+    }
+  }
+  return best && { pos: best.pos, a: best.a, b: best.b };
+}
 
 export function snapPoint(s: SnapInput): Snapped {
   const d = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -81,6 +147,10 @@ export function snapPoint(s: SnapInput): Snapped {
     if (best) return { pos: best.pos, label: "Pt", pointId: best.id, ...(s.curves ? { ref: best.id } : {}) };
   }
   if (s.suppress) return { pos: s.cursor, label: null };
+  // Where two curves cross, before a midpoint or a point on one curve (refine_snap, upstream 43565cd33 #4967): the point
+  // goes as "x:<a>+<b>:x,y", which holds it on both (#15387).
+  const crossing = !s.midpointsOnly && s.curves ? crossingNear(s.curves, s.points, s.cursor, CROSS_PX * s.px) : null;
+  if (crossing) return { pos: crossing.pos, label: "X", ref: `x:${crossing.a}+${crossing.b}:${crossing.pos[0]},${crossing.pos[1]}` };
   const lines = s.lines ?? (s.curves ?? []).flatMap((c) => (c.type === "line" && c.a && c.b ? [{ id: c.id, a: c.a, b: c.b }] : []));
   const midTol = MID_PX * s.px * (s.midpointsOnly ? 1.5 : 1);
   for (const l of lines) {

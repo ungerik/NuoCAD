@@ -19,7 +19,7 @@ import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
-import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
+import { boxesFor, centerArcSweep, dimensionsOf, effective, followArcTurn, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
@@ -128,10 +128,9 @@ export function hint(id: string): string {
     case "sketch.arc.tangent": return "Tangent arc: click the end of a line or arc, then the arc's end";
     case "sketch.circle.center": return "Circle: click the centre, then a point on the circle";
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
-    case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
+    case "sketch.arc.center_point": return "Arc: click centre and start, go round either way and click the end, or type a signed sweep";
     case "sketch.point": return "Point: click where it goes";
     case "sketch.project": return "Project: click edges, faces, vertices, other sketches' curves, axes or planes";
-    case "sketch.intersect": return "Intersect: click bodies, faces or edges that cross the sketch plane";
     case "sketch.include_3d": return "Include 3D Geometry: click edges or vertices";
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
@@ -217,9 +216,12 @@ export interface ToolState {
   /** Where each segment of a Line chain started, oldest first: where the chain goes back to when Undo takes that segment
    *  away (sketch_line_arc.rs LineChain.back, upstream #10016). */
   readonly back: readonly Pt[];
+  /** How far (radians, signed) the cursor has gone round a centre-point arc's centre since its start was placed: its
+   *  sign is the way the arc runs (tools.rs arc_turn, upstream a95f30f18 #6645). */
+  readonly arcTurn: number;
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [], arcTurn: 0 };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -336,10 +338,12 @@ export function keepsLineChain(): boolean {
 }
 
 /** Whether a point argument still names something in the sketch: a point, a curve's end or centre, or a snap onto a
- *  curve ("mid:<line>", "on:<curve>:x,y") while its curve is there (upstream 6b1eb5796, #11181). */
+ *  curve ("mid:<line>", "on:<curve>:x,y") while its curve is there (upstream 6b1eb5796, #11181), or onto two curves'
+ *  crossing ("x:<a>+<b>:x,y") while both are. */
 function refExists(sk: SketchView, ref: string): boolean {
   if (ref.startsWith("mid:")) return sk.curves.some((c) => c.id === ref.slice(4));
   if (ref.startsWith("on:")) return sk.curves.some((c) => c.id === ref.slice(3, ref.indexOf(":", 3)));
+  if (ref.startsWith("x:")) return ref.slice(2, ref.lastIndexOf(":")).split("+").every((id) => sk.curves.some((c) => c.id === id));
   return resolvePoint(asModel(sk), ref) !== null;
 }
 
@@ -422,11 +426,17 @@ function dimensionPicks(st: ToolState, target: { id: string; mid: boolean }, sna
   return picks;
 }
 
-/** Shift pressed or released: the Horizontal/Vertical tool offers or withdraws a line's midpoint at once, as upstream
+/** The tools whose Shift-click takes a line's midpoint as a point (tools.rs midpoint_at): Horizontal/Vertical (upstream
+ *  #2087) and, in NuoCAD, Coincident, whose command takes `{midpoint}` as either operand. */
+function takesShiftMidpoint(cmd: string | null): boolean {
+  return cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.constraint.coincident";
+}
+
+/** Shift pressed or released: Horizontal/Vertical and Coincident offer or withdraw a line's midpoint at once, as upstream
  *  reads the modifiers every frame, not only when the pointer moves. */
 export function shiftChanged(down: boolean): void {
   const st = useTool.getState();
-  if (useStore.getState().tool !== "sketch.constraint.horizontal_vertical" || !st.cursorPx) return;
+  if (!takesShiftMidpoint(useStore.getState().tool) || !st.cursorPx) return;
   toolMove(st.cursorPx.x, st.cursorPx.y, { ctrl: false, alt: false, shift: down });
 }
 
@@ -482,10 +492,10 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const offered = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+    const offered = takesShiftMidpoint(cmd) && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
     // Every tool tracks the snapped point under the pointer, for its ring, snap label and coordinates (tools.rs on_hover):
     // with Shift, Horizontal/Vertical's or Coincident's offered midpoint.
-    const hover: Snapped | null = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
+    const hover: Snapped | null = takesShiftMidpoint(cmd) && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
     const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered, hover };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
@@ -499,12 +509,16 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   }
   const prev = st.pts.at(-1)?.pos ?? null;
   const hover = sketchPointAt(sk, x, y, mods, prev);
-  const next: ToolState = { ...st, hover, cursorPx: { x, y }, ...sync(cmd, st) };
+  // A centre-point arc follows the way the cursor goes round its centre (tools.rs on_hover, follow_arc_turn, #6645;
+  // upstream's preference for it is on by default, and NuoCAD has no Preferences window).
+  const [c, a] = st.pts;
+  const arcTurn = cmd === "sketch.arc.center_point" && st.pts.length === 2 && c && a && hover ? followArcTurn(c.pos, a.pos, hover.pos, st.arcTurn) : 0;
+  const next: ToolState = { ...st, hover, cursorPx: { x, y }, arcTurn, ...sync(cmd, st) };
   // Boxes not typed into follow the cursor (sketch_dims.rs boxes).
   const e = shownPoint(cmd, next);
   let boxes = next.boxes;
   if (e) {
-    const values = live(cmd, next.pts.map((p) => p.pos), e, pixelSize(camera.get()));
+    const values = live(cmd, next.pts.map((p) => p.pos), e, pixelSize(camera.get()), arcTurn);
     boxes = boxes.map((b, i) => (b.locked || !values[i] ? b : { ...b, text: formatBox(b, values[i]!.value) }));
   }
   useTool.setState({ ...next, boxes });
@@ -700,7 +714,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     // Mirror: a click inside a closed region, off its curves, adds its outline and holes to what is mirrored, or takes
     // them out when all are in (upstream 6c764dce0, #8390).
     if (cmd === "sketch.mirror" && !hit && landed) {
-      const curves = profileCurves(sk, landed);
+      const curves = profileCurves(sk, landed, hidesLinked(sk));
       if (!curves) return;
       const s = useStore.getState();
       const has = (id: string) => s.selection.some((q) => q.kind === "skcurve" && q.id === id);
@@ -736,8 +750,8 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return;
   }
   if (kind.kind === "pick") {
-    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (upstream #10311 sends a selected
-    // midpoint; NuoCAD selects no midpoints without a tool yet).
+    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (NuoCAD's: upstream's tool takes
+    // none, and a midpoint selected without a tool goes through preselectionCall, #10311).
     const mid = cmd === "sketch.constraint.coincident" && mods.shift ? midpointAt(sk, x, y, 12) : null;
     const id = mid ? `mid:${mid.line}` : hit?.id;
     if (!id || st.picks.includes(id)) return;
@@ -897,10 +911,16 @@ function arg(p: Pt): unknown {
   return p.ref ?? [p.pos[0], p.pos[1]];
 }
 
-/** A circle's or centre arc's centre (tools.rs run_shape): a midpoint or on-curve snap as itself, so the centre is held
- *  there; anything else, an existing point included, as its place. */
+/** Whether a snap holds the point it places where it is: a midpoint, on-curve or crossing snap (tools.rs run_shape,
+ *  upstream #4691, #15387). */
+function holdingSnap(ref: string | undefined): ref is string {
+  return ref !== undefined && (ref.startsWith("mid:") || ref.startsWith("on:") || ref.startsWith("x:"));
+}
+
+/** A circle's or centre arc's centre (tools.rs run_shape): a midpoint, on-curve or crossing snap as itself, so the centre
+ *  is held there; anything else, an existing point included, as its place. */
 function centreArg(p: Pt): unknown {
-  return p.ref?.startsWith("mid:") || p.ref?.startsWith("on:") ? p.ref : xy(p);
+  return holdingSnap(p.ref) ? p.ref : xy(p);
 }
 
 function xy(p: Pt): [number, number] {
@@ -1015,15 +1035,17 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       break;
     case "sketch.arc.center_point": {
       const sweep = lockedValue(boxes, "Sweep");
-      // The centre as the circle's (#7299, upstream fac811565).
-      params = sweep !== null ? { center: centreArg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: centreArg(p[0]!), start: arg(p[1]!), end: xy(p[2]!) };
+      // The centre as the circle's (#7299, upstream fac811565). A clicked end goes clockwise when the cursor went round
+      // that way (#6645): the core stores the arc reversed, its start keeping `<id>.start`.
+      const clockwise = sweep === null && centerArcSweep(p[0]!.pos, p[1]!.pos, p[2]!.pos, useTool.getState().arcTurn) < 0;
+      params = sweep !== null ? { center: centreArg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: centreArg(p[0]!), start: arg(p[1]!), end: xy(p[2]!), ...(clockwise ? { clockwise: true } : {}) };
       intent = `an arc of radius ${formatLength(d(0, 1))} about its centre`;
       break;
     }
     case "sketch.point":
-      // A midpoint or on-curve snap goes as itself, so the point is held there (upstream #4691); a snap to an existing
-      // point goes as its place, where `connect` joins them.
-      params = { point: p[0]!.ref?.startsWith("mid:") || p[0]!.ref?.startsWith("on:") ? p[0]!.ref : xy(p[0]!) };
+      // A midpoint, on-curve or crossing snap goes as itself, so the point is held there (upstream #4691, #15387); a snap
+      // to an existing point goes as its place, where `connect` joins them.
+      params = { point: holdingSnap(p[0]!.ref) ? p[0]!.ref : xy(p[0]!) };
       intent = `a point at ${p[0]!.pos[0].toFixed(2)}, ${p[0]!.pos[1].toFixed(2)}`;
       break;
     default:
@@ -1085,12 +1107,18 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
     if (kept.length && kept.length <= 10_000 && kept.every((x) => x.kind === "skpoint" || x.kind === "skcurve")) return { op: "sketch.edit", command: cmd, params: { entities: kept.map((x) => x.id!) } };
     return null;
   }
+  // A line's midpoint selected with no tool, and a point or a curve, either way round (sketch_selection.rs
+  // coincident_operands, upstream #10311): the midpoint goes as `{midpoint: <line>}`.
+  if (cmd === "sketch.constraint.coincident" && sel.length === 2 && sel.some((s) => s.kind === "skmid")) {
+    const operand = (s: { kind: string; id?: string }) => (s.kind === "skmid" ? { midpoint: s.id! } : s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null);
+    const [a, b] = sel.map(operand);
+    return a !== null && b !== null && a !== undefined && b !== undefined && JSON.stringify(a) !== JSON.stringify(b) ? { op: "sketch.edit", command: cmd, params: { a, b } } : null;
+  }
   const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
   if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
   const [a, b] = ids as string[];
   const curve = (i: number) => sel[i]!.kind === "skcurve";
   switch (cmd) {
-    case "sketch.constraint.fix": return { op: "sketch.edit", command: cmd, params: { entities: ids as string[] } };
     case "sketch.constraint.horizontal_vertical":
       if (ids.length === 1 && curve(0)) return { op: "sketch.edit", command: cmd, params: { line: a! } };
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };

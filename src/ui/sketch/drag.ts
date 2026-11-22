@@ -19,7 +19,7 @@ import { findDragSnap, movingPoints, pointLocked, releaseConstraint, type DragSn
 import { sketchSelAt } from "./SketchOverlay";
 import type { SketchView } from "../../ops/cadops";
 import type { SnapCurve } from "./snap";
-import { activeSketch, snapCurves, toSketch, type Mods } from "./tools";
+import { activeSketch, hidesLinked, snapCurves, toSketch, type Mods } from "./tools";
 import { pointAt, type P2 } from "./geom";
 import { heldMidpoint } from "./midpoints";
 
@@ -86,7 +86,7 @@ export function dragSnapAt(g: Pick<Grab, "entity" | "from" | "with">, to: P2, px
   if (mods.ctrl || mods.alt) return null;
   const sk = activeSketch();
   if (!sk) return null;
-  const { own, exclude, curves, locked } = snapBasis(sk, [g.entity, ...g.with]);
+  const { own, exclude, targets, curves, locked } = snapBasis(sk, [g.entity, ...g.with]);
   if (locked) return null;
   const start = pointAt(sk, g.entity) ?? g.from;
   const d: P2 = [to[0] - start[0], to[1] - start[1]];
@@ -94,18 +94,23 @@ export function dragSnapAt(g: Pick<Grab, "entity" | "from" | "with">, to: P2, px
     const p = pointAt(sk, id);
     return p ? [[id, [p[0] + d[0], p[1] + d[1]] as P2] as const] : [];
   });
-  return findDragSnap(sk, curves, moving, exclude, px);
+  return findDragSnap(targets, curves, moving, exclude, px);
 }
 
-/** What a drag's snap search needs of the committed sketch, kept while the sketch and the dragged entities stay: the
- *  pointer moves many times per committed snapshot. */
-let basis: { readonly sk: SketchView; readonly key: string; readonly own: string[]; readonly exclude: Set<string>; readonly curves: SnapCurve[]; readonly locked: boolean } | null = null;
+/** What a drag's snap search needs of the committed sketch, kept while the sketch, the dragged entities and the
+ *  Projected Geometries switch stay: the pointer moves many times per committed snapshot. */
+let basis: { readonly sk: SketchView; readonly key: string; readonly own: string[]; readonly exclude: Set<string>; readonly targets: Pick<SketchView, "points" | "curves">; readonly curves: SnapCurve[]; readonly locked: boolean } | null = null;
 
 function snapBasis(sk: SketchView, entities: readonly string[]): NonNullable<typeof basis> {
-  const key = entities.join("\n");
+  // With Projected Geometries off the drag snaps to no hidden linked point or curve, as the tools' snaps do
+  // (tools.ts sketchPointAt): letting go there would tie the point to geometry that is not shown.
+  const hide = hidesLinked(sk);
+  const key = `${hide}\n${entities.join("\n")}`;
   if (basis?.sk === sk && basis.key === key) return basis;
   const { own, exclude } = movingPoints(sk, entities);
-  basis = { sk, key, own, exclude, curves: snapCurves(sk), locked: own.some((p) => pointLocked(sk, p)) };
+  const targets = hide ? { points: sk.points.filter((p) => p.link === undefined), curves: sk.curves.filter((c) => c.link === undefined) } : sk;
+  const shown = new Set(targets.curves.map((c) => c.id));
+  basis = { sk, key, own, exclude, targets, curves: snapCurves(sk).filter((c) => shown.has(c.id)), locked: own.some((p) => pointLocked(sk, p)) };
   return basis;
 }
 
@@ -157,8 +162,10 @@ export async function dragRelease(): Promise<void> {
   const why = r.ok ? r.result.dragged?.snap?.error : undefined;
   if (why) useStore.getState().say(`The drag landed without its snap: ${why}`, true);
   // A drag that started moving while this one landed previews again on the sketch as it now stands; a dialog opened
-  // meanwhile owns the preview (openDialog cleared it and the dialog sets its own), so it is left alone. Sketch tools
-  // preview through dry runs, not the store's preview, so with a tool out the drag's preview still goes.
+  // meanwhile owns the preview (openDialog cleared it and the dialog sets its own), so it is left alone. With a sketch
+  // tool out the drag's preview still goes: tools draw their shapes over the scene (ToolOverlay), and the one use of the
+  // store's preview, the Dimension tool's typed value (tools.ts setDimensionText, #11584), previews again on the next
+  // keystroke if one was typed before the drag landed.
   const next = grab as Grab | null; // `grab` changes across the await
   const now = useStore.getState();
   if (now.dialog) return;
