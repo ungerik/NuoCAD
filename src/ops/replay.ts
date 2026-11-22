@@ -978,15 +978,17 @@ export class Replayer {
   }
 
   /** Which coordinates and radii of a sketch are free (sketch.inspect), cached by content beside `determined`, whose
-   *  answer it reuses so only what that left undetermined is probed again: two solves per such point (one per
-   *  coordinate), one per such circle or ellipse, within DETERMINED_PROBES. Null past that, without a solver that
-   *  answers it, or when the solver throws. */
+   *  answer it reuses so only what that left undetermined is probed again, at two poses (PlanegcsSolver.freedoms): both
+   *  coordinates at the nearby pose and again here what read held there, so three solves per such point as a rule (an
+   *  open point reads at least one coordinate free off its turning points; four for one that reads held at the nearby
+   *  pose), two per such circle or ellipse, counted at three and two against DETERMINED_PROBES. Null past that, without
+   *  a solver that answers it, or when the solver throws. */
   freedoms(model: SketchModel): Freedoms | null {
     const solver = this.solver;
     if (!solver.freedoms) return null;
     const determined = this.determined(model);
     if (!determined) return null;
-    const open = 2 * model.points.filter((p) => !p.fixed && !determined.points.has(p.id)).length + model.curves.filter((c) => (c.type === "circle" || c.type === "ellipse") && !determined.curves.has(c.id)).length;
+    const open = 3 * model.points.filter((p) => !p.fixed && !determined.points.has(p.id)).length + 2 * model.curves.filter((c) => (c.type === "circle" || c.type === "ellipse") && !determined.curves.has(c.id)).length;
     if (open > DETERMINED_PROBES) return null;
     return probeCached(this.freedomCache, hash(serialiseSketch(model)), () => solver.freedoms!(structuredClone(model), determined));
   }

@@ -22,7 +22,8 @@ export interface SketchChange {
   /** Points in both, moved more than MOVED_MM, largest move first (rounded to MOVED_MM), then by id. */
   readonly moved?: { point: string; from: Vec2; to: Vec2 }[];
   readonly moved_omitted?: number;
-  /** Circles in both whose radius changed more than MOVED_MM, ordered as `moved`. */
+  /** Circles and ellipses in both whose radius (an ellipse's minor radius; its major one moves a point) changed more
+   *  than MOVED_MM, ordered as `moved`. */
   readonly resized?: { curve: string; from: number; to: number }[];
   readonly resized_omitted?: number;
   /** Ids in the sketch before and gone after, in the sketch's order; each list at most CHANGED_LIMIT. */
@@ -134,10 +135,11 @@ function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry:
     row.moved = m.map(({ point, from, to }) => ({ point, from, to }));
     if (mOmitted) row.moved_omitted = mOmitted;
   }
-  const radii = new Map(b.model.curves.flatMap((c) => (c.type === "circle" ? [[c.id, c.r] as const] : [])));
+  // A radius is a scalar no point carries, so a circle's or an ellipse's (minor) radius shows here or nowhere.
+  const radii = new Map(b.model.curves.flatMap((c) => (c.type === "circle" || c.type === "ellipse" ? [[c.id, c.r] as const] : [])));
   const resized = a.model.curves.flatMap((c) => {
-    const from = c.type === "circle" ? radii.get(c.id) : undefined;
-    return c.type === "circle" && from !== undefined && Math.abs(from - c.r) > MOVED_MM ? [{ curve: c.id, from, to: c.r, d: Math.abs(from - c.r) }] : [];
+    const from = c.type === "circle" || c.type === "ellipse" ? radii.get(c.id) : undefined;
+    return (c.type === "circle" || c.type === "ellipse") && from !== undefined && Math.abs(from - c.r) > MOVED_MM ? [{ curve: c.id, from, to: c.r, d: Math.abs(from - c.r) }] : [];
   });
   const [r, rOmitted] = largestFirst(resized, (x) => x.curve);
   if (r.length) {

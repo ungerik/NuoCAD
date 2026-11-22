@@ -588,19 +588,19 @@ describe("memo keys and bound", () => {
     expect(replayer.determined(m)).toBeNull();
   });
 
-  // Value: protects=which coordinates are free is skipped when its probes (two per undetermined point, one per
-  // undetermined circle) pass DETERMINED_PROBES, though what the sketch determines (one per point) is within it;
-  // fails_when=freedoms counts each point once (a sketch just under the bound costs twice its solves on every
+  // Value: protects=which coordinates are free is skipped when its probes (up to three per undetermined point, two per
+  // undetermined circle: both poses) pass DETERMINED_PROBES, though what the sketch determines (one per point) is within
+  // it; fails_when=freedoms counts each point once (a sketch just under the bound costs three times its solves on every
   // sketch.inspect); why_new=code review of stage 1; seam=the Replayer; no_claim=the cost of one probe.
-  it("bounds the probes of which coordinates are free, two per open point", () => {
+  it("bounds the probes of which coordinates are free, three per open point", () => {
     const replayer = new Replayer(kernel, solver);
     const m = emptySketch();
-    for (let i = 0; i < DETERMINED_PROBES / 2 + 1; i++) addPoint(m, [i, i]);
+    for (let i = 0; i < DETERMINED_PROBES / 3 + 1; i++) addPoint(m, [i, i]);
     expect(replayer.determined(m)).not.toBeNull();
     expect(replayer.freedoms(m)).toBeNull();
     const few = emptySketch();
-    for (let i = 0; i < DETERMINED_PROBES / 2; i++) addPoint(few, [i, i]);
-    expect(replayer.freedoms(few)?.points.size).toBe(DETERMINED_PROBES / 2);
+    for (let i = 0; i < DETERMINED_PROBES / 3; i++) addPoint(few, [i, i]);
+    expect(replayer.freedoms(few)?.points.size).toBe(DETERMINED_PROBES / 3);
   });
 
   // Value: protects=a solver that is only restarting (planegcs after running out of memory) leaves no cached "none", so

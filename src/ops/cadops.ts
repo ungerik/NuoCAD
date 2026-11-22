@@ -698,7 +698,7 @@ export class PilotCadOps implements CadOps {
    * A read-only command of the registry (src/ops/commands/): looked up by id, its params validated against its schema,
    * its references resolved (a sketch by step id or name, the open sketch when absent), then answered from the document.
    * Nothing is appended. An id no command has is UnknownCommand with the nearest; a mutating command is BadParams at /id.
-   * Absent params are {} for every read, so a caller (the MCP read tool) may leave them out.
+   * Absent params (undefined or null) are {} for every read, so a caller (the MCP read tool) may leave them out.
    */
   read(id: string, params?: unknown): Result<unknown> {
     if (typeof id !== "string" || !id) return fail(badParams("read", "/id", "a read-only command id from list_commands", id));
@@ -707,7 +707,7 @@ export class PilotCadOps implements CadOps {
       if (!def && !COMMAND_IDS.has(id)) return fail(unknownCommand(id, nearestCommand(id)));
       return fail(badParams("read", "/id", "a read-only command (a mutation goes through execute, with meta)", id));
     }
-    if (params === undefined) params = {};
+    if (params == null) params = {};
     if (def.ownChecks) return this[def.ownChecks](params as never);
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
@@ -1709,6 +1709,14 @@ export class PilotCadOps implements CadOps {
       if (s.status === "failed") warnings.push(`step ${s.stepId} (${s.command}) is unbuildable: ${s.error}`);
       if (s.status === "skipped") warnings.push(`step ${s.stepId} (${s.command}) is skipped: ${s.error}`);
     }
+    // The entry has landed: a change report that throws must not turn it into a failure the operationId then refuses to
+    // retry. Its warning goes first, so the cut below never drops it.
+    let report: { changed?: Changed; notices?: Notice[] } = {};
+    try {
+      report = this.changeReport(prior, state, entry);
+    } catch (e) {
+      warnings.unshift(`no change report for this entry: ${e instanceof Error ? e.message : String(e)}`);
+    }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
     const created = step?.sketch?.created;
@@ -1737,7 +1745,7 @@ export class PilotCadOps implements CadOps {
       evaluation,
       warnings,
       operationId: meta.operationId,
-      ...this.changeReport(prior, state, entry),
+      ...report,
     });
   }
 

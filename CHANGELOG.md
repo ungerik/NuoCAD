@@ -43,7 +43,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   steps that built bodies.
 - **Ready for a generic read tool:** every list a mutation result carries stops at 20 rows, the rest counted:
   `deleted` (per list, with `deleted_omitted`) and a notice's `entities` (with `entities_omitted`) as `moved` and
-  `resized` already did; every read takes absent params as `{}` (only `sketch.export_dxf` did); and a face plane, a
+  `resized` already did; every read takes absent params (`undefined` or `null`) as `{}` (only `sketch.export_dxf` did); and a face plane, a
   projection's edge, face, vertex or body reference, and a conflict's rebind that name a step which built no body say
   "names no step on the path that built a body" and list those steps, where they called them sketches.
 - `sketchesOf` and `profileViewParts` moved unchanged from `src/ops/cadops.ts` to `src/ops/views.ts`.

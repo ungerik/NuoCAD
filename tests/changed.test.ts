@@ -1,7 +1,7 @@
 // The change report and notices on every mutation result (docs/plans/2026-11-21-agent-interface.md, stage 1, part 1c,
 // criteria 17 to 26), through PilotCadOps as an agent calls it. Positions after a solve are the planegcs solver's.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import { box, bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
 
@@ -244,8 +244,7 @@ describe("the change report's other rows (coverage audit)", () => {
   // Value: protects=a circle whose radius an edit changed is reported resized, from and to, and a delete reports the
   // points, curves and constraints it took away, with the profile it removed; fails_when=resized compares another field
   // than the radius (or is never filled), or deleted misses the curve's centre point or the constraint that went with
-  // it; why_new=no test drives resized or deleted; seam=PilotCadOps; no_claim=an ellipse's or an arc's radius (only a
-  // circle's is listed).
+  // it; why_new=no test drives resized or deleted; seam=PilotCadOps; no_claim=an arc's radius (its points carry it).
   it("reports a circle resized, then the ids a delete took away", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
@@ -255,6 +254,18 @@ describe("the change report's other rows (coverage audit)", () => {
     const d = must(ops.sketch.delete({ entities: ["c1"] }, meta(ops, "no hole")));
     expect(sketchRow(d).deleted).toEqual({ points: ["c1.center"], curves: ["c1"], constraints: ["k10"] });
     expect(sketchRow(d).profiles).toMatchObject({ before: 2, after: 1 });
+  });
+
+  // Value: protects=an ellipse whose minor radius a dimension changed is reported resized, from and to: no point carries
+  // that radius, so `moved` cannot show it; fails_when=resized lists circles only (the row shows a profile's area at
+  // most, and nothing for an ellipse that bounds no profile); why_new=/code-review of the change report; seam=
+  // PilotCadOps; no_claim=the major radius (its end point moves and `moved` lists it).
+  it("reports an ellipse's minor radius resized", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
+    must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    const r = must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 6 }, meta(ops, "6 across")));
+    expect(sketchRow(r).resized).toEqual([{ curve: "e1", from: 4, to: 6 }]);
   });
 
   // Value: protects=a retract that leaves an extrude without a profile reports the extrude failed and the fillet on it
@@ -270,5 +281,25 @@ describe("the change report's other rows (coverage audit)", () => {
     expect(r.changed!.steps!.map((s) => [s.step, s.before, s.after])).toEqual([[extrude.feature, "ok", "failed"], [fillet.feature, "ok", "skipped"]]);
     expect(r.changed!.bodies).toEqual([expect.objectContaining({ name: "Plate", change: "removed" })]);
     expect(r.notices).toEqual([{ code: "steps_broke", what: "2 later steps no longer build", entities: [extrude.feature, fillet.feature] }]);
+  });
+});
+
+describe("a change report that throws", () => {
+  // Value: protects=an entry that landed answers ok with a warning when its change report throws, so its operationId
+  // stays a retry of a committed edit; fails_when=the throw escapes appendEntry (the edit is in the log, the caller sees
+  // an internal error, and a retry with the same operationId is refused as spent); why_new=/code-review (changeReport
+  // ran unguarded after the commit); seam=PilotCadOps.changeReport, stubbed to throw; no_claim=what would throw there.
+  it("answers the committed entry with a warning, and a retry returns it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const report = vi.spyOn(PilotCadOps.prototype as unknown as { changeReport: () => never }, "changeReport").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    const m = meta(ops, "a sketch");
+    const r = must(ops.sketch.create({ plane: "XY", name: "S" }, m));
+    report.mockRestore();
+    expect(r.changed).toBeUndefined();
+    expect(r.warnings).toContain("no change report for this entry: boom");
+    expect(ops.getOperation(m.operationId)).toMatchObject({ status: "committed", revision: r.revision });
+    expect(must(ops.sketch.create({ plane: "XY", name: "S" }, m))).toEqual(r);
   });
 });

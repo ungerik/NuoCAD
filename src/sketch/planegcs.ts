@@ -32,9 +32,17 @@ function pinRadius(m: SketchModel, L: EllipseLayouts, tag: string, c: SketchCurv
   return [{ id: `${tag}.r`, type: c.type === "circle" ? "circle_radius" : "arc_radius", [c.type === "circle" ? "c_id" : "a_id"]: c.id, radius, ...(temporary ? { temporary } : {}) }];
 }
 
-/** How far determined() steps off the pose to read the rank again, as a fraction of the largest coordinate (upstream
+/** How far determined() and freedoms() step off the pose to read the rank again, as a fraction of the largest coordinate (upstream
  *  NEARBY_STEP). */
 const NEARBY_STEP = 1e-4;
+
+/** A pose's dof readings (PlanegcsSolver.prober). */
+interface Prober {
+  readonly model: SketchModel;
+  readonly L: EllipseLayouts;
+  readonly base: number;
+  dofWith(extra: Primitive[]): number;
+}
 
 let modulePromise: Promise<unknown> | null = null;
 let moduleOptions: { locateFile?: (file: string) => string } | undefined;
@@ -311,6 +319,16 @@ export class PlanegcsSolver implements SketchSolver {
     prunePatterns(model);
     const here = this.determinedAt(model);
     if (here.base === 0 || (here.points.size === 0 && here.curves.size === 0)) return offsetDetermination(model, here);
+    const near = this.nearby(model);
+    if (!near) return offsetDetermination(model, here);
+    const there = this.determinedAt(near);
+    if (there.base !== here.base) return offsetDetermination(model, here);
+    return offsetDetermination(model, { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) });
+  }
+
+  /** The sketch a short step along its freedoms, solved back onto its constraints (upstream Nearby): null when it does
+   *  not solve back. */
+  private nearby(model: SketchModel): SketchModel | null {
     const near = structuredClone(model);
     const size = model.points.reduce((m, p) => Math.max(m, Math.abs(p.pos[0]), Math.abs(p.pos[1])), 1);
     const step = NEARBY_STEP * size;
@@ -319,52 +337,46 @@ export class PlanegcsSolver implements SketchSolver {
     const w = () => (k++ % 2 ? -1 : 1) * (1 + 0.5 * ((k * 0.618033988749895) % 1));
     for (const p of near.points) if (!p.fixed) p.pos = [p.pos[0] + step * w(), p.pos[1] + step * w()];
     for (const c of near.curves) if (c.type === "circle" || c.type === "ellipse") c.r += step * w();
-    const back = this.solve(near);
-    if (back.status !== "ok") return offsetDetermination(model, here);
-    const there = this.determinedAt(near);
-    if (there.base !== here.base) return offsetDetermination(model, here);
-    return offsetDetermination(model, { points: new Set([...here.points].filter((p) => there.points.has(p))), curves: new Set([...here.curves].filter((c) => there.curves.has(c))) });
+    return this.solve(near).status === "ok" ? near : null;
   }
 
-  /** A coordinate is free when pinning it where it is removes a degree of freedom (`coordinate_x`, `coordinate_y`), a
-   *  circle's or an ellipse's radius likewise, at this pose; only what `determined` (when given) left open is probed. */
+  /**
+   * A coordinate is free when pinning it where it is removes a degree of freedom (`coordinate_x`, `coordinate_y`), a
+   * circle's or an ellipse's radius likewise; only what `determined` (when given) left open is probed. Like `determined`,
+   * a reading at one pose can miss a freedom at a turning point (a point held on a circle, at its top, reads y held), so
+   * each is read at the nearby pose first and, where it reads held there, again here: free at either pose is free.
+   */
   freedoms(model: SketchModel, determined?: Determination): Freedoms {
     return this.guarded(() => {
       prunePatterns(model);
-      const aims = aimsOf(model, {});
-      const L = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
-      const terms = offsetSolveTerms(model);
-      const dofWith = (extra: Primitive[]): number => {
-        const s = this.system(model, extra, L, aims, terms);
-        try {
-          s.gcs.solve();
-          return s.system.dof();
-        } finally {
-          s.gcs.destroy_gcs_module();
-        }
-      };
-      const base = dofWith([]);
+      const here = this.prober(model);
       const points = new Map<string, ("x" | "y")[]>();
       const radii = new Set<string>();
-      if (base === 0) return { points, radii };
+      if (here.base === 0) return { points, radii };
+      const near = this.nearby(model);
+      const there = near ? this.prober(near) : null;
+      const poses = there && there.base === here.base ? [there, here] : [here];
+      const freeAt = (pin: (pose: Prober) => Primitive[]) => poses.some((pose) => pose.dofWith(pin(pose)) < pose.base);
       for (const p of model.points) {
         if (p.fixed || determined?.points.has(p.id)) continue;
         const free: ("x" | "y")[] = [];
-        if (dofWith([{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: p.pos[0] }]) < base) free.push("x");
-        if (dofWith([{ id: "#probe.y", type: "coordinate_y", p_id: p.id, y: p.pos[1] }]) < base) free.push("y");
+        if (freeAt((pose) => [{ id: "#probe.x", type: "coordinate_x", p_id: p.id, x: pointById(pose.model, p.id).pos[0] }])) free.push("x");
+        if (freeAt((pose) => [{ id: "#probe.y", type: "coordinate_y", p_id: p.id, y: pointById(pose.model, p.id).pos[1] }])) free.push("y");
         if (free.length) points.set(p.id, free);
       }
       for (const c of model.curves) {
         if ((c.type !== "circle" && c.type !== "ellipse") || determined?.curves.has(c.id)) continue;
-        if (dofWith(pinRadius(model, L, "#probe", c, c.r)) < base) radii.add(c.id);
+        if (freeAt((pose) => {
+          const at = curveById(pose.model, c.id);
+          return pinRadius(pose.model, pose.L, "#probe", at, at.type === "circle" || at.type === "ellipse" ? at.r : c.r);
+        })) radii.add(c.id);
       }
       return { points, radii };
     });
   }
 
-  /** What holding each point (and each circle's or ellipse's radius) in turn reads at this pose, and the dof (`base`). */
-  private determinedAt(model: SketchModel): { points: Set<string>; curves: Set<string>; base: number } {
-    prunePatterns(model);
+  /** The dof of `model` (`base`), and of it with extra primitives, each ellipse in its layout at this pose. */
+  private prober(model: SketchModel): Prober {
     const aims = aimsOf(model, {});
     const L = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const terms = offsetSolveTerms(model);
@@ -377,7 +389,13 @@ export class PlanegcsSolver implements SketchSolver {
         s.gcs.destroy_gcs_module();
       }
     };
-    const base = dofWith([]);
+    return { model, L, dofWith, base: dofWith([]) };
+  }
+
+  /** What holding each point (and each circle's or ellipse's radius) in turn reads at this pose, and the dof (`base`). */
+  private determinedAt(model: SketchModel): { points: Set<string>; curves: Set<string>; base: number } {
+    prunePatterns(model);
+    const { L, dofWith, base } = this.prober(model);
     const points = new Set<string>();
     for (const p of model.points) {
       if (p.fixed || base === 0) {

@@ -139,6 +139,24 @@ describe("PlanegcsSolver.freedoms", () => {
     expect(solver.freedoms(free, { points: new Set([q.id]), curves: new Set() }).points.has(q.id)).toBe(false);
   });
 
+  // Value: protects=a point held on a circle at its top reads both coordinates free, as it does anywhere else on the
+  // circle; fails_when=freedoms reads one pose only (at the top, pinning y removes no freedom to first order, so the
+  // point reads x alone though its y changes as it slides); why_new=/code-review (determined reads two poses, freedoms
+  // one); seam=PlanegcsSolver; no_claim=the step size (NEARBY_STEP, shared with determined).
+  it("names both coordinates of a point on a circle at its top, as at any other place on it", () => {
+    for (const at of [[0, 5], [3, 4]] as const) {
+      const m = emptySketch();
+      const c = addCircle(m, { pos: [0, 0] }, 5);
+      addConstraint(m, { kind: "fix", point: c.center, at: [0, 0] });
+      addConstraint(m, { kind: "radius", curve: c.id, value: 5 });
+      const p = addPoint(m, [...at]);
+      addConstraint(m, { kind: "point_on_curve", point: p.id, curve: c.id });
+      expect(solver.solve(m).dof).toBe(1);
+      expect(pointById(m, p.id).pos[1]).toBeCloseTo(at[1], 9);
+      expect(solver.freedoms(m).points.get(p.id), `at ${at}`).toEqual(["x", "y"]);
+    }
+  });
+
   // Value: protects=a circle's radius is free until a dimension or a point on it holds it; fails_when=the radius probe
   // pins an arc's radius type on a circle, or a dimensioned radius is reported free; why_new=freedoms is new;
   // seam=PlanegcsSolver; no_claim=arcs, whose radius follows from their points.
