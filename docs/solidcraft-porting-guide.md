@@ -146,8 +146,9 @@ means an asset.
 ### 2.6 What never to copy
 
 - Icons (`assets/icons`, drawn in code upstream but still assets), screenshots
-  (`docs/screenshots`), fonts (`assets/fonts`, SIL OFL; NuoCAD's UI uses its own font choice),
-  localisation files (`assets/locales/*.json`; the English labels in the registry are the command
+  (`docs/screenshots`), fonts (`assets/fonts`, SIL OFL; the Ubuntu Light face NuoCAD's UI renders
+  with is egui's default, which upstream renders with too, and comes from egui's crate under the
+  Ubuntu Font Licence: `src/ui/assets/fonts/SOURCE.md`), localisation files (`assets/locales/*.json`; the English labels in the registry are the command
   map, the catalogues are not needed), branding (`assets/branding`).
 - Help text and descriptions that solidcraft itself took from elsewhere. If a doc comment or
   skill paragraph in solidcraft reads like a vendor's help page, do not reuse the wording; write

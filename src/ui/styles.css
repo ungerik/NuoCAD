@@ -5,9 +5,19 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 /* A sideways trackpad swipe pans the view (gestures.ts): it must not also go back a page in the browser. */
 html, body { overscroll-behavior: none; }
+/* Ubuntu Light, the face upstream renders all its text with (egui's default proportional font; upstream never bolds:
+   a heavier weight here is NuoCAD's own and is synthesised). Vendored from egui, Ubuntu Font Licence 1.0
+   (assets/fonts/SOURCE.md). The system fonts after it fill in the glyphs it lacks, as egui's fallbacks do. */
+@font-face {
+  font-family: "Ubuntu Light";
+  src: url("./assets/fonts/Ubuntu-Light.ttf") format("truetype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
 body {
-  font-family: "Ubuntu", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-weight: 400;
+  font-family: "Ubuntu Light", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 300;
   font-size: 13px;
   color: var(--text);
   background: var(--panel);
