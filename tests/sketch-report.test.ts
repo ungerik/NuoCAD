@@ -183,6 +183,30 @@ describe("sketch.inspect with the newer geometry", () => {
     }
   });
 
+  // Value: protects=an agent tells projected geometry from geometry fixed by hand, as upstream's report does: `link` on
+  // each linked curve and point (absent on a curve without one, null on such a point), the sketch's `links` as saved, and
+  // a linked circle read as fixed (upstream curve_locked: fixed or linked); fails_when=the report leaves the links out, or
+  // a linked circle reads free; why_new=the review's (b) (upstream inspect.rs sketch_json has them since before the pin);
+  // seam=inspect.ts; no_claim=upstream's link fields NuoCAD's links do not have (face_name, lost, …).
+  it("names the link of projected curves and points, and lists the sketch's links", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops, "Rod");
+    must(ops.sketch.circleCenter({ center: [60, 0], radius: 5 }, meta(ops, "a rod")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const rod = must(ops.solid.extrude({ distance: 10, name: "Rod" }, meta(ops, "the rod")));
+    sketchOn(ops);
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line of its own")));
+    const made = must(ops.sketch.project({ refs: [{ edge: { step: rod.feature, role: rod.edges!.find((e) => e.role.endsWith("|top"))!.role } }] }, meta(ops, "the rod's top rim")));
+    const si = must(ops.sketch.inspect({}));
+    const link = si.links[0]!;
+    expect(si.links).toHaveLength(1);
+    expect(link).toMatchObject({ id: ops.sketches().at(-1)!.curves.find((c) => c.id === made.created!.curves[0])!.link, kind: "project", ref: 0 });
+    const rim = si.curves.find((c) => c.id === made.created!.curves[0]);
+    expect(rim).toMatchObject({ type: "circle", link: link.id, fixed: true, fully_constrained: true });
+    expect("link" in si.curves.find((c) => c.id === "l1")!).toBe(false);
+    for (const p of si.points) expect(p.link, p.id).toBe(made.created!.points.includes(p.id) ? link.id : null);
+  });
+
   // Value: protects=`redundant` names constraints, as its doc says: an arc's own rules (planegcs tags them with the arc's
   // id) are no constraint an agent can delete; fails_when=the offset copy of a three-point arc next to an arc_length
   // dimension is listed (`["a2"]`); why_new=the review's (c); seam=planegcs solve → tags; no_claim=which constraints
@@ -197,6 +221,27 @@ describe("sketch.inspect with the newer geometry", () => {
     expect(si.status).toBe("solved");
     expect(si.redundant).toEqual([]);
     expect(must(ops.sketch.solve({})).redundant).toEqual([]);
+  });
+
+  // Value: protects=an offset's copy reads as upstream's does: not fixed (upstream offset_side adds its corners with
+  // add_point(q, None), and curve_locked counts only free-form copies; NuoCAD holds the corners with the point's fixed flag
+  // while it solves, which is not a user's Fix), and determined as far as its sources are; fails_when=the copy of a free
+  // rectangle reads fixed and not fully constrained at once, or its corners read determined; why_new=the review's (d);
+  // seam=inspect.ts fixedPoints, offset.ts outputPoints; no_claim=a Fix on a copy (refused: a copy follows its source).
+  it("reads an offset's copy as following its sources, not as fixed", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "a free rectangle")));
+    const made = must(ops.sketch.offset({ curves: ["l1"], distance: 2 }, meta(ops, "2 mm in"))).created!;
+    let si = must(ops.sketch.inspect({}));
+    for (const id of made.curves) expect(si.curves.find((c) => c.id === id), id).toMatchObject({ fixed: false, fully_constrained: false });
+    for (const id of made.points) expect(si.points.find((p) => p.id === id), id).toMatchObject({ fixed: false, fully_constrained: false });
+    // Held by its sources: once they are, the copy reads determined.
+    must(ops.sketch.dimension({ entities: ["l1"], value: 40 }, meta(ops, "width")));
+    must(ops.sketch.dimension({ entities: ["l2"], value: 30 }, meta(ops, "height")));
+    si = must(ops.sketch.inspect({}));
+    expect(si.dof).toBe(0);
+    for (const id of made.curves) expect(si.curves.find((c) => c.id === id), id).toMatchObject({ fixed: false, fully_constrained: true });
   });
 });
 
