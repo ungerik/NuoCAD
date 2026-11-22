@@ -12,7 +12,8 @@ import { isSketchDecision } from "./sketchops.js";
 
 /** A length that changed by more than this (mm) moved; an area by more than this (mm²) changed. */
 export const MOVED_MM = 1e-6;
-/** Rows one list of a sketch's report holds; the rest are counted. */
+/** Rows one list of the report holds (its sketches, bodies and steps, and each list of a sketch row); the rest are
+ *  counted. */
 export const CHANGED_LIMIT = 20;
 
 export interface SketchChange {
@@ -33,8 +34,8 @@ export interface SketchChange {
   /** Constraints this entry created that its params did not ask for (ties to points it landed on, what a line
    *  inferred): only on an op entry whose recorded decision lists them as incidental. */
   readonly inferred?: ConstraintRow[];
-  /** When they differ. */
-  readonly dof?: { before: number; after: number };
+  /** When they differ; null where the sketch does not solve (as sketch.inspect and sketch.solve report it). */
+  readonly dof?: { before: number | null; after: number | null };
   /** When the count differs, or the total area by more than MOVED_MM. */
   readonly profiles?: { before: number; after: number; area_before: number; area_after: number };
 }
@@ -56,13 +57,18 @@ export interface StepChange {
 }
 
 export interface Changed {
-  /** Sketches whose content differs between the document before and after this entry. */
+  /** Sketches whose content differs between the document before and after this entry; at most CHANGED_LIMIT, the rest
+   *  counted in `sketches_omitted`. */
   readonly sketches?: SketchChange[];
-  /** Bodies created, removed, or rebuilt as another shape. */
+  readonly sketches_omitted?: number;
+  /** Bodies created, removed, or rebuilt as another shape, in bodyChanges' order; at most CHANGED_LIMIT, the rest
+   *  counted (and not measured) in `bodies_omitted`. */
   readonly bodies?: BodyChange[];
-  /** Steps in the state before and after, other than this entry's own, whose status differs. A step on one side only
-   *  is not listed. */
+  readonly bodies_omitted?: number;
+  /** Steps in the state before and after, other than this entry's own, whose status differs (stepChanges), in path
+   *  order; at most CHANGED_LIMIT, the rest counted in `steps_omitted`. */
   readonly steps?: StepChange[];
+  readonly steps_omitted?: number;
 }
 
 /** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a
@@ -84,6 +90,20 @@ export function bodyChanges(before: Pick<ReplayState, "bodies">, after: Pick<Rep
   return out;
 }
 
+/** The steps in `before` and `after`, other than `entry`'s own, whose status differs, in the order of `after`'s path. A
+ *  step on one side only is not listed. The change report cuts this list; the steps_broke notice counts all of it. */
+export function stepChanges(before: Pick<ReplayState, "steps">, after: Pick<ReplayState, "steps">, entry: Entry): StepChange[] {
+  const own = ownStep(entry);
+  const was = new Map(before.steps.map((s) => [s.stepId, s]));
+  const steps: StepChange[] = [];
+  for (const s of after.steps) {
+    const b = was.get(s.stepId);
+    if (!b || s.stepId === own || b.status === s.status) continue;
+    steps.push({ step: s.stepId, command: s.command, before: b.status, after: s.status, ...(s.error ? { error: s.error } : {}) });
+  }
+  return steps;
+}
+
 /** What `entry` changed between the replay states `before` and `after`. */
 export function diffStates(before: ReplayState, after: ReplayState, entry: Entry, replayer: Pick<Replayer, "profiles" | "measure">): Changed {
   const sketches: SketchChange[] = [];
@@ -100,7 +120,9 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
   const bodies: BodyChange[] = [];
   const measured = (body: { body: unknown } | undefined) => (body ? replayer.measure(body.body as never) : undefined);
   const side = (m: ReturnType<typeof measured>, key: "volume_mm3" | "faces" | "edges", when: "before" | "after") => (m ? { [when]: m[key] } : {});
-  for (const [name, change] of bodyChanges(before, after)) {
+  // Only the bodies listed are measured: an early edit in a long chain rebuilds every body after it.
+  const changedBodies = [...bodyChanges(before, after)];
+  for (const [name, change] of changedBodies.slice(0, CHANGED_LIMIT)) {
     const mb = measured(before.bodies.get(name)), ma = measured(after.bodies.get(name));
     bodies.push({
       name,
@@ -111,15 +133,13 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
     });
   }
 
-  const own = ownStep(entry);
-  const was = new Map(before.steps.map((s) => [s.stepId, s]));
-  const steps: StepChange[] = [];
-  for (const s of after.steps) {
-    const b = was.get(s.stepId);
-    if (!b || s.stepId === own || b.status === s.status) continue;
-    steps.push({ step: s.stepId, command: s.command, before: b.status, after: s.status, ...(s.error ? { error: s.error } : {}) });
-  }
-  return { ...(sketches.length ? { sketches } : {}), ...(bodies.length ? { bodies } : {}), ...(steps.length ? { steps } : {}) };
+  const steps = stepChanges(before, after, entry);
+  const omitted = (key: string, n: number) => (n > CHANGED_LIMIT ? { [key]: n - CHANGED_LIMIT } : {});
+  return {
+    ...(sketches.length ? { sketches: sketches.slice(0, CHANGED_LIMIT), ...omitted("sketches_omitted", sketches.length) } : {}),
+    ...(bodies.length ? { bodies, ...omitted("bodies_omitted", changedBodies.length) } : {}),
+    ...(steps.length ? { steps: steps.slice(0, CHANGED_LIMIT), ...omitted("steps_omitted", steps.length) } : {}),
+  };
 }
 
 function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry: Entry, replayer: Pick<Replayer, "profiles">): SketchChange & { -readonly [K in keyof SketchChange]: SketchChange[K] } {
@@ -161,7 +181,8 @@ function sketchChange(b: Readonly<SketchState>, a: Readonly<SketchState>, entry:
     const inferred = constraintRows(a.model.constraints, decision.incidental, a.report.redundant, CHANGED_LIMIT);
     if (inferred.length) row.inferred = inferred;
   }
-  if (b.report.dof !== a.report.dof) row.dof = { before: b.report.dof, after: a.report.dof };
+  const dofOf = (r: SketchState["report"]) => (r.status === "ok" && r.dof >= 0 ? r.dof : null);
+  if (dofOf(b.report) !== dofOf(a.report)) row.dof = { before: dofOf(b.report), after: dofOf(a.report) };
   const pb = replayer.profiles(b).profiles, pa = replayer.profiles(a).profiles;
   const area = (ps: typeof pa) => ps.reduce((s, p) => s + p.area, 0);
   const [ab, aa] = [area(pb), area(pa)];

@@ -12,6 +12,8 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import type { SketchInspected } from "../src/ops/commands/sketch.inspect.js";
 import { validate } from "../src/ops/schema.js";
 import { looseEnds } from "../src/sketch/ends.js";
+import { inspectedConstraint } from "../src/sketch/inspect.js";
+import type { SketchConstraint } from "../src/sketch/model.js";
 import { bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
 
 describe("sketch.solve on the bracket", () => {
@@ -144,5 +146,21 @@ describe("what stage 1 adds to sketch.inspect", () => {
     must(ops.sketch.inspect({}));
     must(ops.read("sketch.inspect", { sketch: "Bracket" }));
     expect([ops.getState().revision, ops.entries().length]).toEqual([before, before]);
+  });
+});
+
+describe("a constraint row", () => {
+  // Value: protects=a row shares no array with the sketch model, nested ones included (a pattern copy's directions), so
+  // a caller that edits a reply, a change report's inferred row or a refusal's conflicting row cannot edit the document;
+  // fails_when=inspectedConstraint copies one level deep (the [curve, vector] pairs stay the model's own); why_new=/ship
+  // review (red team, reproduced on the sketch-pattern session); seam=inspectedConstraint; no_claim=the worker path, which clones anyway.
+  it("copies nested arrays", () => {
+    const pair: [string, [number, number]] = ["l1", [1, 0]];
+    const c = { id: "k1", driven: false, kind: { kind: "pattern_point", p: "a", q: "b", center: null, angle: 0, offset: [5, 0], directions: [pair] } } as unknown as SketchConstraint;
+    const row = inspectedConstraint(c) as unknown as { directions: [string, number[]][]; offset: number[] };
+    row.directions[0]![1][0] = 12345;
+    row.offset[0] = 999;
+    expect(pair[1][0]).toBe(1);
+    expect((c.kind as unknown as { offset: number[] }).offset[0]).toBe(5);
   });
 });

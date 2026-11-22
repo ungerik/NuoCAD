@@ -2,7 +2,7 @@
 // intent and expected revision, snapshots that send each mesh once, pick references that name extrude roles, and
 // previews that never commit.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DETERMINED_PROBES } from "../src/ops/replay.js";
 import type { Mutation, OpCall, Request, Response, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime, onPolyline } from "../src/runtime/runtime.js";
@@ -266,5 +266,17 @@ describe("the runtime's read request", () => {
     expect(rt.handle({ kind: "replay.begin" }).kind).toBe("replay.begun");
     expect(rt.handle({ kind: "replay.show", history: "path", upTo: 2 })).toMatchObject({ ok: true });
     expect(rt.handle({ kind: "read", id: "sketch.inspect", params: {} })).toMatchObject({ kind: "read", ok: true, value: { open: true, finished: false, dof: 2 } });
+  });
+
+  // Value: protects=a read that throws answers {kind: "read", ok: false} with an Internal error, as a mutation and a
+  // preview do, not the worker's last-resort {kind: "failed"}; fails_when=the read request runs outside the runtime's
+  // guard; why_new=/ship review (native adversarial reader); seam=PilotCadOps.read, stubbed to throw; no_claim=what would throw.
+  it("answers a read that throws as a read refused", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const read = vi.spyOn(rt.ops, "read").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    expect(rt.handle({ kind: "read", id: "sketch.solve", params: {} })).toMatchObject({ kind: "read", ok: false, error: { code: "Internal" } });
+    read.mockRestore();
   });
 });

@@ -1753,7 +1753,7 @@ export class PilotCadOps implements CadOps {
   private changeReport(before: ReplayState, after: ReplayState, entry: Entry): { changed?: Changed; notices?: Notice[] } {
     if (this.draft) return {};
     const changed = diffStates(before, after, entry, this.replayer);
-    const notices = noticesOf(before, after, entry, changed, this.replayer);
+    const notices = noticesOf(before, after, entry, this.replayer);
     return { ...(Object.keys(changed).length ? { changed } : {}), ...(notices.length ? { notices } : {}) };
   }
 }

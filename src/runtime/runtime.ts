@@ -97,7 +97,7 @@ export class CadRuntime {
         return r.ok ? { kind: "sketch.inspected", ok: true, report: r.value } : { kind: "sketch.inspected", ok: false, error: r.error };
       }
       case "read": {
-        const r = this.view.read(req.id, req.params);
+        const r = this.guard(() => this.view.read(req.id, req.params));
         return r.ok ? { kind: "read", ok: true, value: r.value } : { kind: "read", ok: false, error: r.error };
       }
       case "log":

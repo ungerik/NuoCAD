@@ -213,7 +213,8 @@ export function inspectSketch(s: InspectInput): SketchInspected {
 export function inspectedConstraint(c: SketchConstraint): InspectedConstraint {
   const { kind, ...fields } = c.kind as { kind: string } & Record<string, unknown>;
   const out: Record<string, unknown> = { id: c.id, name: constraintName(c.kind), type: kind, driven: c.driven };
-  for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? [...v] : v;
+  // A deep copy: a row goes out on reads, change reports and refusals, and must share no array with the sketch model.
+  for (const [k, v] of Object.entries(fields)) out[k] = Array.isArray(v) ? structuredClone(v) : v;
   if (isDimension(c.kind) && isAngle(c.kind)) out["value"] = c.kind.value * DEG;
   if (c.textAt) out["text_at"] = [c.textAt[0], c.textAt[1]];
   return out as InspectedConstraint;

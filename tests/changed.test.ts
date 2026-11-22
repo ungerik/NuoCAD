@@ -3,6 +3,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { diffStates } from "../src/ops/changed.js";
+import { Replayer, type ReplayState } from "../src/ops/replay.js";
+import type { Entry } from "../src/log/document.js";
 import { box, bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
 
 const sketchRow = (r: OpResult) => r.changed!.sketches![0]!;
@@ -317,5 +320,52 @@ describe("a change report that throws", () => {
     expect(r.warnings).toContain("no change report for this entry: boom");
     expect(ops.getOperation(m.operationId)).toMatchObject({ status: "committed", revision: r.revision });
     expect(must(ops.sketch.create({ plane: "XY", name: "S" }, m))).toEqual(r);
+  });
+});
+
+describe("the change report's size", () => {
+  // Value: protects=a retract that breaks more than 20 later steps lists 20 of them and of the bodies they removed, counts
+  // the rest in steps_omitted and bodies_omitted, measures only the bodies listed, and steps_broke still counts every
+  // broken step; fails_when=the report's top-level lists grow with the design (an early edit in a long chain measures
+  // and returns every body after it), or steps_broke counts only the listed steps; why_new=/ship review (Codex, the
+  // native adversarial reader and the red team: the top-level lists had no cap); seam=PilotCadOps; no_claim=sketches_omitted
+  // (one entry rarely changes 21 sketches; it is cut by the same code).
+  it("cuts bodies and steps at 20, counting the rest, while steps_broke names all", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch } = box(ops, { name: "B0" });
+    for (let i = 1; i < 22; i++) must(ops.solid.extrude({ sketch: sketch.feature, distance: 5 + i, name: `B${i}` }, meta(ops, `body ${i}`)));
+    // The change report's measures: those called from diffStates (the replay and the result measure bodies too).
+    const original = Replayer.prototype.measure;
+    let measured = 0;
+    const measures = vi.spyOn(Replayer.prototype, "measure").mockImplementation(function (this: Replayer, body) {
+      if (new Error().stack?.includes("diffStates")) measured++;
+      return original.call(this, body);
+    });
+    const r = must(ops.retract(sketch.feature, meta(ops, "no sketch")));
+    measures.mockRestore();
+    // 24 steps changed: the sketch's rectangle and finish (retracted with it) and the 22 extrudes (failed).
+    expect([r.changed!.steps!.length, r.changed!.steps_omitted]).toEqual([20, 4]);
+    expect([r.changed!.bodies!.length, r.changed!.bodies_omitted]).toEqual([20, 2]);
+    expect(measured).toBeLessThanOrEqual(20); // a removed body is measured on its before side only
+    const broke = r.notices!.find((n) => n.code === "steps_broke")!;
+    expect([broke.what, broke.entities!.length, broke.entities_omitted]).toEqual(["22 later steps no longer build", 20, 2]);
+  });
+});
+
+describe("the change report's dof", () => {
+  // Value: protects=a sketch that stops solving reports dof null in the change report, as sketch.inspect and sketch.solve
+  // report it, never the solver's -1; fails_when=the row copies SolveReport.dof (an agent reads a negative degree of
+  // freedom count no read publishes); why_new=/ship review (testing specialist); seam=diffStates over two replay states
+  // whose reports differ in status; no_claim=which edits land with a failing solve.
+  it("reads null where the sketch does not solve", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch } = box(ops);
+    const state = (ops as unknown as { state: ReplayState }).state;
+    const sk = state.sketches.get(sketch.feature)!;
+    const failing = { ...sk, hash: `${sk.hash}-failed`, report: { ...sk.report, status: "failed" as const, dof: -1 } };
+    const after = { ...state, sketches: new Map([[sketch.feature, failing]]) } as ReplayState;
+    const entry = { kind: "op", stepId: "x", command: "sketch.dimension", params: {}, intent: "", operationId: "o", at: "" } as unknown as Entry;
+    const row = diffStates(state, after, entry, (ops as unknown as { replayer: Replayer }).replayer).sketches![0]!;
+    expect(row.dof).toEqual({ before: sk.report.dof, after: null });
   });
 });

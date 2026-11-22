@@ -5,7 +5,7 @@
 import type { Entry } from "../log/document.js";
 import { looseEnds } from "../sketch/ends.js";
 import { outerCurves } from "../sketch/profiles.js";
-import { CHANGED_LIMIT, type Changed } from "./changed.js";
+import { CHANGED_LIMIT, stepChanges } from "./changed.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
 export interface Notice {
@@ -24,8 +24,8 @@ function notice(code: Notice["code"], what: string, entities: readonly string[])
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The notices of `entry`, which changed `before` into `after` as `changed` reports. */
-export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry, changed: Changed, replayer: Pick<Replayer, "profiles">): Notice[] {
+/** The notices of `entry`, which changed `before` into `after`. */
+export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry, replayer: Pick<Replayer, "profiles">): Notice[] {
   const out: Notice[] = [];
   // profiles_changed: a sketch's regions differ although no curve was added or removed (a dimension pulled the outline
   // through itself, or a loop moved into another region's hole).
@@ -53,7 +53,8 @@ export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry,
     }
   }
   // steps_broke: a later step that built before does not now.
-  const broke = (changed.steps ?? []).filter((s) => s.before === "ok" && (s.after === "failed" || s.after === "conflict" || s.after === "skipped"));
+  // All of them: the change report lists at most CHANGED_LIMIT.
+  const broke = stepChanges(before, after, entry).filter((s) => s.before === "ok" && (s.after === "failed" || s.after === "conflict" || s.after === "skipped"));
   if (broke.length) out.push(notice("steps_broke", `${plural(broke.length, "later step")} no longer ${broke.length === 1 ? "builds" : "build"}`, broke.map((s) => s.step)));
   return out;
 }
