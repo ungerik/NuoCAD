@@ -4,7 +4,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { ellipsePolyline, len, nearestOnPolyline } from "./curves.js";
-import { pointById, type ConstraintKind, type SketchEllipse, type SketchModel } from "./model.js";
+import { pointById, type ConstraintKind, type SketchEllipse, type SketchLine, type SketchModel } from "./model.js";
 
 /** The ellipse's centre, the end of its major axis and the radius across it. */
 export function ellipseFrame(m: SketchModel, e: SketchEllipse): { c: Vec2; major: Vec2; r: number } {
@@ -54,6 +54,27 @@ export function nearestOnEllipse(m: SketchModel, e: SketchEllipse, q: Vec2): Vec
   }
   const px = a * Math.cos(t), py = r * Math.sin(t);
   return [c[0] + ux[0] * px + vy[0] * py, c[1] + ux[1] * px + vy[1] * py];
+}
+
+/** The construction axis lines of ellipse `e` (upstream Sketch::ellipse_axis_lines): lines its centre bisects (a driving
+ *  Midpoint), the major one ending at its major end, the minor one ending at a point held on the ellipse. */
+export function ellipseAxisLines(m: SketchModel, e: SketchEllipse): { major?: string; minor?: string } {
+  const held = m.constraints.flatMap((k) => (!k.driven && k.kind.kind === "midpoint" && k.kind.point === e.center ? [k.kind.curve] : []));
+  const lines = m.curves.filter((c): c is SketchLine => c.type === "line" && held.includes(c.id));
+  const on = (q: string) => m.constraints.some((k) => !k.driven && k.kind.kind === "point_on_curve" && k.kind.point === q && k.kind.curve === e.id);
+  const major = lines.find((l) => l.start === e.major || l.end === e.major)?.id;
+  const minor = lines.find((l) => l.id !== major && (on(l.start) || on(l.end)))?.id;
+  return { ...(major ? { major } : {}), ...(minor ? { minor } : {}) };
+}
+
+/** The ellipse whose axis line `l` is (upstream Sketch::ellipse_of_axis), if any. */
+export function ellipseOfAxis(m: SketchModel, l: string): string | undefined {
+  if (m.curves.find((c) => c.id === l)?.type !== "line") return undefined;
+  return m.curves.find((e) => {
+    if (e.type !== "ellipse") return false;
+    const axes = ellipseAxisLines(m, e);
+    return axes.major === l || axes.minor === l;
+  })?.id;
 }
 
 /** Why a constraint naming an ellipse's curve is refused, or null. planegcs solves its own ellipse: a point on it, a

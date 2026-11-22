@@ -149,4 +149,21 @@ describe("faults inside one package", () => {
       expectClose((v.curves.find((c) => c.id === "c1") as { r: number }).r, 5, 1e-9);
     }
   });
+
+  // Upstream move_copy moves an ellipse with its axis lines, and an axis line with its ellipse (sketch_modify.rs
+  // with_ellipse_axes: "an ellipse, or one of its axes, moved, turned or scaled takes the rest along, as a drag does,
+  // instead of leaving the axes behind its centre or pulling an axis off the ellipse").
+  it("Move of an ellipse drawn with its axes takes the axes along, and keeps its shape", () => {
+    for (const entities of [["e1"], ["l2"]]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [20, 5], major: [28, 10], minor_radius: 4 }, meta(ops, "an ellipse with its axes")));
+      const before = new Map(view(ops).points.map((p) => [p.id, p.pos] as const));
+      must(ops.sketch.move({ entities, translate: [0, 10] }, meta(ops, "move it up")));
+      const v = view(ops);
+      expect(v.report.status).toBe("ok");
+      expectClose((v.curves.find((c) => c.id === "e1") as { r: number }).r, 4, 1e-9);
+      // Every point of the ellipse and its axes moved up by 10, and nothing else did.
+      for (const p of v.points) expectClose(p.pos, p.id === "origin" ? [0, 0] : [before.get(p.id)![0], before.get(p.id)![1] + 10], 1e-9);
+    }
+  });
 });
