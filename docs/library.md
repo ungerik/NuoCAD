@@ -85,7 +85,9 @@ The MCP support is not built yet. It will ship as two more entries a host picks 
 [the MCP library plan](plans/2026-11-22-mcp-library.md).
 
 Today the app fills the page: its stylesheet sizes `html`, `body` and `#root`, and one NuoCAD is mounted per page (its
-state is one store). NuoCAD's viewport and tools as components in a host's own shell are step E8 of the extensions
+state is one store). It mounts again only on the runtime it was first mounted on, since the store holds that runtime's
+design; a host that replaces its worker reloads the page. Unmount puts the page root's theme properties and
+`data-theme` back as they were. NuoCAD's viewport and tools as components in a host's own shell are step E8 of the extensions
 plan; the theme seam a NuoCAD-shell host needs comes with E7.
 
 ## Building and checking the package

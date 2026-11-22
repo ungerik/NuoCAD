@@ -77,6 +77,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
 
+## P1 — Mark the worker protocol as NuoCAD's
+
+- **What:** `src/runtime/serve.ts` and `src/runtime/client.ts` exchange untagged messages: `serveRuntime` answers any
+  `{id: number, body: object}` in its worker, and `RuntimeClient` takes the first message that is not a failed hello as
+  the hello. Tag both directions (e.g. `{nuocad: 1, …}`), check the tag on both ends, and let `serveRuntime` listen with
+  `addEventListener` instead of taking over `onmessage`.
+- **Why:** The worker is a host's own module (`nuocad/worker`, `docs/library.md`). A host message shaped like a request
+  (`{id, body: {kind: "new"}}`) clears the open design; a host message posted before the WebAssembly loads is read as
+  the hello, the first request is lost and `ready` never resolves. Found by the review of the package (Codex
+  adversarial pass, 2026-11-22); deferred by the owner (decision D3) to the MCP library work, whose further clients of a
+  worker's runtime (`docs/plans/2026-11-22-mcp-library.md`, a `connect` message carrying a port) change the same
+  protocol.
+- **Effort:** human S / CC S. **Priority:** P1. **Depends on:** nothing; best done with the MCP library's ports.
+
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
 - **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path.

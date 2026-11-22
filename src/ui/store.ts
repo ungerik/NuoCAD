@@ -377,19 +377,7 @@ export const useStore = create<AppState>()((set, get) => {
     async connect(transport) {
       const c = clients.get(transport) ?? new RuntimeClient(transport);
       clients.set(transport, c);
-      const previous = client;
       client = c;
-      if (previous && previous !== c) {
-        // Another runtime (the app mounted again on a new worker): nothing the store holds of the earlier design is this
-        // one's, its file least of all, which Save would overwrite with whatever the new runtime holds.
-        previews.begin();
-        previewInFlight = false;
-        previewPending = undefined;
-        queue = Promise.resolve();
-        queued = 0;
-        get().openDialog(null);
-        set({ doc: UNTITLED, snapshot: null, replay: null, busy: false, selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map(), sketchReport: null, preview: null, previewError: null, previewFor: null });
-      }
       set({ ready: false, startError: null });
       try {
         await c.ready;
