@@ -125,3 +125,28 @@ describe("refusals name what refuses", () => {
     }
   });
 });
+
+describe("faults inside one package", () => {
+  // Upstream solves a point-to-circle distance as a signed gap on the side the dimension was placed on (solver.rs
+  // point_circle_gap: d − r outside, r − d with `inside`), so the point keeps its side whatever else the solve moves
+  // (circle_edge_tests.rs a_point_to_circle_distance_places_the_point_its_gap_from_the_edge: "on the side it was drawn
+  // on"). planegcs's p2cdistance reads |d − r| and takes the side the point is on at each iteration.
+  it("a point held 3 mm outside (or inside) a circle keeps its side when a line distance to the circle is added", () => {
+    for (const [y, inside] of [[-8, false], [-2, true]] as const) {
+      const ops = open();
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle on the origin")));
+      must(ops.sketch.dimension({ entities: ["c1"], value: 10 }, meta(ops, "its diameter")));
+      must(ops.sketch.point({ point: [0, y] }, meta(ops, "a point")));
+      const p = view(ops).points.at(-1)!.id;
+      must(ops.sketch.dimension({ entities: [p, "c1"], value: 3 }, meta(ops, "3 from the circle's edge")));
+      expect(view(ops).constraints.at(-1)!.kind).toMatchObject({ kind: "point_circle_distance", value: 3, ...(inside ? { inside: true } : {}) });
+      must(ops.sketch.line({ points: [[-20, -30], [20, -30]] }, meta(ops, "a line below")));
+      must(ops.sketch.dimension({ entities: ["l1", "c1"], value: 12 }, meta(ops, "12 from the circle's edge")));
+      const v = view(ops);
+      expect(v.report.status).toBe("ok");
+      const q = v.points.find((x) => x.id === p)!.pos;
+      expectClose(Math.hypot(q[0], q[1]), inside ? 2 : 8, 1e-6);
+      expectClose((v.curves.find((c) => c.id === "c1") as { r: number }).r, 5, 1e-9);
+    }
+  });
+});
