@@ -17,7 +17,7 @@ import { useShallow } from "zustand/react/shallow";
 import { toWorld } from "../viewport/scene";
 import { pixelSize, view } from "../viewport/view";
 import type { SketchModel } from "../../sketch/model";
-import { axisAligned, boxesApart, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt, type Room } from "./dims";
+import { axisAligned, boxesApart, centerArcSweep, dimensionBoxAt, live, lockedValue, polygonSides, roundedRadius, valueBoxAt, type Room } from "./dims";
 import { draftView } from "./draft";
 import { useDrawingLineType } from "./lineType";
 import type { DimView } from "./annotate";
@@ -28,6 +28,8 @@ import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slot
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState, clickThroughBox, sketchPointAt } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
+import { lineMidpoint } from "./midpoints";
+import type { SketchView } from "../../ops/cadops";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -38,6 +40,8 @@ export interface PreviewContext {
   readonly startRef?: string;
   /** A rounded rectangle's typed radius. */
   readonly radius?: number | null;
+  /** How far the cursor has gone round a centre-point arc's centre (ToolState.arcTurn): its sign is the arc's way. */
+  readonly arcTurn?: number;
 }
 
 /** The shape the tool would draw for the current hover, as polylines in sketch coordinates. */
@@ -81,11 +85,27 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
       if (pts.length === 1) return [[c, e]];
       const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
       const a0 = Math.atan2(a[1] - c[1], a[0] - c[0]);
-      const sweep = (((Math.atan2(e[1] - c[1], e[0] - c[0]) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      // The way the cursor went round the centre (tools.rs preview_curve, upstream a95f30f18 #6645).
+      const sweep = centerArcSweep(c, a, e, ctx.arcTurn ?? 0);
       return [arcPoints(c, r, a0, a0 + sweep), [c, a]];
     }
     default: return [];
   }
+}
+
+/**
+ * The midpoint rings a tool shows (tools.rs preview): Horizontal/Vertical, Coincident and Dimension ring the midpoint
+ * offered under the cursor (Horizontal/Vertical's and Coincident's Shift midpoint as an 8 px accent ring labelled
+ * "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and the midpoints picked (6 px
+ * accent rings), the Dimension tool's first snap included. Sketch coordinates.
+ */
+export function midpointRings(cmd: string | null, st: Pick<ToolState, "picks" | "midSnap" | "hoverMid">, sk: SketchView): { offered: P2 | null; picked: P2[] } {
+  if (cmd !== "sketch.constraint.horizontal_vertical" && cmd !== "sketch.constraint.coincident" && cmd !== "sketch.dimension") return { offered: null, picked: [] };
+  const picked = [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
+    const m = p.startsWith("mid:") ? lineMidpoint(sk, p.slice(4)) : null;
+    return m ? [m] : [];
+  });
+  return { offered: offeredMidpoint(st)?.at ?? null, picked };
 }
 
 /** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
@@ -93,7 +113,7 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
  *  it draws can change. */
 export function previewState(cmd: string | null) {
   const curve = cmd === "sketch.trim" || cmd === "sketch.extend" || (cmd !== null && isSplineTool(cmd));
-  return (s: ToolState) => ({ pts: s.pts, hover: s.hover, history: s.history, boxes: s.boxes, picks: s.picks, trimPath: s.trimPath, trimRemoved: s.trimRemoved, hoverHit: curve ? s.hoverHit : null, cursorPx: curve ? s.cursorPx : null });
+  return (s: ToolState) => ({ pts: s.pts, hover: s.hover, history: s.history, boxes: s.boxes, picks: s.picks, trimPath: s.trimPath, trimRemoved: s.trimRemoved, hoverHit: curve ? s.hoverHit : null, cursorPx: curve ? s.cursorPx : null, arcTurn: s.arcTurn });
 }
 
 export function ToolPreview() {
@@ -135,7 +155,7 @@ export function ToolPreview() {
       return [a.x, a.y, a.z, b.x, b.y, b.z];
     });
     const boxes = [...st.history, ...st.boxes];
-    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
+    const ctx: PreviewContext = { sides: polygonSides(boxes), width: lockedValue(boxes, "Width"), sketch: model, radius: lockedValue(boxes, "Radius"), arcTurn: st.arcTurn, ...(st.pts[0]?.ref ? { startRef: st.pts[0].ref } : {}) };
     const closing = isSplineTool(cmd) && st.cursorPx ? splineClosing(sk, cmd, st, st.cursorPx.x, st.cursorPx.y) : false;
     const shape = (isSplineTool(cmd) ? splinePreview(cmd, st.pts.map((p) => p.pos), e, closing) : previewPolylines(cmd, st.pts.map((p) => p.pos), e, ctx)).flatMap(segs);
     // A Trim drag shows the pieces letting go removes, then its path (sketch_tools.rs show: 4 px `error` at 0.8, the path
@@ -301,19 +321,9 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
-  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (Horizontal/Vertical's Shift midpoint as an
-  // 8 px accent ring labelled "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and
-  // midpoint picks (6 px accent rings), the Dimension tool's first snap included.
-  const midTools = cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.dimension";
-  const mids = midTools
-    ? [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
-        const l = p.startsWith("mid:") ? sk.curves.find((c) => c.id === p.slice(4)) : undefined;
-        const a = l?.type === "line" ? sk.points.find((q) => q.id === l.start)?.pos : undefined, b = l?.type === "line" ? sk.points.find((q) => q.id === l.end)?.pos : undefined;
-        return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
-      })
-    : [];
-  const om = midTools ? offeredMidpoint(st) : null;
-  const offered = om ? at(om.at) : null;
+  const rings = midpointRings(cmd, st, sk);
+  const mids = rings.picked.map(at);
+  const offered = rings.offered ? at(rings.offered) : null;
   return (
     <>
       {(offered || mids.length > 0) && (

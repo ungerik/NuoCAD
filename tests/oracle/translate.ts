@@ -166,8 +166,6 @@ export function toScript(recipe: Json): Step[] {
  */
 export const DIALECT = [
   { what: "caller-chosen ids (sketch.line `ids`, the other drawing commands' `id`)", how: "dropped; the translator maps the recipe's ids to the ids NuoCAD mints (`created`)", owner: "nobody: NuoCAD mints its ids" },
-  { what: "sketch.dimension `orientation` with type distance (sketch.rs:3686-3692)", how: "`type: horizontal | vertical`; `aligned` drops the key", owner: "package 5 (wider sketch.dimension inputs)" },
-  { what: "sketch.dimension type `offset` (a point's distance from a line, sketch.rs:3691)", how: "`type: distance`", owner: "package 5 (wider sketch.dimension inputs)" },
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the only one ported), the first body name as `name`", owner: "milestone 2 (join/cut/intersect)" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
@@ -189,14 +187,8 @@ function ref(names: Names, v: Json): Json {
 
 const refs = (names: Names, v: Json): Json => (Array.isArray(v) ? v.map((x) => ref(names, x)) : ref(names, v));
 
-/** What `runScript` rewrites. `dimensions: false` sends sketch.dimension's `orientation` and `offset` as upstream does,
- *  for the test that waits for NuoCAD to take them. */
-export interface RunOptions {
-  readonly dimensions?: boolean;
-}
-
 /** Upstream's step as NuoCAD takes it (DIALECT), and the recipe ids it names: the caller-chosen ids it will mint. */
-function adapt(step: Step, names: Names, o: RunOptions): { command: string; params: Obj; mints: string[] } {
+function adapt(step: Step, names: Names): { command: string; params: Obj; mints: string[] } {
   const p: Obj = { ...step.params };
   const mints: string[] = [];
   if (step.command.startsWith("sketch.") && step.command !== "sketch.create" && step.command !== "sketch.finish") {
@@ -209,12 +201,6 @@ function adapt(step: Step, names: Names, o: RunOptions): { command: string; para
     for (const k of ["points", "center", "start", "end", "through", "point", "line", "a", "b", "entity", "entities", "curves"]) {
       if (p[k] !== undefined) p[k] = refs(names, p[k]);
     }
-  }
-  if (step.command === "sketch.dimension" && o.dimensions !== false) {
-    const ty = p["type"], o = p["orientation"];
-    delete p["orientation"];
-    if ((ty === "distance" || ty === "auto" || ty === undefined) && (o === "horizontal" || o === "vertical")) p["type"] = o;
-    if (ty === "offset") p["type"] = "distance";
   }
   if (step.command === "solid.extrude") {
     if (p["operation"] !== "new") throw new RecipeUnsupported(`solid.extrude operation ${JSON.stringify(p["operation"])} (join/cut/intersect, milestone 2)`);
@@ -252,10 +238,10 @@ let operation = 0;
 const metaOf = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_revision: ops.getState().revision, operationId: `oracle-${++operation}` });
 
 /** Sends the script through ops.execute, step by step as an agent would, and returns each step's result. */
-export function runScript(ops: PilotCadOps, script: readonly Step[], o: RunOptions = {}): OpResult[] {
+export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[] {
   const names: Names = { entities: new Map(), sketches: new Map() };
   return script.map((step, i) => {
-    const { command, params, mints } = adapt(step, names, o);
+    const { command, params, mints } = adapt(step, names);
     const r = ops.execute(command, params, metaOf(ops, `recipe step ${i}: ${step.command}`));
     if (!r.ok) throw new StepFailed(i, step, r.error.code, r.error.what);
     const v = r.value;

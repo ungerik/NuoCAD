@@ -10,7 +10,9 @@
 // rebuilt from where the sources are (refreshOffsets): a source that moves takes its copy with it. The distance is the
 // value of the offset's dimension (an `offset_distance` constraint on the copy's first curve), which drives the offset and
 // never the solver. NuoCAD deviation: an offset arc has its own centre point, fixed and kept on its source's centre by the
-// refresh, where upstream shares the source's centre and leaves the arc's own condition out of the solve (#6569).
+// refresh, where upstream shares the source's centre and leaves the arc's own condition out of the solve (#6569). NuoCAD
+// addition: a closed offset placed again on replay keeps its inside or outside when its loop now runs the other way, as a
+// projected loop does on a sketch turned over by Redefine Sketch Plane (keepSide); upstream keeps the walk's side.
 
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
@@ -575,6 +577,35 @@ function walked(m: SketchModel, w: Walk): Walked | null {
   return null;
 }
 
+/** Twice the signed area a closed chain of lines and arcs encloses as it is walked (anticlockwise positive), each arc with
+ *  its bulge; null when a curve is not a line or an arc, or the loop has no area to tell its way round by. */
+function walkArea2(m: SketchModel, order: readonly Walk[]): number | null {
+  const pieces: Walked[] = [];
+  for (const w of order) {
+    if (!m.curves.some((c) => c.id === w.curve)) return null;
+    const p = walked(m, w);
+    if (!p) return null;
+    pieces.push(p);
+  }
+  const a2 = loopArea2(pieces);
+  const size = Math.max(1, ...pieces.flatMap((p) => [Math.abs(p.from[0]), Math.abs(p.from[1]), Math.abs(p.to[0]), Math.abs(p.to[1])]));
+  return pieces.length && Math.abs(a2) > 1e-9 * size * size ? a2 : null;
+}
+
+/** Twice the signed area of a closed walk: the polygon through its pieces' ends, each arc's segment added its own way. */
+function loopArea2(pieces: readonly Walked[]): number {
+  let area2 = 0;
+  pieces.forEach((piece, k) => {
+    const { from, to } = piece, next = pieces[(k + 1) % pieces.length]!.from;
+    area2 += cross(from, to) + cross(to, next);
+    if (piece.kind === "arc") {
+      const [, r, , sweep] = circleOf(piece);
+      area2 += (piece.ccw ? 1 : -1) * r * r * (sweep - Math.sin(sweep));
+    }
+  });
+  return area2;
+}
+
 /** An arc's centre, radius, and its anticlockwise start point and sweep. */
 function circleOf(w: Extract<Walked, { kind: "arc" }>): [Vec2, number, Vec2, number] {
   const [a, b] = w.ccw ? [w.from, w.to] : [w.to, w.from];
@@ -617,7 +648,7 @@ export function chainSide(m: SketchModel, order: readonly Walk[], closed: boolea
     }
     return left;
   }
-  let winding = 0, area2 = 0;
+  let winding = 0;
   const crossLine = (p0: Vec2, p1: Vec2): number => {
     const turn = cross(sub(p1, p0), sub(q, p0));
     if (p0[1] <= q[1] && q[1] < p1[1] && turn > 0) return 1;
@@ -626,14 +657,12 @@ export function chainSide(m: SketchModel, order: readonly Walk[], closed: boolea
   };
   pieces.forEach((piece, k) => {
     const { from, to } = piece, next = pieces[(k + 1) % pieces.length]!.from;
-    area2 += cross(from, to) + cross(to, next);
     winding += crossLine(to, next);
     if (piece.kind === "line") {
       winding += crossLine(from, to);
       return;
     }
-    const [c, r, a, sweep] = circleOf(piece), way = piece.ccw ? 1 : -1;
-    area2 += way * r * r * (sweep - Math.sin(sweep));
+    const [c, r, a, sweep] = circleOf(piece);
     // Split at the top and bottom of the circle, where it stops rising or falling.
     const start = angle(sub(a, c));
     const cuts: [number, Vec2][] = [[start, a]];
@@ -651,7 +680,7 @@ export function chainSide(m: SketchModel, order: readonly Walk[], closed: boolea
       if (x > q[0]) winding += (p1[1] > p0[1]) === piece.ccw ? 1 : -1;
     }
   });
-  return winding !== 0 ? winding > 0 : area2 < 0;
+  return winding !== 0 ? winding > 0 : loopArea2(pieces) < 0;
 }
 
 /** A piece of one side's copy as the chain walks it, offset `d` to the left (upstream offset_piece); null for an arc the
@@ -725,7 +754,8 @@ function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: 
       addConstraint(m, { kind: "parallel", a: source, b: l.id });
       made.push(l.id);
     } else {
-      // The arc's own ends, on its circle, until the refresh moves them to the corners.
+      // The arc's own ends, on its circle, until the refresh moves them to the corners. A copy runs anticlockwise, a
+      // clockwise arc's too, as upstream offset_side builds it.
       const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: pc.a, ref: pa }, { pos: pc.b, ref: pb }) : addArc(m, { pos: pc.c }, { pos: pc.b, ref: pb }, { pos: pc.a, ref: pa });
       fixPoint(m, a.center);
       made.push(a.id);
@@ -910,8 +940,72 @@ export function placeOffsets(m: SketchModel, recorded: readonly OffsetChain[], o
       if (live.some((r, i) => r.output !== outputs[i] || curveById(m, r.output).type !== r.kind)) fail("the recorded offset's roles do not match its copies");
       if (rs.some((r) => r.retired && m.curves.some((c) => c.id === r.output))) fail("the recorded offset's retired corner is in the sketch");
     }
-    (m.offsets ??= []).push({ sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}) });
+    const placed: OffsetChain = { sources, outputs, distance: o.distance, closed: o.closed, ...(roles ? { roles: structuredClone(roles as OffsetRole[]) } : {}) };
+    (m.offsets ??= []).push(placed);
+    if (placed.closed) keepSide(m, placed);
   }
+}
+
+/**
+ * A closed offset placed again keeps its inside or outside when its loop now runs round the other way (NuoCAD; upstream
+ * keeps the walk-relative distance alone and has no test of it): a sketch moved to a plane that faces the other way
+ * (Redefine Sketch Plane onto a bottom face, or with `flip`) mirrors what it projects in its own coordinates, so a projected
+ * loop walked anticlockwise is walked clockwise, and each projected arc (stored anticlockwise) has its ends swapped. The
+ * walk is read again in the recorded order from where the sources now are; a copy arc whose source is now walked the other
+ * way swaps its ends too, so the copy's corners stay shared as they were. The copies' recorded corners still run the way
+ * the loop did when the offset was made (a copy runs the way its source does): when the loop now runs the other way, the
+ * signed distance (left of the walk) and its dimension's `reverse` turn over with it. Left as recorded when the sources no
+ * longer close in that order or a loop has no area to tell its way round by.
+ */
+function keepSide(m: SketchModel, o: OffsetChain): void {
+  const sources = rewalk(m, o.sources);
+  if (!sources) return;
+  const copies: Walk[] = o.roles
+    ? o.roles.flatMap((r, i) => (r.retired ? [] : [{ curve: r.output, forward: r.kind === "line" || o.sources[i]!.forward }]))
+    : o.outputs.map((id, i) => ({ curve: id, forward: typeOf(m, id) === "line" || o.sources[i]!.forward }));
+  const made = walkArea2(m, copies), now = walkArea2(m, sources);
+  if (made === null || now === null) return;
+  const copyOf = (i: number) => (o.roles ? o.roles[i]!.output : o.outputs[i]!);
+  sources.forEach((s, i) => {
+    if (s.forward === o.sources[i]!.forward) return;
+    const k = m.curves.findIndex((c) => c.id === copyOf(i));
+    const c = m.curves[k];
+    if (c?.type === "arc") m.curves[k] = { ...c, start: c.end, end: c.start };
+  });
+  (o as { sources: readonly OffsetSource[] }).sources = sources;
+  if (Math.sign(now) === Math.sign(made)) return;
+  o.distance = -o.distance;
+  const owned = new Set([...o.outputs, ...(o.roles ?? []).map((r) => r.output)]);
+  m.constraints = m.constraints.map((c) => (c.kind.kind === "offset_distance" && owned.has(c.kind.curve) ? { ...c, kind: { ...c.kind, reverse: !c.kind.reverse } } : c));
+}
+
+/** A closed chain's sources in their recorded order, each walked the way that meets its neighbours where the sources now
+ *  are (ends meet as chainOf's do); a curve whose ends meet its neighbours either way keeps its recorded way. Null when the
+ *  sources no longer close in that order, or one has no ends. */
+function rewalk(m: SketchModel, recorded: readonly OffsetSource[]): OffsetSource[] | null {
+  const groups = coincidentGroups(m);
+  const root = (p: string) => groups.get(p) ?? p;
+  const same = (a: string, b: string) => a === b || root(a) === root(b) || dist(pointById(m, a).pos, pointById(m, b).pos) <= ENDPOINT_JOIN;
+  const ends: [string, string][] = [];
+  for (const s of recorded) {
+    const c = m.curves.find((x) => x.id === s.curve);
+    const e = c ? curveEnds(c) : null;
+    if (!e) return null;
+    ends.push(e);
+  }
+  const n = recorded.length;
+  const walkEnd = (j: number, forward: boolean) => (forward ? ends[j]![1] : ends[j]![0]);
+  const out: OffsetSource[] = [];
+  for (let i = 0; i < n; i++) {
+    const [a, b] = ends[i]!, next = ends[(i + 1) % n]!, prev = ends[(i + n - 1) % n]!;
+    // Walked forward, it leaves its start where the previous curve's walk ends and reaches the next curve at its end.
+    const from = (p: string) => (i === 0 ? prev.some((q) => same(p, q)) : same(p, walkEnd(i - 1, out[i - 1]!.forward)));
+    const fwd = next.some((q) => same(b, q)) && from(a);
+    const back = next.some((q) => same(a, q)) && from(b);
+    if (!fwd && !back) return null;
+    out.push({ curve: recorded[i]!.curve, forward: fwd && back ? recorded[i]!.forward : fwd });
+  }
+  return same(walkEnd(n - 1, out[n - 1]!.forward), out[0]!.forward ? ends[0]![0] : ends[0]![1]) ? out : null;
 }
 
 // ------------------------------------------------------------------------------------------------------------------

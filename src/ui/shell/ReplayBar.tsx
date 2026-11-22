@@ -7,7 +7,7 @@
 import { useStore } from "../store";
 import { pause, play, seek, setFollow, setHistory, setPace, shownRevision, step, stopReplay, usePace } from "../replay";
 import { label } from "../commands";
-import { stateAt } from "../track";
+import { DIALOG_TITLES, stateAt } from "../track";
 import { exportReplayVideo, useExporting } from "../video";
 import type { PaceMode } from "../pacing";
 import { useNarration } from "../narration";
@@ -37,6 +37,14 @@ export function entryCaption(e: { kind: string; intent: string; command?: string
   return `${what}: ${e.intent}`;
 }
 
+/** What the person had out at a point of the recording, for the caption's "then:": the dialog by its title (as the
+ *  replay's card names it), else the tool by its label; null for neither. */
+export function outLabel(was: ReturnType<typeof stateAt>): string | null {
+  const d = was.dialog?.dialog;
+  if (d) return `the ${DIALOG_TITLES[d.kind] ?? d.kind} dialog`;
+  return was.tool?.tool ? label(was.tool.tool) : null;
+}
+
 export function ReplayBar() {
   const rp = useStore((s) => s.replay);
   const pace = usePace();
@@ -47,8 +55,7 @@ export function ReplayBar() {
   const list = rp.histories[rp.history];
   const shown = rp.at > 0 ? list[rp.at - 1] : null;
   // What the person had out at this point of the recording: the tool, or the dialog.
-  const was = rp.track.length ? stateAt(rp.track, shownRevision(rp)) : {};
-  const out = was.dialog?.dialog ? `${was.dialog.dialog.kind} dialog` : was.tool?.tool ? label(was.tool.tool) : null;
+  const out = outLabel(rp.track.length ? stateAt(rp.track, shownRevision(rp)) : {});
   return (
     <div className="timeline replaybar">
       <button className="play" title="To the start (the empty design)" disabled={exporting || rp.at === 0} onClick={() => void seek(0)}>

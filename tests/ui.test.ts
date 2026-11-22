@@ -500,7 +500,7 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish"]);
-    expect(COMMANDS.length).toBe(167);
+    expect(COMMANDS.length).toBe(168); // the vendored registry's 167 and Break Link (commands.ts NEWER_COMMANDS)
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
@@ -3322,6 +3322,35 @@ describe("the CREATE tools ported from 122f1135", () => {
     setBox(0, "8");
     const calls = await recorded(() => place({ pos: [15, 4] }));
     expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.slot.center_to_center", params: { width: 8 }, dimensions: { length: 30, width: 8 } } });
+  });
+
+  // Value: protects=upstream 80fb02f0b (#10279, sketch_dims_tests.rs an_ellipse_takes_a_typed_major_and_minor_radius):
+  // the Ellipse tool shows Major radius after the centre and Minor radius after the end of the major axis; a typed major
+  // radius puts that end at that distance toward the cursor, a typed minor radius puts the third point on the minor axis
+  // on the cursor's side, and both land as the ellipse's dimensions (major_radius and minor_radius, a space in the label
+  // turned to `_`), the major one kept from the first stage; fails_when=the tool shows no boxes, the stage change drops
+  // the major radius, the role goes as "major radius" (the core refuses it), or the points ignore the typed values;
+  // why_new=the boxes are new; seam=an in-process runtime, the hover set in the tool's state; no_claim=the boxes' place.
+  it("commits an ellipse's typed major and minor radius with the ellipse", async () => {
+    await open();
+    startTool("sketch.ellipse");
+    await place({ pos: [0, 0] });
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Major radius"]);
+    useTool.setState({ hover: { pos: [20, 10], label: "" } });
+    setBox(0, "25");
+    await enterBoxes();
+    const dir = [20 / Math.hypot(20, 10), 10 / Math.hypot(20, 10)];
+    const m = useTool.getState().pts[1]!.pos;
+    expect(Math.hypot(m[0] - dir[0]! * 25, m[1] - dir[1]! * 25)).toBeLessThan(1e-9);
+    expect(useTool.getState().boxes.map((b) => b.label)).toEqual(["Minor radius"]);
+    useTool.setState({ hover: { pos: [0, 30], label: "" } });
+    setBox(0, "8");
+    const calls = await recorded(() => enterBoxes());
+    expect(calls[0]).toMatchObject({ command: "sketch.draw.dimensioned", params: { command: "sketch.ellipse", dimensions: { major_radius: 25, minor_radius: 8 } } });
+    const e = activeSketch()!.curves.find((c) => c.type === "ellipse") as { r: number; center: string; major: string };
+    expect(Math.abs(e.r - 8)).toBeLessThan(1e-6);
+    const sizes = activeSketch()!.constraints.filter((c) => c.kind.kind === "distance" || c.kind.kind === "radius").map((c) => [c.kind.kind, (c.kind as { value: number }).value]);
+    expect(sizes).toEqual([["distance", 25], ["radius", 8]]);
   });
 
   // Value: protects=the tangent arc tool takes only the end of a drawn line or arc as its start (upstream #10653) and

@@ -1,6 +1,7 @@
 // The viewport's right-click menu over empty space (ui-egui context_menu.rs viewport_items): Create Sketch first, then a
 // separator, as on a plane (upstream #3032); on empty space it is the toolbar's Create Sketch, which waits for the plane
 // clicked next.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { start } from "../actions";
 import type { MenuItem } from "../shell/Menu";

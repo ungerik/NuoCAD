@@ -1,9 +1,10 @@
 // The alignment guides (tracking.ts) over the viewport: 1 px dashed rubber_band lines (dash 5, gap 4) from each remembered
 // reference to the pointer's foot on its axis, with a 4 px ring at the reference (inference.rs track_and_show).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { useStore } from "../store";
 import { EMPTY_TRACKING, track, useTracking } from "./tracking";
-import { activeSketch, projector, TOOLS, toSketch, type Mods } from "./tools";
+import { activeSketch, hidesLinked, projector, TOOLS, toSketch, type Mods } from "./tools";
 
 /** The pointer moved to (x, y) over the viewport: the references and guides follow it. Snapping turned off (Ctrl/Cmd or
  *  Alt), a drag, or no open sketch clears them. */
@@ -19,7 +20,7 @@ export function trackPointer(x: number, y: number, mods: Mods, dragging: boolean
   }
   const tool = useStore.getState().tool;
   const points = tool !== null && TOOLS[tool]?.kind === "draw";
-  const r = track(useTracking.getState().tracking, sk, projector(sk), { x, y }, toSketch(sk, x, y), points);
+  const r = track(useTracking.getState().tracking, sk, projector(sk), { x, y }, toSketch(sk, x, y), points, hidesLinked(sk));
   const prev = useTracking.getState();
   if (r.guides.length || prev.guides.length || r.tracking.anchor !== prev.tracking.anchor || r.tracking.previous !== prev.tracking.previous) useTracking.setState(r);
 }

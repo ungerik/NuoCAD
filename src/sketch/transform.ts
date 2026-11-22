@@ -2,6 +2,7 @@
 // move_copy, transform_in_place, release_origin_holds, the rotation of axis-tied constraints) onto the sketch model.
 
 import type { Vec2 } from "../kernel/types.js";
+import { ellipseAxisLines, ellipseOfAxis } from "./ellipse.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLine, addPoint, addSpline, constraintRefs, curveById, curvePoints, ORIGIN, pointById, reflect, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** Within this (mm) a point is on the mirror line, so it is shared rather than copied (upstream TOL * 10). */
@@ -50,9 +51,9 @@ export function copyThrough(m: SketchModel, curves: readonly string[], points: r
     else if (c.type === "spline") n = addSpline(m, c.points.map((q) => ({ pos: pointById(m, image(q)).pos, ref: image(q) })), c.control, c.degree, c.periodic);
     else {
       const [s, e] = flips ? [image(c.end), image(c.start)] : [image(c.start), image(c.end)];
-      // A copy that keeps orientation keeps the arc's direction too, so `<copy>.start` names the image of the seed's
-      // start (upstream copy_through keeps `reversed`); a reflection already swapped the ends above.
-      n = addArc(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, s).pos, ref: s }, { pos: pointById(m, e).pos, ref: e }, flips ? false : c.reversed);
+      // `<copy>.start` names the image of the seed's start (upstream copy_through: `reversed` kept, or turned over by a
+      // reflection, which runs the arc the other way round: its ends were swapped above to keep it stored anticlockwise).
+      n = addArc(m, { pos: pointById(m, image(c.center)).pos, ref: image(c.center) }, { pos: pointById(m, s).pos, ref: s }, { pos: pointById(m, e).pos, ref: e }, flips ? !c.reversed : c.reversed);
     }
     n.construction = construction ?? c.construction;
     made.push(n.id);
@@ -101,6 +102,24 @@ export function rigid(c: Vec2, angle: number, t: Vec2): (q: Vec2) => Vec2 {
   };
 }
 
+/** `curves` with the ellipse of every axis line in it and the axis lines of every ellipse in it (upstream
+ *  with_ellipse_axes): an ellipse moved alone left its axes behind, and the Midpoint and point-on-ellipse holds that tie
+ *  them pulled it out of shape. */
+function withEllipseAxes(m: SketchModel, curves: readonly string[]): string[] {
+  const out = [...curves];
+  for (const l of curves) {
+    const e = ellipseOfAxis(m, l);
+    if (e !== undefined && !out.includes(e)) out.push(e);
+  }
+  for (const id of [...out]) {
+    const e = curveById(m, id);
+    if (e.type !== "ellipse") continue;
+    const { major, minor } = ellipseAxisLines(m, e);
+    for (const l of [major, minor]) if (l !== undefined && !out.includes(l)) out.push(l);
+  }
+  return out;
+}
+
 /** The points the entities move: their curves' points and the points named. */
 function involvedPoints(m: SketchModel, curves: readonly string[], points: readonly string[]): string[] {
   return [...new Set([...curves.flatMap((c) => curvePoints(curveById(m, c))), ...points])];
@@ -111,10 +130,12 @@ function involvedPoints(m: SketchModel, curves: readonly string[], points: reado
  * point refuses the move (#16164); the origin does not move, and a point the origin held is let go (#5034). With a turn,
  * the constraints tied to the sketch axes whose points all move turn too (upstream rotate_constraints): horizontal and
  * vertical swap at odd quarter turns and stay at half turns, are removed at any other angle, and a line's angle turns
- * with the line. Returns the points moved.
+ * with the line. An ellipse moves with its axis lines and an axis line with its ellipse (withEllipseAxes). Returns the
+ * points moved.
  */
 export function moveInPlace(m: SketchModel, ids: readonly string[], f: (q: Vec2) => Vec2, angle: number, rotateConstraints: boolean): string[] {
-  const { curves, points } = entitiesOf(m, ids);
+  const { curves: named, points } = entitiesOf(m, ids);
+  const curves = withEllipseAxes(m, named);
   const pts = involvedPoints(m, curves, points);
   const fixed = pts.find((q) => q === ORIGIN || m.constraints.some((k) => k.kind.kind === "fix" && k.kind.point === q));
   if (fixed) throw new RangeError(fixed === ORIGIN ? "the sketch origin cannot move" : `point ${fixed} is fixed and cannot move`);

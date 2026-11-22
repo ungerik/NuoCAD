@@ -5,6 +5,7 @@
 // when the sketch does not already have it (upstream's `if_redundant: "refuse"`, here a dry run first). snap.ts calls
 // these in upstream's order (sketch_tools.rs refine_snap): tangent and through-centre before "on the curve", the
 // line inferences after horizontal and vertical.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { OpCall } from "../../runtime/protocol";
 import type { P2, SnapCurve } from "./snap";

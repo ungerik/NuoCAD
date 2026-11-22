@@ -27,11 +27,11 @@ const CASES: readonly { name: string; waits?: string }[] = [
 ];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
-function build(name: string, o: { dimensions?: boolean } = {}): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
+function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
   const ops = new PilotCadOps(kernel, solver);
   const script = toScript(read(name, "recipe.json"));
   expect(missingCommands(ops, script)).toEqual([]);
-  const results = runScript(ops, script, o);
+  const results = runScript(ops, script);
   const m = ops.inspect.measure({});
   if (!m.ok) throw new Error(`${m.error.code}: ${m.error.what}`);
   return { got: totals(m.value.bodies), ops, sketches: results.filter((r) => r.evaluation.sketch) };
@@ -50,15 +50,24 @@ describe("the sketch-focused oracle cases, built from their recipes", () => {
     });
   }
 
-  // Value: protects=the gap DIALECT rewrites (sketch.dimension's `orientation` and type `offset`, which upstream's
-  // translator sends and sketch.rs:3686-3692 reads) stays visible until NuoCAD takes them; fails_when=never while
-  // skipped: unskip it when package 5 lands the inputs, and drop their DIALECT rows; why_new=the gate passes on a
-  // rewrite; seam=none; no_claim=the rewrite's own correctness (the cases above).
-  it.skip("sketch.dimension takes upstream's orientation and offset as the recipes send them: waits for package 5 (wider sketch.dimension inputs)", () => {
+  // Value: protects=sketch.dimension's `orientation` and type `offset` reach NuoCAD as upstream's translator sends them
+  // (sketch.rs:3686-3692 reads them; no DIALECT rewrite since 2026-11-22), and the cases that send them build and measure
+  // to upstream's totals; fails_when=a rewrite comes back, or NuoCAD measures them another way; why_new=the gate passed
+  // on a rewrite until NuoCAD took the two inputs; seam=PilotCadOps.execute and sketchops dimensionType; no_claim=the
+  // other DIALECT rows.
+  it("sketch.dimension takes upstream's orientation and offset as the recipes send them", () => {
+    const sent = new Set<string>();
     for (const name of ["19-l-bracket-constrained", "27-sketch-trapezoid", "66-sketch-linkage"]) {
-      const failed = compareTotals(build(name, { dimensions: false }).got, read(name, "expected.json")).filter((x) => !x.ok);
-      expect(failed).toEqual([]);
+      for (const s of toScript(read(name, "recipe.json"))) {
+        if (s.command !== "sketch.dimension") continue;
+        if (s.params["orientation"] !== undefined) sent.add(`orientation ${String(s.params["orientation"])}`);
+        if (s.params["type"] === "offset") sent.add("type offset");
+      }
+      const { got, sketches } = build(name);
+      expect(compareTotals(got, read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
+      expect(sketches.at(-1)!.evaluation.sketch).toMatchObject({ status: "ok", dof: 0 });
     }
+    expect([...sent].sort()).toEqual(["orientation aligned", "orientation horizontal", "orientation vertical", "type offset"]);
   });
 });
 

@@ -81,6 +81,25 @@ describe("reference geometry in the UI", () => {
     expect(activeSketch()!.points.filter((p) => p.link !== undefined)).toEqual([]);
   });
 
+  // Value: protects=upstream 12cf0b295 (#16343, projection_preselection.rs
+  // clicking_a_hole_opening_projects_its_rim_and_a_miss_is_an_error, its miss half): a Project click on nothing says
+  // "Project: nothing under the cursor" as an error, sends nothing and leaves the tool on; fails_when=the click returns
+  // silently, as if the tool were not running; why_new=port; seam=store → in-process runtime; no_claim=the rim of a hole
+  // (not ported).
+  it("says so when a Project click hits nothing", async () => {
+    await connected();
+    await plate();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a second sketch");
+    startTool("sketch.project");
+    const steps = useStore.getState().snapshot!.state.revision;
+    toolMove(3, 3, { ctrl: false, alt: false, shift: false });
+    await toolClick(3, 3, false);
+    await useStore.getState().settled();
+    expect(useStore.getState().status).toMatchObject({ text: "Project: nothing under the cursor", error: true });
+    expect(useStore.getState().snapshot!.state.revision).toBe(steps);
+    expect(useStore.getState().tool).toBe("sketch.project");
+  });
+
   // Value: protects=Create Sketch from a face's right-click menu (no Create Sketch dialog open) turns the view to the new
   // sketch, as from the dialog; fails_when=createSketchOn returns early because no dialog is open, so the view stays
   // oblique; why_new=review finding; seam=actions.ts createSketchOn; no_claim=the camera animation itself.

@@ -15,6 +15,7 @@ import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
+import { lineTypeParams } from "../sketch/reference";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
  *  these fields on this design has answered with an error; `current` once that preview has answered. */
@@ -346,14 +347,16 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
 
 // ---- INTERSECT (dialogs.rs SketchIntersect, dialogs_dense.rs): the geometry or bodies cut by the sketch plane ---------
 
-/** The call Intersect makes, or what it still needs (dialogs.rs: "geometry or bodies"). */
+/** The call Intersect makes, or what it still needs (dialogs.rs: "geometry or bodies"). In Construction mode its curves
+ *  are construction geometry (sketch_palette.rs apply_mode, upstream 07fa5e4f1 #9945). */
 export function intersectCall(d: Extract<Dialog, { kind: "intersect" }>): OpCall | string {
   if (!d.items.length) return d.bodies ? "pick the bodies to cut with the sketch plane" : "pick the faces, edges or sketch curves to cut with the sketch plane";
-  return { op: "sketch.edit", command: "sketch.intersect", params: { refs: d.items.map((i) => i.ref), projection_link: d.projectionLink } };
+  return { op: "sketch.edit", command: "sketch.intersect", params: { refs: d.items.map((i) => i.ref), projection_link: d.projectionLink, ...lineTypeParams() } };
 }
 
 function IntersectDialog({ d }: { d: Extract<Dialog, { kind: "intersect" }> }) {
   const s = useStore.getState();
+  useDrawingLineType(); // the call follows the drawing mode switched while the dialog is open
   const call = intersectCall(d);
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {

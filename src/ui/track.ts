@@ -1,7 +1,8 @@
 // The session track (docs/plans/2026-11-18-construction-replay.md step 4): how a person worked, beside the log of what
 // they built. One JSON line per event, keyed by the log revision it happened at: the camera at each commit and where a
 // move stopped, the viewport size, the selection, the active tool and tab, a dialog and its field values, display
-// settings, and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
+// settings (hidden bodies, the origin, theme and snap; the sketches whose projected geometry is hidden, the construction
+// drawing mode and the sketch the Sketch Report window shows), and attempts that never landed (a refusal the status line showed). It is a sidecar in the project file
 // (`sessions/<id>.jsonl`), never log entries: a camera move in the log would advance the revision other writers check
 // and make a regression replay depend on how someone orbited. Its header names the log (the operationId of its first
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
@@ -9,6 +10,7 @@
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
+import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 
@@ -31,7 +33,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   | { readonly kind: "tool"; readonly tool: string | null }
   | { readonly kind: "tab"; readonly tab: string }
   | { readonly kind: "dialog"; readonly dialog: Dialog | null }
-  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean }
+  /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
+   *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
+  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
   | { readonly kind: "refused"; readonly text: string }
   /** A press released where it was made, in model coordinates: on the open sketch's plane, else on the plane through
    *  the camera's target facing the view (so the same camera puts it back on the same pixel). */
@@ -191,7 +195,10 @@ export function eventShapeOk(e: TrackEvent): boolean {
     case "dialog":
       return x["dialog"] === null || dialogShapeOk(x["dialog"]);
     case "display":
-      return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean";
+      return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
+        && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
+        && (x["construction"] === undefined || typeof x["construction"] === "boolean")
+        && (x["report"] === undefined || x["report"] === null || str(x["report"]));
     case "refused":
       return str(x["text"]);
     case "click":
@@ -278,10 +285,9 @@ export class TrackRecorder {
     this.events = [];
     this.maxRev = 0;
     this.header = { kind: "track", schema: TRACK_SCHEMA, id: `s${new Date(t).toISOString().replace(/[-:.TZ]/g, "")}`, started: new Date(t).toISOString(), from: this.revision() };
-    const s = useStore.getState();
     this.push({ kind: "viewport", width: view.width, height: view.height });
     this.push({ kind: "camera", camera: camera.goal() });
-    this.push({ kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap });
+    this.push(displayOf(useStore.getState()));
     const offStore = useStore.subscribe((n, p) => {
       // A replay's shown prefix is not this sitting's work: neither its changes nor the step back to the open design.
       if (n.replay || p.replay) return;
@@ -290,7 +296,7 @@ export class TrackRecorder {
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
-      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap) this.push({ kind: "display", hidden: [...n.hiddenBodies], origin: n.showOrigin, theme: n.theme, snap: n.snap });
+      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.
       if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
@@ -301,9 +307,18 @@ export class TrackRecorder {
       if (this.settle) clearTimeout(this.settle);
       this.settle = setTimeout(() => useStore.getState().replay || this.push({ kind: "camera", camera: camera.goal() }), 250);
     });
+    // The drawing mode lives beside the store (sketch/lineType.ts), which resets it when the sketch closes.
+    let construction = drawingLineType() === 1;
+    const offMode = onDrawingLineType(() => {
+      const now = drawingLineType() === 1;
+      if (now === construction || useStore.getState().replay) return;
+      construction = now;
+      this.push(displayOf(useStore.getState()));
+    });
     this.stop = () => {
       offStore();
       offCamera();
+      offMode();
       if (this.settle) clearTimeout(this.settle);
     };
   }
@@ -373,6 +388,11 @@ export class TrackRecorder {
     this.maxRev = Math.max(this.maxRev, rev);
     this.events.push(event);
   }
+}
+
+/** The display settings a track records, as the store and the drawing mode stand. */
+function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {
+  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport };
 }
 
 /** The app's recorder. */

@@ -33,7 +33,7 @@ function onCurve(ops: PilotCadOps, point: string, curve: string): boolean {
 describe("a point at the crossing of two curves, \"x:<a>+<b>:x,y\" (#15387)", () => {
   // Value: protects=a line drawn from a crossing stays on both curves when one changes; fails_when=the start is a free
   // point, sits on one curve only, or jumps to the lower crossing; why_new=the reference is new; seam=pointArg's "x:"
-  // branch; no_claim=the UI's intersection snap (package 7 sends this reference).
+  // branch; no_claim=the UI's crossing snap that sends it (snap.ts crossingNear, tests/ui-sketch-collisions.test.ts).
   it("starts a line at the crossing of two circles and keeps it on both (drawing_at_a_curve_crossing_keeps_the_point_on_both)", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "circle a")));
@@ -990,7 +990,7 @@ describe("Symmetry moves what can move (#1796, #4030)", () => {
 
   // Value: protects=a rectangle whose width is dimensioned slides sideways onto the axis, keeping its 42 mm width;
   // fails_when=it is refused because neither side moves alone; why_new=a5f9ff45 #4030; seam=replay's plain solve after
-  // the held tries; no_claim=the sketch's own y axis as the line (axes are not constraint targets yet: a fixed line on it).
+  // the held tries; no_claim=the sketch's own y axis as the line (a fixed line on it stands in; sketch-axes.test.ts takes the axis).
   it("slides a dimensioned rectangle onto the axis (symmetry_slides_a_rectangle_whose_width_is_dimensioned)", () => {
     const ops = open();
     const r = must(ops.sketch.rectangleTwoPoint({ p0: [-19, -16], p1: [23, 10], construction: true }, meta(ops, "a rectangle")));

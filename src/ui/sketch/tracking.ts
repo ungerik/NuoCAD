@@ -6,7 +6,10 @@
 // reference to the pointer's foot on that axis, with a 4 px ring at the reference. Near the point where the horizontal
 // through one reference meets the vertical through the other, both guides end there. The guides are visual only: they
 // move no point and add no constraint (upstream's snap onto that meeting point is a preference, off by default).
-// Ctrl/Cmd or Alt (snapping off) and a drag hide them; leaving the sketch forgets the references.
+// Ctrl/Cmd or Alt (snapping off) and a drag hide them; leaving the sketch forgets the references. With Projected
+// Geometries off, hidden linked geometry is no reference (upstream view.rs sketch_curve_visible: what is not on screen is
+// never taken).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
@@ -41,10 +44,19 @@ export function referencePoint(sk: SketchView, r: TrackRef): P2 | null {
 
 const same = (a: TrackRef | null, b: TrackRef | null) => a !== null && b !== null && a.kind === b.kind && a.id === b.id;
 
-/** The tracking after the pointer moved to `cursor` (screen) over `sk`, and the guides to draw (sketch coordinates). */
-export function track(t: Tracking, sk: SketchView, project: Projector, cursor: { x: number; y: number }, onPlane: P2 | null, points: boolean): { tracking: Tracking; guides: [P2, P2][] } {
+/** Whether reference `r` is linked reference geometry (a projected curve or point). */
+function linkedRef(sk: SketchView, r: TrackRef | null): boolean {
+  return r !== null && (r.kind === "point" ? sk.points.find((p) => p.id === r.id) : curveAt(sk, r.id))?.link !== undefined;
+}
+
+/** The tracking after the pointer moved to `cursor` (screen) over `sk`, and the guides to draw (sketch coordinates).
+ *  `skipLinked` (Projected Geometries off, tools.ts hidesLinked): hidden linked geometry wakes no reference, and one
+ *  remembered from before is let go. */
+export function track(t: Tracking, sk: SketchView, project: Projector, cursor: { x: number; y: number }, onPlane: P2 | null, points: boolean, skipLinked = false): { tracking: Tracking; guides: [P2, P2][] } {
   let anchor = t.sketch === sk.stepId ? t.anchor : null;
   let previous = t.sketch === sk.stepId ? t.previous : null;
+  if (skipLinked && linkedRef(sk, previous)) previous = null;
+  if (skipLinked && linkedRef(sk, anchor)) [anchor, previous] = [previous, null];
   // Without a drawing tool waiting, remembered points are let go.
   if (!points) {
     if (anchor?.kind === "point") anchor = null;
@@ -59,8 +71,8 @@ export function track(t: Tracking, sk: SketchView, project: Projector, cursor: {
     const d = s ? Math.hypot(s.x - cursor.x, s.y - cursor.y) : Infinity;
     if (d < nearest) (nearest = d), (hit = r);
   };
-  for (const c of sk.curves) consider({ kind: "curve", id: c.id });
-  if (points) for (const p of sk.points) if (p.id !== ORIGIN) consider({ kind: "point", id: p.id });
+  for (const c of sk.curves) if (!(skipLinked && c.link !== undefined)) consider({ kind: "curve", id: c.id });
+  if (points) for (const p of sk.points) if (p.id !== ORIGIN && !(skipLinked && p.link !== undefined)) consider({ kind: "point", id: p.id });
   if (hit) {
     if (same(previous, hit)) [anchor, previous] = [previous, anchor];
     else if (!same(anchor, hit)) [anchor, previous] = [hit, anchor];

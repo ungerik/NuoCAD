@@ -19,15 +19,15 @@ import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks } from "../sketch/link.js";
-import { isLinkCommand, linkEdit, type ReadRefs } from "./links.js";
+import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
+import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { endLeg, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
@@ -166,7 +166,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
@@ -281,6 +281,18 @@ export interface SketchDecision {
   readonly patterns?: readonly SketchPattern[];
   /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
   readonly offsets?: readonly OffsetChain[];
+  /** The sketch axis lines (`x`, `y`) the step's constraints name but an earlier step made, as they were when it landed:
+   *  a replay brings one back under these ids when that earlier step no longer makes it (retracted, or amended onto
+   *  another axis), or names the axis line the sketch has by now, so the step stays on the axis it named. */
+  readonly axisLines?: readonly AxisLineRecord[];
+}
+
+/** One sketch axis line a step used (SketchDecision.axisLines): its link, its line and the line's two points. */
+export interface AxisLineRecord {
+  readonly axis: "x" | "y";
+  readonly link: SketchLink;
+  readonly curve: SketchCurve;
+  readonly points: readonly SketchPoint[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -321,8 +333,10 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const kept = new Set((before.patterns ?? []).map((x) => x.id));
   const patterns = structuredClone((after.patterns ?? []).filter((x) => !kept.has(x.id)));
   const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
+  const axisLines = usedAxisLines(after, hadLinks, constraints);
   return {
     ...(links.length ? { links } : {}),
+    ...(axisLines.length ? { axisLines } : {}),
     ...((anchors) => (anchors ? { anchors } : {}))(anchorsOf(after, made(after.points).map((q) => q.id), made(after.curves), constraints)),
     points: made(after.points),
     curves: made(after.curves),
@@ -341,6 +355,56 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   };
 }
 
+/** The axis lines among the links `had` (made by earlier steps) whose line or points `constraints` name. */
+function usedAxisLines(m: SketchModel, had: ReadonlySet<string>, constraints: readonly SketchConstraint[]): AxisLineRecord[] {
+  const named = new Set(constraints.flatMap((k) => {
+    const r = constraintRefs(k.kind);
+    return [...r.points, ...r.curves];
+  }));
+  const out: AxisLineRecord[] = [];
+  for (const l of linksOf(m)) {
+    const axis = sketchAxisOf(l);
+    if (!axis || !had.has(l.id)) continue;
+    const c = m.curves.find((k) => k.link === l.id && k.type === "line");
+    if (!c || c.type !== "line" || ![c.id, c.start, c.end].some((x) => named.has(x))) continue;
+    out.push(structuredClone({ axis, link: l, curve: c, points: m.points.filter((q) => q.id === c.start || q.id === c.end) }));
+  }
+  return out;
+}
+
+/** `d` with the axis lines it recorded present in `m`: the sketch's own line of that axis when it has one (the decision's
+ *  ids renamed to it), else the recorded line placed back under its ids (they are free: the step that minted them no
+ *  longer makes them). */
+function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
+  if (!d.axisLines?.length) return d;
+  const rename = new Map<string, string>();
+  for (const a of d.axisLines) {
+    const have = sketchAxisCurve(m, a.axis);
+    const was = a.curve as { id: string; start: string; end: string };
+    if (have !== null) {
+      if (have === was.id) continue;
+      const now = m.curves.find((c) => c.id === have) as { start: string; end: string };
+      rename.set(was.id, have).set(was.start, now.start).set(was.end, now.end);
+      continue;
+    }
+    const taken = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id) || linksOf(m).some((l) => l.id === id);
+    if ([a.link.id, was.id, was.start, was.end].some(taken)) {
+      const id = sketchAxisLine(m, a.axis)!;
+      const now = m.curves.find((c) => c.id === id) as { start: string; end: string };
+      rename.set(was.id, id).set(was.start, now.start).set(was.end, now.end);
+      continue;
+    }
+    m.links = [...linksOf(m), structuredClone(a.link)];
+    for (const q of a.points) m.points.push(structuredClone(q));
+    m.curves.push(structuredClone(a.curve));
+    followLink(m, a.link.id, [sketchAxisGeom(a.axis)!]);
+  }
+  if (!rename.size) return d;
+  const { axisLines, ...rest } = d;
+  const swapped = JSON.parse(JSON.stringify(rest), (_k, v: unknown) => (typeof v === "string" && rename.has(v) ? rename.get(v) : v)) as SketchDecision;
+  return { ...swapped, axisLines: axisLines! };
+}
+
 /**
  * Applies a recorded decision to `m` in place: the sketch scaled by the recorded factor (when nothing sizes it yet), then
  * the recorded points, curves and constraints under their ids. A curve on a point that is gone, or a constraint other
@@ -350,7 +414,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
  * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
  * it.
  */
-export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision, read?: ReadRefs): SketchEdit {
+export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
+  const d = withAxisLines(m, recorded);
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const aboutOrigin = scalesAboutOrigin(d);
@@ -370,6 +435,12 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     m.links = [...linksOf(m), ...structuredClone(d.links)];
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
+      // A sketch axis's line depends on nothing outside the sketch: it stays on its axis.
+      const axis = sketchAxisOf(l);
+      if (axis) {
+        followLink(m, l.id, [sketchAxisGeom(axis)!]);
+        continue;
+      }
       const g = read?.geom[l.ref];
       // A source gone while a later Break Link frees this link: the link keeps the geometry it recorded.
       if (g === null) continue;
@@ -387,7 +458,10 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   const incidental = d.incidental ? new Set(d.incidental) : null;
   if (command === "sketch.constraint.fix") {
     const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
-    for (const q of fixTargets(m, p)) {
+    // What the step fixed when it landed, a linked point an older log fixed included (fixTargets skips those now).
+    const targets = fixTargets(m, p);
+    for (const q of fixTargets(m, p, true)) if (ids.has(q)) targets.add(q);
+    for (const q of targets) {
       // Fixing a point already fixed adds nothing, as the edit itself.
       if (m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q)) continue;
       const id = ids.get(q);
@@ -500,16 +574,35 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
   // The other curves by position among the other curves: corner arcs that retire or revive change how many there are.
   const priorPlain = prior.curves.filter((c) => !priorReserved.has(c.id));
+  // A sketch axis line keeps its id only on its own axis: a later step that named the axis holds that id.
+  const axisNow = (id: string) => {
+    const l = linksOf(m).find((x) => x.id === m.curves.find((c) => c.id === id)?.link);
+    return l ? sketchAxisOf(l) : null;
+  };
+  const axisWas = (c: SketchCurve) => {
+    const l = (prior.links ?? []).find((x) => x.id === c.link);
+    return l ? sketchAxisOf(l) : null;
+  };
   edit.created.curves.filter((id) => !reserved.includes(id)).forEach((id, i) => {
     const was = priorPlain[i];
-    if (was && was.id[0] === id[0]) adopt(id, was.id);
+    if (was && was.id[0] === id[0] && axisNow(id) === axisWas(was)) adopt(id, was.id);
   });
   // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
   const own = (id: string) => /^(.+)\.(start|end|center|major|p\d+)$/.exec(id);
   const priorPoints = new Set(prior.points.map((q) => q.id));
-  const plain = prior.points.filter((q) => !own(q.id)).map((q) => q.id);
+  // An axis line's two points go with its line: by role when the line kept its id, never to another line's points.
+  const ends = (c: SketchCurve | undefined) => (c?.type === "line" ? [c.start, c.end] : []);
+  const axisEndsNow = new Map(edit.created.curves.filter((id) => axisNow(id) !== null).flatMap((id) => ends(m.curves.find((c) => c.id === id)).map((q, i) => [q, [id, i] as const])));
+  const axisEndsWas = new Set(prior.curves.filter((c) => axisWas(c) !== null).flatMap(ends));
+  const plain = prior.points.filter((q) => !own(q.id) && !axisEndsWas.has(q.id)).map((q) => q.id);
   let next = 0;
   for (const id of edit.created.points) {
+    const axisEnd = axisEndsNow.get(id);
+    if (axisEnd) {
+      const was = prior.curves.find((c) => c.id === map.get(axisEnd[0]));
+      adopt(id, ends(was)[axisEnd[1]]);
+      continue;
+    }
     const o = own(id);
     if (o) {
       const curve = map.get(o[1]!);
@@ -606,7 +699,8 @@ function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<
   };
   const key = (x: unknown) => JSON.stringify(x);
   for (const l of made) take(l, (p) => key(p.source) === key(l.source));
-  for (const l of made) take(l, (p) => p.ref === l.ref);
+  // A sketch axis's link (ref -1) matches by its source only: an x axis's never takes a y axis's id.
+  for (const l of made) take(l, (p) => p.ref === l.ref && sketchAxisOf(p) === null && sketchAxisOf(l) === null);
   if (map.size) {
     const id = (x: string) => map.get(x) ?? x;
     m.links = linksOf(m).map((l) => (map.has(l.id) ? { ...l, id: id(l.id) } : l));
@@ -648,6 +742,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
+  // A constraint's or dimension's model operands are projected first, in the same step, and stand for what they project to.
+  if (OPERAND_KEYS[command]) p = projectOperands(command, p, m, read);
   const connect = p["connect"] !== false;
   /** Draws, then connects the new points that land on existing ones and drops axis constraints already implied. The ties
    *  and `inferred` are incidental (SketchDecision); any other constraint the drawing made (a snap's) holds what the user
@@ -894,7 +990,13 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const aRef = midA ?? str(p["a"], "a"), bRef = midB ?? str(p["b"], "b");
       const pa = resolvePoint(m, aRef), pb = resolvePoint(m, bRef);
       if ((midA || midB) && pa === pb) throw new RangeError("that point is already the line's midpoint");
-      const ca = m.curves.find((c) => c.id === aRef), cb = m.curves.find((c) => c.id === bRef);
+      // A point onto a sketch axis, `x` or `y`, either pick order (upstream curve_or_axis): the axis's linked line.
+      const axis = (r: string) => {
+        const id = sketchAxisLine(m, r);
+        return id === null ? undefined : curveById(m, id);
+      };
+      const ca = m.curves.find((c) => c.id === aRef) ?? (!midA && !pa && pb ? axis(aRef) : undefined);
+      const cb = m.curves.find((c) => c.id === bRef) ?? (!midB && pa && !pb ? axis(bRef) : undefined);
       // Two circles or arcs (upstream #5038): the second lies on the first, Concentric and Equal in one step, the first
       // staying put. A half already there is not added again.
       if (!pa && !pb && ca && cb && (ca.type === "circle" || ca.type === "arc") && (cb.type === "circle" || cb.type === "arc") && ca.id !== cb.id) {
@@ -947,7 +1049,10 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         const pointed = concentricPoint(m, p, created);
         if (pointed) return pointed;
       }
-      const a = curveRef(m, p["a"], "a"), b = curveRef(m, p["b"], "b");
+      // Tangent, Parallel, Perpendicular and Collinear take `x` / `y` for the sketch's axes (upstream two_curves_or_axes).
+      const takesAxis = command !== "sketch.constraint.equal" && command !== "sketch.constraint.concentric";
+      const operand = takesAxis ? curveOrAxisRef : curveRef;
+      const a = operand(m, p["a"], "a"), b = operand(m, p["b"], "b");
       const kind = command.slice("sketch.constraint.".length) as "tangent" | "equal" | "parallel" | "perpendicular" | "concentric" | "collinear";
       return constrain(m, created, { kind, a, b }, [{ curve: a }], { curve: b });
     }
@@ -997,7 +1102,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const pts = fixTargets(m, p);
       const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
       const fix = typeof p["fixed"] === "boolean" ? p["fixed"] : ![...pts].every(has);
-      for (const q of pts) {
+      for (const q of fix ? pts : fixTargets(m, p, true)) {
         if (fix && !has(q)) addConstraint(m, { kind: "fix", point: q, at: pointById(m, q).pos });
         if (!fix) m.constraints = m.constraints.filter((c) => !(c.kind.kind === "fix" && c.kind.point === q));
       }
@@ -1131,12 +1236,12 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const seen = new Set<string>();
       for (const q of list) {
         prepareCorner(m, q);
-        const k = cornerOf(m, q);
+        const k = cornerOf(m, q, "chamfer");
         const key = `${k.c}|${[k.la, k.lb].sort().join(",")}`;
         if (seen.has(key)) throw new RangeError("a corner is listed twice");
         seen.add(key);
       }
-      for (const q of list) chamferCorner(m, cornerOf(m, q), dists);
+      for (const q of list) chamferCorner(m, cornerOf(m, q, "chamfer"), dists);
       return { created: created(), strict: false };
     }
     case "sketch.rectangle.rounded": {
@@ -1168,9 +1273,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.mirror": {
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
-      const l = p["line"];
-      if (l === "x" || l === "y") throw new RangeError("the sketch axes are not mirror lines yet: draw a line on the axis and name it");
-      mirror(m, ids.map((id, i) => str(id, `entities[${i}]`)), curveRef(m, l, "line"));
+      // `x` / `y` mirror about the sketch's axes (upstream line_or_axis_ref, afe7dcd4e).
+      mirror(m, ids.map((id, i) => str(id, `entities[${i}]`)), curveOrAxisRef(m, p["line"], "line"));
       return { created: created(), strict: false };
     }
     case "sketch.move": {
@@ -1318,7 +1422,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, main));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
     if (collapsed(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1332,9 +1436,11 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
   }
 }
 
-/** Why a constraint is refused for over-constraining the sketch: what it conflicts with, `added` (itself) left out. */
-export function conflictsWith(conflicting: readonly string[], added: string | undefined): string {
-  const others = conflicting.filter((c) => c !== added);
+/** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
+ *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason). */
+export function conflictsWith(conflicting: readonly string[], before: SketchModel): string {
+  const had = new Set(before.constraints.map((k) => k.id));
+  const others = conflicting.filter((c) => had.has(c));
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
@@ -1373,8 +1479,7 @@ export function collapsed(before: SketchModel, after: SketchModel): boolean {
  * (also a point id given as `line`, "origin" too). Two lines mirror their ends, each paired with the other line's end
  * nearest its mirror image (#2961, #2940); two circles or arcs mirror their centres and take equal radii. About a point,
  * each pair is joined by a construction line the point is the midpoint of. The first entity and the line or point stay,
- * the second mirrors onto them (apply_in_order). NuoCAD has no sketch axes as constraint targets yet, so `line` must
- * name a line ("x" and "y" are refused unless a curve has that id).
+ * the second mirrors onto them (apply_in_order). `line` may be `x` or `y`, the sketch's own axes (curveOrAxisRef).
  */
 function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ra = str(p["a"], "a"), rb = str(p["b"], "b");
@@ -1385,10 +1490,10 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
   };
   const ea = ent(ra), eb = ent(rb);
   const lineRef = p["line"];
-  const centre = p["point"] !== undefined ? pointRef(m, p["point"], "point") : typeof lineRef === "string" && !m.curves.some((c) => c.id === lineRef) ? resolvePoint(m, lineRef) : null;
+  // `line` naming a point, not a curve or a sketch axis, is the centre (upstream symmetry_center).
+  const centre = p["point"] !== undefined ? pointRef(m, p["point"], "point") : typeof lineRef === "string" && !m.curves.some((c) => c.id === lineRef) && !sketchAxisGeom(lineRef) ? resolvePoint(m, lineRef) : null;
   if (centre === null && lineRef === undefined) throw new RangeError("give the symmetry line, or a point to be symmetric about");
-  if (centre === null && (lineRef === "x" || lineRef === "y")) throw new RangeError("the sketch axes are not constraint targets yet: draw a line on the axis and name it");
-  const l = centre === null ? curveRef(m, lineRef, "line") : null;
+  const l = centre === null ? curveOrAxisRef(m, lineRef, "line") : null;
   if (l !== null && curveById(m, l).type !== "line") throw new RangeError(`the symmetry line ${l} must be a line`);
   const pos = (q: string) => pointById(m, q).pos;
   // The point pairs to mirror, and an Equal for two round curves.
@@ -1477,7 +1582,8 @@ function equalCurves(m: SketchModel, p: Record<string, unknown>, created: () => 
 
 /** The point a Tangent operand names when it names no curve (upstream tangent_end, #12092). */
 function tangentEnd(m: SketchModel, v: unknown): string | null {
-  if (typeof v !== "string" || m.curves.some((c) => c.id === v)) return null;
+  // `x` and `y` name the sketch's axes even before their lines exist: a point called `x` does not take the axis's place.
+  if (typeof v !== "string" || m.curves.some((c) => c.id === v) || sketchAxisGeom(v)) return null;
   return resolvePoint(m, v);
 }
 
@@ -1512,8 +1618,8 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   const pa = tangentEnd(m, p["a"]), pb = tangentEnd(m, p["b"]);
   if (pa === null && pb === null) return null;
   const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line or an arc`);
-  const ca = pa === null ? curveRef(m, p["a"], "a") : null;
-  const cb = pb === null ? curveRef(m, p["b"], "b") : null;
+  const ca = pa === null ? curveOrAxisRef(m, p["a"], "a") : null;
+  const cb = pb === null ? curveOrAxisRef(m, p["b"], "b") : null;
   const a = ca ?? endedBy(m, pa!, cb);
   if (!a) throw notAnEnd("a");
   const b = cb ?? endedBy(m, pb!, a);
@@ -1553,8 +1659,9 @@ function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: ()
 }
 
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
- *  curve, which also holds its radius), never the origin. */
-function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
+ *  curve, which also holds its radius), never the origin nor a linked point: projected geometry is always fixed, and
+ *  upstream c_fix leaves it alone (a Fix on it would only be redundant). */
+function fixTargets(m: SketchModel, p: Record<string, unknown>, linked = false): Set<string> {
   const refs: string[] = [];
   if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
   if (p["entities"] !== undefined) {
@@ -1569,6 +1676,9 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
   pts.delete(ORIGIN);
+  // Upstream c_fix skips linked points: projected geometry is always fixed. An unfix still reaches them, so a Fix an
+  // older log put on one can be taken off.
+  if (!linked) for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
   return pts;
 }
 
@@ -1725,7 +1835,10 @@ function widthArg(p: Record<string, unknown>): number {
 }
 
 /** The direction leaving curve `c` at its end point `q`, continuing the curve past that end (upstream leaving_dir); null
- *  when `q` is not an end of a line or arc. An arc's stored ends run counter-clockwise, whichever way it was drawn. */
+ *  when `q` is not an end of a line, arc or control point spline. An arc's stored ends run counter-clockwise, whichever
+ *  way it was drawn; a control point spline leaves its ends along its end legs (a clamped B-spline's end tangent). A fit
+ *  point spline has an end direction too upstream, but NuoCAD holds no tangency to one (spline.ts splineRefusal), so a
+ *  tangent arc does not leave it (tangentArc says why). */
 export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | null {
   const unit = (v: Vec2): Vec2 | null => {
     const l = Math.hypot(v[0], v[1]);
@@ -1734,6 +1847,11 @@ export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | nu
   if (c.type === "line") {
     const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
     return q === c.end ? unit(sub(b, a)) : q === c.start ? unit(sub(a, b)) : null;
+  }
+  if (c.type === "spline") {
+    if (!c.control || c.periodic || (q !== c.points[0] && q !== c.points.at(-1))) return null;
+    const leg = endLeg(c, q);
+    return unit(sub(pointById(m, leg.end).pos, pointById(m, leg.next).pos));
   }
   if (c.type !== "arc" || (q !== c.start && q !== c.end)) return null;
   const v = sub(pointById(m, q).pos, pointById(m, c.center).pos);
@@ -1764,7 +1882,7 @@ export function tangentStart(m: SketchModel, picked: string, curve?: string): { 
   return null;
 }
 
-/** Upstream arc_tangent: an arc leaving the end of a line or arc along it, to `end` (coordinates, or a point it then
+/** Upstream arc_tangent: an arc leaving the end of a line, an arc or a control point spline along it, to `end` (coordinates, or a point it then
  *  ends on, so a chain can close), held tangent to that curve. */
 function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const startRef = p["start"];
@@ -1776,7 +1894,17 @@ function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => C
   const end = endRef !== undefined ? pointById(m, endRef).pos : vec2(endV, "end");
   const curve = p["curve"] !== undefined ? curveRef(m, p["curve"], "curve") : undefined;
   const from = tangentStart(m, picked, curve);
-  if (!from) throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  if (!from) {
+    // A fit point spline ending there (at the picked point's place, as tangentStart looks): NuoCAD holds no tangency to
+    // one, where upstream draws the arc.
+    const here = pointById(m, picked).pos, tol = 1e-6 * Math.max(Math.hypot(here[0], here[1]), 1);
+    const endsHere = (q: string | undefined) => q !== undefined && dist(pointById(m, q).pos, here) <= tol;
+    const fit = (curve !== undefined ? [curveById(m, curve)] : m.curves.filter((c) => !c.construction)).find(
+      (c) => c.type === "spline" && !c.control && !c.periodic && (endsHere(c.points[0]) || endsHere(c.points.at(-1))),
+    );
+    if (fit) throw new RangeError(`${fit.id} is a fit point spline: its direction at an end depends on all its points, so an arc cannot be held tangent to it yet; a tangent arc leaves a line, an arc or a control point spline`);
+    throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  }
   const s0 = pointById(m, from.point).pos;
   const t = tangentArcCentre(leavingDir(m, from.curve, from.point)!, s0, end);
   if (!t) throw new RangeError("the end is straight ahead: draw a line instead");
@@ -1798,6 +1926,8 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
   "sketch.circle.two_point": ["radius", "diameter"],
   "sketch.circle.three_point": ["radius", "diameter"],
   "sketch.arc.center_point": ["radius", "sweep"],
+  // Its major radius from the centre to the end of the major axis, and its minor radius (upstream 80fb02f0b, #10279).
+  "sketch.ellipse": ["major_radius", "minor_radius"],
   "sketch.slot.center_to_center": ["length", "width"],
   "sketch.slot.overall": ["length", "width"],
   "sketch.slot.center_point": ["length", "width"],
@@ -1861,6 +1991,9 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
     let v = value as number;
     const [entities, type] =
       create === "sketch.line" || create === "sketch.line.midpoint" ? [[curve(0)], role]
+      // Upstream dimensions the major radius with its `major` type; NuoCAD has none, and measures the same size as the
+      // distance from the centre to the end of the major axis. A radius on an ellipse is its minor radius.
+      : create === "sketch.ellipse" ? role === "major_radius" ? ellipseMajorEnds(m, curve(0)) : [[curve(0)], "radius"]
       : (create as string).startsWith("sketch.rectangle.") ? [[curve(role === "height" ? 1 : 0)], "length"]
       : (create as string).startsWith("sketch.slot.") ? role === "width" ? [[curve(1)], "diameter"] : [[curve(0)], "length"]
       : (create as string).startsWith("sketch.polygon.") ? role === "length" ? [[curve(0)], "length"] : [[supportCircle(m, curves)], "radius"]
@@ -1877,6 +2010,13 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
     } else if (r) dof = r.dof;
   }
   return shape.incidental ?? [];
+}
+
+/** An ellipse's centre and the end of its major axis, measured as a distance: its major radius. */
+function ellipseMajorEnds(m: SketchModel, id: string): [string[], string] {
+  const e = curveById(m, id);
+  if (e.type !== "ellipse") throw new RangeError("the creator did not return the expected curve");
+  return [[e.center, e.major], "distance"];
 }
 
 /** A polygon's support circle: the first circle it made (upstream PolygonResult.support_circle). */
@@ -1950,12 +2090,14 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
 function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
-  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
-  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const ty = dimensionType(p);
   const textAt = p["text_at"] === undefined ? undefined : vec2(p["text_at"], "text_at");
   const ent = (v: unknown, i: number): Ent => {
     const r = str(v, `entities[${i}]`);
     if (m.curves.some((c) => c.id === r)) return { curve: r };
+    // `x` / `y`: the sketch's axis line (upstream #2364), shared with the constraints on that axis.
+    const axis = sketchAxisLine(m, r);
+    if (axis !== null) return { curve: axis };
     const q = resolvePoint(m, r);
     if (q) return { point: q };
     // A line's midpoint (upstream #4872): the point a midpoint constraint already holds there, else one placed with it.
@@ -1969,6 +2111,8 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   const midpoints = ents.every((r) => typeof r === "string" && r.startsWith("mid:"));
   let k: DimensionKind;
   let alt: DimensionKind | null = null; // the other reading of an angle between two lines
+  // A free line measured to an origin or sketch axis: kept parallel to it unless its direction is set (upstream).
+  let keepParallel: { line: string; to: string } | null = null;
   const reading = p["reading"];
   if (reading !== undefined && reading !== "direct" && reading !== "supplement") throw new RangeError("reading must be direct or supplement");
   // To a circle's edge, or an arc's length (upstream #4064, #1803, #754).
@@ -2003,20 +2147,26 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else if (e1 && (("point" in e0 && "curve" in e1) || ("curve" in e0 && "point" in e1))) {
     const q = "point" in e0 ? e0.point : (e1 as { point: string }).point;
     const l = curveById(m, "curve" in e0 ? e0.curve : (e1 as { curve: string }).curve);
-    if (l.type !== "line") throw new RangeError("a point dimensions to a line (dimension a circle's centre point for its distance)");
+    if (l.type !== "line") refusePair(m, e0, e1);
     const [a, b] = lineEnds(m, l), pq = pointById(m, q).pos;
     const len = dist(a, b);
     k = { kind: "point_line_distance", point: q, curve: l.id, value: Math.abs(((b[0] - a[0]) * (pq[1] - a[1]) - (b[1] - a[1]) * (pq[0] - a[0])) / len) };
   } else if (e1 && "curve" in e0 && "curve" in e1) {
     const ca = curveById(m, e0.curve), cb = curveById(m, e1.curve);
-    if (ca.type !== "line" || cb.type !== "line") throw new RangeError("cannot dimension that combination of entities (line-to-circle distances are not ported)");
+    if (ca.type !== "line" || cb.type !== "line") refusePair(m, e0, e1);
     const [a0, a1] = lineEnds(m, ca), [b0, b1] = lineEnds(m, cb);
     const da = sub(a1, a0), db = sub(b1, b0);
     const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
     if (Math.abs(cross) < 1e-9 * Math.hypot(...da) * Math.hypot(...db) && ty !== "angle") {
-      // Parallel lines: the distance between them, from the first line's start to the second (as upstream).
-      const lb = Math.hypot(...db);
-      k = { kind: "point_line_distance", point: ca.start, curve: cb.id, value: Math.abs((db[0] * (a0[1] - b0[1]) - db[1] * (a0[0] - b0[0])) / lb) };
+      // Parallel lines: the distance between them, from the first line's start to the second (as upstream), unless the
+      // first is an origin or sketch axis and the second is not linked: the axis is the reference in either pick order,
+      // and the free line is kept parallel to it (upstream b41c817b1, #10669).
+      const axisFirst = isAxisLine(m, ca) && cb.link === undefined;
+      // `line`'s start is measured to `reference`.
+      const [line, reference, q, r0, r1] = axisFirst ? [cb, ca, b0, a0, a1] : [ca, cb, a0, b0, b1];
+      const dr = sub(r1, r0);
+      k = { kind: "point_line_distance", point: line.start, curve: reference.id, value: Math.abs((dr[0] * (q[1] - r0[1]) - dr[1] * (q[0] - r0[0])) / Math.hypot(...dr)) };
+      if (isAxisLine(m, reference) && line.link === undefined) keepParallel = { line: line.id, to: reference.id };
     } else {
       // Two lines make two angles, θ and 180° − θ. Two lines from one shared end measure the angle between them, from
       // that end towards their other ends (upstream #2724); other lines the acute one. The value or `reading` may ask
@@ -2081,6 +2231,9 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     if (!flip && p["if_redundant"] !== "driven") throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
   }
   const c = addConstraint(m, { ...k, value } as DimensionKind, false, textAt);
+  // The distance holds one end of the line; it stays parallel to the axis so the whole line keeps that distance, unless
+  // something already sets its direction.
+  if (keepParallel && !directionFixed(m, keepParallel.line)) addConstraint(m, { kind: "parallel", a: keepParallel.line, b: keepParallel.to });
   return {
     created: created(),
     strict: true,
@@ -2090,6 +2243,71 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(scaledAbout ? { scaledAbout } : {}),
     ...(flip ? { flip: true as const } : {}),
   };
+}
+
+/** Refuses two entities no dimension rule took (an ellipse or a spline with a line, circle, arc or point) in upstream's
+ *  words, the last arm of sketch.rs dimension_result, naming the pair in pick order. */
+function refusePair(m: SketchModel, e0: Ent, e1: Ent): never {
+  const kinds = [e0, e1].map((e) => ("point" in e ? "point" : curveById(m, e.curve).type));
+  const pair = kinds.map((k) => (/^[aeiou]/.test(k) ? `an ${k}` : `a ${k}`)).join(" and ");
+  throw new RangeError(`cannot dimension that combination of entities: ${pair}`);
+}
+
+/** Upstream's dimension types NuoCAD has not ported: refused by name rather than measured as auto. */
+const UNPORTED_DIMENSION_TYPES = ["sweep", "overall_length", "major", "minor"];
+
+/** Upstream dimension_result's type (sketch.rs:3686-3692), both inputs read ignoring ASCII case: `orientation` horizontal
+ *  or vertical turns type auto or distance into that axis's distance, distance_x and distance_y are horizontal and
+ *  vertical, offset is a distance; another orientation is ignored and another type passes on, as upstream's. */
+function dimensionType(p: Record<string, unknown>): string {
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type").toLowerCase();
+  if (UNPORTED_DIMENSION_TYPES.includes(ty)) throw new RangeError(`dimension type ${ty} is not ported`);
+  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation").toLowerCase();
+  if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty === "arclength" ? "arc_length" : ty;
+}
+
+/** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */
+function isAxisLine(m: SketchModel, c: SketchCurve): boolean {
+  if (c.type !== "line" || c.link === undefined) return false;
+  const l = linksOf(m).find((x) => x.id === c.link);
+  if (!l) return false;
+  const s = l.source as { axis?: unknown } | null;
+  return sketchAxisOf(l) !== null || (s !== null && typeof s === "object" && typeof s.axis === "string");
+}
+
+/**
+ * Upstream direction_fixed: whether the sketch's driving constraints already fix line `l`'s direction: a Horizontal,
+ * Vertical or angle on it (or Horizontal/Vertical on its two ends), or a Parallel, Collinear, Perpendicular or Angle to a
+ * line whose direction is fixed or which is linked. A relation to free lines only makes them turn together, so it does
+ * not count.
+ */
+function directionFixed(m: SketchModel, l: string): boolean {
+  const absolute = (x: string) => {
+    const c = m.curves.find((k) => k.id === x);
+    const ends = c?.type === "line" ? [c.start, c.end] : null;
+    return m.constraints.some((k) => {
+      if (k.driven) return false;
+      const kk = k.kind;
+      if (kk.kind === "horizontal_points" || kk.kind === "vertical_points") return ends !== null && ((kk.a === ends[0] && kk.b === ends[1]) || (kk.a === ends[1] && kk.b === ends[0]));
+      return (kk.kind === "horizontal" || kk.kind === "vertical" || kk.kind === "line_angle") && kk.curve === x;
+    });
+  };
+  const linked = (x: string) => m.curves.some((c) => c.id === x && c.link !== undefined);
+  const seen = new Set([l]);
+  const next = [l];
+  while (next.length) {
+    const x = next.pop()!;
+    if (absolute(x) || (x !== l && linked(x))) return true;
+    for (const k of m.constraints) {
+      if (k.driven) continue;
+      const kk = k.kind;
+      if (kk.kind !== "parallel" && kk.kind !== "collinear" && kk.kind !== "perpendicular" && kk.kind !== "angle") continue;
+      const o = kk.a === x ? kk.b : kk.b === x ? kk.a : null;
+      if (o !== null && !seen.has(o)) (seen.add(o), next.push(o));
+    }
+  }
+  return false;
 }
 
 /** Upstream angle_from_shared_end: the angle between two lines that run from one shared end, from that end towards their
@@ -2285,6 +2503,17 @@ function pointRef(m: SketchModel, v: unknown, what: string): string {
 function curveRef(m: SketchModel, v: unknown, what: string): string {
   const r = str(v, what);
   return curveById(m, r).id;
+}
+
+/** Upstream line_or_axis_ref: a curve id, or `x` / `y` for the sketch's own axes (a curve with that id wins). An axis
+ *  becomes the sketch's linked construction line on it (link.ts sketchAxisLine), added on first use and reported in
+ *  `created`. */
+function curveOrAxisRef(m: SketchModel, v: unknown, what: string): string {
+  const r = str(v, what);
+  if (m.curves.some((c) => c.id === r)) return r;
+  const axis = sketchAxisLine(m, r);
+  if (axis !== null) return axis;
+  throw new RangeError(`unknown sketch curve ${r} (x and y name the sketch's own axes)`);
 }
 
 function radiusArg(p: Record<string, unknown>): number {

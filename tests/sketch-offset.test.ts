@@ -8,7 +8,7 @@ import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.j
 import type { Vec2 } from "../src/kernel/types.js";
 import { DocumentLog } from "../src/log/document.js";
 import { Replayer } from "../src/ops/replay.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, solver } from "./support.js";
 
 // offsetValueEdit as it is, watched: an amend that reaches it is a value edit (cadops amendDecision), one that does not
 // runs the step again.
@@ -653,6 +653,50 @@ describe("what other tools do with an offset", () => {
     expectBox(view(s.ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-7);
   });
 
+  // Value: protects=upstream b5d931ff4 (#10391, trim_keeps_offset_distances_driving_after_trims_drag_and_reopen): a
+  // released copy's distance to its source is a point-line dimension on the copy's start; trimming that end off moves
+  // the dimension to the end the copy keeps (any point of a parallel line measures the same distance), so both copies
+  // keep their distance through a trim of the source and of each copy, twice, in either order; fails_when=the trim
+  // drops the dimension with the cut-off end (the copy is left free to drift off its source) or measures from a point
+  // that is gone; why_new=the witnesses block in remove_piece is new upstream; seam=none; no_claim=upstream's
+  // parameters.change and reopen steps (NuoCAD's released distance is no parameter).
+  it("keeps both copies' distances driving through trims of the source and the copies (trim_keeps_offset_distances_driving_after_trims_drag_and_reopen)", () => {
+    for (const order of [["l1", "l2", "l3"], ["l1", "l3", "l2"]]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[0, 0], [40, 40]], construction: true, connect: false, infer: false }, meta(ops, "the source")));
+      const copies = must(ops.sketch.offset({ curves: ["l1"], distance: 2, symmetric: true, chain: false }, meta(ops, "2 both sides"))).created!.curves;
+      expect(copies).toEqual(["l2", "l3"]);
+      const verify = () => {
+        const v = view(ops);
+        expect(v.report.status).toBe("ok");
+        const s = curveOf(v, "l1") as { start: string; end: string };
+        const [a, b] = [at(v, s.start), at(v, s.end)];
+        const len = dist(a, b), d: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        for (const id of copies) {
+          const c = curveOf(v, id) as { start: string; end: string };
+          const sides = [c.start, c.end].map((p) => d[0] * (at(v, p)[1] - a[1]) - d[1] * (at(v, p)[0] - a[0]));
+          expectClose(sides.map(Math.abs), [2, 2], 1e-6);
+        }
+        // Each copy keeps one driving distance to the source, on a point it still has.
+        const dims = v.constraints.filter((k) => k.kind.kind === "point_line_distance" && k.kind.curve === "l1" && !k.driven);
+        expect(dims).toHaveLength(2);
+        for (const k of dims) {
+          const p = (k.kind as { point: string }).point;
+          expect(copies.some((id) => [(curveOf(v, id) as { start: string }).start, (curveOf(v, id) as { end: string }).end].includes(p))).toBe(true);
+        }
+      };
+      for (const y of [20, 25]) {
+        must(ops.sketch.line({ points: [[-20, y], [60, y]], connect: false, infer: false }, meta(ops, `a cutter at ${y}`)));
+        for (const id of order) {
+          const v = view(ops);
+          const start = at(v, (curveOf(v, id) as { start: string }).start);
+          must(ops.sketch.trim({ curve: id, at: [start[0] + 1, start[1] + 1] }, meta(ops, `cut ${id}'s start off`)));
+          verify();
+        }
+      }
+    }
+  });
+
   it("keeps a circle's gap when Trim releases its offset (trim_cuts_a_circle_or_arc_with_an_offset_and_keeps_the_gap_driving)", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
@@ -1295,4 +1339,79 @@ describe("code-review fixes, round 2", () => {
     // Chain off, the line alone is offset.
     must(ops.sketch.offset({ curves: [line], distance: 1, chain: false }, meta(ops, "the line alone")));
   });
+});
+
+describe("sketch.offset on a sketch moved to another plane", () => {
+  // Value: protects=an offset of a projected face keeps its side when Redefine Sketch Plane turns the sketch over (onto the
+  // plate's bottom face, or XY with flip): the projection is mirrored in the sketch's own coordinates, its loop walked the
+  // other way round, and the copy stays inside the loop it was made inside; fails_when=the copy keeps its side of the walk
+  // (x 3..37 becomes −3..43, the inner region 816 → 1200 mm²); why_new=the 2026-11-21 review of the merged sketch packages
+  // (TODOS P1 "Redefine Sketch Plane × Offset × Project"); seam=sketchops applyDecision → offset.ts placeOffsets;
+  // no_claim=open chains (no inside: they keep the side of their walk). Upstream has no test for it (its OffsetChain records
+  // the walk-relative distance only); the values are the plate's: its 40 × 30 face 3 in is 34 × 24 = 816 mm², the ring
+  // between them 1200 − 816 = 384 mm².
+  const planes: [string, (step: string) => { plane: unknown; flip?: boolean }, (y: number) => number][] = [
+    ["the plate's bottom face", (step) => ({ plane: { face: { step, role: "bottom" } } }), (y) => -y],
+    ["XY turned over (flip: true)", () => ({ plane: "XY", flip: true }), (y) => -y],
+    ["a parallel plane", () => ({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }), (y) => y],
+    ["the plate's top face", (step) => ({ plane: { face: { step, role: "top" } } }), (y) => y],
+  ];
+  for (const [name, where, mirror] of planes) {
+    it(`keeps the copy of a projected face inside it, moved onto ${name}`, () => {
+      const ops = new PilotCadOps(kernel, solver);
+      const { extrude } = box(ops);
+      const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      const face = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
+      const made = must(ops.sketch.offset({ curves: face.created!.curves, distance: 3 }, meta(ops, "3 in"))).created!.curves;
+      expectBox(view(ops), made, [3, 3], [37, 27]);
+      const r = must(ops.sketch.redefine({ sketch: sk.feature, ...where(extrude.feature) }, meta(ops, "moved")));
+      expect(r.warnings).toEqual([]);
+      const v = ops.sketches().find((k) => k.stepId === sk.feature)!;
+      expect(v.report.status).toBe("ok");
+      const [y0, y1] = [mirror(3), mirror(27)].sort((a, b) => a - b);
+      expectBox(v, made, [3, y0!], [37, y1!]);
+      expectClose(v.profiles.map((p) => p.area).sort((a, b) => a - b), [384, 816], 1e-6);
+    });
+  }
+
+  // Value: protects=a projected loop with arcs (stored anticlockwise, so a mirror swaps their ends) keeps its copy inside
+  // too: a rounded rectangle (the convex outline's copy, whose corner arcs can retire) and a loop of three lines and an
+  // arc; before, the turned plane was refused ("would over-constrain the sketch"); fails_when=the walk is not read again
+  // (the arcs' copies swing outside or the step fails) or the copy arcs keep their ends (the corners tear);
+  // why_new=found while fixing the case above; seam=offset.ts keepSide, rewalk; no_claim=none. Expected: the copy as it
+  // was made, mirrored (y → −y), and the same regions (the rounded rectangle's 34 × 24 copy with radius 2 corners is
+  // 816 − (4 − π)·4 = 812.566 mm²).
+  const outlines: [string, (ops: PilotCadOps) => void][] = [
+    ["a rounded rectangle", (ops) => void must(ops.sketch.rectangleRounded({ p0: [0, 0], p1: [40, 30], radius: 5 }, meta(ops, "the outline")))],
+    ["three lines and an arc", (ops) => {
+      must(ops.sketch.line({ points: [[0, 0], [40, 0], [40, 30]] }, meta(ops, "three sides")));
+      must(ops.sketch.arcThreePoint({ start: [40, 30], through: [20, 40], end: [0, 30] }, meta(ops, "the top")));
+      must(ops.sketch.line({ points: [[0, 30], [0, 0]] }, meta(ops, "the last side")));
+    }],
+  ];
+  for (const [name, draw] of outlines) {
+    it(`keeps the copy of ${name} projected inside it, on the plate's bottom face and XY turned over`, () => {
+      for (const where of [(step: string) => ({ plane: { face: { step, role: "bottom" } } }), () => ({ plane: "XY", flip: true })]) {
+        const ops = new PilotCadOps(kernel, solver);
+        must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+        draw(ops);
+        must(ops.sketch.finish({}, meta(ops, "done")));
+        const extrude = must(ops.solid.extrude({ distance: 20, name: "Plate" }, meta(ops, "the plate")));
+        const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+        const face = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
+        const made = must(ops.sketch.offset({ curves: [face.created!.curves[0]!], distance: 3 }, meta(ops, "3 in"))).created!;
+        const was = view(ops);
+        const areas = was.profiles.map((p) => p.area).sort((a, b) => a - b);
+        if (name === "a rounded rectangle") expectClose(areas, [1200 - 816 - (4 - Math.PI) * 21, 816 - (4 - Math.PI) * 4], 1e-6);
+        must(ops.sketch.redefine({ sketch: sk.feature, ...where(extrude.feature) }, meta(ops, "moved")));
+        const v = ops.sketches().find((k) => k.stepId === sk.feature)!;
+        expect(v.report.status).toBe("ok");
+        for (const id of made.points) {
+          const [x, y] = at(was, id);
+          expectClose([...at(v, id)], [x, -y], 1e-6);
+        }
+        expectClose(v.profiles.map((p) => p.area).sort((a, b) => a - b), areas, 1e-6);
+      }
+    });
+  }
 });

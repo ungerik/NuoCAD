@@ -67,10 +67,10 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   const point = "point" in e0 ? e0.point : "point" in e1 ? e1.point : null;
   const curves = [e0, e1].flatMap((e) => ("curve" in e ? [curveById(m, e.curve)] : []));
   // An arc and one of its own end points: its length (#754).
-  if (point && curves.length === 1 && arcEnd(m, curves[0]!, point) && (ty === "auto" || ty === "arc_length")) {
+  // Upstream's arms for an arc's end and for circle and arc edges take no type: they measure the same whatever it is.
+  if (point && curves.length === 1 && arcEnd(m, curves[0]!, point)) {
     return { kind: "arc_length", curve: curves[0]!.id, value: arcLength(m, curves[0]!) };
   }
-  if (ty !== "auto" && ty !== "distance") return null;
   const lone = curves.length === 1 ? curves[0]! : null;
   if (point && lone && (lone.type === "circle" || lone.type === "arc")) {
     const c = lone;
@@ -94,7 +94,7 @@ export function edgeDimension(m: SketchModel, e0: Ent, e1: Ent | null, ty: strin
   if (ca.id === cb.id) throw new RangeError("pick two different circles or arcs");
   const l = dist(centerOf(m, ca), centerOf(m, cb));
   // A slot's two caps: the centre-to-centre distance, the slot's length (#7464).
-  if (slotCaps(m, ca, cb)) return { kind: "distance", a: (ca as { center: string }).center, b: (cb as { center: string }).center, value: l };
+  if ((ty === "auto" || ty === "distance") && slotCaps(m, ca, cb)) return { kind: "distance", a: (ca as { center: string }).center, b: (cb as { center: string }).center, value: l };
   const ra = radius(m, ca), rb = radius(m, cb);
   const circles = l >= ra + rb ? undefined : l <= Math.abs(ra - rb) ? "nested" : "crossing";
   const gap = circles === "crossing" ? ra + rb - l : circles === "nested" ? Math.abs(ra - rb) - l : l - ra - rb;

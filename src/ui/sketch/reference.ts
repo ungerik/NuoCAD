@@ -1,9 +1,12 @@
-// Project, Intersect and Include 3D Geometry as sketch tools, ported from ui-egui sketch_tools.rs (Mode::ModelRef: "click
-// edges, faces, vertices, other sketches' curves, axes or planes") and tools.rs projection_preselection: while the sketch
-// is open, a click on a model edge, face or corner, an origin plane, a curve or point of another sketch (or the origin
-// and its axes in the browser) runs the command with that one reference, and the tool stays on for the next. A selection
-// made before the tool starts runs at once. A pick names its source as the core takes it: a step and a role, never a
-// point in space (porting guide §6).
+// Project and Include 3D Geometry as sketch tools, ported from ui-egui sketch_tools.rs (Mode::ModelRef: "click edges,
+// faces, vertices, other sketches' curves, axes or planes") and tools.rs projection_preselection: while the sketch is
+// open, a click on a model edge, face or corner, an origin plane, a curve or point of another sketch (or the origin and
+// its axes in the browser) runs the command with that one reference, and the tool stays on for the next; a Project click
+// on nothing says so (project_click, upstream 12cf0b295 #16343, read at 578451de). A selection
+// made before the tool starts runs at once. Intersect picks through its dialog (Dialogs.tsx), with the same references.
+// A pick names its source as the core takes it: a step and a role, never a point in space (porting guide §6). In
+// Construction mode the three make construction curves (sketch_palette.rs apply_mode, upstream 07fa5e4f1 #9945, read
+// at 578451de).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
@@ -15,10 +18,18 @@ import { pickAt, type PickInput } from "../viewport/pick";
 import { toWorld } from "../viewport/scene";
 import { project } from "../viewport/view";
 import { curvePolyline } from "./geom";
+import { drawingLineType } from "./lineType";
 import { featureList } from "../shell/features";
 
-/** The tools that take model references. */
-export const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["sketch.project", "sketch.intersect", "sketch.include_3d"]);
+/** The click tools that take model references (Intersect is a dialog: actions.ts DIALOG_COMMANDS). */
+export const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["sketch.project", "sketch.include_3d"]);
+
+/** The drawing line type as a reference command's param: in Construction mode the curves Project, Intersect and Include
+ *  3D Geometry make are construction geometry, in the command's own step (sketch_palette.rs apply_mode, which upstream
+ *  runs after every SKETCH › CREATE command; #9945 made it read the curves of their links). */
+export function lineTypeParams(): { construction?: true } {
+  return drawingLineType() === 1 ? { construction: true } : {};
+}
 
 export function isReferenceTool(cmd: string | null): boolean {
   return cmd !== null && REFERENCE_TOOLS.has(cmd);
@@ -179,7 +190,7 @@ export function referenceMove(x: number, y: number, cmd: string): void {
 
 /** The command with one reference, as a sketch edit. */
 function call(cmd: string, refs: unknown[]): OpCall {
-  return { op: "sketch.edit", command: cmd as "sketch.project", params: { refs } };
+  return { op: "sketch.edit", command: cmd as "sketch.project", params: { refs, ...lineTypeParams() } };
 }
 
 /** Runs the tool's command on the references; the status line says what it added. */
@@ -198,7 +209,9 @@ async function run(cmd: string, refs: unknown[], what: string): Promise<boolean>
 /** A click with a reference tool on: the item under it is taken (the tool stays on). */
 export async function referenceClick(x: number, y: number, cmd: string): Promise<void> {
   const found = referenceAt(x, y, cmd);
-  if (!found) return;
+  // A Project click on nothing says so instead of returning as if the tool were not running (sketch_tools.rs
+  // project_click, upstream 12cf0b295 #16343; its click in a hole's opening, which projects the rim, is not ported).
+  if (!found) return cmd === "sketch.project" ? useStore.getState().say("Project: nothing under the cursor", true) : undefined;
   if ("refused" in found) return useStore.getState().say(found.refused, true);
   useReference.setState({ hover: null });
   await run(cmd, [found.ref], found.label);

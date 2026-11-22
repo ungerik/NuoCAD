@@ -2,14 +2,16 @@
 // split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, trim_path, next_crossing, seg_cross,
 // break_cmd, shared_end, separate_end, line_aim, grow_line, arc_aim, grow_arc, extend_pair) onto the sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
 // where they were cut (coincident with the cutting curve's end there, else on that curve), and the pieces of one curve
-// stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
+// stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints, and a
+// distance from a trimmed line's end to a line parallel to it moves onto that piece (remove_piece's witnesses, upstream
+// b5d931ff4, read at 578451de).
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -108,6 +110,7 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
     for (let i = 1; i < chain.length - 1; i++) pieces.push(addLine(m, chain[i]!, chain[i + 1]!, c.construction).id);
     return { pieces, points };
   }
+  // New pieces run anticlockwise, a clockwise arc's too, as upstream split_at builds them (`reversed: false`).
   const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: false, construction: c.construction });
   if (c.type === "arc") {
     const chain = [c.start, ...points, c.end];
@@ -248,6 +251,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
     pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
     return { deleted: id, removed: removedPiece };
   }
+  const witnesses = distanceWitnesses(m, id);
   releaseExtent(m, id);
   const tangencies = endpointTangencies(m, id);
   const ts = b.map((k) => k.t);
@@ -256,19 +260,34 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const k = full ? (tq > ts[0]! && tq < ts[1]! ? 0 : 1) : ts.filter((t) => t < tq).length;
   let gone = pieces[k]!;
   if (gone === id) {
-    // The curve keeps its id (and its constraints): it takes a kept piece's geometry.
+    // The curve keeps its id (and its constraints): it takes a kept piece's geometry, and keeps its own direction
+    // (upstream swaps the curves' kind only, so a clockwise arc stays clockwise).
     const other = pieces.find((x) => x !== id)!;
     const mine = curveById(m, id), theirs = curveById(m, other);
-    replaceCurve(m, id, { ...theirs, id, construction: mine.construction } as SketchCurve);
+    replaceCurve(m, id, { ...theirs, id, construction: mine.construction, ...(mine.type === "arc" ? { reversed: mine.reversed } : {}) } as SketchCurve);
     replaceCurve(m, other, { ...mine, id: other } as SketchCurve);
     gone = other;
   }
   const keep = pieces.filter((x) => x !== gone);
   followEnds(m, id, tangencies, keep);
   tie(m, keep);
+  if (witnesses.size) {
+    const start = (curveById(m, id) as SketchLine).start;
+    m.constraints = m.constraints.map((k) => (witnesses.has(k.id) && k.kind.kind === "point_line_distance" ? { ...k, kind: { ...k.kind, point: start } } : k));
+  }
   removeCurve(m, gone);
   renameStrayOwnPoints(m, id);
   return { trimmed: id, removed: removedPiece };
+}
+
+/** The point-line distances measured from an end of line `id` to a line parallel to it (upstream remove_piece's
+ *  witnesses, b5d931ff4 #10391): a released offset's distance to its source. Any point of a parallel line measures the
+ *  same distance, so a trim moves them to the start of the piece that keeps the line's id before the cut-off end goes. */
+function distanceWitnesses(m: SketchModel, id: string): Set<string> {
+  const c = curveById(m, id);
+  if (c.type !== "line") return new Set();
+  const parallel = (l: string) => m.constraints.some((k) => k.kind.kind === "parallel" && ((k.kind.a === id && k.kind.b === l) || (k.kind.a === l && k.kind.b === id)));
+  return new Set(m.constraints.flatMap((k) => (k.kind.kind === "point_line_distance" && (k.kind.point === c.start || k.kind.point === c.end) && parallel(k.kind.curve) ? [k.id] : [])));
 }
 
 /** The most points one sketch.trim.path takes (upstream MAX_PATH_POINTS). */
@@ -918,6 +937,9 @@ function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchMo
   return solve(m, options).status === "ok" ? m : null;
 }
 
+/** A curve type as a refusal names it. */
+const CURVE_NAMES: Readonly<Record<SketchCurve["type"], string>> = { line: "a line", circle: "a circle", arc: "an arc", spline: "a spline", ellipse: "an ellipse" };
+
 /** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */
 interface Corner {
   readonly la: string;
@@ -931,8 +953,8 @@ interface Corner {
  *  point). Lines drawn one by one end at points of their own held by a coincident constraint: they are welded onto one
  *  point first (upstream weld_corner), and what else held b's end (a dimension to the corner, #7507) holds the corner
  *  instead. Lines that share no end are refused (upstream first brings them to meet), and so are ends one constraint
- *  names both of (it would name the corner twice). */
-export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }): Corner {
+ *  names both of (it would name the corner twice). `tool`: what the refusal of a curve that is not a line names. */
+export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }, tool: "fillet" | "chamfer" = "fillet"): Corner {
   const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
   const lines = m.curves.filter((c): c is Extract<SketchCurve, { type: "line" }> => c.type === "line");
   let la: string, lb: string;
@@ -952,7 +974,13 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
     if (la === lb) throw new RangeError("choose two distinct lines");
   }
   const A = curveById(m, la), B = curveById(m, lb);
-  if (A.type !== "line" || B.type !== "line") throw new RangeError("fillets and chamfers work on two lines");
+  if (A.type !== "line" || B.type !== "line") {
+    // Upstream says "fillets and chamfers work on two lines" for both, though its fillet rounds a line and an arc
+    // (corners.ts roundCorner, which a fillet tries when this refuses).
+    if (tool === "fillet") throw new RangeError("a fillet rounds a corner where two lines or arcs meet at an end");
+    const other = A.type !== "line" ? A : B;
+    throw new RangeError(`a chamfer cuts a corner of two lines, and ${other.id} is ${CURVE_NAMES[other.type]}${other.type === "arc" ? ": Fillet rounds a corner of a line and an arc" : ""}`);
+  }
   let shared = [A.start, A.end].find((x) => x === B.start || x === B.end);
   if (shared === undefined) {
     // Welded: B's end in A's corner group becomes A's point everywhere the sketch names it (curves and constraints),
