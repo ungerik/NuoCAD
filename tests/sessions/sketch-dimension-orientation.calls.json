@@ -1,5 +1,5 @@
 {
-  "description": "sketch.dimension as upstream's recipes send it (sketch.rs:3686-3692 at 578451de): a slider beside a fixed base placed by orientation vertical and by type distance_x, a point's type offset from the base, an aligned distance as a reference; refusals of a line with an ellipse and of a Tangent Arc from a fit point spline, and a Tangent Arc from a control point spline's end, its leg then bent. Then a plate whose top is projected under it: Fix on the projected outline adds nothing, and Polygon over it is refused naming none of its own constraints.",
+  "description": "sketch.dimension as upstream's recipes send it (sketch.rs:3686-3692 at 578451de): a slider beside a fixed base placed by orientation vertical and by type distance_x, a point's type offset from the base, an aligned distance as a reference; refusals of a line with an ellipse and of a Tangent Arc from a fit point spline, and a Tangent Arc from a control point spline's end, its leg then bent. Then a plate whose top is projected under it: Fix on the projected outline adds nothing, and Polygon over it is refused naming none of its own constraints; a line to a circle's edge with a type upstream ignores there, and a refused sweep dimension.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Slider" } } },
     { "intent": "the base", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0]], "infer": false } } },
@@ -28,6 +28,12 @@
     { "intent": "the plate's face outline", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$22", "role": "bottom" } }] } } },
     { "intent": "fix a projected side adds nothing", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$24.created.curves.0" } } },
     { "intent": "a regular polygon over the 40 by 30 outline is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.polygon", "params": { "lines": ["$24.created.curves.0", "$24.created.curves.1", "$24.created.curves.2", "$24.created.curves.3"] } } },
-    { "intent": "done under the plate", "call": { "op": "sketch.finish", "params": { } } }
+    { "intent": "done under the plate", "call": { "op": "sketch.finish", "params": { } } },
+    { "intent": "a sketch for edge dimensions", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Edges" } } },
+    { "intent": "a line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0]], "infer": false } } },
+    { "intent": "a circle above it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 30], "radius": 5 } } },
+    { "intent": "the line to the circle's edge, the type horizontal ignored as upstream ignores it", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$29.created.curves.0", "$30.created.curves.0"], "type": "horizontal", "value": 20 } } },
+    { "intent": "a sweep dimension is refused as not ported", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$30.created.curves.0"], "type": "sweep" } } },
+    { "intent": "done with the edges", "call": { "op": "sketch.finish", "params": { } } }
   ]
 }

@@ -50,7 +50,12 @@ collide", "what the parallel merges left"). Each fix started as a failing test; 
 
 - **`sketch.dimension`** takes `orientation` (horizontal, vertical, aligned) and the types `offset`, `distance_x` and
   `distance_y` (upstream `sketch.rs:3686-3692`); the oracle translator no longer rewrites them and the skipped
-  acceptance test runs. NuoCAD refuses an orientation it does not know, where upstream ignores it.
+  acceptance test runs. Both inputs are read as upstream reads them (the owner's decision: follow upstream): ASCII
+  case ignored, an orientation it does not know ignored, a type it does not know measured as auto would measure the
+  entities, `arclength` an alias of `arc_length`; upstream's `sweep`, `overall_length`, `major` and `minor` are refused
+  as not ported. A point, line or circle with a circle or arc measures to its edge whatever the type, and a point at
+  an arc's end its length, as upstream's arms for them take no type (NuoCAD refused a type such as `horizontal`
+  there).
 - **Sketch axes and model geometry as operands:** `x` / `y` for Symmetry's line, Parallel, Perpendicular, Collinear,
   Tangent, Coincident, Mirror's line and Dimension, as one linked construction line per axis made on first use; a free
   line dimensioned to an axis is kept parallel to it unless its direction is set (`direction_fixed`). Model edges,

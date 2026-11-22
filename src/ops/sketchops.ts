@@ -2057,13 +2057,13 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else if (e1 && (("point" in e0 && "curve" in e1) || ("curve" in e0 && "point" in e1))) {
     const q = "point" in e0 ? e0.point : (e1 as { point: string }).point;
     const l = curveById(m, "curve" in e0 ? e0.curve : (e1 as { curve: string }).curve);
-    if (l.type !== "line") refusePair(m, e0, e1, ty);
+    if (l.type !== "line") refusePair(m, e0, e1);
     const [a, b] = lineEnds(m, l), pq = pointById(m, q).pos;
     const len = dist(a, b);
     k = { kind: "point_line_distance", point: q, curve: l.id, value: Math.abs(((b[0] - a[0]) * (pq[1] - a[1]) - (b[1] - a[1]) * (pq[0] - a[0])) / len) };
   } else if (e1 && "curve" in e0 && "curve" in e1) {
     const ca = curveById(m, e0.curve), cb = curveById(m, e1.curve);
-    if (ca.type !== "line" || cb.type !== "line") refusePair(m, e0, e1, ty);
+    if (ca.type !== "line" || cb.type !== "line") refusePair(m, e0, e1);
     const [a0, a1] = lineEnds(m, ca), [b0, b1] = lineEnds(m, cb);
     const da = sub(a1, a0), db = sub(b1, b0);
     const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
@@ -2155,35 +2155,26 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   };
 }
 
-/** Refuses two entities no dimension rule took, naming them in pick order: an ellipse or a spline with a line, circle,
- *  arc or point in upstream's words (the last arm of sketch.rs dimension_result); a line or point and a circle or arc,
- *  or two circles or arcs, which measure to the edge, with the type that kept them from it (upstream measures to the edge
- *  whatever the type). */
-function refusePair(m: SketchModel, e0: Ent, e1: Ent, ty: string): never {
+/** Refuses two entities no dimension rule took (an ellipse or a spline with a line, circle, arc or point) in upstream's
+ *  words, the last arm of sketch.rs dimension_result, naming the pair in pick order. */
+function refusePair(m: SketchModel, e0: Ent, e1: Ent): never {
   const kinds = [e0, e1].map((e) => ("point" in e ? "point" : curveById(m, e.curve).type));
   const pair = kinds.map((k) => (/^[aeiou]/.test(k) ? `an ${k}` : `a ${k}`)).join(" and ");
-  if (kinds.every((k) => k === "point" || k === "line" || k === "circle" || k === "arc")) {
-    throw new RangeError(`${pair} measure to the edge with type auto or distance: type ${ty} does not apply`);
-  }
   throw new RangeError(`cannot dimension that combination of entities: ${pair}`);
 }
 
-/** The dimension types sketch.dimension takes; distance_x, distance_y and offset are upstream's other names for
- *  horizontal, vertical and distance. */
-export const DIMENSION_TYPES = ["auto", "distance", "horizontal", "vertical", "distance_x", "distance_y", "offset", "length", "radius", "diameter", "angle", "arc_length"] as const;
-/** The orientations sketch.dimension takes: aligned is the distance itself. */
-export const DIMENSION_ORIENTATIONS = ["horizontal", "vertical", "aligned"] as const;
+/** Upstream's dimension types NuoCAD has not ported: refused by name rather than measured as auto. */
+const UNPORTED_DIMENSION_TYPES = ["sweep", "overall_length", "major", "minor"];
 
-/** Upstream dimension_result's type (sketch.rs:3686-3692): `orientation` horizontal or vertical turns type auto or distance
- *  into that axis's distance, distance_x and distance_y are horizontal and vertical, offset is a distance. NuoCAD refuses
- *  a type or orientation it does not know, where upstream measures the entities' default or ignores the orientation. */
+/** Upstream dimension_result's type (sketch.rs:3686-3692), both inputs read ignoring ASCII case: `orientation` horizontal
+ *  or vertical turns type auto or distance into that axis's distance, distance_x and distance_y are horizontal and
+ *  vertical, offset is a distance; another orientation is ignored and another type passes on, as upstream's. */
 function dimensionType(p: Record<string, unknown>): string {
-  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
-  if (!(DIMENSION_TYPES as readonly string[]).includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
-  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation");
-  if (o !== undefined && !(DIMENSION_ORIENTATIONS as readonly string[]).includes(o)) throw new RangeError(`orientation must be one of ${DIMENSION_ORIENTATIONS.join(", ")}, not ${o}`);
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type").toLowerCase();
+  if (UNPORTED_DIMENSION_TYPES.includes(ty)) throw new RangeError(`dimension type ${ty} is not ported`);
+  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation").toLowerCase();
   if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
-  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty === "arclength" ? "arc_length" : ty;
 }
 
 /** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */

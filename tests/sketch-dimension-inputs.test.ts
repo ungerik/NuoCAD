@@ -78,14 +78,24 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(last(ops).kind).toMatchObject({ kind: "distance", value: 50 });
   });
 
-  // Value: protects=an orientation NuoCAD does not know is refused by name, not silently measured another way;
-  // fails_when=a typo measures the distance; why_new=the new key; seam=cadops paramsError; no_claim=upstream ignores
-  // unknown text (a deviation, as for `type`).
-  it("refuses an orientation it does not know", () => {
+  // Value: protects=both inputs read as upstream reads them: ASCII case ignored, an orientation it does not know
+  // ignored, a type it does not know measured as auto measures the entities (sketch.rs dimension_result's `match`
+  // falls through), and upstream's types NuoCAD has not ported refused by name rather than measured another way;
+  // fails_when=a NuoCAD-only refusal comes back, or sweep measures a distance; why_new=the owner's 2026-11-22 decision to
+  // follow upstream; seam=cadops paramsError and sketchops dimensionType; no_claim=the four unported types themselves.
+  it("reads type and orientation as upstream does", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [30, 40]], infer: false }, meta(ops, "a slanted line")));
-    const e = refused(ops.sketch.dimension({ entities: ["l1.start", "l1.end"], orientation: "diagonal" } as never, meta(ops, "a typo")), "BadParams");
-    expect(e.what).toContain("orientation");
+    must(ops.sketch.dimension({ entities: ["l1.start", "l1.end"], orientation: "diagonal" } as never, meta(ops, "an orientation it does not know")));
+    expect(last(ops).kind).toMatchObject({ kind: "distance", value: 50 });
+    must(ops.sketch.dimension({ entities: ["l1.start", "l1.end"], type: "Distance", orientation: "Horizontal" } as never, meta(ops, "upper case")));
+    expect(last(ops).kind).toMatchObject({ kind: "distance_x", value: 30 });
+    must(ops.sketch.dimension({ entities: ["l1"], type: "chord", driven: true } as never, meta(ops, "a type it does not know")));
+    expect(last(ops).kind).toMatchObject({ kind: "length", value: 50 });
+    for (const type of ["sweep", "overall_length", "major", "minor"]) {
+      const e = refused(ops.sketch.dimension({ entities: ["l1"], type } as never, meta(ops, type)), "BadParams");
+      expect(e.what, type).toContain(`dimension type ${type} is not ported`);
+    }
   });
 });
 
@@ -124,15 +134,22 @@ describe("what sketch.dimension refuses, named as it is", () => {
     }
   });
 
-  // Value: protects=a line or point and a circle with a type that does not measure to an edge say which types do;
-  // fails_when=the refusal says line-to-circle distances are not ported, or that a point only dimensions to a line;
-  // why_new=same review; seam=same; no_claim=upstream, which measures to the edge whatever the type (NuoCAD refuses).
-  it("says which types a line or point and a circle take", () => {
+  // Value: protects=a line or point and a circle measure to the circle's edge whatever the type, and a point at an arc's
+  // end its length, as upstream's arms for them take no type (sketch.rs dimension_result: LineCircleDistance,
+  // PointCircleDistance, ArcLength); fails_when=NuoCAD's refusal "type horizontal does not apply" comes back;
+  // why_new=the owner's 2026-11-22 decision to follow upstream; seam=edgeDimension; no_claim=a slot's caps, which take
+  // the centre distance with auto or distance only, as upstream's.
+  it("measures a line or point to a circle's edge whatever the type, as upstream", () => {
     const { ops, line, circle, pt } = mixed();
-    for (const entities of [[line, circle], [pt, circle]]) {
-      const e = refused(ops.sketch.dimension({ entities, type: "horizontal" }, meta(ops, "along x")), "BadParams");
-      expect(e.what).toContain("type horizontal does not apply");
-      expect(e.what).not.toMatch(/not ported|dimensions to a line/);
-    }
+    must(ops.sketch.dimension({ entities: [line, circle], type: "horizontal" }, meta(ops, "line to circle")));
+    expect(last(ops).kind).toMatchObject({ kind: "line_circle_distance", value: 75 });
+    must(ops.sketch.dimension({ entities: [pt, circle], type: "vertical", driven: true }, meta(ops, "point to circle")));
+    expect(last(ops).kind.kind).toBe("point_circle_distance");
+    expect((last(ops).kind as { value: number }).value).toBeCloseTo(Math.hypot(50, 50) - 5, 9);
+    must(ops.sketch.arcCenterPoint({ center: [-50, 0], start: [-40, 0], end: [-50, 10] }, meta(ops, "a quarter arc")));
+    const arc = view(ops).curves.find((c) => c.type === "arc")!.id;
+    must(ops.sketch.dimension({ entities: [`${arc}.start`, arc], type: "distance" }, meta(ops, "its end and the arc")));
+    expect(last(ops).kind.kind).toBe("arc_length");
+    expect((last(ops).kind as { value: number }).value).toBeCloseTo((Math.PI / 2) * 10, 9);
   });
 });
