@@ -109,6 +109,31 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
     expect(view(ops).curves.some((c) => c.link !== undefined)).toBe(false);
   });
 
+  // Value: protects=an operand naming an edge its step built but a later fillet took off the body is refused as gone
+  // ("no longer on Box"), as Project refuses it, for a constraint and a dimension alike, landing nothing;
+  // fails_when=cadops' built-topology check skips OPERAND_KEYS and the refusal says the role does not exist on the step;
+  // why_new=only Project's gone refusal had a test; seam=none; no_claim=the replayed conflict (covered above).
+  it("refuses an edge a later fillet took off the body as gone, not as missing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l3|top" }], radius: 2 }, meta(ops, "round the back top edge")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const line = must(ops.sketch.line({ points: [[5, 25], [35, 27]], connect: false }, meta(ops, "a line"))).created!.curves[0]!;
+    const entries = ops.entries().length;
+    const edge = { edge: { step: extrude.feature, role: "side:l3|top" } };
+    const whys = [
+      refused(ops.sketch.constraintCollinear({ a: line, b: edge }, meta(ops, "on the rounded edge")), "BadParams").what,
+      refused(ops.sketch.dimension({ entities: [`${line}.start`, edge], value: 3 }, meta(ops, "3 from the rounded edge")), "BadParams").what,
+    ];
+    for (const why of whys) {
+      expect(why).toContain("edge side:l3|top");
+      expect(why).toContain("is no longer on Box");
+      expect(why).not.toContain("does not name");
+    }
+    expect(ops.entries()).toHaveLength(entries);
+    expect(view(ops).curves.some((c) => c.link !== undefined)).toBe(false);
+  });
+
   // Value: protects=§7 for operands: the plate retracted, the constraint step is a conflict keyed by its operand's
   // reference; a rebind to another body's edge answers it and the line lands there; fails_when=the step fails or keeps
   // the old place; why_new=the operand reads the design on replay like a projection; seam=replay producersOf/readRefs,

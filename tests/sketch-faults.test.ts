@@ -108,6 +108,24 @@ describe("refusals name what refuses", () => {
     must(ops.sketch.fillet({ a: "l1", b: "a1", radius: 1 }, meta(ops, "round them")));
   });
 
+  // Value: protects=Fillet's own refusal (cornerOf's tool "fillet", rethrown when roundCorner finds no corner) says a
+  // fillet takes two lines or arcs, and Chamfer names a circle without pointing at Fillet; fails_when=the shared "fillets
+  // and chamfers" text or chamfer's wording comes back for a fillet; why_new=only the chamfer arm was tested; seam=none;
+  // no_claim=which corners roundCorner rounds.
+  it("a fillet of a line and a circle says what a fillet rounds; a chamfer names the circle and no Fillet", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 3 }, meta(ops, "a circle")));
+    const entries = ops.entries().length;
+    const fillet = refused(ops.sketch.fillet({ a: "l1", b: "c1", radius: 1 }, meta(ops, "round them")), "BadParams").what;
+    expect(fillet).toContain("a fillet rounds a corner where two lines or arcs meet at an end");
+    expect(fillet).not.toMatch(/fillets and chamfers|a chamfer/);
+    const chamfer = refused(ops.sketch.chamferEqualDistance({ a: "l1", b: "c1", distance: 1 }, meta(ops, "chamfer them")), "BadParams").what;
+    expect(chamfer).toContain("a chamfer cuts a corner of two lines, and c1 is a circle");
+    expect(chamfer).not.toContain("Fillet");
+    expect(ops.entries()).toHaveLength(entries);
+  });
+
   // Move, Trim and Fillet of projected geometry name Break Link (sketchops.ts applySketchEdit, upstream curve_by_id's
   // "projected from the model — use Break Link"); a drag said "its constraints hold it where it is", though no
   // constraint of the sketch holds it.
@@ -201,5 +219,26 @@ describe("faults inside one package", () => {
         must(ops.sketch.finish({}, meta(ops, "finish")));
       }
     }
+  });
+
+  // Value: protects=an arc with an end on the mirror line (that end is its own image, shared by the copy: planegcs-mirror
+  // imageOf's `true`, and the chain's held end chosen there) mirrors and then moves with nothing redundant;
+  // fails_when=the shared end is not paired, or the sweep relaxes the wrong end; why_new=the test above has no end on the
+  // line; seam=none; no_claim=chains of arcs about one centre.
+  it("Mirror of an arc ending on the mirror line reports nothing redundant, and a Move of the arc then solves", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "the mirror line")));
+    must(ops.sketch.arcCenterPoint({ center: [10, 0], start: [0, 0], end: [10, 10] }, meta(ops, "an arc from the line")));
+    const copy = must(ops.sketch.mirror({ entities: ["a1"], line: "l1" }, meta(ops, "mirror it"))).created!.curves[0]!;
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [] });
+    must(ops.sketch.move({ entities: ["a1"], translate: [0, 3] }, meta(ops, "move the arc")));
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [] });
+    // The copy is the moved arc's image about x = 0 point for point (`<copy>.start` names the image of the arc's start,
+    // on the line, so the same place).
+    for (const role of ["start", "end", "center"]) {
+      const q = at(ops, `a1.${role}`);
+      expectClose(at(ops, `${copy}.${role}`), [-q[0]!, q[1]!], 1e-6);
+    }
+    expectClose(at(ops, `${copy}.start`), at(ops, "a1.start"), 1e-6);
   });
 });

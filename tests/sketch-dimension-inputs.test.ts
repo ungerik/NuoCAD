@@ -97,6 +97,32 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(e.what, type).toContain(`dimension type ${type} is not ported`);
     }
   });
+
+  // Value: protects=upstream's `arclength` spelling (any case) dimensions an arc's length, and a slot's two caps measure
+  // centre to centre only with type auto or distance (edgeDimension's slotCaps guard), the edge gap otherwise;
+  // fails_when=arclength falls through to auto (a radius), or horizontal on caps gives the slot's length;
+  // why_new=neither arm had a test; seam=none; no_claim=whether upstream reads horizontal on caps as an axis distance.
+  it("reads arclength as an arc's length, and a slot's caps centre to centre with type auto or distance only", () => {
+    const ops = open();
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(ops, "a quarter arc")));
+    for (const type of ["arclength", "ArcLength"]) {
+      must(ops.sketch.dimension({ entities: ["a1"], type, driven: true } as never, meta(ops, type)));
+      expect(last(ops).kind, type).toMatchObject({ kind: "arc_length", curve: "a1" });
+      expect((last(ops).kind as { value: number }).value).toBeCloseTo((Math.PI / 2) * 10, 9);
+    }
+    const slot = open();
+    must(slot.sketch.slotCenterToCenter({ p0: [0, 0], p1: [20, 10], width: 4 }, meta(slot, "a slot")));
+    const caps = view(slot).curves.filter((c) => c.type === "arc").map((c) => c.id);
+    expect(caps).toHaveLength(2);
+    for (const type of ["auto", "distance"]) {
+      must(slot.sketch.dimension({ entities: caps, type, driven: true } as never, meta(slot, type)));
+      expect(last(slot).kind, type).toMatchObject({ kind: "distance" });
+      expect((last(slot).kind as { value: number }).value).toBeCloseTo(Math.hypot(20, 10), 9);
+    }
+    must(slot.sketch.dimension({ entities: caps, type: "horizontal", driven: true } as never, meta(slot, "horizontal")));
+    expect(last(slot).kind).toMatchObject({ kind: "circle_distance" });
+    expect((last(slot).kind as { value: number }).value).toBeCloseTo(Math.hypot(20, 10) - 4, 9);
+  });
 });
 
 describe("what sketch.dimension refuses, named as it is", () => {
