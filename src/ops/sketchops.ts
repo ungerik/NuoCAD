@@ -27,7 +27,7 @@ import { autoConstrain } from "../sketch/autoConstrain.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { endLeg, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
@@ -1725,7 +1725,10 @@ function widthArg(p: Record<string, unknown>): number {
 }
 
 /** The direction leaving curve `c` at its end point `q`, continuing the curve past that end (upstream leaving_dir); null
- *  when `q` is not an end of a line or arc. An arc's stored ends run counter-clockwise, whichever way it was drawn. */
+ *  when `q` is not an end of a line, arc or control point spline. An arc's stored ends run counter-clockwise, whichever
+ *  way it was drawn; a control point spline leaves its ends along its end legs (a clamped B-spline's end tangent). A fit
+ *  point spline has an end direction too upstream, but NuoCAD holds no tangency to one (spline.ts splineRefusal), so a
+ *  tangent arc does not leave it (tangentArc says why). */
 export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | null {
   const unit = (v: Vec2): Vec2 | null => {
     const l = Math.hypot(v[0], v[1]);
@@ -1734,6 +1737,11 @@ export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | nu
   if (c.type === "line") {
     const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
     return q === c.end ? unit(sub(b, a)) : q === c.start ? unit(sub(a, b)) : null;
+  }
+  if (c.type === "spline") {
+    if (!c.control || c.periodic || (q !== c.points[0] && q !== c.points.at(-1))) return null;
+    const leg = endLeg(c, q);
+    return unit(sub(pointById(m, leg.end).pos, pointById(m, leg.next).pos));
   }
   if (c.type !== "arc" || (q !== c.start && q !== c.end)) return null;
   const v = sub(pointById(m, q).pos, pointById(m, c.center).pos);
@@ -1764,7 +1772,7 @@ export function tangentStart(m: SketchModel, picked: string, curve?: string): { 
   return null;
 }
 
-/** Upstream arc_tangent: an arc leaving the end of a line or arc along it, to `end` (coordinates, or a point it then
+/** Upstream arc_tangent: an arc leaving the end of a line, an arc or a control point spline along it, to `end` (coordinates, or a point it then
  *  ends on, so a chain can close), held tangent to that curve. */
 function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const startRef = p["start"];
@@ -1776,7 +1784,17 @@ function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => C
   const end = endRef !== undefined ? pointById(m, endRef).pos : vec2(endV, "end");
   const curve = p["curve"] !== undefined ? curveRef(m, p["curve"], "curve") : undefined;
   const from = tangentStart(m, picked, curve);
-  if (!from) throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  if (!from) {
+    // A fit point spline ending there (at the picked point's place, as tangentStart looks): NuoCAD holds no tangency to
+    // one, where upstream draws the arc.
+    const here = pointById(m, picked).pos, tol = 1e-6 * Math.max(Math.hypot(here[0], here[1]), 1);
+    const endsHere = (q: string | undefined) => q !== undefined && dist(pointById(m, q).pos, here) <= tol;
+    const fit = (curve !== undefined ? [curveById(m, curve)] : m.curves.filter((c) => !c.construction)).find(
+      (c) => c.type === "spline" && !c.control && !c.periodic && (endsHere(c.points[0]) || endsHere(c.points.at(-1))),
+    );
+    if (fit) throw new RangeError(`${fit.id} is a fit point spline: its direction at an end depends on all its points, so an arc cannot be held tangent to it yet; a tangent arc leaves a line, an arc or a control point spline`);
+    throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  }
   const s0 = pointById(m, from.point).pos;
   const t = tangentArcCentre(leavingDir(m, from.curve, from.point)!, s0, end);
   if (!t) throw new RangeError("the end is straight ahead: draw a line instead");
