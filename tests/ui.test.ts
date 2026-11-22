@@ -260,7 +260,9 @@ describe("vite.config.ts", () => {
     expect(c.root).toBe("src/ui");
     expect(c.worker?.format).toBe("es");
     expect(c.optimizeDeps?.exclude).toEqual(expect.arrayContaining(["replicad-opencascadejs", "@salusoft89/planegcs"]));
-    expect(c.build?.outDir).toBe("../../dist");
+    // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
+    // emptyOutDir would otherwise delete.
+    expect(c.build?.outDir).toBe("../../dist/app");
   });
 });
 

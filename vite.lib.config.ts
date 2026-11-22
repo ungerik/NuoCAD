@@ -1,0 +1,33 @@
+// The package build (docs/library.md): the four entries of src/lib as ES modules in dist/lib, for an embedding app
+// that installs NuoCAD built and never compiles it (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
+// Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
+// and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import pkg from "./package.json" with { type: "json" };
+
+const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)];
+
+export default defineConfig({
+  // Relative asset URLs (the UI's project-reading worker), resolved against the module that loads them in the host.
+  base: "./",
+  plugins: [react()],
+  worker: { format: "es" },
+  build: {
+    outDir: "dist/lib",
+    emptyOutDir: true,
+    target: "es2022",
+    minify: false,
+    sourcemap: true,
+    copyPublicDir: false,
+    lib: {
+      entry: { index: "src/lib/index.ts", sdk: "src/lib/sdk.ts", ui: "src/lib/ui.ts", worker: "src/lib/worker.ts" },
+      formats: ["es"],
+      cssFileName: "style",
+    },
+    rollupOptions: {
+      // A subpath of a dependency (`three/examples/jsm/...`, `react-dom/client`) is external too.
+      external: (id) => external.some((dep) => id === dep || id.startsWith(`${dep}/`)),
+    },
+  },
+});

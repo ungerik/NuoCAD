@@ -4,6 +4,10 @@
   "workspaces": {
     "": {
       "name": "nuocad-port-tooling",
+      "dependencies": {
+        "fflate": "0.8.2",
+        "zustand": "^5.1.0",
+      },
       "devDependencies": {
         "@anthropic-ai/sdk": "0.135.0",
         "@react-three/fiber": "^9.8.1",
@@ -14,7 +18,6 @@
         "@types/three": "~0.187.0",
         "@vitejs/plugin-react": "^6.3.0",
         "ajv": "8.20.0",
-        "fflate": "0.8.2",
         "react": "~19.3.0",
         "react-dom": "~19.3.0",
         "replicad": "^1.2.1",
@@ -24,8 +27,22 @@
         "typescript": "7.0.2",
         "vite": "^8.3.8",
         "vitest": "^5.1.1",
-        "zustand": "^5.1.0",
       },
+      "peerDependencies": {
+        "@react-three/fiber": "^9.8.1",
+        "@salusoft89/planegcs": "^1.3.0",
+        "react": "~19.3.0",
+        "react-dom": "~19.3.0",
+        "replicad": "^1.2.1",
+        "replicad-opencascadejs": "^1.2.1",
+        "three": "~0.187.0",
+      },
+      "optionalPeers": [
+        "@react-three/fiber",
+        "react",
+        "react-dom",
+        "three",
+      ],
     },
   },
   "packages": {
