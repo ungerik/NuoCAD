@@ -38,7 +38,10 @@ export interface PlaneFrame {
   readonly x_dir: Vec3;
   readonly y_dir: Vec3;
 }
-export type PlaneRef = PlaneName | PlaneFrame | { readonly construction: string };
+/** A flat face of a body built before the sketch: the step that built it and the face's role, or its index (recorded as
+ *  its role). Upstream sketch_face.rs; the sketch follows the face when an earlier step moves it. */
+export type FaceRef = { readonly step: string; readonly role: string } | { readonly step: string; readonly index: number };
+export type PlaneRef = PlaneName | PlaneFrame | { readonly construction: string } | { readonly face: FaceRef };
 
 /** `(stepId, index, role?)`: what an op exposed, addressed by the role the op declared for it. */
 export interface EntityRef {
@@ -220,7 +223,9 @@ export interface BatchFailedError extends ErrorBase<"EvaluationFailed" | "BadPar
 // Typed methods for the example path; every other in-scope id goes through execute()
 // ---------------------------------------------------------------------------------------------------
 
-export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: string }
+/** `flip` turns the plane over (upstream flip_param): `true` about the plane's y axis when it points upward, else its x axis; or `"x"` / `"y"`;
+ *  recorded as the axis it took. Refused on a face, which already faces out of the material. */
+export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: string; readonly flip?: boolean | "x" | "y" }
 export interface SketchRectangleTwoPointParams { readonly p0: Vec2; readonly p1: Vec2; readonly sketch?: string }
 export interface SketchFinishParams { readonly sketch?: string }
 /** `distance` with `extent: "symmetric"` is the total thickness, split evenly about the sketch plane (upstream's
