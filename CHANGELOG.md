@@ -4,6 +4,78 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the sketch packages, made to work together (2026-11-22)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), the pin, unchanged. Ported from it:
+43565cd33 (#4967) and 53941c82e (#15387), a95f30f18 (#6645), 07fa5e4f1 (#9945), 21f6b2d59 (#17189), 15bf23036,
+b41c817b1, 1939adba6 and afe7dcd4e (the `x` / `y` half), d7252f224, 184d4720b and 3bab870ae, and code read at the pin
+where no single commit holds it (named below).
+
+Closes the two `TODOS.md` entries the review of the eight merged sketch packages wrote ("where the merged features
+collide", "what the parallel merges left"). Each fix started as a failing test; what is left is in "Sketch: what the
+2026-11-22 round left".
+
+**Where two packages met**
+
+- **Offset × Redefine Sketch Plane × Project:** an offset of a projected loop keeps its inside or outside when the
+  sketch is turned over (moved onto a bottom face, or `flip`), and loops with arcs, which were refused there, land.
+  `keepSide` in `src/sketch/offset.ts` re-reads the walk on replay; nothing new is written to the log. NuoCAD's own:
+  upstream keeps the walk-relative distance.
+- **The Sketch Report:** a fixed ellipse's rectangular pattern is measured (it said `skipped`); `redundant` lists
+  constraints only, never an arc's own rules; curves and points carry `link` and the report `links`, as upstream
+  `inspect.rs`, and a linked circle reads fixed; an offset's copy reads not fixed, determined as far as its sources.
+- **Select All** leaves out projected, intersected and included geometry (upstream `edit.rs` `select_all`).
+- **Projected Geometries off** hides linked geometry from Mirror's click in a region, the drag's snap, the alignment
+  guides and the idle readout, as from picking (upstream `view.rs` `sketch_curve_visible`; the drag snap and guides
+  are NuoCAD's extension of it).
+- **Every driving dimension can be edited in the view:** AutoConstrain's, a fillet's and a rounded rectangle's radius
+  go through `sketch.toggle_driven` with `value` (upstream `dim_view.rs` `change_value`); a Trim-released offset's
+  dimensions amend the offset's distance (`release_offsets`).
+- **Construction mode** applies to Project, Intersect and Include 3D Geometry (07fa5e4f1).
+- **Clockwise arcs:** Trim of the piece at a clockwise arc's end keeps it clockwise, with `a1.start` where it was
+  drawn from (upstream `remove_piece`); Break's new piece and an offset's copy of a clockwise arc run clockwise
+  (NuoCAD's own: upstream builds them anticlockwise; `TODOS.md` asks to decide); a mirrored arc's copy starts at the
+  image of the original's start (upstream `copy_through`).
+- **Refusals name the right thing:** `sketch.dimension` of an ellipse or spline with a line, circle or point says
+  upstream's "cannot dimension that combination of entities: a line and an ellipse"; a chamfer of a line and an arc
+  points to Fillet; a drag of projected geometry names Break Link; Polygon over projected lines names only
+  constraints the sketch had (upstream `settle`); Fix on projected geometry adds nothing (upstream `c_fix`).
+- **Solver faults:** a point-to-circle distance keeps the side the point was placed on (a helper circle at the signed
+  gap, no branch for planegcs to switch); Move takes an ellipse's axis lines along, and an axis line its ellipse
+  (upstream `with_ellipse_axes`); a mirrored arc reports no redundant Symmetric, and a Move of it, or of a mirrored
+  rounded rectangle or arc chain, solves (`src/sketch/planegcs-mirror.ts`).
+
+**What one package left to another**
+
+- **`sketch.dimension`** takes `orientation` (horizontal, vertical, aligned) and the types `offset`, `distance_x` and
+  `distance_y` (upstream `sketch.rs:3686-3692`); the oracle translator no longer rewrites them and the skipped
+  acceptance test runs. NuoCAD refuses an orientation it does not know, where upstream ignores it.
+- **Sketch axes and model geometry as operands:** `x` / `y` for Symmetry's line, Parallel, Perpendicular, Collinear,
+  Tangent, Coincident, Mirror's line and Dimension, as one linked construction line per axis made on first use; a free
+  line dimensioned to an axis is kept parallel to it unless its direction is set (`direction_fixed`). Model edges,
+  corners, edge middles and the origin axes (`{edge}`, `{vertex}`, `{midpoint: {edge}}`, `{axis}`) for Coincident,
+  Tangent, Equal, Parallel, Perpendicular, Concentric, Collinear, MidPoint, Symmetry and Dimension: the step projects
+  them first, in the same log entry, and follows the model on replay. Clicking an origin axis in the browser feeds
+  Coincident, Collinear, Tangent and Symmetry.
+- **The snap onto two curves' crossing** ("X", `x:<a>+<b>:x,y`) in the drawing tools (43565cd33, 53941c82e).
+- **The Centre Point Arc follows the cursor either way** and sends `clockwise` (a95f30f18; its preference is not
+  ported).
+- **Coincident with a selected midpoint** applies at once (upstream `sketch_selection.rs` `coincident_operands`,
+  #10311); the tool's Shift midpoint reacts to Shift alone and rings its pick.
+- **Tangent Arc from a control point spline's end** (upstream `leaving_dir`); a fit point spline's end is refused,
+  naming it (upstream draws it).
+- **The S box** runs Save As DXF, Toggle Driven Dimension (21f6b2d59), Delete Sketch Entities and Break Link on the
+  selection; O outside a sketch opens Create Sketch first, as L, R, C, D, T and P do (`keymap.rs`).
+- **Replays** record the Projected Geometries switch, the construction mode and the Sketch Report window; the replay
+  bar names a dialog by its title. A Dimension draft is dropped when any dialog opens.
+- **`spec/cad-api.ts`:** `SketchCreateParams.flip` and `PlaneRef` `{face: {step, role}}` / `{face: {step, index}}`.
+- **Comments and headers:** comments that said a landed thing had not landed are corrected; the sketcher UI files of
+  #28 name the commit they were read at, and `selectAll.ts` and `IdleReadout.tsx` their upstream files (guide §2.2).
+- **Recorded sessions:** `sketch-mixed` (one sketch on a plate's face with a spline, an ellipse, an offset, a
+  pattern, a projection, a polygon, dimensions to `x` and to a model edge and AutoConstrain, extruded, with the plate
+  amended under it), `sketch-axes-edges`, `sketch-dimension-orientation`, `sketch-faults` and `dimension-edits`.
+- **The ledger:** the rows these touch carry a note through `ledger.ts reconcile`; no pin moved.
+
 ## Unreleased: the sketch docs after the eight sketch packages merged (2026-11-21)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
