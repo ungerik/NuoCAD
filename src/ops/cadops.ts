@@ -752,6 +752,10 @@ export class PilotCadOps implements CadOps {
         void _p, void _f;
         return this.replane("amend", stepId, plane, flip, extra, meta);
       }
+      // Model operands and references picked by index are recorded by their roles, as the edit records them.
+      const named = !isSketchEdit(step.command) ? ok(params) : isLinkCommand(step.command) ? this.namedRefs(step.command, params) : this.namedOperands(step.command, params);
+      if (!named.ok) return named;
+      params = named.value;
       const reference = referenceValueError(step, params);
       if (reference) return fail(reference);
       const kept = this.amendDecision(step, params);

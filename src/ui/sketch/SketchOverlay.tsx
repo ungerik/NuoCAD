@@ -106,14 +106,34 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
     const made = o.sketch?.created;
     const oParams = snap.steps.find((x) => x.stepId === o.stepId)?.params;
     if (o.command !== "sketch.offset" || !open.has(o.stepId) || !live.has(o.stepId) || !made || !oParams || !ofCopy(made)) continue;
-    // The side whose own released dimension reads the same distance: one release sets the same value on all of a side's.
+    // The side whose own released dimension holds a copy of the same chain: the copies joined end to end with the one
+    // this dimension holds (a side's distance is one value, so two equal sides tell apart only by their copies).
+    const chain = copyChain(sk, made.curves, k.kind === "point_line_distance" ? k.point : k.b);
     const first = made.dimensions.find((d) => {
       const x = sk.constraints.find((y) => y.id === d)?.kind;
-      return (x?.kind === "point_line_distance" || x?.kind === "radius_gap") && x.value === k.value;
+      return (x?.kind === "point_line_distance" && chain.points.has(x.point)) || (x?.kind === "radius_gap" && chain.curves.has(x.b));
     });
     if (first) return offsetAmend(o.stepId, made.dimensions, oParams, first, value);
   }
   return null;
+}
+
+/** The copies among `copies` joined end to end with the one `seed` names (a copy's point or a copy itself), and their
+ *  points: one side's chain of an offset, which an offset's other side never touches. */
+function copyChain(sk: SketchView, copies: readonly string[], seed: string): { curves: Set<string>; points: Set<string> } {
+  const own = sk.curves.filter((c) => copies.includes(c.id));
+  const ends = (c: (typeof own)[number]): string[] => ("start" in c && "end" in c ? [c.start, c.end] : []);
+  const curves = new Set(own.filter((c) => c.id === seed || ends(c).includes(seed)).map((c) => c.id));
+  const points = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of own) {
+      if (curves.has(c.id)) for (const q of ends(c)) points.add(q);
+      else if (ends(c).some((q) => points.has(q))) (curves.add(c.id), (grew = true));
+    }
+  }
+  if (!curves.size) points.add(seed);
+  return { curves, points };
 }
 
 /** The amend of offset step `stepId` (its dimensions `dims`, its `params`) that sets its side's dimension `id`. */

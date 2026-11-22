@@ -39,6 +39,29 @@ describe("constraints on projected geometry", () => {
     expect(view(ops).report).toMatchObject({ status: "ok", redundant: [] });
   });
 
+  // Value: protects=a log recorded before Fix skipped linked points (2026-11-21, #27 to this change) replays its Fix on a
+  // projected corner as recorded, and an amend with fixed: false takes it off; fails_when=replay drops the recorded Fix
+  // (a later step naming its id fails) or the unfix cannot reach a linked point; why_new=the red team of 2026-11-22's
+  // /ship; seam=none (a log entry rewritten as the older code wrote it); no_claim=new Fix edits, which skip linked points.
+  it("replays a Fix an older log put on a projected point, and takes it off", () => {
+    const { ops, lines } = projectedOutline(40, 30);
+    const line = view(ops).curves.find((c) => c.id === lines[0])!;
+    if (line.type !== "line") throw new Error("no line");
+    const corner = view(ops).points.find((q) => q.id === line.start)!;
+    const pt = must(ops.sketch.point({ point: [60, 60] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintFix({ entity: pt }, meta(ops, "fix it")));
+    // The entry as the code before this change recorded a Fix on the projected corner.
+    const entries = ops.entries().map((e) => structuredClone(e.entry)) as Array<Record<string, any>>;
+    const fix = entries.at(-1)!;
+    fix["params"]["entity"] = corner.id;
+    fix["decided"]["sketch"]["constraints"][0]["kind"] = { kind: "fix", point: corner.id, at: [...corner.pos] };
+    const old = PilotCadOps.fromEntries(kernel, solver, entries as never);
+    const fixes = () => old.sketches().at(-1)!.constraints.filter((k) => k.kind.kind === "fix").map((k) => (k.kind as { point: string }).point);
+    expect(fixes()).toEqual([corner.id]);
+    must(old.amend(fix["stepId"], { entity: corner.id, fixed: false }, meta(old, "unfix the corner")));
+    expect(fixes()).toEqual([]);
+  });
+
   // Value: protects=Polygon over a projected 40 × 30 outline is refused for over-constraining without naming its own
   // equals, which the sketch never had (upstream settle keeps only constraints from before the edit); a projected square
   // takes it; fails_when=the refusal lists the polygon's own constraint ids; why_new=same review; seam=sketchops

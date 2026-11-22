@@ -78,6 +78,21 @@ describe("model edges and vertices as constraint operands (#6348)", () => {
     expectClose(pt(view(ops), `${line}.end`), [60, 30], 1e-6);
   });
 
+  // Value: protects=an amend that sends a model operand picked by index records it by its role, as the edit does (porting
+  // guide §6: references are named by step and role); fails_when=amend appends the params as sent, so a later change to
+  // the plate's edge order moves the constraint; why_new=the red team of 2026-11-22's /ship; seam=none; no_claim=amends
+  // of sketch.project refs (the same path, tested by the reference-geometry suite's own amend).
+  it("records an amended operand picked by index by its role", () => {
+    const { ops, plate, line } = plateAndLine();
+    const vertices = ops.getState().steps.find((s) => s.stepId === plate)!.topology!.vertices!;
+    const near = vertices.find((v) => v.role === "side:l1|side:l2|top")!;
+    const far = vertices.find((v) => v.role === "side:l2|side:l3|top")!;
+    const r = must(ops.sketch.constraintCoincident({ a: `${line}.end`, b: { vertex: { step: plate, index: near.index } } }, meta(ops, "onto a corner")));
+    must(ops.amend(r.feature, { a: `${line}.end`, b: { vertex: { step: plate, index: far.index } } }, meta(ops, "onto the far corner")));
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["b"]).toEqual({ vertex: { step: plate, role: "side:l2|side:l3|top" } });
+    expectClose(pt(view(ops), `${line}.end`), [40, 30], 1e-6);
+  });
+
   // Value: protects=an edge's middle, {midpoint: {edge}}, ties the point to the middle of the projected line with a
   // MidPoint constraint (coincident_takes_a_model_edge_midpoint, #17920); fails_when=the point goes anywhere on the edge;
   // why_new=port (3bab870ae); seam=projectOperands' midpoint → coincident's {midpoint}; no_claim=other commands.

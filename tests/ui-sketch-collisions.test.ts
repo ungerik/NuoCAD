@@ -108,6 +108,38 @@ describe("the inline editor on a dimension another step placed", () => {
     const box = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
     box.forEach((v, i) => expect(v).toBeCloseTo([-5, -5, 45, 35][i]!, 6));
   });
+
+  // Value: protects=a Trim-left dimension of a two-sided offset amends its own side's distance (distance2 for the second
+  // side) when both sides are the same size; fails_when=the side is picked by the value the dimension reads, so an edit
+  // of the inner copy's dimension moves the outer copy; why_new=the red team of 2026-11-22's /ship found the value match
+  // picks the first side; seam=none; no_claim=offsets of three or more groups (one per group is the same rule).
+  it("edits the side a Trim-left dimension holds when both sides of an offset are equal", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 40 } }, "40 wide");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 30 } }, "30 high");
+    const o = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "l2", "l3", "l4"], distance: 2, distance2: 2, side: [-5, -5] } }, "2 mm out and 2 in");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, -10], [20, 10]], infer: false } }, "a cutter");
+    const trim = await mutated({ op: "sketch.edit", command: "sketch.trim", params: { curve: "l1", at: [30, 0] } }, "cut the source");
+    const inside = (p: readonly number[]) => p[0]! > 0 && p[0]! < 40 && p[1]! > 0 && p[1]! < 30;
+    const inner = trim.created!.dimensions.filter((id) => {
+      const k = activeSketch()!.constraints.find((c) => c.id === id)?.kind;
+      return k?.kind === "point_line_distance" && inside(at(activeSketch()!, k.point));
+    });
+    expect(inner.length).toBeGreaterThan(0);
+    await typeInto(inner[0]!, "5");
+    expect(useDimEdit.getState().id).toBeNull();
+    const sk = activeSketch()!;
+    const boxOf = (want: boolean) => {
+      const pts = o.created!.curves.flatMap((id) => {
+        const c = sk.curves.find((x) => x.id === id) as { start: string; end: string } | undefined;
+        return c ? [at(sk, c.start), at(sk, c.end)] : [];
+      }).filter((p) => inside(p) === want);
+      return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+    };
+    boxOf(true).forEach((v, i) => expect(v).toBeCloseTo([5, 5, 35, 25][i]!, 6));
+    boxOf(false).forEach((v, i) => expect(v).toBeCloseTo([-2, -2, 42, 32][i]!, 6));
+  });
 });
 
 /** A 40 × 30 × 20 plate on XY; the extrude's step. */

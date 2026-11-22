@@ -393,7 +393,10 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   const incidental = d.incidental ? new Set(d.incidental) : null;
   if (command === "sketch.constraint.fix") {
     const ids = new Map(d.constraints.flatMap((k) => (k.kind.kind === "fix" ? [[k.kind.point, k.id] as const] : [])));
-    for (const q of fixTargets(m, p)) {
+    // What the step fixed when it landed, a linked point an older log fixed included (fixTargets skips those now).
+    const targets = fixTargets(m, p);
+    for (const q of fixTargets(m, p, true)) if (ids.has(q)) targets.add(q);
+    for (const q of targets) {
       // Fixing a point already fixed adds nothing, as the edit itself.
       if (m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q)) continue;
       const id = ids.get(q);
@@ -1014,7 +1017,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const pts = fixTargets(m, p);
       const has = (q: string) => m.constraints.some((c) => c.kind.kind === "fix" && c.kind.point === q);
       const fix = typeof p["fixed"] === "boolean" ? p["fixed"] : ![...pts].every(has);
-      for (const q of pts) {
+      for (const q of fix ? pts : fixTargets(m, p, true)) {
         if (fix && !has(q)) addConstraint(m, { kind: "fix", point: q, at: pointById(m, q).pos });
         if (!fix) m.constraints = m.constraints.filter((c) => !(c.kind.kind === "fix" && c.kind.point === q));
       }
@@ -1573,7 +1576,7 @@ function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: ()
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
  *  curve, which also holds its radius), never the origin nor a linked point: projected geometry is always fixed, and
  *  upstream c_fix leaves it alone (a Fix on it would only be redundant). */
-function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
+function fixTargets(m: SketchModel, p: Record<string, unknown>, linked = false): Set<string> {
   const refs: string[] = [];
   if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
   if (p["entities"] !== undefined) {
@@ -1588,7 +1591,9 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
   pts.delete(ORIGIN);
-  for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
+  // Upstream c_fix skips linked points: projected geometry is always fixed. An unfix still reaches them, so a Fix an
+  // older log put on one can be taken off.
+  if (!linked) for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
   return pts;
 }
 
