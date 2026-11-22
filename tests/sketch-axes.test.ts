@@ -323,3 +323,48 @@ describe("the sketch axes x and y as dimension targets (sketch_axis_ref_tests.rs
   });
 });
 
+
+describe("steps that share a sketch axis line", () => {
+  /** Two vertical lines, each mirrored onto itself about `x` by its own Symmetry step: [step A, step B]. */
+  function twoOnX(ops: PilotCadOps): [string, string] {
+    must(ops.sketch.line({ points: [[-6, 4], [-6, -6]], infer: false }, meta(ops, "l1")));
+    must(ops.sketch.line({ points: [[-3, 4], [-3, -6]], infer: false }, meta(ops, "l2")));
+    const a = must(ops.sketch.constraintSymmetry({ a: "l1.start", b: "l1.end", line: "x" }, meta(ops, "l1 about x")));
+    const b = must(ops.sketch.constraintSymmetry({ a: "l2.start", b: "l2.end", line: "x" }, meta(ops, "l2 about x")));
+    return [a.feature, b.feature];
+  }
+
+  // Value: protects=a later step that named `x` stays on the x axis when the step that first made the axis line is
+  // amended to `y`; fails_when=the amend's re-run gives the new y-axis line the old x-axis line's id, so the later step's
+  // Symmetry follows it onto y; why_new=the adversarial review of 2026-11-22's /ship (reproduced: l2 mirrored about y);
+  // seam=none; no_claim=Mirror and dimensions on an axis (the same shared line).
+  it("keeps a later step on x when the step that made the x axis line is amended to y", () => {
+    const ops = open();
+    const [a] = twoOnX(ops);
+    must(ops.amend(a, { a: "l1.start", b: "l1.end", line: "y" }, meta(ops, "l1 about y instead")));
+    // l2 stays symmetric about x: its ends at the same x, mirrored in y.
+    const [s, e] = [pt(ops, "l2.start"), pt(ops, "l2.end")];
+    expectClose(s[0], e[0], 1e-6);
+    expectClose(s[1], -e[1], 1e-6);
+    // l1 is now symmetric about y: its ends at the same y, mirrored in x.
+    const [s1, e1] = [pt(ops, "l1.start"), pt(ops, "l1.end")];
+    expectClose(s1[1], e1[1], 1e-6);
+    expectClose(s1[0], -e1[0], 1e-6);
+    expect(axisLines(ops).map(([axis]) => axis).sort()).toEqual(["x", "y"]);
+  });
+
+  // Value: protects=a later step that named `x` still builds when the step that first made the axis line is retracted:
+  // the axis line comes back for it; fails_when=the later step is unbuildable ("no sketch curve l3") though `x` exists;
+  // why_new=same review; seam=none; no_claim=a log recorded before axes were recorded on later steps.
+  it("rebuilds the axis line for a later step when the step that made it is retracted", () => {
+    const ops = open();
+    const [a, b] = twoOnX(ops);
+    must(ops.retract(a, meta(ops, "drop l1's symmetry")));
+    expect(ops.getState().steps.find((s) => s.stepId === b)!.status).toBe("ok");
+    const [s, e] = [pt(ops, "l2.start"), pt(ops, "l2.end")];
+    expectClose(s[0], e[0], 1e-6);
+    expectClose(s[1], -e[1], 1e-6);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
+    expect(fresh.getState().steps.find((st) => st.stepId === b)!.status).toBe("ok");
+  });
+});

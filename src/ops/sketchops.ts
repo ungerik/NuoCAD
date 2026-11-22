@@ -19,7 +19,7 @@ import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
+import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
@@ -281,6 +281,18 @@ export interface SketchDecision {
   readonly patterns?: readonly SketchPattern[];
   /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
   readonly offsets?: readonly OffsetChain[];
+  /** The sketch axis lines (`x`, `y`) the step's constraints name but an earlier step made, as they were when it landed:
+   *  a replay brings one back under these ids when that earlier step no longer makes it (retracted, or amended onto
+   *  another axis), or names the axis line the sketch has by now, so the step stays on the axis it named. */
+  readonly axisLines?: readonly AxisLineRecord[];
+}
+
+/** One sketch axis line a step used (SketchDecision.axisLines): its link, its line and the line's two points. */
+export interface AxisLineRecord {
+  readonly axis: "x" | "y";
+  readonly link: SketchLink;
+  readonly curve: SketchCurve;
+  readonly points: readonly SketchPoint[];
 }
 
 /** The largest typed value sketch.draw.dimensioned takes, and the length (mm) a typed length must be above. */
@@ -321,8 +333,10 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   const kept = new Set((before.patterns ?? []).map((x) => x.id));
   const patterns = structuredClone((after.patterns ?? []).filter((x) => !kept.has(x.id)));
   const offsets = structuredClone((after.offsets ?? []).filter((o) => o.outputs.some((id) => !old.has(id))));
+  const axisLines = usedAxisLines(after, hadLinks, constraints);
   return {
     ...(links.length ? { links } : {}),
+    ...(axisLines.length ? { axisLines } : {}),
     ...((anchors) => (anchors ? { anchors } : {}))(anchorsOf(after, made(after.points).map((q) => q.id), made(after.curves), constraints)),
     points: made(after.points),
     curves: made(after.curves),
@@ -341,6 +355,56 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
   };
 }
 
+/** The axis lines among the links `had` (made by earlier steps) whose line or points `constraints` name. */
+function usedAxisLines(m: SketchModel, had: ReadonlySet<string>, constraints: readonly SketchConstraint[]): AxisLineRecord[] {
+  const named = new Set(constraints.flatMap((k) => {
+    const r = constraintRefs(k.kind);
+    return [...r.points, ...r.curves];
+  }));
+  const out: AxisLineRecord[] = [];
+  for (const l of linksOf(m)) {
+    const axis = sketchAxisOf(l);
+    if (!axis || !had.has(l.id)) continue;
+    const c = m.curves.find((k) => k.link === l.id && k.type === "line");
+    if (!c || c.type !== "line" || ![c.id, c.start, c.end].some((x) => named.has(x))) continue;
+    out.push(structuredClone({ axis, link: l, curve: c, points: m.points.filter((q) => q.id === c.start || q.id === c.end) }));
+  }
+  return out;
+}
+
+/** `d` with the axis lines it recorded present in `m`: the sketch's own line of that axis when it has one (the decision's
+ *  ids renamed to it), else the recorded line placed back under its ids (they are free: the step that minted them no
+ *  longer makes them). */
+function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
+  if (!d.axisLines?.length) return d;
+  const rename = new Map<string, string>();
+  for (const a of d.axisLines) {
+    const have = sketchAxisCurve(m, a.axis);
+    const was = a.curve as { id: string; start: string; end: string };
+    if (have !== null) {
+      if (have === was.id) continue;
+      const now = m.curves.find((c) => c.id === have) as { start: string; end: string };
+      rename.set(was.id, have).set(was.start, now.start).set(was.end, now.end);
+      continue;
+    }
+    const taken = (id: string) => m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id) || linksOf(m).some((l) => l.id === id);
+    if ([a.link.id, was.id, was.start, was.end].some(taken)) {
+      const id = sketchAxisLine(m, a.axis)!;
+      const now = m.curves.find((c) => c.id === id) as { start: string; end: string };
+      rename.set(was.id, id).set(was.start, now.start).set(was.end, now.end);
+      continue;
+    }
+    m.links = [...linksOf(m), structuredClone(a.link)];
+    for (const q of a.points) m.points.push(structuredClone(q));
+    m.curves.push(structuredClone(a.curve));
+    followLink(m, a.link.id, [sketchAxisGeom(a.axis)!]);
+  }
+  if (!rename.size) return d;
+  const { axisLines, ...rest } = d;
+  const swapped = JSON.parse(JSON.stringify(rest), (_k, v: unknown) => (typeof v === "string" && rename.has(v) ? rename.get(v) : v)) as SketchDecision;
+  return { ...swapped, axisLines: axisLines! };
+}
+
 /**
  * Applies a recorded decision to `m` in place: the sketch scaled by the recorded factor (when nothing sizes it yet), then
  * the recorded points, curves and constraints under their ids. A curve on a point that is gone, or a constraint other
@@ -350,7 +414,8 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
  * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
  * it.
  */
-export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, d: SketchDecision, read?: ReadRefs): SketchEdit {
+export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
+  const d = withAxisLines(m, recorded);
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const aboutOrigin = scalesAboutOrigin(d);
@@ -509,16 +574,35 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   const priorReserved = new Set(priorRoles.flat().map((r) => r.output));
   // The other curves by position among the other curves: corner arcs that retire or revive change how many there are.
   const priorPlain = prior.curves.filter((c) => !priorReserved.has(c.id));
+  // A sketch axis line keeps its id only on its own axis: a later step that named the axis holds that id.
+  const axisNow = (id: string) => {
+    const l = linksOf(m).find((x) => x.id === m.curves.find((c) => c.id === id)?.link);
+    return l ? sketchAxisOf(l) : null;
+  };
+  const axisWas = (c: SketchCurve) => {
+    const l = (prior.links ?? []).find((x) => x.id === c.link);
+    return l ? sketchAxisOf(l) : null;
+  };
   edit.created.curves.filter((id) => !reserved.includes(id)).forEach((id, i) => {
     const was = priorPlain[i];
-    if (was && was.id[0] === id[0]) adopt(id, was.id);
+    if (was && was.id[0] === id[0] && axisNow(id) === axisWas(was)) adopt(id, was.id);
   });
   // A curve's own points: a line's and an arc's ends and centre, a spline's `p<n>`, an ellipse's major end.
   const own = (id: string) => /^(.+)\.(start|end|center|major|p\d+)$/.exec(id);
   const priorPoints = new Set(prior.points.map((q) => q.id));
-  const plain = prior.points.filter((q) => !own(q.id)).map((q) => q.id);
+  // An axis line's two points go with its line: by role when the line kept its id, never to another line's points.
+  const ends = (c: SketchCurve | undefined) => (c?.type === "line" ? [c.start, c.end] : []);
+  const axisEndsNow = new Map(edit.created.curves.filter((id) => axisNow(id) !== null).flatMap((id) => ends(m.curves.find((c) => c.id === id)).map((q, i) => [q, [id, i] as const])));
+  const axisEndsWas = new Set(prior.curves.filter((c) => axisWas(c) !== null).flatMap(ends));
+  const plain = prior.points.filter((q) => !own(q.id) && !axisEndsWas.has(q.id)).map((q) => q.id);
   let next = 0;
   for (const id of edit.created.points) {
+    const axisEnd = axisEndsNow.get(id);
+    if (axisEnd) {
+      const was = prior.curves.find((c) => c.id === map.get(axisEnd[0]));
+      adopt(id, ends(was)[axisEnd[1]]);
+      continue;
+    }
     const o = own(id);
     if (o) {
       const curve = map.get(o[1]!);
@@ -615,7 +699,8 @@ function adoptLinkIds(m: SketchModel, prior: SketchDecision, counters: Readonly<
   };
   const key = (x: unknown) => JSON.stringify(x);
   for (const l of made) take(l, (p) => key(p.source) === key(l.source));
-  for (const l of made) take(l, (p) => p.ref === l.ref);
+  // A sketch axis's link (ref -1) matches by its source only: an x axis's never takes a y axis's id.
+  for (const l of made) take(l, (p) => p.ref === l.ref && sketchAxisOf(p) === null && sketchAxisOf(l) === null);
   if (map.size) {
     const id = (x: string) => map.get(x) ?? x;
     m.links = linksOf(m).map((l) => (map.has(l.id) ? { ...l, id: id(l.id) } : l));
