@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { curveRolePoint, resolvePoint, type SketchArc } from "../src/sketch/model.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -86,6 +86,42 @@ describe("clockwise arcs cut into pieces keep their direction", () => {
       expect(arc(ops, copy).reversed, `clockwise: ${clockwise}`).toBe(!clockwise);
       expectClose(at(ops, `${copy}.start`), [-15, 0], 1e-6);
       expectClose(at(ops, `${copy}.end`), [-10, 5], 1e-6);
+    }
+  });
+});
+
+describe("refusals name what refuses", () => {
+  // Upstream's chamfer cuts a corner of two lines only (sketch_modify.rs chamfer_corner → corner, which refuses a curve
+  // that is not a line), while its fillet rounds a line and an arc (fillet_corner → round_corner). The refusal said
+  // "fillets and chamfers work on two lines", which a fillet of the same pair contradicts.
+  it("a chamfer of a line and an arc says a chamfer takes two lines, and that Fillet rounds the pair", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcThreePoint({ start: [10, 0], through: [15, 5], end: [20, 0] }, meta(ops, "an arc from its end")));
+    const why = refused(ops.sketch.chamferEqualDistance({ a: "l1", b: "a1", distance: 1 }, meta(ops, "chamfer them")), "BadParams").what;
+    expect(why).toContain("a chamfer cuts a corner of two lines");
+    expect(why).toContain("a1 is an arc");
+    expect(why).toContain("Fillet");
+    expect(why).not.toContain("fillets and chamfers");
+    // The fillet the message points to takes the pair.
+    must(ops.sketch.fillet({ a: "l1", b: "a1", radius: 1 }, meta(ops, "round them")));
+  });
+
+  // Move, Trim and Fillet of projected geometry name Break Link (sketchops.ts applySketchEdit, upstream curve_by_id's
+  // "projected from the model — use Break Link"); a drag said "its constraints hold it where it is", though no
+  // constraint of the sketch holds it.
+  it("a drag of projected geometry names Break Link", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch on XY")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back top edge")));
+    const line = r.created!.curves[0]!;
+    const end = (view(ops).curves.find((c) => c.id === line) as { start: string }).start;
+    for (const entity of [line, end]) {
+      const why = refused(ops.sketch.drag({ entity, to: [20, 40] }, meta(ops, "drag it")), "BadParams").what;
+      expect(why, entity).toContain("projected from the model");
+      expect(why, entity).toContain("Break Link");
+      expect(why, entity).not.toContain("its constraints hold it");
     }
   });
 });

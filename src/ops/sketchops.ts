@@ -1131,12 +1131,12 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const seen = new Set<string>();
       for (const q of list) {
         prepareCorner(m, q);
-        const k = cornerOf(m, q);
+        const k = cornerOf(m, q, "chamfer");
         const key = `${k.c}|${[k.la, k.lb].sort().join(",")}`;
         if (seen.has(key)) throw new RangeError("a corner is listed twice");
         seen.add(key);
       }
-      for (const q of list) chamferCorner(m, cornerOf(m, q), dists);
+      for (const q of list) chamferCorner(m, cornerOf(m, q, "chamfer"), dists);
       return { created: created(), strict: false };
     }
     case "sketch.rectangle.rounded": {

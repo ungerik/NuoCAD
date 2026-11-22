@@ -166,7 +166,19 @@ export function dragEntity(m: SketchModel, t: DragTarget, solveAll: Solve, redun
     throw new RangeError(`the drag would carry ${t.entity}'s sketch outside the modelling range (±${MODEL_RANGE_MM} mm)`);
   }
   const dragged = progress(m, grab, start, t.to);
-  return Geometry.take(m).sameAs(found) ? { ...dragged, still: `${t.entity} cannot move: its constraints hold it where it is` } : dragged;
+  if (!Geometry.take(m).sameAs(found)) return dragged;
+  // Projected geometry follows its source, not the sketch's constraints: say what frees it, as Move, Trim and Fillet do
+  // (sketchops.ts applySketchEdit).
+  const linked = [t.entity, ...(t.with ?? [])].find((id) => isLinked(m, id));
+  return { ...dragged, still: linked !== undefined ? `\`${linked}\` is projected from the model — use Break Link on it, then drag it again` : `${t.entity} cannot move: its constraints hold it where it is` };
+}
+
+/** Whether `id` names projected (linked) geometry: a curve or a point with a link (sketch/link.ts). */
+function isLinked(m: SketchModel, id: string): boolean {
+  const c = m.curves.find((x) => x.id === id);
+  if (c) return c.link !== undefined;
+  const p = resolvePoint(m, id);
+  return p !== null && m.points.find((q) => q.id === p)?.link !== undefined;
 }
 
 /**
