@@ -97,7 +97,16 @@ export function patternPlan(m: SketchModel, extra: readonly Primitive[]): Patter
       bring(q);
     }
   }
-  const refs = (x: Primitive) => Object.entries(x).flatMap(([key, v]) => (key.endsWith("_id") && typeof v === "string" ? [v] : []));
+  // What a primitive names: its `_id` keys, a parameter of an object (`{o_id, prop}`: an ellipse's radius across), and the
+  // ellipse behind one of its hidden points (`#e2.f`, planegcs-ellipse.ts hidden), so a probe of a copy ellipse's radius
+  // brings the copy in as a circle's does.
+  const owner = (id: string) => /^#(.+)\.[^.]+$/.exec(id)?.[1] ?? id;
+  const refs = (x: Primitive) =>
+    Object.entries(x).flatMap(([key, v]) => {
+      if (key.endsWith("_id") && typeof v === "string") return [owner(v)];
+      const o = v !== null && typeof v === "object" ? (v as { o_id?: unknown }).o_id : undefined;
+      return typeof o === "string" ? [o] : [];
+    });
   const isHold = (x: Primitive) => x.id.startsWith("#hold.");
   for (const x of extra) {
     if (isHold(x)) continue;

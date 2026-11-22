@@ -1,11 +1,13 @@
 // What `sketch.inspect` and `sketch.solve` answer (upstream crates/engine/src/cmd/inspect.rs sketch_json, the
 // SketchInspected and SolveResult schemas): the solver's status and degrees of freedom, which constraints conflict or
 // add nothing, and, per curve and point, whether the constraints determine it. Built from a sketch as the replay holds
-// it; the shape follows upstream's keys where NuoCAD has the thing, and leaves out what it has not (3D wires, links,
-// parameters and expressions). Angles are degrees, as every command takes and reports them.
+// it; the shape follows upstream's keys where NuoCAD has the thing, and leaves out what it has not (3D wires, parameters
+// and expressions). Links are NuoCAD's (model.ts SketchLink: id, kind, source, ref), not upstream's saved Link with its
+// face and edge names. Angles are degrees, as every command takes and reports them.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
-import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchModel } from "./model.js";
+import { constraintName, curvePoints, isAngle, isDimension, type SketchConstraint, type SketchLink, type SketchModel } from "./model.js";
+import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
 
@@ -13,10 +15,13 @@ import type { Determination, SolveReport } from "./solver.js";
 export type InspectedCurve = {
   readonly id: string;
   readonly construction: boolean;
-  /** Every point of it fixed (a curve is fixed through its points). */
+  /** Locked (upstream curve_locked): linked, or every point of it fixed (a curve is fixed through its points). An
+   *  offset's copy is not: it follows its sources. */
   readonly fixed: boolean;
   /** Everything that defines it is determined by the constraints. */
   readonly fully_constrained: boolean;
+  /** For linked reference geometry (a projection, intersection or include): the link that owns it; absent otherwise. */
+  readonly link?: string;
 } & (
   | { readonly type: "line"; readonly start: string; readonly end: string; readonly start_at: Vec2; readonly end_at: Vec2 }
   | { readonly type: "circle"; readonly center: string; readonly center_at: Vec2; readonly radius: number }
@@ -33,7 +38,11 @@ export interface InspectedPoint {
   readonly at: Vec2;
   /** Where that is in the design (mm). */
   readonly world: Vec3;
+  /** Locked (upstream locked_points): fixed, linked, or held by a Fix. An offset copy's corner is not: NuoCAD holds it
+   *  while the sketch solves (offset.ts), where upstream's corners are free points the refresh moves. */
   readonly fixed: boolean;
+  /** For a linked point: the link that owns it; null otherwise. */
+  readonly link: string | null;
   readonly fully_constrained: boolean;
 }
 
@@ -87,6 +96,8 @@ export interface SketchInspected {
   readonly points: readonly InspectedPoint[];
   readonly constraints: readonly InspectedConstraint[];
   readonly profiles: readonly InspectedProfile[];
+  /** Links to geometry outside the sketch (projections, intersections, includes), as saved. */
+  readonly links: readonly SketchLink[];
   /** Whether the sketch is open for editing (not finished). */
   readonly open: boolean;
 }
@@ -132,7 +143,9 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     const p = pos.get(id)!;
     return [p[0], p[1]];
   };
-  const fixedPoints = new Set(m.points.filter((p) => p.fixed).map((p) => p.id));
+  // An offset copy's points carry the fixed flag that holds them while the sketch solves: no lock of the user's.
+  const held = outputPoints(m);
+  const fixedPoints = new Set(m.points.filter((p) => (p.fixed && !held.has(p.id)) || p.link !== undefined).map((p) => p.id));
   for (const c of m.constraints) if (c.kind.kind === "fix" && !c.driven) fixedPoints.add(c.kind.point);
   // A fixed point is determined whether or not the rest was measured.
   const pointDetermined = (id: string) => whole || fixedPoints.has(id) || (s.determined?.points.has(id) ?? false);
@@ -141,9 +154,10 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     const held = {
       id: c.id,
       construction: c.construction,
-      // A circle's or an ellipse's radius is free whatever holds its points.
-      fixed: own.every((p) => fixedPoints.has(p)) && c.type !== "circle" && c.type !== "ellipse",
+      // A circle's or an ellipse's radius is free whatever holds its points; a linked one's is held with them.
+      fixed: c.link !== undefined || (own.every((p) => fixedPoints.has(p)) && c.type !== "circle" && c.type !== "ellipse"),
       fully_constrained: whole || (s.determined?.curves.has(c.id) ?? false),
+      ...(c.link !== undefined ? { link: c.link } : {}),
     };
     switch (c.type) {
       case "line":
@@ -167,6 +181,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
     at: [p.pos[0], p.pos[1]],
     world: toWorld(s.frame, p.pos),
     fixed: fixedPoints.has(p.id),
+    link: p.link ?? null,
     fully_constrained: pointDetermined(p.id),
   }));
   return {
@@ -190,6 +205,7 @@ export function inspectSketch(s: InspectInput): SketchInspected {
       curves: distinct(p.outer.segments.map((x) => x.curveId)),
       holes: p.holes.map((h) => distinct(h.segments.map((x) => x.curveId))),
     })),
+    links: structuredClone([...(m.links ?? [])]),
     open: s.open,
   };
 }
