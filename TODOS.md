@@ -443,6 +443,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Edit Feature keeps whole-body and whole-sketch selections
 
+- **Taken:** 2026-11-22 by branch `ungerik/edit-fillet-selection-fixes`.
 - **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
 - **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
 - **Pros:** Edit Feature round-trips every selection form the API accepts.
@@ -543,6 +544,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Fillet hover and clicks pick against the committed bodies while a preview is drawn
 
+- **Taken:** 2026-11-22 by branch `ungerik/edit-fillet-selection-fixes`.
 - **What:** With a Fillet preview shown, the viewport draws the preview bodies but hit-tests hover and clicks against the committed bodies and meshes (`Viewport.tsx` pickInput, `clickPick`), and draws the hover index on the preview mesh, whose edges are numbered differently. Hit-test what is drawn (the preview's bodies and meshes, and the ref from the same BodyView), or light the hover by ref as `lit` does.
 - **Why:** After the first pick the edge lit under the cursor is not the one a click picks (2026-10-25 Red Team, third pass).
 - **Context:** Edit Fillet has the same mismatch. A browser check is needed: the unit lane has no WebGL.
