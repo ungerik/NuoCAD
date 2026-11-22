@@ -389,6 +389,44 @@ describe("recording voice notes", () => {
   // key's repeats, and a blur ends a held note; fails_when=typing V in a field records, a toggle's release stops it,
   // a hold release stops a toggled note, or a held note runs on after the window loses focus; why_new=voice notes are new;
   // seam=voiceAction and installVoice with stand-in window listeners; no_claim=the browser's side-button navigation.
+  // Value: protects=removing the app (installVoice's cleanup, which mountNuoCAD's unmount runs) stops a note whose
+  // microphone is still opening: it never records, nothing is shown as recording, and the microphone it opened is
+  // closed; fails_when=the cleanup only releases the microphone kept open, so the pending start records after the app
+  // is gone; why_new=review finding (Codex structured review): unmount is new; seam=MicDeps and stand-in window listeners;
+  // no_claim=the browser's permission prompt.
+  it("records nothing after the app is removed while the microphone opens", async () => {
+    const clock = { now: 0 };
+    const mic = fakeMic(clock);
+    let grant: (s: MediaStream) => void = () => undefined;
+    const open = mic.open;
+    mic.open = () => new Promise<MediaStream>((resolve) => (grant = resolve));
+    setMicDeps(mic);
+    await plate();
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    const saved = [g.addEventListener, g.removeEventListener];
+    g.addEventListener = () => undefined;
+    g.removeEventListener = () => undefined;
+    let cleanup: () => void;
+    try {
+      cleanup = installVoice();
+    } finally {
+      [g.addEventListener, g.removeEventListener] = saved;
+    }
+    const started = startVoice("button", "toggle");
+    expect(useVoice.getState().recording).not.toBeNull();
+    const removeEvent = g.removeEventListener;
+    g.removeEventListener = () => undefined;
+    try {
+      cleanup();
+    } finally {
+      g.removeEventListener = removeEvent;
+    }
+    grant(await open());
+    expect(await started).toBe(false);
+    expect(useVoice.getState().recording).toBeNull();
+    expect(mic.closed).toBe(1);
+  });
+
   it("records while a bound key or button is held, or between presses", async () => {
     const hold = DEFAULT_VOICE;
     const toggle = { key: { code: "Backquote", mode: "toggle" as const }, mouse: { button: 3, mode: "toggle" as const } };

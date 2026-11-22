@@ -444,6 +444,8 @@ export function installVoice(): () => void {
     removeEventListener("pointerup", pointerUp, true);
     removeEventListener("auxclick", nav, true);
     removeEventListener("blur", blur);
+    // The app is going (mountNuoCAD's unmount): a note under way, or a microphone still opening, must not record on.
+    dropVoice();
     releaseMic();
   };
 }
