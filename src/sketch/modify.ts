@@ -108,7 +108,9 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
     for (let i = 1; i < chain.length - 1; i++) pieces.push(addLine(m, chain[i]!, chain[i + 1]!, c.construction).id);
     return { pieces, points };
   }
-  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: false, construction: c.construction });
+  // A clockwise arc's pieces run clockwise too, so each piece's `start` is the end the arc was drawn from (NuoCAD's:
+  // upstream builds them anticlockwise). A circle has no direction: its arcs run anticlockwise.
+  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: c.type === "arc" && c.reversed, construction: c.construction });
   if (c.type === "arc") {
     const chain = [c.start, ...points, c.end];
     replaceCurve(m, id, { ...c, end: chain[1]! });
@@ -256,10 +258,11 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const k = full ? (tq > ts[0]! && tq < ts[1]! ? 0 : 1) : ts.filter((t) => t < tq).length;
   let gone = pieces[k]!;
   if (gone === id) {
-    // The curve keeps its id (and its constraints): it takes a kept piece's geometry.
+    // The curve keeps its id (and its constraints): it takes a kept piece's geometry, and keeps its own direction
+    // (upstream swaps the curves' kind only, so a clockwise arc stays clockwise).
     const other = pieces.find((x) => x !== id)!;
     const mine = curveById(m, id), theirs = curveById(m, other);
-    replaceCurve(m, id, { ...theirs, id, construction: mine.construction } as SketchCurve);
+    replaceCurve(m, id, { ...theirs, id, construction: mine.construction, ...(mine.type === "arc" ? { reversed: mine.reversed } : {}) } as SketchCurve);
     replaceCurve(m, other, { ...mine, id: other } as SketchCurve);
     gone = other;
   }
@@ -918,6 +921,9 @@ function trySolve(solve: Solve, m: SketchModel, options: SolveOptions): SketchMo
   return solve(m, options).status === "ok" ? m : null;
 }
 
+/** A curve type as a refusal names it. */
+const CURVE_NAMES: Readonly<Record<SketchCurve["type"], string>> = { line: "a line", circle: "a circle", arc: "an arc", spline: "a spline", ellipse: "an ellipse" };
+
 /** A corner of two lines: the lines, the point they share, and their far ends (upstream corner). */
 interface Corner {
   readonly la: string;
@@ -931,8 +937,8 @@ interface Corner {
  *  point). Lines drawn one by one end at points of their own held by a coincident constraint: they are welded onto one
  *  point first (upstream weld_corner), and what else held b's end (a dimension to the corner, #7507) holds the corner
  *  instead. Lines that share no end are refused (upstream first brings them to meet), and so are ends one constraint
- *  names both of (it would name the corner twice). */
-export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }): Corner {
+ *  names both of (it would name the corner twice). `tool`: what the refusal of a curve that is not a line names. */
+export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: string }, tool: "fillet" | "chamfer" = "fillet"): Corner {
   const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
   const lines = m.curves.filter((c): c is Extract<SketchCurve, { type: "line" }> => c.type === "line");
   let la: string, lb: string;
@@ -952,7 +958,13 @@ export function cornerOf(m: SketchModel, p: { point?: string; a?: string; b?: st
     if (la === lb) throw new RangeError("choose two distinct lines");
   }
   const A = curveById(m, la), B = curveById(m, lb);
-  if (A.type !== "line" || B.type !== "line") throw new RangeError("fillets and chamfers work on two lines");
+  if (A.type !== "line" || B.type !== "line") {
+    // Upstream says "fillets and chamfers work on two lines" for both, though its fillet rounds a line and an arc
+    // (corners.ts roundCorner, which a fillet tries when this refuses).
+    if (tool === "fillet") throw new RangeError("a fillet rounds a corner where two lines or arcs meet at an end");
+    const other = A.type !== "line" ? A : B;
+    throw new RangeError(`a chamfer cuts a corner of two lines, and ${other.id} is ${CURVE_NAMES[other.type]}${other.type === "arc" ? ": Fillet rounds a corner of a line and an arc" : ""}`);
+  }
   let shared = [A.start, A.end].find((x) => x === B.start || x === B.end);
   if (shared === undefined) {
     // Welded: B's end in A's corner group becomes A's point everywhere the sketch names it (curves and constraints),

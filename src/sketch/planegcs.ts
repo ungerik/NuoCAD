@@ -6,7 +6,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { Algorithm, DebugMode, GcsWrapper, init_planegcs_module, SolveStatus } from "@salusoft89/planegcs";
-import { coincidentGroups, constraintRefs, curveById, curvePoints, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimension, lineEnds, MODEL_RANGE_MM, pointById, radiusOf, refreshDriven, type SketchArc, type SketchCircle, type SketchConstraint, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 import type { Determination, SketchSolver, SolveOptions, SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
@@ -14,6 +14,7 @@ import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms } from "./offset.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
+import { mirroredArcEnds } from "./planegcs-mirror.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -370,9 +371,11 @@ export class PlanegcsSolver implements SketchSolver {
     for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims));
     // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
     for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
+    // A mirrored arc's end its centre and other end already place is held by the arc's sweep (planegcs-mirror.ts).
+    const mirrored = mirroredArcEnds(model, out);
     for (const c of model.constraints) {
       if (out.has(c.id) || terms.ignored.has(c.id)) continue;
-      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : constraintPrims(model, c, L)));
+      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L))));
     }
     prims.push(...plan.extra);
     for (const id of terms.heldRadii) prims.push(...pinRadius(model, L, `#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
@@ -596,10 +599,10 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
       return one(e.type === "circle" ? { type: "circle_radius", c_id: k.curve, radius: k.value } : { type: "arc_radius", a_id: k.curve, radius: k.value });
     }
     case "diameter": return one(type(k.curve) === "circle" ? { type: "circle_diameter", c_id: k.curve, diameter: k.value } : { type: "arc_diameter", a_id: k.curve, diameter: k.value });
-    // The distances to a circle's edge (upstream #4064). planegcs reads p2cdistance as |d − r| and c2ldistance as
-    // |d| − r, so a point inside or a line cutting the circle keeps its side by continuity, and the cut's reach is the
-    // negative gap; c2cdistance reads crossing circles as apart, so an overlap is the negative gap too.
-    case "point_circle_distance": return one({ type: "p2cdistance", p_id: k.point, c_id: k.curve, distance: k.value });
+    // The distances to a circle's edge (upstream #4064). planegcs reads c2ldistance as |d| − r, so a line cutting the
+    // circle keeps its side by continuity, and the cut's reach is the negative gap; c2cdistance reads crossing circles as
+    // apart, so an overlap is the negative gap too.
+    case "point_circle_distance": return pointCirclePrims(m, c as SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving);
     case "line_circle_distance": return one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
     case "circle_distance": return one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
     case "arc_length": return one({ type: "arc_length", a_id: k.curve, dist: k.value });
@@ -623,6 +626,27 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
       return one({ type: "difference", param1: { o_id: p, prop: "radius" }, param2: { o_id: q, prop: "radius" }, difference: k.value });
     }
   }
+}
+
+/**
+ * A point's distance to a circle's or an arc's edge on the side it was placed on (upstream solver.rs point_circle_gap:
+ * d − r outside, r − d with `inside`). planegcs's p2cdistance reads |d − r| and picks the branch by the side the point
+ * is on at each iteration, so a solve that moved the point through the edge (a step adding a line's distance to the same
+ * circle did) landed it on the other side with the dimension still met. Here the point lies on a ring about the
+ * circle's centre (`<id>#ring`, a radius of its own) whose radius differs from the circle's by the value, outward or
+ * inward: one equation, as p2cdistance is, and no branch to change.
+ */
+function pointCirclePrims(m: SketchModel, c: SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving: boolean): Primitive[] {
+  const k = c.kind;
+  const round = curveById(m, k.curve);
+  if (round.type !== "circle" && round.type !== "arc") throw new RangeError(`${k.curve} is not a circle or an arc`);
+  const ring = `${c.id}#ring`;
+  const [outer, inner] = k.inside ? [k.curve, ring] : [ring, k.curve];
+  return [
+    { id: ring, type: "circle", c_id: round.center, radius: dist(pointById(m, k.point).pos, pointById(m, round.center).pos) },
+    { id: `${c.id}#1`, type: "difference", param1: { o_id: inner, prop: "radius" }, param2: { o_id: outer, prop: "radius" }, difference: k.value, driving },
+    { id: `${c.id}#2`, type: "point_on_circle", p_id: k.point, c_id: ring, driving },
+  ];
 }
 
 /**
