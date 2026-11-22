@@ -88,3 +88,51 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
     expect(e.what).toContain("orientation");
   });
 });
+
+describe("what sketch.dimension refuses, named as it is", () => {
+  /** A line, a circle, an ellipse without axes, a fit point spline and a lone point. */
+  const mixed = () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -30], [40, -30]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.circleCenter({ center: [50, 50], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.ellipse({ center: [20, 5], major: [28, 10], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.splineFitPoint({ points: [[0, 40], [10, 50], [20, 40], [30, 55]] }, meta(ops, "a spline")));
+    const pt = must(ops.sketch.point({ point: [100, 100] }, meta(ops, "a point"))).created!.points[0]!;
+    const id = (type: string) => view(ops).curves.find((c) => c.type === type)!.id;
+    return { ops, line: id("line"), circle: id("circle"), ellipse: id("ellipse"), spline: id("spline"), pt };
+  };
+
+  // Value: protects=a line, circle or point with an ellipse or a spline is refused as upstream refuses it ("cannot
+  // dimension that combination of entities", the last arm of sketch.rs dimension_result), naming the pair, not as a
+  // line-to-circle distance (ported with #23) or as "a point dimensions to a line"; fails_when=either old message comes
+  // back; why_new=the 2026-11-21 review found both; seam=sketchops dimension; no_claim=dimensions of the ellipse or spline
+  // alone.
+  it("refuses a line, circle or point with an ellipse or spline by upstream's words, naming the pair", () => {
+    const { ops, line, circle, ellipse, spline, pt } = mixed();
+    const cases: [string, string, string][] = [
+      [line, ellipse, "a line and an ellipse"],
+      [circle, ellipse, "a circle and an ellipse"],
+      [line, spline, "a line and a spline"],
+      [spline, circle, "a spline and a circle"],
+      [pt, ellipse, "a point and an ellipse"],
+      [spline, pt, "a spline and a point"],
+    ];
+    for (const [a, b, pair] of cases) {
+      const e = refused(ops.sketch.dimension({ entities: [a, b] }, meta(ops, `${a} to ${b}`)), "BadParams");
+      expect(e.what, `${a} ${b}`).toContain(`cannot dimension that combination of entities: ${pair}`);
+      expect(e.what).not.toMatch(/not ported|dimensions to a line/);
+    }
+  });
+
+  // Value: protects=a line or point and a circle with a type that does not measure to an edge say which types do;
+  // fails_when=the refusal says line-to-circle distances are not ported, or that a point only dimensions to a line;
+  // why_new=same review; seam=same; no_claim=upstream, which measures to the edge whatever the type (NuoCAD refuses).
+  it("says which types a line or point and a circle take", () => {
+    const { ops, line, circle, pt } = mixed();
+    for (const entities of [[line, circle], [pt, circle]]) {
+      const e = refused(ops.sketch.dimension({ entities, type: "horizontal" }, meta(ops, "along x")), "BadParams");
+      expect(e.what).toContain("type horizontal does not apply");
+      expect(e.what).not.toMatch(/not ported|dimensions to a line/);
+    }
+  });
+});

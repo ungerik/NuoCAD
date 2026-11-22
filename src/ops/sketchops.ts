@@ -2002,13 +2002,13 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else if (e1 && (("point" in e0 && "curve" in e1) || ("curve" in e0 && "point" in e1))) {
     const q = "point" in e0 ? e0.point : (e1 as { point: string }).point;
     const l = curveById(m, "curve" in e0 ? e0.curve : (e1 as { curve: string }).curve);
-    if (l.type !== "line") throw new RangeError("a point dimensions to a line (dimension a circle's centre point for its distance)");
+    if (l.type !== "line") refusePair(m, e0, e1, ty);
     const [a, b] = lineEnds(m, l), pq = pointById(m, q).pos;
     const len = dist(a, b);
     k = { kind: "point_line_distance", point: q, curve: l.id, value: Math.abs(((b[0] - a[0]) * (pq[1] - a[1]) - (b[1] - a[1]) * (pq[0] - a[0])) / len) };
   } else if (e1 && "curve" in e0 && "curve" in e1) {
     const ca = curveById(m, e0.curve), cb = curveById(m, e1.curve);
-    if (ca.type !== "line" || cb.type !== "line") throw new RangeError("cannot dimension that combination of entities (line-to-circle distances are not ported)");
+    if (ca.type !== "line" || cb.type !== "line") refusePair(m, e0, e1, ty);
     const [a0, a1] = lineEnds(m, ca), [b0, b1] = lineEnds(m, cb);
     const da = sub(a1, a0), db = sub(b1, b0);
     const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
@@ -2089,6 +2089,19 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(scaledAbout ? { scaledAbout } : {}),
     ...(flip ? { flip: true as const } : {}),
   };
+}
+
+/** Refuses two entities no dimension rule took, naming them in pick order: an ellipse or a spline with a line, circle,
+ *  arc or point in upstream's words (the last arm of sketch.rs dimension_result); a line or point and a circle or arc,
+ *  or two circles or arcs, which measure to the edge, with the type that kept them from it (upstream measures to the edge
+ *  whatever the type). */
+function refusePair(m: SketchModel, e0: Ent, e1: Ent, ty: string): never {
+  const kinds = [e0, e1].map((e) => ("point" in e ? "point" : curveById(m, e.curve).type));
+  const pair = kinds.map((k) => (/^[aeiou]/.test(k) ? `an ${k}` : `a ${k}`)).join(" and ");
+  if (kinds.every((k) => k === "point" || k === "line" || k === "circle" || k === "arc")) {
+    throw new RangeError(`${pair} measure to the edge with type auto or distance: type ${ty} does not apply`);
+  }
+  throw new RangeError(`cannot dimension that combination of entities: ${pair}`);
 }
 
 /** The dimension types sketch.dimension takes; distance_x, distance_y and offset are upstream's other names for
