@@ -9,7 +9,9 @@ import { useStore } from "../src/ui/store.js";
 import { profileCurves } from "../src/ui/sketch/chains.js";
 import { dragSnapAt } from "../src/ui/sketch/drag.js";
 import { idlePoint } from "../src/ui/sketch/readout.js";
-import { activeSketch, projector, sketchPointAt, startTool, toolClick, toolMove, toSketch } from "../src/ui/sketch/tools.js";
+import { activeSketch, endTool, projector, sketchPointAt, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { curvePolyline } from "../src/ui/sketch/geom.js";
 import { snapPoint, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
 import { EMPTY_TRACKING, useTracking } from "../src/ui/sketch/tracking.js";
@@ -163,5 +165,47 @@ describe("the snap onto where two curves cross (upstream 43565cd33, #4967; 53941
     await toolClick(end.x, end.y, false, NO_MODS);
     const line = activeSketch()!.curves.at(-1)! as { start: string };
     expect(heldOn(line.start)).toEqual(["l1", "l2"]);
+  });
+});
+
+describe("the Centre Point Arc follows the cursor either way (upstream a95f30f18, #6645)", () => {
+  // Value: protects=tools.rs follow_arc_turn and center_arc_sweep: after the start is placed, the way the cursor goes
+  // round the centre sets the arc's direction: its preview, its live Sweep box and the arc it draws (`clockwise: true`,
+  // stored reversed with `<id>.start` still at the start); round counter-clockwise it is as before; fails_when=the tool
+  // previews or draws counter-clockwise whichever way the cursor went, or the turn is read from the last move alone;
+  // why_new=the core took `clockwise` with #23, the tool never sent it; seam=toolMove, previewPolylines, toolClick;
+  // no_claim=upstream's preference to turn it off (NuoCAD has no Preferences window; upstream's default is on).
+  it("runs the way the cursor went round the centre", async () => {
+    const clockwise: [number, number][] = [[7, -7], [0, -10], [-10, 0], [-7, 7]];
+    for (const [path, reversed, through, sweep] of [[clockwise, true, [0, -10], -270], [[[7, 7]], false, [7.0710678118654755, 7.0710678118654755], 90]] as const) {
+      await sketchOnXY();
+      startTool("sketch.arc.center_point");
+      const click = async (q: readonly [number, number]) => {
+        const s = screenOf(q);
+        toolMove(s.x, s.y, NO_MODS);
+        await toolClick(s.x, s.y, false, NO_MODS);
+      };
+      await click([0, 0]);
+      await click([10, 0]);
+      for (const q of path) {
+        const s = screenOf(q);
+        toolMove(s.x, s.y, NO_MODS);
+      }
+      const top = screenOf([0, 10]);
+      toolMove(top.x, top.y, NO_MODS);
+      const st = useTool.getState();
+      expect(Number.parseFloat(st.boxes[0]!.text)).toBeCloseTo(sweep, 6);
+      const shown = previewPolylines("sketch.arc.center_point", st.pts.map((p) => p.pos), st.hover!.pos, { sides: 6, width: null, sketch: null, arcTurn: st.arcTurn })[0]!;
+      expect(shown.some((q) => Math.hypot(q[0] - through[0], q[1] - through[1]) < 0.05)).toBe(true);
+      await toolClick(top.x, top.y, false, NO_MODS);
+      const sk = activeSketch()!;
+      const arc = sk.curves.find((c) => c.type === "arc")! as { id: string; reversed: boolean; center: string };
+      expect(arc.reversed).toBe(reversed);
+      const startAt = sk.points.find((p) => p.id === (arc.reversed ? (arc as unknown as { end: string }).end : (arc as unknown as { start: string }).start))!.pos;
+      expect(Math.hypot(startAt[0] - 10, startAt[1])).toBeLessThan(1e-6);
+      const poly = curvePolyline(sk, sk.curves.find((c) => c.type === "arc")!);
+      expect(poly.some((q) => Math.hypot(q[0] - through[0], q[1] - through[1]) < 0.05)).toBe(true);
+      endTool();
+    }
   });
 });

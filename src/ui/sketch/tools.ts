@@ -19,7 +19,7 @@ import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
-import { boxesFor, dimensionsOf, effective, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
+import { boxesFor, centerArcSweep, dimensionsOf, effective, followArcTurn, formatBox, live, lockedValue, placed, polygonSides, roundedRadius, validateBoxes, type DimBox } from "./dims";
 import { slotWidthAt, tangentArcStartsAt } from "./outlines";
 import { closesSpline, isSplineTool, splineParams } from "./splineTool";
 import { ellipseCurve } from "../../sketch/ellipse";
@@ -128,7 +128,7 @@ export function hint(id: string): string {
     case "sketch.arc.tangent": return "Tangent arc: click the end of a line or arc, then the arc's end";
     case "sketch.circle.center": return "Circle: click the centre, then a point on the circle";
     case "sketch.arc.three_point": return "Arc: click start, end, then a point on the arc";
-    case "sketch.arc.center_point": return "Arc: click centre and start, then click end or type a sweep";
+    case "sketch.arc.center_point": return "Arc: click centre and start, go round either way and click the end, or type a signed sweep";
     case "sketch.point": return "Point: click where it goes";
     case "sketch.project": return "Project: click edges, faces, vertices, other sketches' curves, axes or planes";
     case "sketch.intersect": return "Intersect: click bodies, faces or edges that cross the sketch plane";
@@ -217,9 +217,12 @@ export interface ToolState {
   /** Where each segment of a Line chain started, oldest first: where the chain goes back to when Undo takes that segment
    *  away (sketch_line_arc.rs LineChain.back, upstream #10016). */
   readonly back: readonly Pt[];
+  /** How far (radians, signed) the cursor has gone round a centre-point arc's centre since its start was placed: its
+   *  sign is the way the arc runs (tools.rs arc_turn, upstream a95f30f18 #6645). */
+  readonly arcTurn: number;
 }
 
-const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] };
+const initial: ToolState = { pts: [], hover: null, cursorPx: null, hoverHit: null, picks: [], boxes: [], history: [], stage: -1, focus: null, pressAt: null, dim: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [], arcTurn: 0 };
 export const useTool = create<ToolState>()(() => initial);
 
 /** Bumped whenever what the tool has pending is dropped (a new tool, Esc, undo, another command): a continuation of
@@ -501,12 +504,16 @@ export function toolMove(x: number, y: number, mods: Mods): void {
   }
   const prev = st.pts.at(-1)?.pos ?? null;
   const hover = sketchPointAt(sk, x, y, mods, prev);
-  const next: ToolState = { ...st, hover, cursorPx: { x, y }, ...sync(cmd, st) };
+  // A centre-point arc follows the way the cursor goes round its centre (tools.rs on_hover, follow_arc_turn, #6645;
+  // upstream's preference for it is on by default, and NuoCAD has no Preferences window).
+  const [c, a] = st.pts;
+  const arcTurn = cmd === "sketch.arc.center_point" && st.pts.length === 2 && c && a && hover ? followArcTurn(c.pos, a.pos, hover.pos, st.arcTurn) : 0;
+  const next: ToolState = { ...st, hover, cursorPx: { x, y }, arcTurn, ...sync(cmd, st) };
   // Boxes not typed into follow the cursor (sketch_dims.rs boxes).
   const e = shownPoint(cmd, next);
   let boxes = next.boxes;
   if (e) {
-    const values = live(cmd, next.pts.map((p) => p.pos), e, pixelSize(camera.get()));
+    const values = live(cmd, next.pts.map((p) => p.pos), e, pixelSize(camera.get()), arcTurn);
     boxes = boxes.map((b, i) => (b.locked || !values[i] ? b : { ...b, text: formatBox(b, values[i]!.value) }));
   }
   useTool.setState({ ...next, boxes });
@@ -1023,8 +1030,10 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       break;
     case "sketch.arc.center_point": {
       const sweep = lockedValue(boxes, "Sweep");
-      // The centre as the circle's (#7299, upstream fac811565).
-      params = sweep !== null ? { center: centreArg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: centreArg(p[0]!), start: arg(p[1]!), end: xy(p[2]!) };
+      // The centre as the circle's (#7299, upstream fac811565). A clicked end goes clockwise when the cursor went round
+      // that way (#6645): the core stores the arc reversed, its start keeping `<id>.start`.
+      const clockwise = sweep === null && centerArcSweep(p[0]!.pos, p[1]!.pos, p[2]!.pos, useTool.getState().arcTurn) < 0;
+      params = sweep !== null ? { center: centreArg(p[0]!), start: arg(p[1]!), sweep: (sweep * 180) / Math.PI } : { center: centreArg(p[0]!), start: arg(p[1]!), end: xy(p[2]!), ...(clockwise ? { clockwise: true } : {}) };
       intent = `an arc of radius ${formatLength(d(0, 1))} about its centre`;
       break;
     }

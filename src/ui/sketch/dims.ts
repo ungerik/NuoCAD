@@ -173,9 +173,29 @@ export function placed<H extends { pos: P2; ref?: string; inference?: { kind: st
   return hover;
 }
 
+/** How far (radians, signed) the cursor has gone round a centre-point arc's centre `c` since its start `a` was placed,
+ *  with the cursor now at `h` and `turn` the turn so far (tools.rs follow_arc_turn, upstream a95f30f18 #6645): each step
+ *  is never more than half a turn, and a full turn back to the start wraps. */
+export function followArcTurn(c: P2, a: P2, h: P2, turn: number): number {
+  if (Math.hypot(h[0] - c[0], h[1] - c[1]) <= 1e-9 || Math.hypot(a[0] - c[0], a[1] - c[1]) <= 1e-9) return turn;
+  const at = Math.atan2(a[1] - c[1], a[0] - c[0]) + turn;
+  const step = ((((Math.atan2(h[1] - c[1], h[0] - c[0]) - at + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  return Number.isFinite(step) ? (turn + step) % TAU : turn;
+}
+
+/** A centre-point arc's sweep (radians) from its start `a` round centre `c` to `end`: counter-clockwise, unless the
+ *  cursor went round clockwise from the start (`turn` below zero; tools.rs center_arc_sweep, #6645). */
+export function centerArcSweep(c: P2, a: P2, end: P2, turn: number): number {
+  const ccw = (((Math.atan2(end[1] - c[1], end[0] - c[0]) - Math.atan2(a[1] - c[1], a[0] - c[0])) % TAU) + TAU) % TAU;
+  return turn < 0 && ccw > 0 ? ccw - TAU : ccw;
+}
+
+const TAU = 2 * Math.PI;
+
 /** The value each box shows while it follows the cursor, and where it sits (sketch coordinates), for the next point
- *  at `e`; `px` is the size of a screen pixel in sketch units (sketch_dims.rs live). */
-export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { value: number; at: P2 }[] {
+ *  at `e`; `px` is the size of a screen pixel in sketch units (sketch_dims.rs live); `arcTurn`: how far the cursor has
+ *  gone round a centre-point arc's centre (followArcTurn), whose sweep is signed (#6645). */
+export function live(cmd: string, pts: readonly P2[], e: P2, px: number, arcTurn = 0): { value: number; at: P2 }[] {
   const a = pts.at(-1);
   if (!a) return [];
   const first = pts[0] ?? a;
@@ -252,8 +272,8 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number): { valu
     return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
   }
   if (cmd === "sketch.arc.center_point" && pts.length === 2) {
-    const a0 = Math.atan2(a[1] - first[1], a[0] - first[0]);
-    const sweep = (((Math.atan2(e[1] - first[1], e[0] - first[0]) - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    // Signed: the arc runs the way the cursor went round (#6645).
+    const sweep = centerArcSweep(first, a, e, arcTurn);
     // Out along the radius, clear of the cursor: a box on it would take the click meant for a point there (#2201).
     const d = dirOrX([e[0] - first[0], e[1] - first[1]]);
     return [{ value: sweep, at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
