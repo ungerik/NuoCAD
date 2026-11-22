@@ -4,7 +4,8 @@
 // in-process CadRuntime, as tests/sketcher-ui.test.ts drives the sketch tools.
 
 import { describe, expect, it } from "vitest";
-import { start } from "../src/ui/actions.js";
+import { createSketchOn, disabledReason, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { IMPLEMENTED, label, searchCommands } from "../src/ui/commands.js";
 import { intersectCall } from "../src/ui/dialogs/Dialogs.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { chooseLineType } from "../src/ui/sketch/lineType.js";
@@ -146,5 +147,72 @@ describe("the construction drawing mode on reference geometry", () => {
     expect(activeSketch()!.curves.filter((c) => r.created!.curves.includes(c.id)).every((c) => c.construction)).toBe(true);
     await chooseLineType(0);
     expect(paramsOf(intersectCall(d))).not.toHaveProperty("construction");
+  });
+});
+
+describe("the S box's sketch commands", () => {
+  // Value: protects=the commands the core and the menus have are offered in the S box (upstream lib.rs start: Toggle
+  // Driven Dimension acts on the selected dimensions, #17189, and says what to pick with none); Break Link has an entry;
+  // Delete Sketch Entities deletes the selection; Save As DXF saves the selected or open sketch; fails_when=one of them
+  // answers "not ported", or runs with no entity; why_new=TODOS.md P2 (the S box calls three ported commands not
+  // ported); seam=commands.ts IMPLEMENTED and COMMANDS, actions.start.
+  it("runs Toggle Driven, Delete, Break Link and Save As DXF on the selection", async () => {
+    for (const id of ["sketch.export_dxf", "sketch.toggle_driven", "sketch.delete", "sketch.break_link"]) {
+      expect(IMPLEMENTED.has(id), id).toBe(true);
+      expect(searchCommands(label(id), () => true, []).map((c) => c.id), id).toContain(id);
+    }
+    expect(label("sketch.break_link")).toBe("Break Link");
+    await connected();
+    expect(disabledReason("sketch.toggle_driven")).toBe("no sketch is being edited");
+    expect(disabledReason("sketch.export_dxf")).toBe("there is no sketch to export");
+    await plate();
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "10 up");
+    expect(disabledReason("sketch.toggle_driven")).toBeNull();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [50, 0], p1: [70, 10] } }, "a rectangle");
+    const dim = (await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 20 } }, "20 wide")).created!.dimensions[0]!;
+    const s = useStore.getState();
+    // Toggle Driven Dimension: nothing selected says what to pick; the selected dimension becomes a reference.
+    await start("sketch.toggle_driven");
+    expect(useStore.getState().messages.at(-1)!.text).toBe("Select a dimension first: click one in the sketch.");
+    s.select({ kind: "skcons", id: dim });
+    await start("sketch.toggle_driven");
+    await useStore.getState().settled();
+    expect(activeSketch()!.constraints.find((c) => c.id === dim)!.driven).toBe(true);
+    // Delete Sketch Entities: the selected curve goes.
+    s.select({ kind: "skcurve", id: "l3" });
+    await start("sketch.delete");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.map((c) => c.id)).not.toContain("l3");
+    // Break Link: the selected projected curves become normal geometry.
+    const projected = (await mutated(referencePreselection("sketch.project", [{ kind: "face", body: "Plate", index: 0 }])!, "the plate's outline")).created!.curves;
+    await start("sketch.break_link");
+    expect(useStore.getState().messages.at(-1)!.text).toMatch(/^Select projected geometry first/);
+    s.select({ kind: "skcurve", id: projected[0]! });
+    await start("sketch.break_link");
+    await useStore.getState().settled();
+    expect(activeSketch()!.curves.find((c) => c.id === projected[0])!.link).toBeUndefined();
+    // Save As DXF: the open sketch, under its name.
+    const w = globalThis as unknown as { showSaveFilePicker?: unknown };
+    const saved: { name?: string } = {};
+    w.showSaveFilePicker = async (o: { suggestedName: string }) => ((saved.name = o.suggestedName), { name: o.suggestedName, createWritable: async () => ({ write: async () => {}, close: async () => {} }) });
+    try {
+      await start("sketch.export_dxf");
+      expect(saved.name).toBe("Sketch2.dxf");
+    } finally {
+      delete w.showSaveFilePicker;
+    }
+  });
+
+  // Value: protects=upstream keymap.rs sketch_tool_for: a SKETCH command's key outside a sketch starts Create Sketch and
+  // then the command, so O opens Offset once the sketch is made, as L, R, C, D, T and P start their tools; fails_when=O
+  // answers "no sketch is being edited"; why_new=TODOS.md P2; seam=actions.start, createSketchOn.
+  it("opens Create Sketch first for Offset outside a sketch", async () => {
+    await connected();
+    expect(disabledReason("sketch.offset")).toBeNull();
+    await start("sketch.offset");
+    expect(useStore.getState().dialog?.kind).toBe("createSketch");
+    expect(pendingToolAfterSketch()).toBe("sketch.offset");
+    await createSketchOn("XY");
+    expect(useStore.getState().dialog?.kind).toBe("offset");
   });
 });
