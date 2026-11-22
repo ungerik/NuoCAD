@@ -109,14 +109,15 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
 
 /**
  * What a key does to the open dialog (dialogs.rs:3230-3244): Esc cancels and Enter applies, from the dialog's own
- * fields (inputs and selects) or with nothing focused. Enter on a button is the button's own (OK clicks once, Cancel cancels), a held key
- * acts once, and keys typed elsewhere (the command line) are not the dialog's.
+ * fields (inputs and selects), from its value box on the canvas (canvas.rs value_box) or with nothing focused. Enter on
+ * a button is the button's own (OK clicks once, Cancel cancels), a held key acts once, and keys typed elsewhere (the
+ * command line) are not the dialog's.
  */
 export function dialogKeyAction(key: string, target: Element | null, dialog: Element | null, repeat: boolean): "apply" | "cancel" | null {
   if (repeat) return null;
   // The dialog itself focused (it takes the focus when it opens with nothing focused) is nothing focused.
   const nothing = target === null || target === document.body || (dialog !== null && target === dialog);
-  const inside = Boolean(target && dialog?.contains(target));
+  const inside = Boolean(target && (dialog?.contains(target) || target.closest?.(".canvas-value")));
   if (key === "Escape") return nothing || inside ? "cancel" : null;
   if (key === "Enter") return nothing || (inside && (target!.tagName === "INPUT" || target!.tagName === "SELECT")) ? "apply" : null;
   return null;

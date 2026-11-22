@@ -1,0 +1,22 @@
+{
+  "description": "The Extrude dialog's arrow on the canvas (ui-egui canvas.rs, at solidcraft 578451de): four squares extruded by dragging the arrow, as the dialog sends them (tests/extrude-arrow.test.ts drags the arrow and checks each extrude here is what the dialog sends): pressed on its stem at 4 mm of a 10 mm arrow and moved to 9 mm (15 mm, #1740); dragged through the profile plane to -7.5 mm (the other way); Symmetric, its half dragged to 6 mm (12 mm in all); reversed by a double-click on the arrow (#17402) and dragged to 8 mm; then the first extrude edited by dragging its arrow to 20 mm.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [10, 10] } } },
+    { "intent": "finish the sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude 15 mm, the arrow dragged from its stem", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 15 } } },
+    { "intent": "a second sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a second square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [15, 0], "p1": [25, 10] } } },
+    { "intent": "finish the sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude -7.5 mm, the arrow dragged through the profile plane", "call": { "op": "solid.extrude", "params": { "sketch": "$4", "distance": 7.5, "direction": "negative" } } },
+    { "intent": "a third sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a third square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-15, 0], "p1": [-5, 10] } } },
+    { "intent": "finish the sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude 12 mm symmetric, the half arrow dragged to 6 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$8", "distance": 12, "extent": "symmetric" } } },
+    { "intent": "a fourth sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a fourth square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 15], "p1": [10, 25] } } },
+    { "intent": "finish the sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude 8 mm the other way, the arrow reversed by a double-click", "call": { "op": "solid.extrude", "params": { "sketch": "$12", "distance": 8, "direction": "negative" } } },
+    { "intent": "edit the first extrude: its arrow dragged to 20 mm", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 20, "extent": null, "direction": null, "profiles": null } } }
+  ]
+}

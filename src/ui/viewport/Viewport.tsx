@@ -22,6 +22,7 @@ import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } f
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
+import { ExtrudeArrow } from "./ExtrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
@@ -665,6 +666,7 @@ export function Viewport() {
       <ReplayOverlay />
       <DragSnapOverlay />
       <ReferenceOverlay />
+      <ExtrudeArrow />
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />

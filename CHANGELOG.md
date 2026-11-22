@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the extrude arrow on the canvas and its value box (2026-11-22)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui/src/canvas.rs` draw,
+drag_arrow_to, arrow, value_box, clear_of_dialog, snap_step, along, and `length_input.rs` model_drag). Item (2) of the
+TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1a077` (`canvas.rs:378-587`).
+
+- **The arrow:** while Extrude is open with a profile picked, an arrow stands on the middle of the picked regions along
+  the sketch's normal, as long as the distance and at least 40 px (`src/ui/viewport/ExtrudeArrow.tsx`, its rules in
+  `src/ui/dialogs/extrudeArrow.ts`). Its tip and its stem take a drag; a stem press keeps its gap to the arrow's end
+  (#1740). The drag snaps to the zoom's round step (1, 2 or 5 times a power of ten) and writes as many decimals as the
+  step needs (#9035); Ctrl/Cmd or Alt drags free. Dragged through the profile plane the distance turns negative and the
+  extrude goes the other way. Reverse Direction turns the arrow round, a double-click on it reverses One Side (#17402),
+  and Symmetric shows an arrow each way at half the distance. Editing an extrude shows its arrow too.
+- **The value box on the canvas** beside the tip holds the dialog's Distance: it takes the keyboard as the dialog opens
+  and after each pick, is selected whole while a drag changes it (typing replaces it), and Enter applies and Esc
+  cancels from it as from the dialog's own field (`dialogKeyAction`). It keeps clear of the command window and inside
+  the view (#6608, #18722).
+- **Not ported:** To Object, All and Two Sides (their extents are not ported), the taper handle, the stops at flat faces
+  a drag passes (#2398), wheel stepping over the box and its step note, and the Preferences switch that hides the
+  boxes (#9479). The arrow's base is the mean of the picked regions' outline points; upstream merges the regions first.
+- **Checks:** `tests/extrude-arrow.test.ts` (upstream's snap step and length texts, the box's place, the keys, and the
+  arrow dragged through the store: snapped, free, from the stem, through the plane, Symmetric, reversed, an edit) and
+  the recorded session `tests/sessions/extrude-arrow` holding each extrude those drags send. Tried in Chrome: a drag of
+  the tip to 16.20 mm with the preview following, then 12 typed into the canvas box and Enter.
+
 ## Unreleased: the roadmap step reads both upstream roadmap files (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
