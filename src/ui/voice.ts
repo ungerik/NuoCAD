@@ -444,8 +444,15 @@ export function installVoice(): () => void {
     removeEventListener("pointerup", pointerUp, true);
     removeEventListener("auxclick", nav, true);
     removeEventListener("blur", blur);
-    // The app is going (mountNuoCAD's unmount): a note under way, or a microphone still opening, must not record on.
-    dropVoice();
+    // The app is going (mountNuoCAD's unmount); its design stays in the store for the next mount. A note being recorded
+    // stops and is added to that design; a start still opening the microphone gives up (it sees its attempt overtaken)
+    // and closes what it opened, so nothing records after the app is gone.
+    if (take) void stopVoice();
+    else if (useVoice.getState().recording) {
+      attempt++;
+      stopWanted = false;
+      useVoice.setState({ recording: null });
+    }
     releaseMic();
   };
 }

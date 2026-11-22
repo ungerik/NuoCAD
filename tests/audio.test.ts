@@ -427,6 +427,31 @@ describe("recording voice notes", () => {
     expect(mic.closed).toBe(1);
   });
 
+  // Value: protects=removing the app while a note records stops the note and adds it to the design, which the store
+  // keeps for the next mount, without a "design closed" message; fails_when=the cleanup drops the note under way (as
+  // dropVoice does when a design is replaced); why_new=fix-check of the unmount cleanup (review decision D5); seam=MicDeps
+  // and stand-in window listeners; no_claim=a real MediaRecorder's flush timing.
+  it("keeps a note that records when the app is removed", async () => {
+    const clock = { now: 0 };
+    setMicDeps(fakeMic(clock));
+    await plate();
+    const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown };
+    const saved = [g.addEventListener, g.removeEventListener];
+    g.addEventListener = () => undefined;
+    g.removeEventListener = () => undefined;
+    try {
+      const cleanup = installVoice();
+      expect(await startVoice("button", "toggle")).toBe(true);
+      clock.now += 1500;
+      cleanup();
+    } finally {
+      [g.addEventListener, g.removeEventListener] = saved;
+    }
+    await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1500]));
+    expect(useVoice.getState().recording).toBeNull();
+    expect(useStore.getState().status?.text ?? "").not.toMatch(/was closed/);
+  });
+
   it("records while a bound key or button is held, or between presses", async () => {
     const hold = DEFAULT_VOICE;
     const toggle = { key: { code: "Backquote", mode: "toggle" as const }, mouse: { button: 3, mode: "toggle" as const } };
