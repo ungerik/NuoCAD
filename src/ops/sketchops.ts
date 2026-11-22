@@ -1318,7 +1318,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, main));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
     if (collapsed(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1332,9 +1332,11 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
   }
 }
 
-/** Why a constraint is refused for over-constraining the sketch: what it conflicts with, `added` (itself) left out. */
-export function conflictsWith(conflicting: readonly string[], added: string | undefined): string {
-  const others = conflicting.filter((c) => c !== added);
+/** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
+ *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason). */
+export function conflictsWith(conflicting: readonly string[], before: SketchModel): string {
+  const had = new Set(before.constraints.map((k) => k.id));
+  const others = conflicting.filter((c) => had.has(c));
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
@@ -1553,7 +1555,8 @@ function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: ()
 }
 
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
- *  curve, which also holds its radius), never the origin. */
+ *  curve, which also holds its radius), never the origin nor a linked point: projected geometry is always fixed, and
+ *  upstream c_fix leaves it alone (a Fix on it would only be redundant). */
 function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
   const refs: string[] = [];
   if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
@@ -1569,6 +1572,7 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
   pts.delete(ORIGIN);
+  for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
   return pts;
 }
 

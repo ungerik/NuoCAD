@@ -674,7 +674,7 @@ export class Replayer {
           return failed(describe(e));
         }
       } else if (conflicts) {
-        return failed(report.reason ?? conflictsWith(report.conflicting, edit.constraint));
+        return failed(report.reason ?? conflictsWith(report.conflicting, before));
       } else if (redundant && dimension) {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
