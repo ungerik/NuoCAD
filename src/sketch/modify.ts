@@ -2,14 +2,16 @@
 // split_at, tie, release_extent, endpoint_tangencies, trim_cuts, remove_piece, trim_path, next_crossing, seg_cross,
 // break_cmd, shared_end, separate_end, line_aim, grow_line, arc_aim, grow_arc, extend_pair) onto the sketch model: lines, circles and arcs. A curve is cut where other curves cross it or end on it; the new ends are held
 // where they were cut (coincident with the cutting curve's end there, else on that curve), and the pieces of one curve
-// stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints.
+// stay one (lines collinear, arcs on one circle). The piece that keeps the curve's id keeps its constraints, and a
+// distance from a trimmed line's end to a line parallel to it moves onto that piece (remove_piece's witnesses, upstream
+// b5d931ff4, read at 578451de).
 
 import type { Vec2 } from "../kernel/types.js";
 import type { Solve, SolveOptions } from "./solver.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -250,6 +252,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
     pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
     return { deleted: id, removed: removedPiece };
   }
+  const witnesses = distanceWitnesses(m, id);
   releaseExtent(m, id);
   const tangencies = endpointTangencies(m, id);
   const ts = b.map((k) => k.t);
@@ -269,9 +272,23 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const keep = pieces.filter((x) => x !== gone);
   followEnds(m, id, tangencies, keep);
   tie(m, keep);
+  if (witnesses.size) {
+    const start = (curveById(m, id) as SketchLine).start;
+    m.constraints = m.constraints.map((k) => (witnesses.has(k.id) && k.kind.kind === "point_line_distance" ? { ...k, kind: { ...k.kind, point: start } } : k));
+  }
   removeCurve(m, gone);
   renameStrayOwnPoints(m, id);
   return { trimmed: id, removed: removedPiece };
+}
+
+/** The point-line distances measured from an end of line `id` to a line parallel to it (upstream remove_piece's
+ *  witnesses, b5d931ff4 #10391): a released offset's distance to its source. Any point of a parallel line measures the
+ *  same distance, so a trim moves them to the start of the piece that keeps the line's id before the cut-off end goes. */
+function distanceWitnesses(m: SketchModel, id: string): Set<string> {
+  const c = curveById(m, id);
+  if (c.type !== "line") return new Set();
+  const parallel = (l: string) => m.constraints.some((k) => k.kind.kind === "parallel" && ((k.kind.a === id && k.kind.b === l) || (k.kind.a === l && k.kind.b === id)));
+  return new Set(m.constraints.flatMap((k) => (k.kind.kind === "point_line_distance" && (k.kind.point === c.start || k.kind.point === c.end) && parallel(k.kind.curve) ? [k.id] : [])));
 }
 
 /** The most points one sketch.trim.path takes (upstream MAX_PATH_POINTS). */

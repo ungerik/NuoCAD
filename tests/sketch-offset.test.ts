@@ -653,6 +653,50 @@ describe("what other tools do with an offset", () => {
     expectBox(view(s.ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-7);
   });
 
+  // Value: protects=upstream b5d931ff4 (#10391, trim_keeps_offset_distances_driving_after_trims_drag_and_reopen): a
+  // released copy's distance to its source is a point-line dimension on the copy's start; trimming that end off moves
+  // the dimension to the end the copy keeps (any point of a parallel line measures the same distance), so both copies
+  // keep their distance through a trim of the source and of each copy, twice, in either order; fails_when=the trim
+  // drops the dimension with the cut-off end (the copy is left free to drift off its source) or measures from a point
+  // that is gone; why_new=the witnesses block in remove_piece is new upstream; seam=none; no_claim=upstream's
+  // parameters.change and reopen steps (NuoCAD's released distance is no parameter).
+  it("keeps both copies' distances driving through trims of the source and the copies (trim_keeps_offset_distances_driving_after_trims_drag_and_reopen)", () => {
+    for (const order of [["l1", "l2", "l3"], ["l1", "l3", "l2"]]) {
+      const ops = open();
+      must(ops.sketch.line({ points: [[0, 0], [40, 40]], construction: true, connect: false, infer: false }, meta(ops, "the source")));
+      const copies = must(ops.sketch.offset({ curves: ["l1"], distance: 2, symmetric: true, chain: false }, meta(ops, "2 both sides"))).created!.curves;
+      expect(copies).toEqual(["l2", "l3"]);
+      const verify = () => {
+        const v = view(ops);
+        expect(v.report.status).toBe("ok");
+        const s = curveOf(v, "l1") as { start: string; end: string };
+        const [a, b] = [at(v, s.start), at(v, s.end)];
+        const len = dist(a, b), d: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        for (const id of copies) {
+          const c = curveOf(v, id) as { start: string; end: string };
+          const sides = [c.start, c.end].map((p) => d[0] * (at(v, p)[1] - a[1]) - d[1] * (at(v, p)[0] - a[0]));
+          expectClose(sides.map(Math.abs), [2, 2], 1e-6);
+        }
+        // Each copy keeps one driving distance to the source, on a point it still has.
+        const dims = v.constraints.filter((k) => k.kind.kind === "point_line_distance" && k.kind.curve === "l1" && !k.driven);
+        expect(dims).toHaveLength(2);
+        for (const k of dims) {
+          const p = (k.kind as { point: string }).point;
+          expect(copies.some((id) => [(curveOf(v, id) as { start: string }).start, (curveOf(v, id) as { end: string }).end].includes(p))).toBe(true);
+        }
+      };
+      for (const y of [20, 25]) {
+        must(ops.sketch.line({ points: [[-20, y], [60, y]], connect: false, infer: false }, meta(ops, `a cutter at ${y}`)));
+        for (const id of order) {
+          const v = view(ops);
+          const start = at(v, (curveOf(v, id) as { start: string }).start);
+          must(ops.sketch.trim({ curve: id, at: [start[0] + 1, start[1] + 1] }, meta(ops, `cut ${id}'s start off`)));
+          verify();
+        }
+      }
+    }
+  });
+
   it("keeps a circle's gap when Trim releases its offset (trim_cuts_a_circle_or_arc_with_an_offset_and_keeps_the_gap_driving)", () => {
     const ops = open();
     must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));

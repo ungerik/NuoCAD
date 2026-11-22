@@ -1,0 +1,20 @@
+{
+  "description": "Two small upstream ports (80fb02f0b, b5d931ff4): an ellipse drawn with a typed major radius (a distance from its centre to the end of its major axis) and minor radius, as the Ellipse tool's value boxes send it, its typed values amended, and a role it does not take refused; a construction line offset 2 mm to both sides, then the source and each copy trimmed at their starts by a crossing line, twice, each copy keeping its distance from the source on the end it keeps.",
+  "calls": [
+    { "intent": "a sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an ellipse 24 by 10", "call": { "op": "sketch.edit", "command": "sketch.draw.dimensioned", "params": { "command": "sketch.ellipse", "params": { "center": [0, 0], "major": [10, 0], "minor_radius": 4 }, "dimensions": { "major_radius": 12, "minor_radius": 5 } } } },
+    { "intent": "longer after all", "call": { "op": "amend", "stepId": "$1", "params": { "dimensions": { "major_radius": 15, "minor_radius": 5 } } } },
+    { "intent": "an ellipse with a diameter", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.draw.dimensioned", "params": { "command": "sketch.ellipse", "params": { "center": [0, 30], "major": [10, 30], "minor_radius": 4 }, "dimensions": { "diameter": 8 } } } },
+    { "intent": "a construction line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[30, 0], [70, 40]], "construction": true, "connect": false, "infer": false } } },
+    { "intent": "2 mm to both sides", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$4.created.curves.0"], "distance": 2, "symmetric": true, "chain": false } } },
+    { "intent": "a line across all three", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10, 20], [90, 20]], "connect": false, "infer": false } } },
+    { "intent": "cut the source's start off", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$4.created.curves.0", "at": [31, 1] } } },
+    { "intent": "cut the first copy's start off", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.0", "at": [31, 1] } } },
+    { "intent": "cut the second copy's start off", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.1", "at": [31, 1] } } },
+    { "intent": "a second line across", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10, 25], [90, 25]], "connect": false, "infer": false } } },
+    { "intent": "the source shorter again", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$4.created.curves.0", "at": [51, 21] } } },
+    { "intent": "the second copy shorter again", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.1", "at": [51, 21] } } },
+    { "intent": "the first copy shorter again", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$5.created.curves.0", "at": [51, 21] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}
