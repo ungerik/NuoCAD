@@ -1,18 +1,77 @@
 {
-  "name": "nuocad-port-tooling",
+  "name": "nuocad",
+  "version": "0.1.0",
   "private": true,
-  "description": "NuoCAD: the browser CAD app (a port of solidcraft's UI and command vocabulary), its CAD runtime, and the repository tooling for the solidcraft port (ledger, catalogue, doc checks). Not a published package; the npm scope of the future runtime packages is a placeholder until the product name is settled.",
+  "description": "NuoCAD: a browser CAD app (a port of solidcraft's UI and command vocabulary) and its CAD runtime, as an app and as a package an embedding app installs (docs/library.md). The repository also holds the tooling of the solidcraft port (ledger, catalogue, doc checks). Installed as a tarball (docs/library.md), not from a registry.",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "bun": ">=1.3"
+    "bun": ">=1.3",
+    "node": ">=20"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/types/lib/index.d.ts",
+      "import": "./dist/lib/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/types/lib/sdk.d.ts",
+      "import": "./dist/lib/sdk.js"
+    },
+    "./ui": {
+      "types": "./dist/types/lib/ui.d.ts",
+      "import": "./dist/lib/ui.js"
+    },
+    "./ui/style.css": "./dist/lib/style.css",
+    "./worker": {
+      "types": "./dist/types/lib/worker.d.ts",
+      "import": "./dist/lib/worker.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/lib",
+    "dist/types",
+    "LICENSE",
+    "NOTICE",
+    "ATTRIBUTION.md",
+    "docs/library.md"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:lib": "rm -rf dist/types && vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
     "check": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:docs": "scripts/test.sh --docs"
+    "test:docs": "scripts/test.sh --docs",
+    "prepack": "bun run build:lib"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "zustand": "^5.1.0"
+  },
+  "peerDependencies": {
+    "@react-three/fiber": "^9.8.1",
+    "@salusoft89/planegcs": "^1.3.0",
+    "react": "~19.3.0",
+    "react-dom": "~19.3.0",
+    "replicad": "^1.2.1",
+    "replicad-opencascadejs": "^1.2.1",
+    "three": "~0.187.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-three/fiber": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "three": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "0.135.0",
@@ -24,7 +83,7 @@
     "@types/three": "~0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "ajv": "8.20.0",
-    "fflate": "0.8.2",
+    "happy-dom": "21.0.4",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
     "replicad": "^1.2.1",
@@ -33,7 +92,6 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.1",
-    "zustand": "^5.1.0"
+    "vitest": "^5.1.1"
   }
 }

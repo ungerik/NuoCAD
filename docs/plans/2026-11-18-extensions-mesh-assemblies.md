@@ -2,8 +2,8 @@
 
 Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
-planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), the rest not
-built. Three of its parts are port units seen in one picture: solids (milestone 2
+planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
+2026-11-22 (`docs/library.md`), the rest not built. Three of its parts are port units seen in one picture: solids (milestone 2
 of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
 are outside the ledger's scope today. The rest is NuoCAD's own.
 
@@ -50,8 +50,8 @@ assemblies, and parameters.
 - **A core that knows no UI.** `src/kernel`, `src/sketch`, `src/ops`, `src/log` and `src/runtime`
   import nothing from `src/ui` and run under bun; the two WASM modules take their file location as
   a parameter.
-- **A package that cannot be depended on.** `package.json` is `private`, has no `exports`, lists
-  replicad and planegcs under `devDependencies`, and `tsconfig.json` sets `noEmit`.
+- **A package that cannot be depended on** (as of 2026-11-18; E1 built it, `docs/library.md`). `package.json` was
+  `private`, had no `exports`, listed replicad and planegcs under `devDependencies`, and `tsconfig.json` set `noEmit`.
 - **A UI that is one app.** The viewport and the sketch tools read NuoCAD's own store
   (`src/ui/store.ts`) and carry solidcraft's look.
 - **`BodyMesh`** (`src/kernel/types.ts`): what `tessellate` returns for display, with normals,
@@ -131,7 +131,16 @@ assemblies, and parameters.
   `operationId` and no runtime; build the two together.
 - **Where a builder runs.** Recommended: a worker of its own for each extension, apart from the
   kernel worker, with no network, a time limit, a seeded random source and no clock. A builder
-  returns steps as data and needs no kernel.
+  returns steps as data and needs no kernel. An extension's reads (its area of a wing, say) run
+  there too, under the same rules (`docs/plans/2026-11-22-mcp-library.md`, open point 2).
+- **Whether an extension adds entity kinds of its own** (a wing section, a control surface), with
+  entity tables, so change reports, selectors and the candidates of an `UnresolvedReference`
+  refusal cover them. Recommended: not in E2 or E3. An extension step's change report lists which
+  of its values changed (`changed.values`, JSON Pointers into the values), its generated geometry
+  is reported through NuoCAD's own tables, and an agent names a section by its path in the values.
+  Entity kinds wait until an agent has to name one in a NuoCAD command, since an extension's table
+  would join every change report and the core's contract with every extension
+  (`docs/plans/2026-11-22-mcp-library.md`, open point 1).
 - **What a signature covers.** Recommended: Ed25519 over a list of every file's SHA-256. The store
   ties a key to an account; a zip installed by hand shows the key's fingerprint once, pins it, and
   warns when the same extension id arrives under another key.
@@ -162,9 +171,10 @@ assemblies, and parameters.
 ### An extension
 
 ```
-extension.json     id, version (semver), the SDK range it needs, the steps it adds with their
-                   value schemas and effects, its UI entries, the file extension it saves with
-builder.js         values in, NuoCAD steps out
+extension.json     id, version (semver), the SDK range it needs, the commands it adds with their
+                   schemas and effects (steps, reads, external commands), its UI entries, the
+                   file extension it saves with
+builder.js         values in, NuoCAD steps out; the extension's reads
 ui.js              the extension's screens and widgets (optional)
 assets/…           airfoil catalogues, icons
 signature.json     the key, and its signature over every file's SHA-256
@@ -172,6 +182,15 @@ signature.json     the key, and its signature over every file's SHA-256
 
 The zip loader and an embedding app register the same thing: the manifest object and the two
 modules. An embedding app passes them in code and needs no signature.
+
+An extension's commands use three of the registry's four effect classes. A **step** (`mutating`)
+has a value schema and is built by the builder. A **read** (`read-only`) answers from the
+document without appending, for example a wing's area, aspect ratio and mean aerodynamic chord
+from its step values. An **external command** (`external`) has schemas and no implementation: the
+host runs it, as Studio runs its AeroSandbox analysis, through a handler it passes to its MCP
+server. The runtime never runs one. How a handler reads the document and returns its result is
+in `docs/plans/2026-11-22-mcp-library.md`, "What an embedding app needs" (added 2026-11-22 for
+Studio's MCP step).
 
 ### The builder
 
@@ -233,8 +252,17 @@ shows on the next edit of the step, and the hash in `decided` tells the UI to sa
 `PilotCadOps` dispatches by hand to commands generated from upstream's registry. The registry
 makes a command a value: id, value schema, effects, what it names (faces, edges, bodies), and
 either a kernel implementation (NuoCAD's own commands and the ported ones) or a builder (an
-extension's). `COMMAND_IDS`, the overlay's entries and the MCP tool list are derived from it, so an
-extension's steps are MCP tools without further work. NuoCAD's first own commands (the point-list
+extension's). It is the agent-interface plan's command registry (`CommandDef` in
+`src/ops/registry.ts`, built in its stage 1): one registry, not two. An extension step is a
+`CommandDef` whose `build` is the extension's builder (E3); an extension's reads and external
+commands are `CommandDef`s too. `COMMAND_IDS` and the overlay's entries are derived from it. The
+MCP tool list is not: since 2026-11-21 the MCP tools are generic (owner), so an agent reaches an
+extension's commands through `execute`, `read` and the external tool, and finds them through
+`list_commands` and `describe_command`, without further work. Those tools ask the runtime for the
+commands, so a command registered in the host's worker reaches a server in another process
+(`docs/plans/2026-11-22-mcp-library.md`, which also makes the tools a library a host picks from
+and extends). An extension defines its commands with `defineCommand` and the schema builder,
+which `nuocad/sdk` exports from E2 on. NuoCAD's first own commands (the point-list
 loft K1, the mesh steps M2 and M3) are the first to diverge `canonicalId` from `upstreamId`, which
 `docs/cad-api.md` §1 says adds a canonical id union to the generator.
 
@@ -252,8 +280,11 @@ as `docs/design.md` "Widget drags" has it for every step.
 ### Embedding
 
 The package gets three entries: the core (kernel adapter, sketch, ops, log, runtime; no DOM), the
-SDK (types and the registration call), and the UI. A host registers its extensions before the
-first document opens. Host and NuoCAD share one OCCT instance: two replicad versions would load
+SDK (types and the registration call), and the UI. E1 built them with a fourth, `nuocad/worker`
+(`docs/library.md`). Agent-interface stage 4 adds two for MCP: `nuocad/mcp` (the tools, without
+the MCP SDK) and `nuocad/mcp/server`, from which a host builds an MCP server of its own, with its
+name, resources and handlers for its external commands (`docs/plans/2026-11-22-mcp-library.md`).
+A host registers its extensions before the first document opens. Host and NuoCAD share one OCCT instance: two replicad versions would load
 the 23 MB WASM twice.
 
 So every package NuoCAD shares with an embedding app (Studio) has the same range in both
@@ -280,6 +311,8 @@ The shared packages (`replicad`, `replicad-opencascadejs`, `react`, `react-dom`,
 `@react-three/fiber`, `three`, `@salusoft89/planegcs`) are `peerDependencies` of NuoCAD's package,
 so the host's single copy is used and OCCT loads once. The two WASM files come with those peers.
 The core takes their location as a parameter, as it does today, and the host's bundler emits them.
+`@modelcontextprotocol/sdk` joins them as an optional peer of `nuocad/mcp/server` only, under the
+same rule: a host that builds an MCP server from NuoCAD's keeps it at NuoCAD's range.
 
 ### Files of an embedding app
 
@@ -399,9 +432,9 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
-| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7 | nothing | S |
-| **E2** | The step registry; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
-| **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app | E2 | M |
+| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
+| **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch` | E1 | M |
+| **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed | E2 | M |
 | **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository (its step W2); the mirrored half is a mirrored placement (A1) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
@@ -421,6 +454,12 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
 
+The MCP server a host builds from NuoCAD's is not a step of this plan: stage 4 (the MCP adapter)
+of `docs/plans/2026-11-21-agent-interface.md` delivers `nuocad/mcp` and `nuocad/mcp/server`, the
+host's options, the protocol messages that list and describe commands across processes, and the
+handlers for external commands. E2 and E3 deliver what it serves of an extension: its reads and
+external commands in the one registry, and the change report of its steps.
+
 ## What Studio waits for
 
 Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
@@ -437,6 +476,7 @@ Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/W
 | M2, M3, M4, milestone 4 (STEP) | W8: imported parts |
 | P1, A3, K3 | W9: parts with parameters, the landing gear first |
 | V1 | W10: analysis results as overlays |
+| Agent-interface stage 4, E2, E3 | W11 (proposed 2026-11-22, pending in Studio's plan): Studio's MCP server, `wingwright-studio`, built with `createServer` in Electron's main process over the window's runtime, with NuoCAD's tools, the Wingwright reads and the AeroSandbox analysis as an external command |
 
 ## Done when
 

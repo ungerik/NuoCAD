@@ -164,6 +164,11 @@ export interface CommandDef<P = unknown, R = unknown> {
 A step's dependencies (`producersOf` today) are not a function of the definition: they are the
 params whose schema is a reference to a step, a sketch or an entity.
 
+This registry and the step registry of `2026-11-18-extensions-mesh-assemblies.md` (its step E2) are
+one registry. An extension step is a `CommandDef` whose `build` is the extension's builder (the
+builder contract, E3); an extension may also register reads and `external` commands, which the
+host runs (`2026-11-22-mcp-library.md`, "What an embedding app needs").
+
 ### Param meanings
 
 Built with a small builder in `src/ops/schema.ts` (no new dependency), each emitting JSON Schema
@@ -233,7 +238,7 @@ kernel seam to say more (stage 3).
 | The catalogue overlay's `paramsSchema`, `resultSchema`, `effects`, variants | `scripts/gen-catalogue.ts` reads the registry | 1 |
 | The recorded-session coverage gate (`tests/sessions.test.ts`) | ids and effects | 2 |
 | Which generic MCP tool takes a command | its effect class | 4 |
-| `describe_command`, `list_commands`, the ids in `execute`'s description, the schema a refusal carries | the definitions | 4 |
+| `describe_command`, `list_commands`, the ids in `execute`'s description, the schema a refusal carries | the definitions, asked of the runtime through the `commands` and `describe` messages, so commands registered in another process count | 4 |
 | `engine.describe`, `engine.commands` | the same data | 4 |
 | An example call per command | from `tests/sessions/*.calls.json`, which the coverage gate keeps complete | 4 |
 | Skill text checked against real commands (porting guide §12) | ids | 4 |
@@ -290,6 +295,27 @@ generic tools, not a tool per command (owner, 2026-11-21); this replaces gate de
   adapter serves a headless runtime (tests, the eval), the open browser tab or Electron window
   (`docs/design.md`, "Local MCP in browser and Electron") and a runtime on a server
   (`2026-11-21-remote-runtime-findings.md`).
+- The adapter is a library as well as a server (owner, 2026-11-22): `nuocad/mcp` holds the tools as
+  values a host picks from, changes and extends, `nuocad/mcp/server` binds a tool list to the
+  official MCP SDK (an optional peer dependency), and the stdio server is their default assembly.
+  The design and its decisions: `2026-11-22-mcp-library.md`.
+- What an embedding app sets (proposed 2026-11-22 for Wingwright Studio's MCP step, W11 in its
+  plan; `2026-11-22-mcp-library.md`, "What an embedding app needs"): `createServer` takes the
+  server's name and version, its instructions, the host's own resources and prompts, and the
+  tools; the transport is stdio or Streamable HTTP (a handler the host mounts, in Electron's main
+  process for Studio); the runtime is in process or a `RuntimeClient` over a `Transport`, and a
+  worker's runtime serves further clients over a `MessagePort`. `nuocad-mcp` is the first user.
+- Commands the adapter does not run: an `external` command goes to a handler the host passes when
+  it builds the tools. The handler reads the document through the runtime and answers with the
+  revision it read; it changes the design only through `execute`.
+- Commands asked of the runtime, not imported: `list_commands`, `describe_command`, the ids in the
+  tool descriptions and the check of an external command's params come from new messages of
+  `src/runtime/protocol.ts` (`commands`, `describe`, `check`), so commands an extension registered
+  in a worker reach a server in another process. A registration after the server started pushes a
+  counter, and the server sends `notifications/tools/list_changed`.
+- Acceptance for hosts: an embedding app builds its server with `createServer` and adds an
+  extension's read and external command, which a client reaches through `read` and the external
+  tool (the test: `2026-11-22-mcp-library.md`, "Testing").
 - Resources for the design and the catalogue, with an update notice when another writer (the person
   at the UI) moves the revision.
 - What the generic tools make obsolete goes in this stage: the overlay's `toolName` and the tool

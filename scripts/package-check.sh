@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Checks the built package as an embedding app gets it (docs/library.md): packs the tarball, installs it with npm into
+# a fresh project that has only Node (no bun, no TypeScript 7), and there
+#   1. opens tests/sessions/plate.nuocad through `nuocad` under Node and checks the plate's volume;
+#   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
+#   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
+#      .wasm files of the peer packages, and checks both .wasm files were emitted.
+# Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
+# on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
+#
+#   scripts/package-check.sh [--keep]     --keep leaves the temporary project for a look (its path is printed)
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+KEEP=no
+[ "${1:-}" = "--keep" ] && KEEP=yes
+
+for tool in node npm bun; do
+  command -v "$tool" >/dev/null || { echo "missing prerequisite: $tool" >&2; exit 3; }
+done
+[ -d "$ROOT/node_modules" ] || { echo "missing prerequisite: run bun install --frozen-lockfile (network, once)" >&2; exit 3; }
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-package-check.XXXXXX")
+cleanup() { if [ "$KEEP" = yes ]; then echo "kept: $WORK" >&2; else rm -rf "$WORK"; fi; }
+trap cleanup EXIT
+
+step() { printf '· %s\n' "$*" >&2; }
+
+# The tarball: npm pack runs prepack (bun run build:lib) in the repository, as the release workflow does.
+step "pack"
+cd "$ROOT"
+TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)
+TARBALL="$WORK/$TARBALL"
+LISTING=$(tar -tzf "$TARBALL")
+for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/worker.js package/dist/lib/sdk.js \
+  package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE; do
+  printf '%s\n' "$LISTING" | grep -qx "$want" || { echo "the tarball lacks $want" >&2; exit 1; }
+done
+if printf '%s\n' "$LISTING" | grep -E '^package/(src|tests|scripts|spec)/|\.wasm$' >&2; then
+  echo "the tarball carries sources, tests or WebAssembly (listed above)" >&2
+  exit 1
+fi
+# The build writes no source maps (vite.lib.config.ts); one that embeds its sources would ship the TypeScript.
+mkdir -p "$WORK/unpacked"
+tar -xzf "$TARBALL" -C "$WORK/unpacked"
+if grep -rlq '"sourcesContent"' --include='*.map' "$WORK/unpacked"; then
+  echo "a source map in the tarball embeds its sources (sourcesContent)" >&2
+  exit 1
+fi
+
+# The host: a fresh npm project with the tarball and the peers at the ranges package.json asks for.
+step "install into a fresh npm project"
+HOST="$WORK/host"
+mkdir -p "$HOST/src"
+PEERS=$(node -e 'const p=require(process.argv[1]).peerDependencies;console.log(Object.entries(p).map(([k,v])=>`${k}@${v}`).join(" "))' "$ROOT/package.json")
+cd "$HOST"
+printf '{ "name": "nuocad-host", "private": true, "type": "module" }\n' >package.json
+# shellcheck disable=SC2086  # PEERS is a list of package specs
+npm install --silent --no-audit --no-fund "$TARBALL" $PEERS
+# The host's bundler is its own: the repository's Vite version, installed into the host.
+npm install --silent --no-audit --no-fund --save-dev "vite@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/vite/package.json")"
+
+step "build the plate under Node"
+cp "$ROOT/tests/sessions/plate.nuocad" "$HOST/plate.nuocad"
+cat >"$HOST/plate.mjs" <<'EOF'
+import fs from "node:fs";
+import { loadCadRuntime, readProject } from "nuocad";
+
+const read = readProject(new Uint8Array(fs.readFileSync("plate.nuocad")));
+if (!read.ok) throw new Error(read.error.what);
+const runtime = await loadCadRuntime();
+const opened = runtime.handle({ kind: "open", log: read.project.log });
+if (opened.kind !== "opened" || !opened.ok) throw new Error(`open: ${JSON.stringify(opened)}`);
+const measured = runtime.handle({ kind: "measure" });
+if (measured.kind !== "measured" || !measured.ok) throw new Error(`measure: ${JSON.stringify(measured)}`);
+const volume = measured.bodies[0]?.measures.volume_mm3 ?? NaN;
+// tests/sessions/plate.golden.json, the last entry's Body1.
+if (Math.abs(volume - 19585.398163397447) > 1e-6) throw new Error(`plate volume ${volume}`);
+console.log(`plate: ${measured.bodies[0].name} ${volume.toFixed(3)} mm³`);
+EOF
+node plate.mjs
+
+step "type-check a host against the declarations"
+cat >"$HOST/src/host.ts" <<'EOF'
+import { loadCadRuntime, type CadRuntime } from "nuocad";
+import type { Request, Response, Snapshot } from "nuocad/sdk";
+import { mountNuoCAD, type MountOptions } from "nuocad/ui";
+import { serveRuntime, type WasmLocations } from "nuocad/worker";
+
+export async function volumes(): Promise<number[]> {
+  const runtime: CadRuntime = await loadCadRuntime();
+  const request: Request = { kind: "measure" };
+  const r: Response = runtime.handle(request);
+  return r.kind === "measured" && r.ok ? r.bodies.map((b) => b.measures.volume_mm3) : [];
+}
+export const bodies = (s: Snapshot): string[] => s.bodies.map((b) => b.name);
+export const serve = (wasm: WasmLocations): Promise<void> => serveRuntime(wasm);
+export const mount = (el: HTMLElement, runtime: Worker): void => {
+  const options: MountOptions = { runtime, theme: "light" };
+  void mountNuoCAD(el, options).ready;
+};
+EOF
+for resolution in bundler nodenext; do
+  module=$([ "$resolution" = nodenext ] && echo nodenext || echo esnext)
+  cat >"$HOST/tsconfig.$resolution.json" <<EOF
+{ "compilerOptions": { "target": "es2022", "module": "$module", "moduleResolution": "$resolution", "strict": true,
+  "noEmit": true, "skipLibCheck": false, "lib": ["es2022", "dom"], "types": [] }, "files": ["src/host.ts"] }
+EOF
+  "$ROOT/node_modules/.bin/tsc" -p "$HOST/tsconfig.$resolution.json" || { echo "the declarations do not check under moduleResolution $resolution" >&2; exit 1; }
+done
+
+step "bundle a host page with Vite"
+cat >"$HOST/index.html" <<'EOF'
+<!doctype html>
+<html><body><div id="root"></div><script type="module" src="./src/main.js"></script></body></html>
+EOF
+cat >"$HOST/src/main.js" <<'EOF'
+import { mountNuoCAD } from "nuocad/ui";
+import "nuocad/ui/style.css";
+
+const runtime = new Worker(new URL("./cad.worker.js", import.meta.url), { type: "module" });
+mountNuoCAD(document.getElementById("root"), { runtime });
+EOF
+cat >"$HOST/src/cad.worker.js" <<'EOF'
+import occt from "replicad-opencascadejs/wasm?url";
+import planegcs from "@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url";
+import { serveRuntime } from "nuocad/worker";
+
+void serveRuntime({ occt, planegcs });
+EOF
+cat >"$HOST/vite.config.js" <<'EOF'
+export default { worker: { format: "es" }, optimizeDeps: { exclude: ["nuocad", "replicad-opencascadejs", "@salusoft89/planegcs"] } };
+EOF
+npx --no-install vite build --logLevel error >/dev/null
+WASMS=$(find "$HOST/dist" -name '*.wasm' | wc -l | tr -d ' ')
+[ "$WASMS" -eq 2 ] || { echo "the host's bundle has $WASMS .wasm files, expected 2 (OCCT and planegcs)" >&2; exit 1; }
+ls "$HOST"/dist/assets/*.css >/dev/null 2>&1 || { echo "the host's bundle has no stylesheet" >&2; exit 1; }
+
+echo "package check passed: $(basename "$TARBALL")" >&2

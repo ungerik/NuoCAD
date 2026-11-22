@@ -153,7 +153,8 @@ let mic: MicDeps | null = null;
 let stream: MediaStream | null = null;
 let idle: ReturnType<typeof setTimeout> | null = null;
 let take: { rec: RecorderLike; startedAt: number; at: string; rev: number; mime: string; chunks: Blob[]; limit: ReturnType<typeof setTimeout>; design: number } | null = null;
-/** Bumped by each start and each drop: a start whose microphone opens after another start or a drop gives up. */
+/** Bumped by each start, each drop and the app's removal (installVoice's cleanup): a start whose microphone opens after
+ *  another start, a drop or the removal gives up. */
 let attempt = 0;
 /** Bumped each time the design is replaced (dropVoice): a note recorded on an earlier design never lands on this one. */
 let design = 0;
@@ -444,6 +445,15 @@ export function installVoice(): () => void {
     removeEventListener("pointerup", pointerUp, true);
     removeEventListener("auxclick", nav, true);
     removeEventListener("blur", blur);
+    // The app is going (mountNuoCAD's unmount); its design stays in the store for the next mount. A note being recorded
+    // stops and is added to that design; a start still opening the microphone gives up (it sees its attempt overtaken)
+    // and closes what it opened, so nothing records after the app is gone.
+    if (take) void stopVoice();
+    else if (useVoice.getState().recording) {
+      attempt++;
+      stopWanted = false;
+      useVoice.setState({ recording: null });
+    }
     releaseMic();
   };
 }

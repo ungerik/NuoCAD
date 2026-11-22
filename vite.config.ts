@@ -9,6 +9,6 @@ export default defineConfig({
   worker: { format: "es" },
   // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them.
   optimizeDeps: { exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
-  build: { outDir: "../../dist", emptyOutDir: true, target: "es2022" },
+  build: { outDir: "../../dist/app", emptyOutDir: true, target: "es2022" },
   server: { port: 5173, strictPort: false },
 });
