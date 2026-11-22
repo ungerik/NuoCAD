@@ -222,7 +222,10 @@ export class PlanegcsSolver implements SketchSolver {
       const all = s.gcs.get_gcs_conflicting_constraints().map(String);
       raw?.push(...all);
       const conflicting = tags(all);
-      const redundant = tags(s.gcs.get_gcs_redundant_constraints());
+      // Constraints only: planegcs may also name an arc's own rules (tagged with the arc's id, curvePrims), which hold
+      // whatever constraint is deleted (an offset copy's arc, its points held, beside an arc_length dimension).
+      const ids = new Set(model.constraints.map((c) => c.id));
+      const redundant = tags(s.gcs.get_gcs_redundant_constraints()).filter((id) => ids.has(id));
       // Converged (1) is planegcs's answer for a system with redundant but consistent constraints.
       const ok = converged(status) && conflicting.length === 0;
       // Copies placed after the solve must stay in the modelling range (pattern.ts updatePattern checks a new pattern's): a

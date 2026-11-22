@@ -157,6 +157,49 @@ describe("sketch.inspect", () => {
   });
 });
 
+describe("sketch.inspect with the newer geometry", () => {
+  // Value: protects=the per-entity measure of a sketch whose ellipse is patterned: the probe that holds the copy's radius
+  // brings the copy into the solve, as a circle's does; fails_when=the copy stays out of the probe's system and planegcs
+  // throws "sketch object e2 not found", so the report says determination "skipped"; why_new=the 2026-11-21 review of the
+  // merged sketch packages (TODOS P1, sketch.inspect (a)); seam=planegcs determinedAt → planegcs-pattern.ts patternPlan;
+  // no_claim=none. Expected: the circle's own count, 1 (the radius across, which neither the Fix nor the pattern holds).
+  it("measures a fixed ellipse's pattern as it does a circle's", () => {
+    for (const shape of ["circle", "ellipse"] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      sketchOn(ops);
+      if (shape === "circle") must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle")));
+      else must(ops.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+      const seed = shape === "circle" ? "c1" : "e1", copy = shape === "circle" ? "c2" : "e2";
+      must(ops.sketch.constraintFix({ entities: [seed] }, meta(ops, "fixed whole")));
+      must(ops.sketch.patternRectangular({ entities: [seed], count: 2, spacing: 30 }, meta(ops, "two in a row")));
+      const si = must(ops.sketch.inspect({}));
+      expect(si.dof, shape).toBe(1);
+      expect(si.determination, shape).toBe("measured");
+      // The copy's points follow the fixed seed's; its radius is as free as the seed's.
+      const own = si.curves.find((c) => c.id === copy)!;
+      const points = own.type === "circle" ? [own.center] : own.type === "ellipse" ? [own.center, own.major] : [];
+      expect(points.every((id) => si.points.find((p) => p.id === id)!.fully_constrained), shape).toBe(true);
+      expect(si.curves.map((c) => c.fully_constrained), shape).toEqual([false, false]);
+    }
+  });
+
+  // Value: protects=`redundant` names constraints, as its doc says: an arc's own rules (planegcs tags them with the arc's
+  // id) are no constraint an agent can delete; fails_when=the offset copy of a three-point arc next to an arc_length
+  // dimension is listed (`["a2"]`); why_new=the review's (c); seam=planegcs solve → tags; no_claim=which constraints
+  // planegcs names redundant where several are.
+  it("lists only constraints as redundant", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    must(ops.sketch.arcThreePoint({ start: [20, 3], through: [14, 11], end: [5, 14] }, meta(ops, "an arc")));
+    must(ops.sketch.dimension({ entities: ["a1"], type: "arc_length", value: 16 }, meta(ops, "its length")));
+    must(ops.sketch.offset({ curves: ["a1"], distance: 2, chain: false }, meta(ops, "2 mm off it")));
+    const si = must(ops.sketch.inspect({}));
+    expect(si.status).toBe("solved");
+    expect(si.redundant).toEqual([]);
+    expect(must(ops.sketch.solve({})).redundant).toEqual([]);
+  });
+});
+
 describe("sketch.inspect on a large sketch", () => {
   // Value: protects=a sketch past the display's probe budget reports determination "skipped" and the solver keeps working
   // afterwards; fails_when=the inspect measures past the budget (one solve per point at two poses ran planegcs out of
