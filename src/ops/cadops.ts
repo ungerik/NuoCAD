@@ -1336,7 +1336,11 @@ export class PilotCadOps implements CadOps {
     const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
       case "solid.extrude":
-        return changed("profiles") || changed("sketch") ? this.extrudeDecision(merged) : step.decided;
+        // profiles: null sends a step that names none back as the default: one that recorded regions instead of the rule
+        // (a log written before defaults recorded "nested") decides afresh, so it records the rule and follows Edit Sketch.
+        return changed("profiles") || changed("sketch") || (params["profiles"] === null && step.params["profiles"] === undefined && step.decided?.["profiles"] !== NESTED)
+          ? this.extrudeDecision(merged)
+          : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {

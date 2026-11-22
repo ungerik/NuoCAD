@@ -82,8 +82,20 @@ export type Dialog =
       /** The regions the default takes on the sketch (loops inside a region are its holes): a selection equal to them is
        *  sent as the default, so the step records the rule and follows Edit Sketch (calls.ts extrudeCall). */
       readonly defaults?: readonly ProfilePick[];
+      /** Edit Extrude of a step whose profiles are "all": OK sends "all" back while the selection is left alone, so the step
+       *  keeps taking every profile of its sketch (upstream dialogs.rs apply, `profile_selection_changed`). A pick or a clear
+       *  drops it (patchDialog). */
+      readonly all?: true;
     }
-  | { readonly kind: "fillet"; readonly edges: readonly EdgePick[]; readonly radius: string; readonly editing?: string }
+  | {
+      readonly kind: "fillet";
+      readonly edges: readonly EdgePick[];
+      readonly radius: string;
+      readonly editing?: string;
+      /** Edit Fillet of an {all: <step>} fillet: the step whose body's edges it rounds. OK sends {all} back while the edges
+       *  are left alone; a pick or a clear drops it (patchDialog), as Extrude's `all`. */
+      readonly all?: string;
+    }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
@@ -475,7 +487,12 @@ export const useStore = create<AppState>()((set, get) => {
 
     patchDialog(patch) {
       const d = get().dialog;
-      if (d) set({ dialog: { ...d, ...patch } as Dialog, dialogError: null });
+      if (!d) return;
+      const next = { ...d, ...patch } as Dialog & { all?: unknown };
+      // A pick or a clear makes an Edit Feature's whole-sketch or whole-body selection explicit, even when it puts back what
+      // was there (upstream dialogs.rs `profile_selection_changed`).
+      if (("profiles" in patch || "edges" in patch) && !("all" in patch) && "all" in next) delete next.all;
+      set({ dialog: next, dialogError: null });
     },
 
     setDialogError(e) {

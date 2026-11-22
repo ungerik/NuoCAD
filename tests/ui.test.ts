@@ -3963,12 +3963,15 @@ describe("Edit Extrude of an older extrude that recorded no default", () => {
   });
 });
 
-describe("Edit Extrude keeps a selection that is not the default", () => {
-  // Value: protects=Edit Extrude of an extrude made with profiles: "all" (or explicit picks) sends its selection back as
-  // picks, never as the default, so a distance edit does not switch it to the "nested" rule; fails_when=the dialog offers
-  // defaults for a step that named its profiles (a loop drawn inside later is then cut as a hole instead of filled);
-  // why_new=/ship Codex outside review found the conversion; seam=none; no_claim=the dialog's rendering.
-  it("sends an 'all' extrude's regions back as picks after a distance edit", async () => {
+describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
+  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections": Edit Extrude of an extrude made
+  // with profiles: "all" sends "all" back while its selection is left alone, so a distance edit keeps it following the
+  // sketch (a region drawn later is extruded too, as upstream's unchanged_all_profiles_includes_profiles_added_after_edit),
+  // and never the default; a pick or a clear makes the selection explicit (upstream profile_selection_changed);
+  // fails_when=the dialog sends today's regions as {curves} picks (the later region is left out) or the default
+  // ("nested"); why_new=/ship Codex outside review found the conversion, the "all" half from the 2026-10-22 Red Team
+  // (D3 item 9); seam=an in-process runtime; no_claim=the dialog's rendering.
+  it("sends an 'all' extrude back as 'all' after a distance edit, and picks once the selection changes", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
@@ -3977,9 +3980,82 @@ describe("Edit Extrude keeps a selection that is not the default", () => {
     await editFeature(made.feature);
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
     expect(e.defaults).toBeUndefined();
+    expect(e.profiles).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]); // every region lit
     const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
-    expect(amend.params["profiles"]).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    expect(amend.params["profiles"]).toBe("all");
+    await mutated(amend as OpCall, "thicker, from the dialog");
     useStore.getState().openDialog(null);
+    // A region drawn after the edit is extruded too: the step still takes every profile.
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [100, 0], p1: [110, 10] } }, "a second plate");
+    await finishSketch();
+    const body = useStore.getState().snapshot!.state.bodies[0]!.measures;
+    expect(body.volume_mm3).toBeCloseTo((40 * 30 + 10 * 10) * 12, 6);
+    // Taking a region out and putting it back is a change: the selection goes as picks from then on.
+    await editFeature(made.feature);
+    const s = useStore.getState();
+    const d = s.dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.profiles).toHaveLength(2);
+    s.patchDialog({ profiles: d.profiles.slice(1) });
+    s.patchDialog({ profiles: d.profiles });
+    const picked = extrudeCall(useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>) as { params: Record<string, unknown> };
+    expect(picked.params["profiles"]).toEqual(d.profiles);
+    useStore.getState().openDialog(null);
+  });
+
+  // Value: protects=Edit Fillet of an {all: <step>} fillet opens with the body's edges picked and sends {all} back while
+  // they are left alone, so its radius can be changed in the dialog; a click on an edge makes the picks explicit;
+  // fails_when=the dialog opens with no edges and OK asks to select edges first, or sends the listed edges as references
+  // although none was changed; why_new=2026-10-22 Red Team (D3 item 9); seam=an in-process runtime; no_claim=the
+  // edges' highlight drawing.
+  it("edits an {all} fillet's radius and keeps it rounding every edge", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "a box");
+    const f = await mutated({ op: "solid.fillet", params: { edges: { all: e.feature }, radius: 1 } }, "round every edge");
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(fd.edges).toHaveLength(12);
+    expect(picksEdge(fd.edges[0]!, { step: e.feature, role: fd.edges[0]!.ref.role! })).toBe(true);
+    const amend = filletCall({ ...fd, radius: "2 mm" });
+    expect(amend).toEqual({ op: "amend", stepId: f.feature, params: { edges: { all: e.feature }, radius: 2 } });
+    await mutated(amend as OpCall, "rounder, from the dialog");
+    expect(useStore.getState().snapshot!.steps.find((x) => x.stepId === f.feature)!.params["edges"]).toEqual({ all: e.feature });
+    // A click that takes one edge out makes the rest explicit picks.
+    const s = useStore.getState();
+    s.patchDialog({ edges: fd.edges.slice(1) });
+    const picked = filletCall(useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>) as { params: Record<string, unknown> };
+    expect(picked.params["edges"]).toEqual(fd.edges.slice(1).map((x) => x.ref));
+    useStore.getState().openDialog(null);
+  });
+});
+
+describe("an amend that sends an older default extrude back as the default", () => {
+  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections" (its 2026-11-16 note): an extrude that
+  // names no profiles but recorded {curves} regions (a log written before defaults recorded the "nested" rule) decides
+  // afresh when an amend sends profiles: null, as Edit Extrude does for a default, so it records the rule and follows Edit
+  // Sketch; an amend that leaves profiles out keeps the regions it recorded; fails_when=the amend reads null as unchanged
+  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=PilotCadOps.fromEntries with
+  // the extrude's record rewritten as an older log wrote it; no_claim=reading an older log file.
+  it("records the default rule for profiles: null and keeps the old regions otherwise", () => {
+    const fresh = new PilotCadOps(kernel, solver);
+    const sk = must(fresh.sketch.create({ plane: "XY" }, meta(fresh, "a sketch"))).feature;
+    must(fresh.execute("sketch.rectangle.two_point", { sketch: sk, p0: [0, 0], p1: [40, 30] }, meta(fresh, "a plate")));
+    must(fresh.sketch.finish({ sketch: sk }, meta(fresh, "done")));
+    const made = must(fresh.solid.extrude({ sketch: sk, distance: 10 }, meta(fresh, "the default"))).feature;
+    const older = fresh.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === made ? { ...x, decided: { profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] } } : x));
+    const nested = (ops: PilotCadOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
+    const kept = PilotCadOps.fromEntries(kernel, solver, older);
+    expect(nested(kept)).toBeUndefined();
+    must(kept.amend(made, { distance: 12 }, meta(kept, "thicker")));
+    expect(nested(kept)).toBeUndefined(); // profiles left out: the recorded regions stay
+    const asDefault = PilotCadOps.fromEntries(kernel, solver, older);
+    must(asDefault.amend(made, { distance: 12, extent: null, direction: null, profiles: null }, meta(asDefault, "thicker, from Edit Extrude")));
+    expect(nested(asDefault)).toBe(true);
+    expect(asDefault.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(40 * 30 * 12, 6);
   });
 });
 

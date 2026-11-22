@@ -277,6 +277,8 @@ export async function editFeature(step: string): Promise<void> {
       // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
       // as they are, so a distance edit never turns them into the default rule.
       ...(defaults ? { defaults } : {}),
+      // "all" goes back as "all" until the selection is changed (calls.ts extrudeCall).
+      ...(p["profiles"] === "all" ? { all: true as const } : {}),
     });
     return;
   }
@@ -285,6 +287,14 @@ export async function editFeature(step: string): Promise<void> {
     // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
     // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
     const meant = params.picks as readonly EdgePick["ref"][] | undefined;
+    // An {all: <step>} fillet lists the edges that step made, by their roles, so they light and a click takes one out.
+    const all = p["edges"] !== null && typeof p["edges"] === "object" && !Array.isArray(p["edges"]) && typeof (p["edges"] as { all?: unknown }).all === "string" ? (p["edges"] as { all: string }).all : undefined;
+    if (all !== undefined) {
+      const made = s.snapshot?.state.steps.find((x) => x.stepId === all)?.topology?.edges ?? [];
+      const edges = made.map((e): EdgePick => ({ body: "", index: -1, ref: { step: all, role: e.role }, label: e.role }));
+      s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step, all });
+      return;
+    }
     const edges = Array.isArray(p["edges"])
       ? (p["edges"] as EdgePick["ref"][]).map((ref, i): EdgePick => {
           const m = meant?.[i];
