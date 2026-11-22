@@ -1,7 +1,8 @@
 // Project and Include 3D Geometry as sketch tools, ported from ui-egui sketch_tools.rs (Mode::ModelRef: "click edges,
 // faces, vertices, other sketches' curves, axes or planes") and tools.rs projection_preselection: while the sketch is
 // open, a click on a model edge, face or corner, an origin plane, a curve or point of another sketch (or the origin and
-// its axes in the browser) runs the command with that one reference, and the tool stays on for the next. A selection
+// its axes in the browser) runs the command with that one reference, and the tool stays on for the next; a Project click
+// on nothing says so (project_click, upstream 12cf0b295 #16343, read at 578451de). A selection
 // made before the tool starts runs at once. Intersect picks through its dialog (Dialogs.tsx), with the same references.
 // A pick names its source as the core takes it: a step and a role, never a point in space (porting guide §6). In
 // Construction mode the three make construction curves (sketch_palette.rs apply_mode, upstream 07fa5e4f1 #9945, read
@@ -208,7 +209,9 @@ async function run(cmd: string, refs: unknown[], what: string): Promise<boolean>
 /** A click with a reference tool on: the item under it is taken (the tool stays on). */
 export async function referenceClick(x: number, y: number, cmd: string): Promise<void> {
   const found = referenceAt(x, y, cmd);
-  if (!found) return;
+  // A Project click on nothing says so instead of returning as if the tool were not running (sketch_tools.rs
+  // project_click, upstream 12cf0b295 #16343; its click in a hole's opening, which projects the rim, is not ported).
+  if (!found) return cmd === "sketch.project" ? useStore.getState().say("Project: nothing under the cursor", true) : undefined;
   if ("refused" in found) return useStore.getState().say(found.refused, true);
   useReference.setState({ hover: null });
   await run(cmd, [found.ref], found.label);
