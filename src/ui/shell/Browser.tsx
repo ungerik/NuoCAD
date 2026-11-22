@@ -6,6 +6,7 @@
 import { useState, type ReactNode } from "react";
 import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
 import { referenceBrowserPick } from "../sketch/reference";
+import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
@@ -135,7 +136,8 @@ export function Browser() {
     );
     if (open["origin"]) {
       // The origin and its axes select, and Project takes them while it is on (browser.rs, sketch_tools.rs ModelRef).
-      const take = (x: Sel) => (e: React.MouseEvent) => void referenceBrowserPick(x).then((taken) => taken || click(x)(e));
+      // A constraint tool picking takes an axis too (tools.ts axisBrowserPick).
+      const take = (x: Sel) => (e: React.MouseEvent) => void referenceBrowserPick(x).then((taken) => taken || (x.kind === "axis" && axisBrowserPick(x.name))).then((taken) => taken || click(x)(e));
       rows.push(<Row key="o" depth={2} icon="point" label="O" dim={!showOrigin} selected={isSel({ kind: "origin" })} onClick={take({ kind: "origin" })} />);
       for (const a of ["X", "Y", "Z"] as const) rows.push(<Row key={a} depth={2} icon="axis" label={a} dim={!showOrigin} selected={isSel({ kind: "axis", name: a })} onClick={take({ kind: "axis", name: a })} />);
       for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {

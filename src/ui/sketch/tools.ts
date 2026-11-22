@@ -1034,8 +1034,48 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetryOperands(k) : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: alignArg(k[0]!), b: alignArg(k[1]!) } : { a: k[0], b: k[1] };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetryOperands(k) : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: axisArg(k[0]!) ?? alignArg(k[0]!), b: axisArg(k[1]!) ?? alignArg(k[1]!) } : { a: axisArg(k[0]!) ?? k[0], b: axisArg(k[1]!) ?? k[1] };
   await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
+}
+
+/** An origin axis among a pick tool's picks, `axis:X`, as the command takes it: `{axis: "X"}`, projected into the sketch. */
+function axisArg(pick: string): { axis: "X" | "Y" | "Z" } | null {
+  return pick === "axis:X" || pick === "axis:Y" || pick === "axis:Z" ? { axis: pick.slice(5) as "X" | "Y" | "Z" } : null;
+}
+
+/** The sketch's own `x` / `y` that origin axis `name` lies along, or null (upstream tools.rs own_axis). */
+function ownAxis(sk: SketchView, name: "X" | "Y" | "Z"): "x" | "y" | null {
+  const i = name === "X" ? 0 : name === "Y" ? 1 : 2;
+  const through = sk.frame.origin.every((v, j) => Math.abs(v - (j === i ? v : 0)) < 1e-9);
+  if (!through) return null;
+  if (Math.abs(Math.abs(sk.frame.xDir[i]!) - 1) < 1e-9) return "x";
+  if (Math.abs(Math.abs(sk.frame.yDir[i]!) - 1) < 1e-9) return "y";
+  return null;
+}
+
+/**
+ * An origin axis clicked in the browser while a constraint tool is picking (upstream tools.rs axis_pick and axis_operand,
+ * #10669, #15461): either pick of Coincident, Collinear and Tangent takes it, as the sketch's own `x` / `y` when the axis
+ * lies along it, else as the axis reference the command projects; Symmetry takes its own axis as its third pick. True
+ * when the tool took it.
+ */
+export async function axisBrowserPick(name: "X" | "Y" | "Z"): Promise<boolean> {
+  const cmd = useStore.getState().tool, sk = activeSketch(), st = useTool.getState();
+  if (!cmd || !sk || TOOLS[cmd]?.kind !== "pick") return false;
+  const own = ownAxis(sk, name);
+  const pick = cmd === "sketch.constraint.symmetry" ? (st.picks.length === 2 ? own : null)
+    : cmd === "sketch.constraint.coincident" || cmd === "sketch.constraint.collinear" || cmd === "sketch.constraint.tangent" ? (own ?? `axis:${name}`)
+    : null;
+  if (!pick || st.picks.includes(pick)) return false;
+  const picks = [...st.picks, pick];
+  const n = (TOOLS[cmd] as { n: number }).n;
+  if (picks.length < n) {
+    useTool.setState({ picks });
+    return true;
+  }
+  useTool.setState({ picks: [] });
+  await runPick(cmd, picks);
+  return true;
 }
 
 /** Symmetry's three picks as a, b and the line (upstream tools.rs symmetry operands, #1796): the only construction line
