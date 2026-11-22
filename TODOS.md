@@ -28,6 +28,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - "Continue the UI port" (5), its open half: Preferences that persist, M. About fifteen parked upstream tool
     changes that are a preference upstream wait for it ("Sketch-tool UI commits triaged at 578451de", "With
     Preferences").
+    **Taken 2026-11-22** by branch `ungerik/persistent-preferences` (Conductor workspace san-francisco): the
+    Preferences window, its storage, and the parked items that become small with it.
   - "Continue the UI port" (6): styled tooltips and the Ubuntu font, S.
   - The small UI ports of "Upstream changes found at 2741cd9a": Ctrl/Cmd+1…7 views, trackpad swipe and pinch, a
     "select…" refusal as a hint, tooltip help for Combine, Loft, Mirror, the patterns and Sweep, S.
