@@ -1356,7 +1356,7 @@ describe("sketch.mirror", () => {
     expectClose(ops.getState().bodies[0]!.measures.volume_mm3, 30 * 20 - 2 * Math.PI * 9, 1e-6);
   });
 
-  it("follows the original when it changes, and refuses the sketch axes", () => {
+  it("follows the original when it changes, and takes the sketch axes", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "a mirror line")));
     must(ops.sketch.constraintFix({ entity: "l1" }, meta(ops, "hold it")));
@@ -1364,7 +1364,9 @@ describe("sketch.mirror", () => {
     must(ops.sketch.mirror({ entities: ["p1"], line: "l1" }, meta(ops, "its mirror image")));
     must(ops.sketch.drag({ entity: "p1", to: [7, 2] }, meta(ops, "move the original")));
     expectClose(pos(ops, "p2"), [-7, 2], 1e-6);
-    expect(refused(ops.sketch.mirror({ entities: ["p1"], line: "y" }, meta(ops, "the y axis")), "BadParams").what).toContain("axes");
+    // The sketch's y axis mirrors too (upstream afe7dcd4e): the same image as the line on it.
+    const r = must(ops.sketch.mirror({ entities: ["p1"], line: "y" }, meta(ops, "the y axis")));
+    expectClose(pos(ops, r.created!.points.find((q) => view(ops).points.find((x) => x.id === q)?.link === undefined)!), [-7, 2], 1e-6);
   });
 });
 

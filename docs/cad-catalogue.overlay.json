@@ -2374,7 +2374,7 @@
                 }
               }
             ],
-            "description": "a point reference, a curve id, or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
+            "description": "a point reference, a curve id, x / y (a sketch axis, for a point in a), or {midpoint: <line>}; two points meet, a point lands on a curve, two lines become collinear, two circles/arcs coincide"
           },
           "sketch": {
             "type": "string",
@@ -2407,7 +2407,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; two lines on one straight line",
+            "description": "first curve; two lines on one straight line; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
             "minLength": 1,
             "maxLength": 200
           },
@@ -2880,7 +2880,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; two lines made parallel",
+            "description": "first curve; two lines made parallel; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
             "minLength": 1,
             "maxLength": 200
           },
@@ -2921,7 +2921,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; two lines made perpendicular",
+            "description": "first curve; two lines made perpendicular; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
             "minLength": 1,
             "maxLength": 200
           },
@@ -3025,7 +3025,7 @@
           },
           "line": {
             "type": "string",
-            "description": "the mirror line's id (a point id here is taken as point); the sketch axes are not accepted",
+            "description": "the mirror line's id, or x / y for the sketch's own axes (a point id here is taken as point)",
             "minLength": 1,
             "maxLength": 200
           },
@@ -3066,7 +3066,7 @@
         "properties": {
           "a": {
             "type": "string",
-            "description": "first curve; a line and a circle/arc, or two circles/arcs",
+            "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
             "minLength": 1,
             "maxLength": 200
           },
@@ -3396,7 +3396,7 @@
             },
             "minItems": 1,
             "maxItems": 2,
-            "description": "one or two point references, curve ids or \"mid:<line>\" to measure"
+            "description": "one or two point references, curve ids, \"mid:<line>\" or \"x\" / \"y\" (the sketch's own axes) to measure; a free line measured to an axis is kept parallel to it unless its direction is set"
           },
           "type": {
             "enum": [
@@ -3625,7 +3625,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; two lines on one straight line",
+                              "description": "first curve; two lines on one straight line; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -3997,7 +3997,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; two lines made parallel",
+                              "description": "first curve; two lines made parallel; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -4032,7 +4032,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; two lines made perpendicular",
+                              "description": "first curve; two lines made perpendicular; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -4091,7 +4091,7 @@
                             },
                             "line": {
                               "type": "string",
-                              "description": "the mirror line's id (a point id here is taken as point); the sketch axes are not accepted",
+                              "description": "the mirror line's id, or x / y for the sketch's own axes (a point id here is taken as point)",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -4126,7 +4126,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; a line and a circle/arc, or two circles/arcs",
+                              "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },
@@ -5410,7 +5410,7 @@
           },
           "line": {
             "type": "string",
-            "description": "the mirror line's id; the sketch axes \"x\" and \"y\" are not accepted yet",
+            "description": "the mirror line's id, or \"x\" / \"y\" for the sketch's own axes",
             "minLength": 1,
             "maxLength": 200
           },

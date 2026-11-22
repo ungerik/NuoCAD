@@ -1,6 +1,7 @@
 // Linked reference geometry in a sketch, ported from solidcraft's crates/sketch/src/link.rs (LinkKind, LinkGeom, layout,
-// add_link, update_link, break_link, link_geometry_present, saved_halves): curves and points that Project, Intersect and
-// Include 3D Geometry bring into a sketch from model edges, faces, bodies, other sketches and the origin. The sketch keeps
+// add_link, update_link, break_link, link_geometry_present, saved_halves, sketch_axis_geom, sketch_axis_line): curves and
+// points that Project, Intersect and Include 3D Geometry bring into a sketch from model edges, faces, bodies, other
+// sketches and the origin, and the sketch's own x and y axes as constraints and dimensions name them. The sketch keeps
 // the link (what it refers to) and the geometry it produced; resolving a reference against the design is the ops layer's
 // (src/ops/links.ts), which hands the geometry here. Linked points are fixed and linked circles keep their radius
 // (planegcs.ts pins them), so the solver treats them as constants; they bound profiles and take constraints and
@@ -182,6 +183,59 @@ export function addLink(m: SketchModel, kind: LinkKind, source: unknown, geom: r
   }
   for (const i of lay.lone) point(i);
   return linkParts(m, id);
+}
+
+/** Half length of the line a sketch axis link produces (upstream SKETCH_AXIS_HALF). */
+export const SKETCH_AXIS_HALF = 100;
+
+/** The source a sketch axis link records (upstream LinkSource::SketchAxis): `x` or `y`, the sketch's own axes, in
+ *  whatever plane the sketch is on. */
+export interface SketchAxisSource {
+  readonly sketch_axis: "x" | "y";
+}
+
+/** Upstream sketch_axis_geom: the line of sketch axis `name` (`x` or `y`) in sketch coordinates; null for any other name. */
+export function sketchAxisGeom(name: unknown): LinkGeom | null {
+  if (name !== "x" && name !== "y") return null;
+  const u: Vec2 = name === "x" ? [1, 0] : [0, 1];
+  return { kind: "line", a: [-u[0] * SKETCH_AXIS_HALF, -u[1] * SKETCH_AXIS_HALF], b: [u[0] * SKETCH_AXIS_HALF, u[1] * SKETCH_AXIS_HALF] };
+}
+
+/** The axis a link's source names, when it is a sketch axis link; null for any other source. */
+export function sketchAxisOf(l: SketchLink): "x" | "y" | null {
+  const s = l.source as Partial<SketchAxisSource> | null;
+  return s !== null && typeof s === "object" && (s.sketch_axis === "x" || s.sketch_axis === "y") ? s.sketch_axis : null;
+}
+
+/** Upstream sketch_axis_curve: the line of sketch axis `name` when the sketch already has one. */
+export function sketchAxisCurve(m: SketchModel, name: "x" | "y"): string | null {
+  for (const l of linksOf(m)) {
+    if (sketchAxisOf(l) !== name) continue;
+    const c = m.curves.find((k) => k.link === l.id && k.type === "line");
+    if (c) return c.id;
+  }
+  return null;
+}
+
+/**
+ * Upstream sketch_axis_line: the line of sketch axis `name` (`x` or `y`) that constraints and dimensions refer to, a
+ * linked construction line on the axis (it stays there and is left out of profiles), shared by every reference to that
+ * axis and added on first use; null when `name` is not a sketch axis. Its geometry depends on nothing outside the sketch,
+ * so a replay places it as recorded (its link's `ref` is -1: no reference of the step made it).
+ */
+export function sketchAxisLine(m: SketchModel, name: unknown): string | null {
+  const geom = sketchAxisGeom(name);
+  if (!geom) return null;
+  const have = sketchAxisCurve(m, name as "x" | "y");
+  if (have) return have;
+  const made = addLink(m, "project", { sketch_axis: name as "x" | "y" } satisfies SketchAxisSource, [geom], -1);
+  for (const id of made.curves) {
+    const i = m.curves.findIndex((c) => c.id === id);
+    m.curves[i] = { ...m.curves[i]!, construction: true };
+  }
+  const line = made.curves[0];
+  if (line === undefined) throw new RangeError(`sketch ${String(name)} axis`);
+  return line;
 }
 
 /** A fresh link id (`j1`…), counted like any id of the sketch. */
