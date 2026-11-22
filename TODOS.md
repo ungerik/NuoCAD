@@ -549,26 +549,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship pre-landing review pass 2, 2026-10-20 (Codex design voice, deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P3 — Allowlist the vendored icon markup
-
-- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
-- **What:** `Icon.tsx` injects the upstream SVG masters as HTML; `renderIcon` recolours them and passes every other element and attribute through. Keep only geometry elements and paint/transform attributes (or fail `scripts/gen-ui-assets.ts` on anything else), so a future pin move cannot bring script into the app's origin.
-- **Why:** Defence in depth for content copied from another repository.
-- **Pros:** `tests/ui.test.ts` "render without active content" already guards today's masters.
-- **Cons:** An allowlist must keep up with the masters' markup.
-- **Context:** /ship pre-landing review pass 2, 2026-10-20 (security, informational; deferred by the owner).
-- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-
-## P3 — Generate the icon palette from upstream's TOML
-
-- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
-- **What:** `src/ui/icons/render.ts` hand-copies `palette.toml`'s roles and accents and parses `aliases.toml` with a regex reader. Have `scripts/gen-ui-assets.ts` read both with `Bun.TOML.parse` and write JSON that `render.ts` imports.
-- **Why:** The copied colours go stale silently when the pin moves; the palette calls itself the single colour authority.
-- **Pros:** About 20 lines fewer.
-- **Cons:** One more generated file.
-- **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
-- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-
 ## P3 — Collapse toolbar panels as upstream does in a narrow window
 
 - **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
@@ -589,6 +569,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## Completed
+
+### P3 — Allowlist the vendored icon markup
+
+- **What:** `Icon.tsx` injects the upstream SVG masters as HTML; `renderIcon` recolours them and passes every other element and attribute through. Keep only geometry elements and paint/transform attributes (or fail `scripts/gen-ui-assets.ts` on anything else), so a future pin move cannot bring script into the app's origin.
+- **Why:** Defence in depth for content copied from another repository.
+- **Pros:** `tests/ui.test.ts` "render without active content" already guards today's masters.
+- **Cons:** An allowlist must keep up with the masters' markup.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (security, informational; deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `src/ui/icons/allowlist.ts` names the elements (geometry, groups, `defs`, masks, clip paths, `title`) and the attributes (geometry, paint, transforms, `id`, `mask`, `clip-path`) a master may carry, `url()` only to `#id`, and no comment, doctype, entity or processing instruction. `scripts/gen-ui-assets.ts` stops before writing anything when an upstream master carries more, and `renderIcon` draws such a master as nothing. `tests/ui-assets.test.ts` passes every vendored master, refuses twelve hostile ones and runs the script against a stand-in upstream.
+
+### P3 — Generate the icon palette from upstream's TOML
+
+- **What:** `src/ui/icons/render.ts` hand-copies `palette.toml`'s roles and accents and parses `aliases.toml` with a regex reader. Have `scripts/gen-ui-assets.ts` read both with `Bun.TOML.parse` and write JSON that `render.ts` imports.
+- **Why:** The copied colours go stale silently when the pin moves; the palette calls itself the single colour authority.
+- **Pros:** About 20 lines fewer.
+- **Cons:** One more generated file.
+- **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
+- **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `bun scripts/gen-ui-assets.ts --palette` reads the vendored `palette.toml` and `aliases.toml` with `Bun.TOML.parse` into `src/ui/generated/icon-palette.json` (also written by a full run); `render.ts` builds its role, accent, alias and default-accent tables from it, and the regex TOML reader is gone. `--palette --check` fails a stale JSON (`tests/ui-assets.test.ts` runs it). All 269 masters render identically in both themes and every accent. `theme.ts` still hand-copies `palettes.rs` (Rust, not TOML), so the shell redesign entry's re-run note now applies to it alone. Found meanwhile: a full run at `e9b1a077` reproduces the icons and TOML byte for byte but rewrites `src/ui/generated/commands.json` from the moved `docs/generated` catalogue, so re-vendor only with the shell redesign, as the script header says.
 
 ### P2 — Accessibility of the app shell
 

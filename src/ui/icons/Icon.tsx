@@ -3,10 +3,8 @@
 // replaces the master at 24 px and below, and the app bar always paints dark icons.
 
 import { memo } from "react";
-import aliasesToml from "../assets/icons/aliases.toml?raw";
-import paletteToml from "../assets/icons/palette.toml?raw";
 import { useStore } from "../store";
-import { parseIconTables, renderIcon, resolveIcon, type Accent } from "./render";
+import { ICON_TABLES, renderIcon, resolveIcon, type Accent } from "./render";
 
 const files = import.meta.glob("../assets/icons/svg/*/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const masters = new Map<string, string>();
@@ -16,7 +14,6 @@ for (const [path, svg] of Object.entries(files)) {
   if (!m) continue;
   (m[1] === "small" ? small : masters).set(m[2]!, svg);
 }
-const tables = parseIconTables(aliasesToml, paletteToml);
 const cache = new Map<string, string>();
 let uid = 0;
 
@@ -24,7 +21,7 @@ function svgFor(id: string, dark: boolean, px: number, accent?: Accent): string 
   const key = `${id}|${dark}|${px <= 24}|${accent ?? ""}`;
   let svg = cache.get(key);
   if (!svg) {
-    const r = resolveIcon(id, tables);
+    const r = resolveIcon(id, ICON_TABLES);
     const raw = (px <= 24 ? small.get(r.master) : undefined) ?? masters.get(r.master) ?? masters.get("placeholder") ?? "";
     const acc = accent ?? r.accent;
     svg = renderIcon(raw, { dark, uid: `i${++uid}`, ...(acc ? { accent: acc } : {}) });
