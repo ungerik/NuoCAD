@@ -441,16 +441,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship adversarial review 2026-10-19 (Codex finding 3). The memo bound (`MEMO_LIMIT` in `src/ops/replay.ts`) bounds memory, not the walk.
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** the runtime / MCP server unit.
 
-## P2 — Edit Feature keeps whole-body and whole-sketch selections
-
-- **Taken:** 2026-11-22 by branch `ungerik/edit-fillet-selection-fixes`.
-- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
-- **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
-- **Pros:** Edit Feature round-trips every selection form the API accepts.
-- **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
-- **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
-
 ## DONE (2026-11-18) — A log loader that checks what it loads
 
 - **What:** `parseLog` (`src/log/file.ts`) refuses a schema newer than the code, an unknown command, a record whose index, parent or revision is not what the entries before it give, a head target outside `-1 <= to < index`, a repeated operationId and malformed lines, each with a stable `E_LOG_*` code and its line; a torn last line is dropped with a warning. `DocumentLog.append` refuses a bad head target and `path()` throws on a parent that does not point backwards. Negative fixtures in `scripts/tests/run.sh` through `scripts/project.ts check`.
@@ -542,14 +532,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship pre-landing review 2026-10-20 (maintainability advisories, deferred item 14). The Ubuntu font is in the P1 UI item.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P2 — Fillet hover and clicks pick against the committed bodies while a preview is drawn
-
-- **Taken:** 2026-11-22 by branch `ungerik/edit-fillet-selection-fixes`.
-- **What:** With a Fillet preview shown, the viewport draws the preview bodies but hit-tests hover and clicks against the committed bodies and meshes (`Viewport.tsx` pickInput, `clickPick`), and draws the hover index on the preview mesh, whose edges are numbered differently. Hit-test what is drawn (the preview's bodies and meshes, and the ref from the same BodyView), or light the hover by ref as `lit` does.
-- **Why:** After the first pick the edge lit under the cursor is not the one a click picks (2026-10-25 Red Team, third pass).
-- **Context:** Edit Fillet has the same mismatch. A browser check is needed: the unit lane has no WebGL.
-- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
-
 ## P3 — A message history the status chip can open
 
 - **What:** The viewport's status chip says "for all messages of this session" but only logs them to the developer console (`Viewport.tsx`), and a status line clears after six seconds. Port upstream's message list (or a small panel) so a person can read an earlier error.
@@ -596,6 +578,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## Completed
+
+### P2 — Edit Feature keeps whole-body and whole-sketch selections
+
+- **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
+- **Why:** A distance-only edit pins an "all profiles" extrude to today's regions, so a later sketch change that adds or splits a region makes it fail instead of extruding everything; an `{all}` fillet's radius cannot be changed in its dialog.
+- **Pros:** Edit Feature round-trips every selection form the API accepts.
+- **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
+- **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/edit-fillet-selection-fixes` (CHANGELOG, the 2026-11-22 Edit Feature and Fillet hover entry). The dialogs carry an `all` flag that a pick or clear drops (upstream `profile_selection_changed`); an amend with `profiles: null` re-derives an older default's decision.
+
+### P2 — Fillet hover and clicks pick against the committed bodies while a preview is drawn
+
+- **What:** With a Fillet preview shown, the viewport draws the preview bodies but hit-tests hover and clicks against the committed bodies and meshes (`Viewport.tsx` pickInput, `clickPick`), and draws the hover index on the preview mesh, whose edges are numbered differently. Hit-test what is drawn (the preview's bodies and meshes, and the ref from the same BodyView), or light the hover by ref as `lit` does.
+- **Why:** After the first pick the edge lit under the cursor is not the one a click picks (2026-10-25 Red Team, third pass).
+- **Context:** Edit Fillet has the same mismatch. A browser check is needed: the unit lane has no WebGL.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/edit-fillet-selection-fixes`. Picking stays on the committed bodies, as upstream's `view_pick`; the hovered edge is lit over the preview from the committed mesh (`src/ui/viewport/hover.ts`), as upstream's `build_highlight`. Checked in the browser.
 
 ### P1 and P2 — Sketch packages: where the merged features collide, and what the parallel merges left
 
