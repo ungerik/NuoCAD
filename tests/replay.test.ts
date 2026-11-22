@@ -10,7 +10,8 @@ import { canonical, DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
-import { addCircle, addPoint, emptySketch, isDimension, rectangleTwoPoint } from "../src/sketch/model.js";
+import { addCircle, addEllipse, addPoint, emptySketch, isDimension, rectangleTwoPoint, type SketchModel } from "../src/sketch/model.js";
+import { SolverRestarting, type SketchSolver } from "../src/sketch/solver.js";
 import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
 
 const expectArea = (a: number, e: number) => expect(Math.abs(a - e) / e).toBeLessThan(5e-3); // a circle traced as a 0.01 mm polyline
@@ -574,6 +575,58 @@ describe("memo keys and bound", () => {
     for (let i = 0; i < DETERMINED_PROBES; i++) addCircle(m, { pos: [0, 0], ref: "origin" }, 1 + i);
     expect(m.points.length).toBeLessThan(DETERMINED_PROBES); // the circles add no points
     expect(replayer.determined(m)).toBeNull();
+  });
+
+  // Value: protects=the ellipses count toward what a sketch determines (a radius probe each, as circles do);
+  // fails_when=only circles are counted; why_new=code review of stage 1; seam=the Replayer; no_claim=none.
+  it("counts ellipses among the probes of what a sketch determines", () => {
+    const replayer = new Replayer(kernel, solver);
+    const m = emptySketch();
+    const major = addPoint(m, [10, 0]);
+    for (let i = 0; i < DETERMINED_PROBES; i++) addEllipse(m, { pos: [0, 0], ref: "origin" }, { pos: [10, 0], ref: major.id }, 1 + i * 0.05);
+    expect(m.points.length + m.curves.filter((c) => c.type === "circle").length).toBeLessThan(DETERMINED_PROBES); // the ellipses add no points
+    expect(replayer.determined(m)).toBeNull();
+  });
+
+  // Value: protects=which coordinates are free is skipped when its probes (up to three per undetermined point, two per
+  // undetermined circle: both poses) pass DETERMINED_PROBES, though what the sketch determines (one per point) is within
+  // it; fails_when=freedoms counts each point once (a sketch just under the bound costs three times its solves on every
+  // sketch.inspect); why_new=code review of stage 1; seam=the Replayer; no_claim=the cost of one probe.
+  it("bounds the probes of which coordinates are free, three per open point", () => {
+    const replayer = new Replayer(kernel, solver);
+    const m = emptySketch();
+    for (let i = 0; i < DETERMINED_PROBES / 3 + 1; i++) addPoint(m, [i, i]);
+    expect(replayer.determined(m)).not.toBeNull();
+    expect(replayer.freedoms(m)).toBeNull();
+    const few = emptySketch();
+    for (let i = 0; i < DETERMINED_PROBES / 3; i++) addPoint(few, [i, i]);
+    expect(replayer.freedoms(few)?.points.size).toBe(DETERMINED_PROBES / 3);
+  });
+
+  // Value: protects=a solver that is only restarting (planegcs after running out of memory) leaves no cached "none", so
+  // the next read answers, while a sketch the solver fails on is cached and not probed again; fails_when=every throw is
+  // cached (sketch.inspect shows freedom "omitted" until the cache evicts the sketch); why_new=code review of stage 1;
+  // seam=the Replayer over a stub solver; no_claim=planegcs's restart itself.
+  it("caches no answer while the solver restarts", () => {
+    const calls = { determined: 0, freedoms: 0 };
+    let restarting = true;
+    const stub: SketchSolver = {
+      solve: (m: SketchModel) => solver.solve(m),
+      determined: (m) => (calls.determined++, restarting ? (() => { throw new SolverRestarting("restarting"); })() : solver.determined!(m)),
+      freedoms: (m, d) => (calls.freedoms++, solver.freedoms!(m, d)),
+    };
+    const replayer = new Replayer(kernel, stub);
+    const m = emptySketch();
+    addPoint(m, [1, 2]);
+    expect(replayer.freedoms(m)).toBeNull();
+    restarting = false;
+    expect(replayer.freedoms(m)?.points.size).toBe(1);
+    expect(calls).toEqual({ determined: 2, freedoms: 1 });
+    const broken: SketchSolver = { solve: stub.solve, determined: () => (calls.determined++, (() => { throw new Error("no"); })()) };
+    const other = new Replayer(kernel, broken);
+    expect(other.determined(m)).toBeNull();
+    expect(other.determined(m)).toBeNull();
+    expect(calls.determined).toBe(3); // a failure is cached
   });
 
   // Value: protects=a step that failed to build is memoised like one that built, so it does not run again on every

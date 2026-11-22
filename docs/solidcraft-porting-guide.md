@@ -166,6 +166,8 @@ means an asset.
 4. If the unit is a command: its entry in `docs/cad-catalogue.overlay.json` gets an authored `paramsSchema`
    (and `"authored": true`, which `gen-catalogue.ts` keeps) naming exactly the keys the command takes, with
    their types, ranges and defaults; then `bun scripts/gen-catalogue.ts` re-renders `docs/generated/cad-tools.md`.
+   A command defined in the registry (§4 rule 4) gets no authored schema: `gen-catalogue.ts` writes its entry from the
+   definition (`"registry": true`, `"authored": false`).
    `tests/params-schema.test.ts` fails a sketch command the ledger shows `ported` or `reconciled` without one,
    checks the schema's keys against the command's, and validates every call the recorded sessions and oracle
    cases make; `tests/hostile-params.test.ts` sends upstream's hostile values to every command with a schema. A
@@ -188,7 +190,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
 | `engine/cmd/*` (396 command specs at the first pin, 814 at 578451de) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
-| `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools |
+| `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools (2026-11-21, owner: replaced by a few generic tools that take a command id, stage 4 of `docs/plans/2026-11-21-agent-interface.md`; this row is rewritten when that stage is built) |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
 | `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
 | tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
@@ -207,13 +209,21 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
    upstream namespace with an in-scope id (sixteen; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
+   A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
+   (`execute` refuses a read).
 3. **Tool = id with dots as underscores.** `solid_extrude`, `sketch_rectangle_two_point`. The name is
    looked up in the overlay's `toolName`, never parsed back into an id. No alias tools: upstream's
    `measure` tool is `inspect_measure`, its `screenshot` is `view_screenshot` when that unit lands.
 4. **Params keep upstream's names and become typed objects.** `p0`, `p1`, `distance`, `radius`,
    `edges`, `sketch`, `name`, `expected_revision`… Expression strings stay strings (`Expr = number |
    string`). The contract is the overlay's `paramsSchema`; upstream's one-line `params` doc is
-   documentation and the source of the draft schema until a unit authors the real one.
+   documentation and the source of the draft schema until a unit authors the real one. A command
+   defined in the registry (`src/ops/commands/`, one file per command: id, effects, params and result
+   schemas, variants, and the function that answers it) has its schemas, `effects` and variants
+   generated into the overlay from that definition (`"registry": true`); a new definition's params
+   are validated against the schema and never by hand (the four stage 1 reads keep the checks they had,
+   `ownChecks`, until stage 2). Port a new read into the registry; the mutating commands
+   move there in stage 2 of `docs/plans/2026-11-21-agent-interface.md`.
 5. **Replies keep upstream's field names** (`feature`, `name`, `created_bodies`, `changed_bodies`,
    `removed_bodies`, `created.{points, curves, constraints, dimensions}`) and add NuoCAD's
    `revision`, `head`, `operationId`, `faces[]`/`edges[]` by role, `evaluation`, `warnings[]`.

@@ -1,0 +1,8 @@
+{
+  "description": "An L outline drawn as one closed line without inferred constraints, then a 99 mm dimension on its inner leg that the solver meets by pulling the outline through itself: the L's one region becomes three crossing ones (docs/plans/2026-11-21-agent-interface.md, probe 1 and stage 1 criterion 17). The change report names the two points the dimension moved and a profiles_changed notice; this golden pins the design it reads.",
+  "calls": [
+    { "intent": "the bracket's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Bracket" } } },
+    { "intent": "the L outline", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]], "closed": true } } },
+    { "intent": "the inner leg is 99", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l4"], "value": 99 } } }
+  ]
+}

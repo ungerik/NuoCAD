@@ -117,6 +117,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P1 for the broken circle, P2 for
   the rest. **Depends on:** nothing.
 
+## P2 — The agent interface (MCP), derived from one command registry (the plan)
+
+- **What:** `docs/plans/2026-11-21-agent-interface.md`: one definition per command in `src/ops/commands/`, from which
+  validation, types, dispatch, the catalogue overlay and the MCP tools are derived, in six stages. Stage 1 is built
+  (branch `ungerik/ai-mcp-support-improve`, 2026-11-21): the schema builder and the registry seeded with four reads (`sketch.inspect` and `sketch.solve` are #23's, with
+  stage 1's fields on top: which coordinates are still free, the loose ends, profile material and picks), a change report (`changed`, `notices`) on every
+  mutation result, and refusals that explain. Stages 2 to 6 (every command in the registry with dry run and
+  postconditions, sight and diagnosis for solids, the MCP adapter with an eval, agent-shaped authoring, vision) are
+  outlined and each gets its own spec. The MCP adapter includes the voice notes recorded for construction steps: which
+  step each follows, a transcript stored in the project, and the audio on request (the plan's "Voice notes").
+- **Why:** An agent can change a sketch today and cannot read it, and an edit that wrecks the shape answers `ok` (the
+  plan's "What the probes found"). A command is declared by hand in ten places; an MCP layer would be an eleventh.
+- **Pros:** Stages 1 to 3 need no MCP server and serve tests and the UI; a feature added later gets its agent surface by
+  being defined.
+- **Cons:** Stage 2 moves all 50 implemented commands, in the files the sketch work edits in parallel.
+- **Context:** Decided 2026-11-21: definitions in source, the schema builder NuoCAD's own code, and a few generic MCP
+  tools instead of one per command (this replaces gate decision d1a of `docs/cad-api.md` §6). The plan's "Open decisions"
+  lists five the owner has not taken, first when the MCP adapter is built relative to the hand-testable app, last who
+  transcribes a voice note (recommended: a speech model run locally).
+- **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
+  for stages 1 and 3.
+
 ## P2 — Upstream's shell redesign (#2016), with its icons and palette
 
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:

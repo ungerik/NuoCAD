@@ -199,7 +199,7 @@ describe("reduced §6.15 acceptance scenario", () => {
     const ex = must(ops.solid.extrude({ distance: 5 }, meta(ops, "thick")));
     const ur = ops.solid.fillet({ edges: [{ step: ex.feature, role: "top|side:l9" }], radius: 1 }, meta(ops, "a role that does not exist"));
     expect(ur.ok).toBe(false);
-    if (!ur.ok) { expect(ur.error.code).toBe("UnresolvedReference"); expect(ur.error.fix).toContain("side:l1|top"); }
+    if (!ur.ok) { expect(ur.error.code).toBe("UnresolvedReference"); expect(ur.error.context["candidates"]).toContain("side:l1|top"); }
     expect(ops.getState().revision).toBe(4); // refusals append nothing
   });
 });

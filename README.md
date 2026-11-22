@@ -1,8 +1,9 @@
 # NuoCAD
 
 A repository of components that AI agents use for CAD workflows: a TypeScript CAD interface whose
-every method is also an MCP tool, an append-only design log with the author's intent on every
-step, and a library of engineering knowledge. Today it holds the design doc, the porting guide
+commands are defined once, in a command registry, and reached by agents through a few generic MCP
+tools that take a command id, an append-only design log with the author's intent on every step,
+and a library of engineering knowledge. Today it holds the design doc, the porting guide
 under which solidcraft's basic CAD vocabulary is ported, repeatedly, as upstream moves, and the
 browser CAD app (`src/ui`, its UI ported from solidcraft's) over the CAD runtime (`src/runtime`).
 

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult, type SketchView } from "../src/ops/cadops.js";
 import type { GeometryKernel } from "../src/kernel/types.js";
+import type { ErrorBase } from "../src/ops/errors.js";
 import { box, expectClose, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 /** The open (or named) sketch as the UI draws it. */
@@ -1547,5 +1548,77 @@ describe("arcs, axes and other sketches' curves as references", () => {
     expect(e.what).toContain("spline");
     expect(e.context["cause"]).toBe("not_ported");
     expect(ops.entries()).toHaveLength(entries);
+  });
+});
+
+describe("sketch.inspect of linked geometry", () => {
+  // Value: protects=sketch.inspect names the link behind each projected curve and point and lists the sketch's links as
+  // saved (upstream inspect.rs sketch_json: a curve's `link` skipped when absent, a point's `link` null, `links` the
+  // sketch's own), and a linked circle reads locked as upstream's curve_locked has it; fails_when=projected geometry reads
+  // only as fixed, a drawn curve gets a link key, or
+  // Break Link leaves the link in the report; why_new=the report carried no links after #27 ported them;
+  // seam=PilotCadOps.sketch.inspect → sketch/inspect.ts → link.ts's model; no_claim=intersect and include links (the same
+  // fields, from the same model), a link's upstream-only keys (face_name, lost and the rest, listed as rejected).
+  it("names each linked curve's and point's link, lists the links, and drops them on Break Link", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 6 }, meta(ops, "radius 6")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const disc = must(ops.solid.extrude({ distance: 10, name: "Disc" }, meta(ops, "a disc")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "on XY")));
+    const r = must(ops.sketch.project({ refs: [{ edge: { step: disc.feature, role: "side:c1|top" } }] }, meta(ops, "its rim")));
+    const drawn = must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a drawn line")));
+    const rim = r.created!.curves[0]!;
+
+    const s = must(ops.sketch.inspect({}));
+    expect(s.links).toHaveLength(1);
+    const link = s.links[0]!;
+    expect(link).toEqual({ id: link.id, kind: "project", source: { edge: { step: disc.feature, role: "side:c1|top" } }, ref: 0 });
+    const circle = s.curves.find((c) => c.id === rim)!;
+    expect(circle.type).toBe("circle");
+    expect(circle.link).toBe(link.id);
+    // A linked circle is locked, radius included; a drawn circle's radius would leave it unfixed.
+    expect(circle.fixed).toBe(true);
+    for (const p of r.created!.points) expect(s.points.find((q) => q.id === p)!.link).toBe(link.id);
+    const line = s.curves.find((c) => c.id === drawn.created!.curves[0]!)!;
+    expect("link" in line).toBe(false);
+    for (const p of drawn.created!.points) expect(s.points.find((q) => q.id === p)!.link).toBeNull();
+
+    must(ops.sketch.breakLink({ link: link.id }, meta(ops, "unlink the rim")));
+    const after = must(ops.sketch.inspect({}));
+    expect(after.links).toEqual([]);
+    expect(after.curves.some((c) => "link" in c)).toBe(false);
+    expect(after.points.every((q) => q.link === null)).toBe(true);
+    expect(after.curves.find((c) => c.id === rim)!.fixed).toBe(false);
+  });
+});
+
+describe("a body's geometry named by a step that built no body", () => {
+  // Value: protects=a face plane, a projection's edge and a conflict's rebind that name a sketch step where a body's step
+  // belongs are refused in the words of steps that built a body ("use one of the steps …", "build a body first"), with
+  // those steps as candidates; fails_when=the refusal calls the candidates sketches (they are extrudes) and tells the
+  // agent to create a sketch; why_new=review note of PR #29 (the three refusals used the sketches noun);
+  // seam=PilotCadOps placedPlane, the link refs' check and rebindError → errors.ts unresolvedReference; no_claim=a step that
+  // is off the path.
+  it("names the steps that built a body, for a face plane, a projected edge and a rebind", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch: outline, extrude } = box(ops);
+    const steps = (e: ErrorBase) => {
+      expect(e.what).toContain("names no step on the path that built a body");
+      // With no body on the path there is nothing to list: build one first.
+      expect(e.fix).toMatch(/^(use one of the steps |build a body first)/);
+      expect(e.fix).not.toContain("sketch");
+      return e.context["candidates"];
+    };
+    expect(steps(refused(ops.sketch.create({ plane: { face: { step: outline.feature, role: "top" } } }, meta(ops, "on the outline's top")), "UnresolvedReference"))).toEqual([extrude.feature]);
+
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    expect(steps(refused(ops.sketch.project({ refs: [{ edge: { step: outline.feature, role: "side:l3|top" } }] }, meta(ops, "an edge of the outline")), "UnresolvedReference"))).toEqual([extrude.feature]);
+
+    must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(extrude.feature, meta(ops, "no box")));
+    const key = ops.getState().conflicts[0]!.conflictKey;
+    expect(steps(refused(ops.resolve(key, { rebind: { step: outline.feature, role: "side:l3|top" } }, meta(ops, "onto the outline")), "UnresolvedReference"))).toEqual([]);
   });
 });
