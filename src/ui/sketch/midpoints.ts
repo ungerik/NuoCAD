@@ -3,6 +3,7 @@
 // of a point held there and of a constraint glyph. Selecting it makes no geometry; Horizontal/Vertical takes two of them
 // (or one and a point) as `{midpoint: <line>}`. A drag that starts on it moves the point a driving MidPoint holds there,
 // else the line (viewport.rs point_at_midpoint, #10510).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { SketchView } from "../../ops/cadops";
 import type { SketchCurve } from "../../sketch/model";

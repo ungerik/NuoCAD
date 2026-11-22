@@ -3,10 +3,10 @@
 
 import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
-import { ORIGIN } from "../sketch/model";
+import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import type { EntityRef } from "../log/document";
-import { IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
@@ -37,6 +37,10 @@ export function repeatLast(): boolean {
 // dropped; createSketchOn takes it before closing the dialog.
 useStore.subscribe((s, prev) => {
   if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch") toolAfterSketch = null;
+  // A dialog opening ends the tool (the store's openDialog), however it was opened: what the tool has pending goes with
+  // it, as start() drops it, so a Dimension draft is not left drawn over Redefine Sketch Plane (opened from the
+  // timeline) or a sketch pattern's Edit (patterns.ts editPatternOf), which do not go through start().
+  if (s.dialog && s.dialogGen !== prev.dialogGen) resetToolPending();
 });
 
 /** The tool Create Sketch will start once its sketch exists (for tests). */
@@ -64,6 +68,14 @@ export function defaultProfiles(snap: Snapshot, sketch: string | null): ProfileP
   return sk && sk.profiles.length === 1 ? [sk.profiles[0]!.pick] : [];
 }
 
+/** Whether the command, started outside a sketch, opens Create Sketch and starts once the sketch is made: the sketch
+ *  tools, and a SKETCH command a key starts (keymap.rs sketch_tool_for: Offset's O, which opens its dialog then). */
+function startsASketch(id: string): boolean {
+  if (Object.hasOwn(TOOLS, id)) return true;
+  const c = BY_ID.get(id);
+  return c !== undefined && c.tab === "SKETCH" && c.panel !== "FINISH SKETCH" && c.shortcut !== null && id !== "sketch.construction";
+}
+
 /** Why a command cannot start now, or null when it can. */
 export function disabledReason(id: string): string | null {
   const s = useStore.getState();
@@ -73,15 +85,19 @@ export function disabledReason(id: string): string | null {
   // A replay is view-only: Measure reads the design shown, nothing else may change it.
   if (s.replay && id !== "inspect.measure") return REPLAYING;
   const sketching = state.activeSketch !== null;
-  if (Object.hasOwn(TOOLS, id)) return null; // outside a sketch a tool starts Create Sketch first
+  if (startsASketch(id)) return null; // outside a sketch it starts Create Sketch first
   switch (id) {
     case "sketch.construction":
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular":
       return sketching ? null : "no sketch is being edited";
-    case "sketch.offset":
     case "sketch.finish":
+    case "sketch.toggle_driven":
+    case "sketch.delete":
+    case "sketch.break_link":
       return sketching ? null : "no sketch is being edited";
+    case "sketch.export_dxf":
+      return s.snapshot?.sketches.length ? null : "there is no sketch to export";
     case "sketch.edit":
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
     case "solid.fillet":
@@ -118,12 +134,12 @@ export async function start(id: string): Promise<void> {
   // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
   const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
   if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly) resetToolPending();
+  if (!sketching && startsASketch(id)) {
+    toolAfterSketch = id;
+    s.openDialog({ kind: "createSketch" });
+    return;
+  }
   if (Object.hasOwn(TOOLS, id)) {
-    if (!sketching) {
-      toolAfterSketch = id;
-      s.openDialog({ kind: "createSketch" });
-      return;
-    }
     if (s.dialog) s.openDialog(null);
     // A complete preselection applies at once (tools.rs constraint_preselection).
     const pre = preselectionCall(id, s.selection) ?? referencePreselection(id, s.selection);
@@ -239,6 +255,41 @@ export async function start(id: string): Promise<void> {
     case "sketch.auto_constrain":
       await s.mutate({ op: "sketch.edit", command: "sketch.auto_constrain", params: {} }, "AutoConstrain: infer constraints and dimension the sketch");
       return;
+    // From the S box (or the command line) these act on the selection, as their right-click items do; with nothing
+    // to act on they say what to pick (upstream lib.rs start, #17189, for Toggle Driven Dimension).
+    case "sketch.toggle_driven": {
+      const sk = s.snapshot!.sketches.find((k) => k.stepId === state.activeSketch);
+      const dims = s.selection.flatMap((x) => {
+        const c = x.kind === "skcons" ? sk?.constraints.find((k) => k.id === x.id) : undefined;
+        return c && isDimension(c.kind) && c.kind.kind !== "offset_distance" ? [c.id] : [];
+      });
+      if (!dims.length) return s.say("Select a dimension first: click one in the sketch.");
+      const { toggleDrivenDimension } = await import("./viewport/Viewport");
+      for (const id of dims) await toggleDrivenDimension(id);
+      return;
+    }
+    case "sketch.delete": {
+      if (!s.selection.some((x) => (x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons") && x.id !== ORIGIN)) return s.say("Select what to delete first: sketch geometry, constraints or dimensions");
+      const { deleteSketchSelection } = await import("./viewport/Viewport");
+      return deleteSketchSelection();
+    }
+    case "sketch.break_link": {
+      const sk = s.snapshot!.sketches.find((k) => k.stepId === state.activeSketch);
+      const linked = s.selection.flatMap((x) => ((x.kind === "skcurve" && sk?.curves.find((c) => c.id === x.id)?.link !== undefined) || (x.kind === "skpoint" && sk?.points.find((p) => p.id === x.id)?.link !== undefined) ? [x.id] : []));
+      if (!linked.length) return s.say("Select projected geometry first: what Project, Intersect or Include 3D Geometry made");
+      return breakLinks(linked);
+    }
+    case "sketch.export_dxf": {
+      // The selected sketch (its browser row or timeline item), else the open one, else the only one (the timeline's
+      // Export DXF…, context_menu.rs ui.exportDxf).
+      const sel = s.selection.find((x) => x.kind === "sketch" || x.kind === "feature") as { step?: string } | undefined;
+      const sketches = s.snapshot!.sketches;
+      const target = sel?.step && sketches.some((k) => k.stepId === sel.step) ? sel.step : (state.activeSketch ?? (sketches.length === 1 ? sketches[0]!.stepId : null));
+      if (!target) return s.say("Save As DXF: select the sketch to save first (its row in the browser or the timeline)", true);
+      const { featureList } = await import("./shell/features");
+      const { exportSketchDxf } = await import("./dxfExport");
+      return exportSketchDxf(target, featureList(s.snapshot!).find((f) => f.step === target)?.name ?? "sketch");
+    }
     case "edit.undo":
       await s.mutate({ op: "undo" }, "undo");
       if (chain) rejoinLineChain();
@@ -276,7 +327,8 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face
   const tool = toolAfterSketch;
   s.openDialog(null);
   s.requestLookAtSketch();
-  if (tool) startTool(tool);
+  // A dialog command (Offset) opens as start() opens it; a tool starts.
+  if (tool) return Object.hasOwn(TOOLS, tool) ? startTool(tool) : void (await start(tool));
 }
 
 /** Opens Redefine Sketch Plane for a sketch (sketch_attachment_ui.rs panel): the Plane field takes an origin plane or a

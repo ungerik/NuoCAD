@@ -3,7 +3,9 @@
 // NuoCAD does not have yet). X or the toolbar's Construction with curves selected switches them; with nothing selected
 // it switches the mode, and the Sketch Palette's Line Type buttons do both. Curves a CREATE tool draws in Construction
 // mode are construction geometry in the drawing's own step (the drawing commands' `construction`; tools.ts draw), so
-// one Undo takes the whole drawing away, as upstream's.
+// one Undo takes the whole drawing away, as upstream's. So are the curves Project, Intersect and Include 3D Geometry
+// make (reference.ts lineTypeParams, upstream 07fa5e4f1 #9945).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import { useStore } from "../store";
@@ -17,6 +19,11 @@ const useMode = create<{ mode: LineType; sketch: string | null }>()(() => ({ mod
 export function drawingLineType(): LineType {
   const { mode, sketch } = useMode.getState();
   return sketch !== null && sketch === useStore.getState().snapshot?.state.activeSketch ? mode : 0;
+}
+
+/** Calls `fn` whenever the mode, or the sketch it was set in, changes; returns the unsubscribe (the session track). */
+export function onDrawingLineType(fn: () => void): () => void {
+  return useMode.subscribe(fn);
 }
 
 /** The mode as a React hook (the palette's buttons and the tool preview's dashes follow it). */

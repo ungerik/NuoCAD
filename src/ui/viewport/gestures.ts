@@ -5,6 +5,7 @@
 // or it is not a mouse wheel's notch (it moves sideways, or less than 40 px): a swipe pans the view, and with Shift it
 // orbits it (the Fusion preset). A notch, a wheel in lines, and a pinch (Ctrl, as the browser sends it) zoom at the
 // cursor, as before.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { type OrbitCamera } from "./camera";
 

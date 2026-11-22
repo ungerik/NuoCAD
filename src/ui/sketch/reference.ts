@@ -1,9 +1,11 @@
-// Project, Intersect and Include 3D Geometry as sketch tools, ported from ui-egui sketch_tools.rs (Mode::ModelRef: "click
-// edges, faces, vertices, other sketches' curves, axes or planes") and tools.rs projection_preselection: while the sketch
-// is open, a click on a model edge, face or corner, an origin plane, a curve or point of another sketch (or the origin
-// and its axes in the browser) runs the command with that one reference, and the tool stays on for the next. A selection
-// made before the tool starts runs at once. A pick names its source as the core takes it: a step and a role, never a
-// point in space (porting guide §6).
+// Project and Include 3D Geometry as sketch tools, ported from ui-egui sketch_tools.rs (Mode::ModelRef: "click edges,
+// faces, vertices, other sketches' curves, axes or planes") and tools.rs projection_preselection: while the sketch is
+// open, a click on a model edge, face or corner, an origin plane, a curve or point of another sketch (or the origin and
+// its axes in the browser) runs the command with that one reference, and the tool stays on for the next. A selection
+// made before the tool starts runs at once. Intersect picks through its dialog (Dialogs.tsx), with the same references.
+// A pick names its source as the core takes it: a step and a role, never a point in space (porting guide §6). In
+// Construction mode the three make construction curves (sketch_palette.rs apply_mode, upstream 07fa5e4f1 #9945, read
+// at 578451de).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
@@ -15,10 +17,18 @@ import { pickAt, type PickInput } from "../viewport/pick";
 import { toWorld } from "../viewport/scene";
 import { project } from "../viewport/view";
 import { curvePolyline } from "./geom";
+import { drawingLineType } from "./lineType";
 import { featureList } from "../shell/features";
 
-/** The tools that take model references. */
-export const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["sketch.project", "sketch.intersect", "sketch.include_3d"]);
+/** The click tools that take model references (Intersect is a dialog: actions.ts DIALOG_COMMANDS). */
+export const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["sketch.project", "sketch.include_3d"]);
+
+/** The drawing line type as a reference command's param: in Construction mode the curves Project, Intersect and Include
+ *  3D Geometry make are construction geometry, in the command's own step (sketch_palette.rs apply_mode, which upstream
+ *  runs after every SKETCH › CREATE command; #9945 made it read the curves of their links). */
+export function lineTypeParams(): { construction?: true } {
+  return drawingLineType() === 1 ? { construction: true } : {};
+}
 
 export function isReferenceTool(cmd: string | null): boolean {
   return cmd !== null && REFERENCE_TOOLS.has(cmd);
@@ -179,7 +189,7 @@ export function referenceMove(x: number, y: number, cmd: string): void {
 
 /** The command with one reference, as a sketch edit. */
 function call(cmd: string, refs: unknown[]): OpCall {
-  return { op: "sketch.edit", command: cmd as "sketch.project", params: { refs } };
+  return { op: "sketch.edit", command: cmd as "sketch.project", params: { refs, ...lineTypeParams() } };
 }
 
 /** Runs the tool's command on the references; the status line says what it added. */

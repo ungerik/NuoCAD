@@ -1,5 +1,6 @@
 // The alignment guides (tracking.ts) over the viewport: 1 px dashed rubber_band lines (dash 5, gap 4) from each remembered
 // reference to the pointer's foot on its axis, with a 4 px ring at the reference (inference.rs track_and_show).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { useStore } from "../store";
 import { EMPTY_TRACKING, track, useTracking } from "./tracking";

@@ -86,16 +86,7 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
   if (!step || !params) return null;
   // The amend changes the value only: the core keeps the dimension the step placed (its recorded decision).
   if (step.command === "sketch.dimension") return params["driven"] === true ? null : { stepId: step.stepId, params: { value } };
-  if (step.command === "sketch.offset") {
-    // The first side's dimension is `distance` (its sign kept: the side it went), the second side's is `distance2`; a
-    // symmetric offset's two sides share `distance` (upstream: one parameter drives both).
-    // Every group of curves the step offset places its sides' dimensions in this order, one or two per group.
-    const side = step.sketch!.created!.dimensions.indexOf(id);
-    const d = Number(params["distance"]);
-    if (side < 0) return null;
-    if (side % 2 === 1 && params["distance2"] !== undefined) return { stepId: step.stepId, params: { distance2: value } };
-    return { stepId: step.stepId, params: { distance: d < 0 ? -value : value } };
-  }
+  if (step.command === "sketch.offset") return offsetAmend(step.stepId, step.sketch!.created!.dimensions, params, id, value);
   if (step.command === "sketch.draw.dimensioned") {
     // Its dimensions were placed in the order of its roles (a typed sweep places no dimension).
     const dims = params["dimensions"] as Record<string, number>;
@@ -103,7 +94,55 @@ export function dimensionAmend(id: string, value: number): { stepId: string; par
     const role = roles[step.sketch!.created!.dimensions.indexOf(id)];
     return role ? { stepId: step.stepId, params: { dimensions: { ...dims, [role]: value } } } : null;
   }
+  // A dimension a Trim, Fillet or Chamfer left when it released an offset (offset.ts releaseOffsets): the first of a
+  // released chain's keeps the offset dimension's id, so the offset step above placed it; the rest, minted by the
+  // releasing step, keep the offset's one distance too (upstream release_offsets: they share its parameter), so they
+  // amend it as well. Found by the copy they hold (a point or curve the offset step made) and the distance they read.
+  const sk = activeSketch();
+  const k = sk?.constraints.find((x) => x.id === id)?.kind;
+  if (!sk || (k?.kind !== "point_line_distance" && k?.kind !== "radius_gap")) return null;
+  const ofCopy = (made: { points: readonly string[]; curves: readonly string[] }) => (k.kind === "point_line_distance" ? made.points.includes(k.point) : made.curves.includes(k.b));
+  for (const o of snap.state.steps) {
+    const made = o.sketch?.created;
+    const oParams = snap.steps.find((x) => x.stepId === o.stepId)?.params;
+    if (o.command !== "sketch.offset" || !open.has(o.stepId) || !live.has(o.stepId) || !made || !oParams || !ofCopy(made)) continue;
+    // The side whose own released dimension reads the same distance: one release sets the same value on all of a side's.
+    const first = made.dimensions.find((d) => {
+      const x = sk.constraints.find((y) => y.id === d)?.kind;
+      return (x?.kind === "point_line_distance" || x?.kind === "radius_gap") && x.value === k.value;
+    });
+    if (first) return offsetAmend(o.stepId, made.dimensions, oParams, first, value);
+  }
   return null;
+}
+
+/** The amend of offset step `stepId` (its dimensions `dims`, its `params`) that sets its side's dimension `id`. */
+function offsetAmend(stepId: string, dims: readonly string[], params: Record<string, unknown>, id: string, value: number): { stepId: string; params: Record<string, unknown> } | null {
+  // The first side's dimension is `distance` (its sign kept: the side it went), the second side's is `distance2`; a
+  // symmetric offset's two sides share `distance` (upstream: one parameter drives both).
+  // Every group of curves the step offset places its sides' dimensions in this order, one or two per group.
+  const side = dims.indexOf(id);
+  const d = Number(params["distance"]);
+  if (side < 0) return null;
+  if (side % 2 === 1 && params["distance2"] !== undefined) return { stepId, params: { distance2: value } };
+  return { stepId, params: { distance: d < 0 ? -value : value } };
+}
+
+/** What Enter on dimension `id` at `value` runs: the amend of the step whose params hold its value (dimensionAmend),
+ *  else sketch.toggle_driven with `value`, which keeps a driving dimension driving at that value (AutoConstrain's, a
+ *  Fillet's or a rounded rectangle's radius; upstream changes the parameter every driving dimension has, dim_view.rs
+ *  change_value). `flips`: a negative distance may flip to the other side, which only sketch.dimension's and an
+ *  offset's amend do (toggle_driven takes a length above zero). Null when it has no value to change. */
+export function dimensionEditCall(id: string, value: number): { call: OpCall; flips: boolean } | null {
+  const amend = dimensionAmend(id, value);
+  if (amend) {
+    const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
+    return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" };
+  }
+  const c = activeSketch()?.constraints.find((x) => x.id === id);
+  // An offset's own distance always drives its copies: toggle_driven refuses it.
+  if (!c || !isDimension(c.kind) || c.driven || c.kind.kind === "offset_distance") return null;
+  return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: false };
 }
 
 /** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
@@ -184,14 +223,15 @@ export async function applyDimensionEdit(): Promise<void> {
     if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
     return;
   }
-  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503); a size must be
-  // more than zero, and so must a freed dimension's value (it drives again at that value, with no flip).
-  const sided = flipsWhenNegative(c.kind) && !freed;
-  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
   // A freed driven dimension drives again at the typed value, in one step.
-  const amend = freed ? null : dimensionAmend(id, v);
-  if (!freed && !amend) return s.say("Dimension: this dimension has no value to change", true);
-  const call: OpCall = freed ? { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } : { op: "amend", stepId: amend!.stepId, params: amend!.params };
+  const edit = freed ? { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } as OpCall, flips: false } : v === null ? null : dimensionEditCall(id, v);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503) where the step
+  // it amends flips it; a size must be more than zero, and so must a value sketch.toggle_driven sets (a freed
+  // dimension's, or one whose step holds no value: it drives at that value, with no flip).
+  const sided = flipsWhenNegative(c.kind) && (edit?.flips ?? !freed);
+  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
+  if (!edit) return s.say("Dimension: this dimension has no value to change", true);
+  const call = edit.call;
   const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
   // Close this editor only: another dimension may have been opened while the amend was in flight.
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });

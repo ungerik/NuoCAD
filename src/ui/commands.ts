@@ -17,7 +17,11 @@ export interface Command {
  *  for the shell redesign (TODOS.md). sketch.inspect: `.at("SKETCH", "INSPECT")` at 578451de (inspect.rs). */
 const NEWER_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = { "sketch.inspect": { tab: "SKETCH", panel: "INSPECT" } };
 
-export const COMMANDS: readonly Command[] = registry.commands.map((c) => (NEWER_PLACES[c.id] ? { ...c, ...NEWER_PLACES[c.id] } : c));
+/** In-scope commands newer than the vendored registry, as upstream registers them at 578451de: Break Link
+ *  (sketch_project.rs, no ribbon place; its icon `sketch_break`). */
+const NEWER_COMMANDS: readonly Command[] = [{ id: "sketch.break_link", label: "Break Link", tab: "", panel: "", shortcut: null, icon: "sketch_break" }];
+
+export const COMMANDS: readonly Command[] = [...registry.commands.map((c) => (NEWER_PLACES[c.id] ? { ...c, ...NEWER_PLACES[c.id] } : c)), ...NEWER_COMMANDS];
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
@@ -83,6 +87,10 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.fillet",
   "inspect.measure",
   "sketch.inspect",
+  "sketch.toggle_driven",
+  "sketch.delete",
+  "sketch.break_link",
+  "sketch.export_dxf",
   "edit.undo",
   "edit.redo",
 ]);
@@ -90,7 +98,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
 
 /** Labels of core commands newer than the vendored registry (regenerating it waits for the shell redesign, TODOS.md). */
-const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch", "sketch.drag": "Drag Sketch Geometry", "sketch.break_link": "Break Link" };
+const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch", "sketch.drag": "Drag Sketch Geometry" };
 
 export function label(id: string): string {
   return BY_ID.get(id)?.label ?? NEWER_LABELS[id] ?? id;
