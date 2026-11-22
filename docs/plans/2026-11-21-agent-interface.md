@@ -290,6 +290,10 @@ generic tools, not a tool per command (owner, 2026-11-21); this replaces gate de
   adapter serves a headless runtime (tests, the eval), the open browser tab or Electron window
   (`docs/design.md`, "Local MCP in browser and Electron") and a runtime on a server
   (`2026-11-21-remote-runtime-findings.md`).
+- The adapter is a library as well as a server (owner, 2026-11-22): `nuocad/mcp` holds the tools as
+  values a host picks from, changes and extends, `nuocad/mcp/server` binds a tool list to the
+  official MCP SDK (an optional peer dependency), and the stdio server is their default assembly.
+  The design and its decisions: `2026-11-22-mcp-library.md`.
 - Resources for the design and the catalogue, with an update notice when another writer (the person
   at the UI) moves the revision.
 - What the generic tools make obsolete goes in this stage: the overlay's `toolName` and the tool
