@@ -4,6 +4,38 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the sketch docs after the eight sketch packages merged (2026-11-21)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
+
+The eight sketch packages of milestone 1 were built in parallel, one Conductor workspace each, and all merged on
+2026-11-21: 1 curves (splines and ellipses, #21); 2 offset (#20); 3 patterns (#25); 4 reference geometry (#27);
+5 constraints, dimensions and the Sketch Report (#23); 6 profiles (#22); 7 sketcher UI (#28); 8 acceptance checks
+(#26). A review of the merged result found the docs
+describing each package as it stood before its neighbours landed:
+
+- **CHANGELOG:** the entries below no longer say that the pin stays `122f1135` (Offset, Sketch tools), that a test
+  "runs once #23 lands" (the oracle gate), that NuoCAD has no splines (profiles), or that Mirror refuses linked curves
+  (reference geometry: it copies them as ordinary geometry); the constraints entry has its date and commit in its
+  heading; lines the merges left unwrapped are wrapped, and a heading that sat on the bullet before it has its blank
+  line. The entries' dates are the days the work was written, not merged.
+- **TODOS.md:** two new entries hold what the review found in the code: "Sketch packages: where the merged features
+  collide" (combinations of two packages that fail, each with the calls that show it) and "Sketch packages: what the
+  parallel merges left" (work each package left to another: `sketch.dimension`'s `orientation`, the snap onto a
+  crossing, the Centre Point Arc drawn either way, Coincident with a selected midpoint, a recorded session that mixes
+  the packages). Items that waited for a package that has landed say so, and the upstream UI commits parked under
+  "features NuoCAD has not ported" whose features landed are listed to triage again, with their subjects.
+- **The ledger:** twenty-four rows no package owned still listed offsets, splines, links, projection or "package 1"
+  as not landed: the modify commands (`sketch.fillet`, `sketch.chamfer.equal_distance`, `sketch.trim`,
+  `sketch.trim.path`, `sketch.extend`, `sketch.delete`, `sketch.mirror`, `sketch.drag`, `sketch.move`), nine
+  constraint commands (Equal, Parallel, Perpendicular, Collinear, Midpoint, Coincident, Symmetry, Tangent,
+  Concentric), `sketch.dimension`, `sketch.inspect`, `sketch.export_dxf`, `sketch.point`,
+  `sketch.circle.three_point` and the `Sketch` feature kind. Each has a note through `ledger.ts reconcile` saying
+  what holds now. No pin moved; `sketch.export_dxf` goes from `ported` to `reconciled`, as a reconciled row does.
+- **The porting guide:** §8 counts 15 dimension kinds (it said 14: two packages each added theirs), and §16's
+  milestone 1 row names what landed with it and that its oracle and DOF checks pass.
+- **ATTRIBUTION.md:** a row for the files the sketcher UI package (#28) added, which read upstream at `578451de`.
+
 ## Unreleased: reference geometry in the sketcher, ported from 578451de (2026-11-19)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), with 4e6c69e0d (#17751), 64444c14a
@@ -24,8 +56,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   that leaves the plane is refused (3D sketch curves are not ported). Faces, vertices, bodies and sketch points are
   projected onto the plane, as upstream's Include does.
 - **Break Link** (`sketch.break_link`, added to the scope by the owner): linked geometry becomes normal geometry, from
-  the sketch's right-click menu. Trim, Extend, Break, fillets, chamfers, Move and Mirror refuse linked curves until
-  then, naming Break Link.
+  the sketch's right-click menu. Trim, Extend, Break, fillets, chamfers and Move refuse linked curves until then, naming
+  Break Link; Mirror, and Move with `copy`, make ordinary copies of them.
 - **A sketch on a face**: Create Sketch takes a flat face (`plane: {face: {step, role}}`), and the sketch moves with
   the face. A face that is gone (its step retracted, or a fillet before the sketch took it) is a conflict: the sketch
   is not built until it is moved onto a face still there or taken off the path. `sketch.create` gained `flip`.
@@ -35,12 +67,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the sketch keeps facing the way it did (#12705); one where the sketch would not build is refused.
 - The kernel seam gained `edgeCurve`, `faceGeometry`, `section` and `silhouette` (OCCT's hidden-line removal), and
   topologies list their corners. In a sketch, a curve over a body edge takes the right-click menu.
-- A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the
-  nearest one it had, so what is drawn on it stays, and a new piece is named after its link (`j1.c2`), so a later
-  step's ids never move it. What a step drew on
-  linked geometry moves with it when the link moves all alike, so it keeps its side (upstream's tab on a projected
-  face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit Sketch session further down
-  the log included: replay defers the projecting sketch's session until then.
+- A projection whose source changed shape (a face that gained a hole) is rebuilt: each curve keeps the id of the nearest
+  one it had, so what is drawn on it stays, and a new piece is named after its link (`j1.c2`), so a later step's ids
+  never move it. What a step drew on linked geometry moves with it when the link moves all alike, so it keeps its side
+  (upstream's tab on a projected face). A projection of an earlier sketch sees it as its last finish leaves it, an Edit
+  Sketch session further down the log included: replay defers the projecting sketch's session until then.
 - An extrude's picked region that projected curves cut out of a drawn profile takes the whole drawn profile
   (16286249, #5302): a tab drawn across the border of the face a sketch is on extrudes whole from either piece. The
   step records every piece it took.
@@ -80,7 +111,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   that kept its geometry because a later Break Link frees it becomes a conflict again when that Break Link fails.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
-## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5)
+## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5), ported from 578451de (2026-11-19)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the pin move
 merged from main). Each unit below landed in its own commit.
@@ -98,11 +129,12 @@ merged from main). Each unit below landed in its own commit.
 - **Solve Sketch (`sketch.solve`), for agents only:** the sketch's last solve (status, degrees of freedom, conflicting
   and redundant constraints, profile count). Not offered in the UI, as upstream.
 - **A point at the crossing of two curves, `"x:<a>+<b>:x,y"` (upstream #15387, 53941c82e):** every drawing command that
-  takes `"on:<curve>:x,y"` (and `sketch.point`) now also takes the crossing of two lines, circles or arcs nearest x,y. The
-  new point is held on both curves by point-on-curve constraints, so it follows them when they move or are resized.
+  takes `"on:<curve>:x,y"` (and `sketch.point`) now also takes the crossing of two lines, circles or arcs nearest x,y.
+  The new point is held on both curves by point-on-curve constraints, so it follows them when they move or are resized.
   Curves that do not meet, a curve named twice, an unknown curve and a malformed reference are refused (`BadParams`).
-  The step records the point and its two holds, so an amend of an earlier step keeps them. The UI's intersection
-  snap, which sends this reference, belongs to the sketcher UI package.
+  The step records the point and its two holds, so an amend of an earlier step keeps them. The UI's intersection snap,
+  which sends this reference, was left to the sketcher UI package (#28), which left it to this one: it is not ported
+  (`TODOS.md`, "Sketch packages: what the parallel merges left").
 - **Polygon (`sketch.constraint.polygon`):** the lines of a closed chain become a regular polygon: each side equal to
   the next, every corner on one new construction circle. In the app: CONSTRAINTS › Polygon, click the lines, then
   right-click (or Esc) to apply; with three or more lines selected first it applies at once. An agent sends
@@ -117,9 +149,10 @@ merged from main). Each unit below landed in its own commit.
   The Tangent tool now picks end points, and Parallel, Perpendicular, Equal and Collinear pick the curve under a click
   on an end, as upstream (#12092).
 - **Coincident with a line's middle (upstream #10311):** `a` or `b` may be `{midpoint: <line>}`; the point a Midpoint
-  constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve
-  in one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one
-  (upstream sends a selected midpoint; selecting a midpoint without a tool is not ported).
+  constraint holds there stands for it (placed with one when there is none), and goes onto the other point or curve in
+  one step. In the app, Shift-click a line's middle with the Coincident tool, as Horizontal/Vertical takes one (upstream
+  sends a selected midpoint; the sketcher UI package (#28) ported selecting one without a tool, which Coincident does
+  not take yet: `TODOS.md`, "Sketch packages: what the parallel merges left").
 - **Dimensions to a circle's edge, and an arc's length (upstream #4064, #1803, #754, #7464):** `sketch.dimension` with
   a point and a circle or arc measures from the point to the edge (or how far inside it lies), a line and a circle
   from the line to the edge (or how far the edge reaches past a line that cuts it; refused before), two circles the
@@ -154,11 +187,11 @@ merged from main). Each unit below landed in its own commit.
   construction line among three lines, or the only line beside two points, as the symmetry line, whatever the pick
   order.
 - **The solver tries harder before it fails:** when planegcs's DogLeg does not converge and no constraint conflicts,
-  Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg,
-  started from it, converges too. Since the merge with sketch patterns (#25), this holds for sketches without pattern
-  copies and of at most 150 points (Levenberg-Marquardt's matrices exhaust the solver's fixed memory past that), inside
-  #25's out-of-memory recovery; a sketch holding pattern copies keeps #25's own Levenberg-Marquardt retry. A sketch with redundant constraints (a symmetry that already levels a rectangle's
-  sides, #4030) used to stall DogLeg and be refused.
+  Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does; their answer stands only when DogLeg, started
+  from it, converges too. Since the merge with sketch patterns (#25), this holds for sketches without pattern copies and
+  of at most 150 points (Levenberg-Marquardt's matrices exhaust the solver's fixed memory past that), inside #25's
+  out-of-memory recovery; a sketch holding pattern copies keeps #25's own Levenberg-Marquardt retry. A sketch with
+  redundant constraints (a symmetry that already levels a rectangle's sides, #4030) used to stall DogLeg and be refused.
 - **AutoConstrain (`sketch.auto_constrain`):** infers the constraints a drawing nearly has (points within 0.01 mm
   coincident, lines within 1° horizontal or vertical, tangent joints of lines and arcs), then dimensions it until
   nothing is left free (each circle's diameter, arc's radius and line's length, then every point's horizontal and
@@ -205,18 +238,18 @@ merged from main). Each unit below landed in its own commit.
 
 ## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour; the ledger pin
-stays `122f1135` and `ui.baseline` stays `2741cd9a`. Package 7 of milestone 1 ("Sketch by hand"): the sketch tools NuoCAD
-has behave as upstream's do. No new command; each change has its test (`tests/sketcher-ui.test.ts`, new, and
-`tests/drag.test.ts`).
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour (the ledger pin
+since #19; this branch started at `122f1135`); `ui.baseline` stays `2741cd9a`. Package 7 of milestone 1 ("Sketch by
+hand"): the sketch tools NuoCAD has behave as upstream's do. No new command; each change has its test
+(`tests/sketcher-ui.test.ts`, new, and `tests/drag.test.ts`).
 
 - **The Dimension tool draws its dimension live** (dim_view.rs show): before Enter the draft is laid out as a placed
   dimension, extension lines, arrows and text, its text at the pointer until a click pins it, showing the measured and
   then the typed value, and **the whole sketch is drawn at a typed value** before Enter (8fb046aaa, #11584; the overlay
-  draws from any preview of the open sketch, a drag's too). **One value widget** (dim_view.rs edit_box): the type-first value is the click-to-edit editor,
-  30 px clear of the pointer (edit_anchor, #11057) and over the text at -(45, 11) once pinned; it keeps the keyboard
-  when a click pins the text (the old box lost it, so Enter did nothing). With the tool on and nothing picked, a click
-  on a dimension's text edits it (99fd05af, #5451).
+  draws from any preview of the open sketch, a drag's too). **One value widget** (dim_view.rs edit_box): the type-first
+  value is the click-to-edit editor, 30 px clear of the pointer (edit_anchor, #11057) and over the text at -(45, 11)
+  once pinned; it keeps the keyboard when a click pins the text (the old box lost it, so Enter did nothing). With the
+  tool on and nothing picked, a click on a dimension's text edits it (99fd05af, #5451).
 - **The cursor ring and coordinates for every sketch tool** (tools.rs preview), constraint, Dimension, MODIFY and corner
   tools too, the readout "x mm, y mm" 26 px right of the pointer (#9480), and **with no tool running**, the pointer's
   place on the sketch plane or a point's exact place within 10 px (sketch_cursor_readout.rs, #11070).
@@ -259,14 +292,15 @@ has behave as upstream's do. No new command; each change has its test (`tests/sk
   pick reads as a hint (eef9a688, #6101); tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce,
   #4592); the palette's Finish Sketch spans its footer inset (2c9d0a28, #5387).
 - **More of the triage's PORT bucket:** value boxes keep to the open space beside the panels (97b9e7c98, #18030); the
-  Line tool's Length and Angle boxes and the polygon boxes sit clear of the shape (7c4156c0d #12180, ec526d2b3 #10035); a
-  press on a value box over a sketch point is the tool's click (e77c55549, #10600); a double-click on another dimension
-  while editing applies the typed value first (ce5d2733a, #15792); a driven dimension nothing fixes any more opens at its
-  measured value and Enter makes it driving, through `sketch.toggle_driven`'s new `value` (ea9ea7bba, #10018; the
-  ledger row records the extension; on a dimension that already drives, `value` sets it); Edit Sketch asks which sketch when none is picked (ab665ee3b, #9705); a free point
-  snaps to a crossing of the drawn grid when the pointer means it (cf9706890, #7114); alignment guides from hovered
-  centres, midpoints and points (b72165fd3 #7903, 313d2bdb4 #8694, cce337f83 #9105); a double-click picks a curve's whole
-  chain, and Mirror takes a closed region with its holes by a click inside it (6c764dce0, #8390).
+  Line tool's Length and Angle boxes and the polygon boxes sit clear of the shape (7c4156c0d #12180, ec526d2b3 #10035);
+  a press on a value box over a sketch point is the tool's click (e77c55549, #10600); a double-click on another
+  dimension while editing applies the typed value first (ce5d2733a, #15792); a driven dimension nothing fixes any more
+  opens at its measured value and Enter makes it driving, through `sketch.toggle_driven`'s new `value` (ea9ea7bba,
+  #10018; the ledger row records the extension; on a dimension that already drives, `value` sets it); Edit Sketch asks
+  which sketch when none is picked (ab665ee3b, #9705); a free point snaps to a crossing of the drawn grid when the
+  pointer means it (cf9706890, #7114); alignment guides from hovered centres, midpoints and points (b72165fd3 #7903,
+  313d2bdb4 #8694, cce337f83 #9105); a double-click picks a curve's whole chain, and Mirror takes a closed region with
+  its holes by a click inside it (6c764dce0, #8390).
 - **Review fixes:** `sketch.toggle_driven` with a `value` for a dimension that already drives is refused when the sketch
   cannot meet it (it was strict only on the switch to driving); Delete with only a line's midpoint selected says the
   midpoint belongs to its line (upstream delete.rs), and the Linetype row reads a selected midpoint as its line; a drag
@@ -297,14 +331,15 @@ pin move below). Package 8 of the milestone-1 sketch split: the checks that say 
   holds each schema to exactly the keys its command takes, and checks that every call the recorded sessions and the
   oracle cases make validates against it; a sketch command the ledger shows ported without a schema fails it.
 - **The hostile-params test** (`tests/hostile-params.test.ts`, guide §10): every command whose overlay entry has a
-  `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and
-  bare, answers with a typed result (NuoCAD's own `sketch.draw.dimensioned`, which has no catalogue entry, too); a refusal commits nothing. A read goes through the method `execute` names
-  (`tests/agent-call.ts`), as an agent would call it, so `sketch.export_dxf` and later reads need no edit. Beyond upstream, each sketch command also gets a call
-  that lands with one key at a time made hostile, so the value reaches the command's own checks.
+  `paramsSchema`, every key and every one of upstream's 28 hostile values (the guide's six among them), keyed and bare,
+  answers with a typed result (NuoCAD's own `sketch.draw.dimensioned`, which has no catalogue entry, too); a refusal
+  commits nothing. A read goes through the method `execute` names (`tests/agent-call.ts`), as an agent would call it, so
+  `sketch.export_dxf` and later reads need no edit. Beyond upstream, each sketch command also gets a call that lands
+  with one key at a time made hostile, so the value reaches the command's own checks.
 - **Milestone 1's second clause, DOF and redundancy reported** (`tests/sketch-dof.test.ts`): the eight oracle sketches,
   read back with `sketch.inspect` as an agent reads them, are fully constrained with nothing redundant or failing; with
-  their last dimension left out each has freedom left; a constraint added twice is named redundant. It runs once
-  package 5's `sketch.inspect` (#23) lands, and passes against #23's branch.
+  their last dimension left out each has freedom left; a constraint added twice is named redundant. It was skipped until
+  package 5's `sketch.inspect` (#23) landed, and runs since.
 - **Schemas for `sketch.pattern.rectangular` and `sketch.pattern.circular`** (ported by #25 without one), with
   hostile-params seeds. The schema test now reads the recorded sessions' logs, where `$N` placeholders in the calls
   files are resolved.
@@ -359,8 +394,8 @@ quantity field's Up and Down keys of #18585).
 
 ## Unreleased: Offset in the sketcher (2026-11-18)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3; the ledger pin stays `122f1135` until
-the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
+`sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
 
 - **Offset sketch curves** (SKETCH › MODIFY › Offset, or O): select curves, or click them while the dialog is open. The
   connected chain each picked curve is in is offset as one (Chain off: the picked curves only). A corner is trimmed
@@ -387,13 +422,13 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
   a source moved or dragged takes its copy along.
 - **Refused, changing nothing:** an offset the shape cannot hold (copies that would cross, an arc or circle offset to
   nothing), `symmetric` with `side` or `distance2`, a negative `direction`, expressions and parameter names, `instances`
-  above 1, splines and ellipses, and a chain that runs into one (offsets of free-form curves, upstream's `freeform_offset.rs`, are not ported yet), a chain of more than 500 curves, and a
-  distance or source change that would take a copy past the 1 km modelling range. A trim that would take a whole
-  offset source away is refused like a delete of it, and a Trim drag skips that crossing and trims the rest. An
-  offset's dimension cannot be made a reference (driven): it always drives its copies, so the right-click menu leaves
-  Toggle Driven Dimension out for it. A source change that would make a rounded copy's corner arc vanish while a
-  constraint or another curve uses that arc or its centre is refused. Extend on a source lengthens it in place, its
-  copy following.
+  above 1, splines and ellipses, and a chain that runs into one (offsets of free-form curves, upstream's
+  `freeform_offset.rs`, are not ported yet), a chain of more than 500 curves, and a distance or source change that would
+  take a copy past the 1 km modelling range. A trim that would take a whole offset source away is refused like a delete
+  of it, and a Trim drag skips that crossing and trims the rest. An offset's dimension cannot be made a reference
+  (driven): it always drives its copies, so the right-click menu leaves Toggle Driven Dimension out for it. A source
+  change that would make a rounded copy's corner arc vanish while a constraint or another curve uses that arc or its
+  centre is refused. Extend on a source lengthens it in place, its copy following.
 - **A failed solve changes nothing:** a solve, a constraint's held try or a drag step that fails puts back the corner
   arcs a rounded copy had dropped or brought back on the way, not only the positions. A new offset is placed by the
   same rules every later solve uses, and leaves the sketch's other offsets as they are.
@@ -413,8 +448,9 @@ the pin move lands). `sketch.offset` for lines, arcs and circles (`src/sketch/of
 
 ## Unreleased: splines and ellipses in the sketcher (2026-11-18)
 
-**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
-Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19). Ported
+`sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`):
 
 - **Draw a spline through points:** SKETCH › CREATE › Spline. Click fit points; right-click or Esc finishes it, a
   click on the first point (after three) closes it smoothly, Backspace takes back the last point. The curve is
@@ -475,9 +511,10 @@ Ported `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse
   now cuts it at one vertex (the two crossings 4e-5 mm apart are a hairline pair, #14520), so its regions agree with a
   touching line's to 1e-4 mm rather than exactly.
 - **Agent contract:** the four commands carry an authored `paramsSchema` in `docs/cad-catalogue.overlay.json` (exactly
-  the keys each takes, with types and ranges), so the milestone-1 acceptance test `tests/params-schema.test.ts` holds
-  once it lands.
-- **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and `periodic.rs` (`ATTRIBUTION.md`).
+  the keys each takes, with types and ranges), which the milestone-1 acceptance test `tests/params-schema.test.ts` (#26)
+  holds them to.
+- **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and
+  `periodic.rs` (`ATTRIBUTION.md`).
 
 ## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
 
@@ -498,19 +535,20 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
 - **Already right in NuoCAD, now tested:** an outline whose arcs leave a line tangentially (#15560), two tangent corner
   arcs keeping their corner (#16607), a circle touching a cap's corner (#17479), adjacent profiles either side of a
   split tangent end extruding as one block (#12612, which upstream fixed in `merge_regions`; NuoCAD fuses in the
-  kernel), and a curve ending beside the crossing of two others (#18214, since the pin; tested with lines, as NuoCAD has
-  no splines yet).
+  kernel), and a curve ending beside the crossing of two others (#18214, since the pin; tested with lines, as NuoCAD had
+  no splines when this landed: the case with a spline is in `TODOS.md`).
 - **Trim at a tangent point (#5074) was already right** (Trim counts a touch within 1e-6 mm as a cut); upstream's test
   now pins it (`tests/sketch-corners.test.ts`).
-- **Fillet and Chamfer take the corners they refused** (`src/sketch/corners.ts`, upstream `sketch_modify.rs`): two
-  lines that share no end are first brought to where they meet (the end on the shorter side of the meeting point moves
-  there; refused for parallel lines, an end held by other geometry and a line whose length is held); a line and an arc,
-  or two arcs, are rounded by an arc tangent to both (`round_corner`; refused where they meet smoothly or the radius
-  does not fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that
-  uses up a whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer
-  tools take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers (reconciled at `578451de` by #19)
-  still list meet_lines, a radius that needs a whole line (#2500) and corners with an arc as not ported; a note
-  through `ledger.ts reconcile` corrects them in a follow-up. The new session `tests/sessions/sketch-corners` records them.
+- **Fillet and Chamfer take the corners they refused** (`src/sketch/corners.ts`, upstream `sketch_modify.rs`): two lines
+  that share no end are first brought to where they meet (the end on the shorter side of the meeting point moves there;
+  refused for parallel lines, an end held by other geometry and a line whose length is held); a line and an arc, or two
+  arcs, are rounded by an arc tangent to both (`round_corner`; refused where they meet smoothly or the radius does not
+  fit), their corner welded first where the curves were drawn to meet at a point (#1208); and a radius that uses up a
+  whole line takes the line away, the arc meeting the curve beyond (#2500). In the app, the Fillet and Chamfer tools
+  take a corner's two curves as well as its point (#1824). The ledger rows of `sketch.fillet` and the chamfers
+  (reconciled at `578451de` by #19) listed meet_lines, a radius that needs a whole line (#2500) and corners with an arc
+  as not ported until the docs pass of 2026-11-21 corrected them with a note through `ledger.ts reconcile`. The new
+  session `tests/sessions/sketch-corners` records them.
 - **Where the corner port differs from upstream on purpose:** at a corner where a line meets an arc and a construction
   line also ends, the line and the arc are rounded (upstream takes the two lines, rounding the drawn line into the
   construction one); two lines are brought together only where they meet inside the model range (±1e6 mm per
@@ -537,6 +575,7 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
 - **Deviation:** a corner where one line runs past the other's end by less than 1e-4 mm closes whichever way the lines
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
+
 ## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).
