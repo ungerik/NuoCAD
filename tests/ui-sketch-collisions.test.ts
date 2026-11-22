@@ -4,11 +4,21 @@
 // in-process CadRuntime, as tests/sketcher-ui.test.ts drives the sketch tools.
 
 import { describe, expect, it } from "vitest";
-import { useStore } from "../src/ui/store.js";
+import { start } from "../src/ui/actions.js";
+import { intersectCall } from "../src/ui/dialogs/Dialogs.js";
+import { useStore, type Dialog } from "../src/ui/store.js";
+import { chooseLineType } from "../src/ui/sketch/lineType.js";
+import { referencePreselection } from "../src/ui/sketch/reference.js";
 import { applyDimensionEdit, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
 import type { SketchView } from "../src/ops/cadops.js";
-import { mutated, sketchOnXY } from "./ui-support.js";
+import type { OpCall } from "../src/runtime/protocol.js";
+import { connected, mutated, sketchOnXY } from "./ui-support.js";
+
+/** The params of a call, or undefined for none. */
+function paramsOf(call: unknown): unknown {
+  return (call as { params?: unknown } | null)?.params;
+}
 
 /** The value of dimension `id` of the open sketch (mm, or radians for an angle). */
 function valueOf(id: string): number {
@@ -93,5 +103,48 @@ describe("the inline editor on a dimension another step placed", () => {
     });
     const box = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
     box.forEach((v, i) => expect(v).toBeCloseTo([-5, -5, 45, 35][i]!, 6));
+  });
+});
+
+/** A 40 × 30 × 20 plate on XY; the extrude's step. */
+async function plate(): Promise<string> {
+  await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+  await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "outline");
+  await mutated({ op: "sketch.finish", params: {} }, "done");
+  return (await mutated({ op: "solid.extrude", params: { distance: 20, name: "Plate" } }, "plate")).feature;
+}
+
+describe("the construction drawing mode on reference geometry", () => {
+  // Value: protects=upstream 07fa5e4f1 (#9945, sketch_palette.rs apply_mode): in Construction mode, Project, Intersect and
+  // Include 3D Geometry (SKETCH › CREATE commands) give the curves they make the drawing line type, in their own step
+  // (the core's `construction`); in Normal mode they send none; fails_when=a call is built without `construction`, so
+  // projected curves come in as profile geometry; why_new=TODOS.md P1 (#28 × #27); seam=reference.ts call,
+  // Dialogs.tsx intersectCall, actions.start's preselection.
+  it("makes projected, intersected and included curves construction geometry", async () => {
+    const rt = await connected();
+    const extrude = await plate();
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "10 up");
+    const face = { kind: "face", body: "Plate", index: 0 } as const;
+    expect(paramsOf(referencePreselection("sketch.project", [face]))).not.toHaveProperty("construction");
+    await chooseLineType(1);
+    expect(paramsOf(referencePreselection("sketch.project", [face]))).toMatchObject({ construction: true });
+    expect(paramsOf(referencePreselection("sketch.include_3d", [{ kind: "edge", body: "Plate", index: 0 }]))).toMatchObject({ construction: true });
+    // A face selected before Project starts is projected at once, in one step, its curves construction.
+    useStore.getState().select(face);
+    const steps = rt.ops.foldedSteps().length;
+    await start("sketch.project");
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const projected = activeSketch()!.curves;
+    expect(projected.length).toBeGreaterThan(0);
+    expect(projected.every((c) => c.construction)).toBe(true);
+    const d: Extract<Dialog, { kind: "intersect" }> = { kind: "intersect", items: [{ ref: { body: { step: extrude } }, label: "Plate" }], bodies: true, projectionLink: true };
+    const call = intersectCall(d);
+    expect(paramsOf(call)).toMatchObject({ construction: true });
+    const r = await mutated(call as OpCall, "the section");
+    expect(r.created!.curves.length).toBeGreaterThan(0);
+    expect(activeSketch()!.curves.filter((c) => r.created!.curves.includes(c.id)).every((c) => c.construction)).toBe(true);
+    await chooseLineType(0);
+    expect(paramsOf(intersectCall(d))).not.toHaveProperty("construction");
   });
 });
