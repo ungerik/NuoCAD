@@ -1,6 +1,7 @@
 // Viewport picking, ported in order from ui-egui viewport.rs:1237-1463: edges within 6 px (only those not hidden behind
-// the nearest face, slack 0.02 · scene radius), then faces by ray depth, then origin planes (a face beats a plane at
-// the same depth). During Create Sketch the planes are drawn and picked through the model (viewport.rs:943, 1986).
+// the nearest face, slack 0.02 · scene radius; in Wireframe nothing hides them, viewport.rs:4124), then faces by ray
+// depth, then origin planes (a face beats a plane at the same depth). During Create Sketch the planes are drawn and
+// picked through the model (viewport.rs:943, 1986).
 
 import * as THREE from "three";
 import type { BodyMesh } from "../../kernel/types";
@@ -60,6 +61,8 @@ export interface PickInput {
   readonly accept: ReadonlySet<Sel["kind"]>;
   /** Planes drawn and picked through bodies (Create Sketch). */
   readonly planesXray: boolean;
+  /** The Wireframe style draws no faces, so no face hides a corner or an edge (they are still picked themselves). */
+  readonly wireframe?: boolean;
 }
 
 export interface Pick {
@@ -98,7 +101,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
         if (px > VERTEX_PX || (best && px >= best.px)) return;
         const world = new THREE.Vector3(...v.point);
         const depth = world.clone().sub(ray.origin).dot(ray.direction);
-        if (face && depth > face.distance + slack) return;
+        if (face && !input.wireframe && depth > face.distance + slack) return;
         best = { body: b.name, index: k, px, point: world };
       });
     }
@@ -124,7 +127,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
           if (d.dist > EDGE_PX || (best && d.dist >= best.px)) continue;
           const world = new THREE.Vector3(...a).lerp(new THREE.Vector3(...c), d.t);
           const depth = world.clone().sub(ray.origin).dot(ray.direction);
-          if (face && depth > face.distance + slack) continue;
+          if (face && !input.wireframe && depth > face.distance + slack) continue;
           best = { body: b.name, index: k, px: d.dist, point: world };
         }
       });

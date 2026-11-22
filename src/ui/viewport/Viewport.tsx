@@ -1,4 +1,5 @@
-// The 3D viewport (ui-egui viewport.rs, navigation.rs): an orthographic orbit camera with Z up, the "fusion" mouse
+// The 3D viewport (ui-egui viewport.rs, navigation.rs): an orbit camera with Z up, orthographic or in perspective (the
+// view settings; a sketch is always orthographic), drawn in the chosen visual style, the "fusion" mouse
 // preset (wheel zooms at the cursor, middle drag pans, right drag orbits; nav-bar modes put orbit/pan/zoom on the left
 // button), hover picking and clicks that select or feed the open dialog, and the overlays: axis compass, navigation
 // bar, sketch status, status chip, the sketch tool's cursor and value boxes, docked dialogs and the sketch palette.
@@ -35,7 +36,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, holdMinDistance, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
@@ -44,20 +45,36 @@ import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
-import { onPlane, syncCamera, view } from "./view";
+import { minZoomDistance, onPlane, syncCamera, view } from "./view";
+import { perspectiveView, useViewSettings } from "./viewSettings";
 
-(view.camera as THREE.OrthographicCamera & { manual?: boolean }).manual = true; // R3F must not resize its frustum
-
-/** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync. */
+/** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
+ *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
 function Sync() {
   const invalidate = useThree((s) => s.invalidate);
+  const set = useThree((s) => s.set);
+  const get = useThree((s) => s.get);
   useEffect(() => {
-    syncCamera(camera.get());
-    return camera.subscribe(() => {
+    const apply = () => {
       syncCamera(camera.get());
+      if (get().camera !== view.camera) set({ camera: view.camera });
       invalidate();
+    };
+    const sketchOpen = () => useStore.getState().snapshot?.state.activeSketch != null;
+    const offCamera = camera.subscribe(apply);
+    camera.setProjection((c) => {
+      const perspective = perspectiveView(useViewSettings.getState(), c, sketchOpen());
+      return holdMinDistance(perspective === c.perspective ? c : { ...c, perspective }, minZoomDistance());
     });
-  }, [invalidate]);
+    const offSettings = useViewSettings.subscribe(() => camera.reproject());
+    const offSketch = useStore.subscribe((n, p) => void (n.snapshot?.state.activeSketch !== p.snapshot?.state.activeSketch && camera.reproject()));
+    return () => {
+      offCamera();
+      offSettings();
+      offSketch();
+      camera.setProjection((c) => c);
+    };
+  }, [invalidate, set, get]);
   return null;
 }
 
@@ -80,6 +97,7 @@ function pickInput(): PickInput | null {
     planeSize: showPlanes ? 0.15 * 0.4 * camera.get().distance : 0,
     accept: new Set(kinds),
     planesXray: choosesPlane,
+    wireframe: useViewSettings.getState().visualStyle === 2,
   };
 }
 
@@ -259,6 +277,8 @@ export function Viewport() {
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
   const showOrigin = useStore((s) => s.showOrigin);
+  const visualStyle = useViewSettings((v) => v.visualStyle);
+  const showGrid = useViewSettings((v) => v.showGrid);
   const status = useStore((s) => s.status);
   const lookReq = useStore((s) => s.lookAtSketch);
   const fitReq = useStore((s) => s.fitRequest);
@@ -281,11 +301,10 @@ export function Viewport() {
     return () => ro.disconnect();
   }, []);
 
-  // Near/far follow what is drawn (camera.rs:285-292).
+  // Near/far follow what is drawn (camera.rs clip_bounds), and so does the perspective eye's least distance.
   useEffect(() => {
-    const b = sceneBounds();
-    view.sceneRadius = b ? Math.max(10, new THREE.Vector3(...b.max).distanceTo(new THREE.Vector3(...b.min)) / 2 + new THREE.Vector3(...b.max).add(new THREE.Vector3(...b.min)).multiplyScalar(0.5).distanceTo(new THREE.Vector3(...camera.get().target))) : 50;
-    syncCamera(camera.get());
+    view.bounds = sceneBounds();
+    camera.reproject();
   }, [snap]);
 
   const activeFrame = useMemo(() => snap?.sketches.find((k) => k.stepId === snap.state.activeSketch)?.frame ?? null, [snap]);
@@ -637,11 +656,12 @@ export function Viewport() {
       <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
         <CameraAnimator />
-        <Grid frame={activeFrame} />
+        {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
+        {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
         {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine") && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine"} hover={hover} />}
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />

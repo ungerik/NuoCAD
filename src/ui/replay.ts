@@ -72,10 +72,12 @@ export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
 /** The camera the player last put on the view; another one there means the person moved it. */
 let placed: OrbitCamera | null = null;
 
-function near(a: OrbitCamera, b: OrbitCamera): boolean {
+/** Whether two cameras stand in the same place. The projection is left out: the view settings decide it
+ *  (viewSettings.ts), so a recorded camera drawn the other way is still reached. */
+export function near(a: OrbitCamera, b: OrbitCamera): boolean {
   const d = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x));
   const turn = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y))) <= 1e-6;
-  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance) && a.perspective === b.perspective;
+  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance);
 }
 
 /** Puts the recorded view of the revision shown on the screen: its camera (gliding there, or at once when the pace is

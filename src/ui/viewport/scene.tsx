@@ -10,8 +10,10 @@ import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
 import { FIXED, THEMES, type Tokens } from "../theme";
-import { back, camera, gridStep, halfHeight } from "./camera";
+import { back, camera, eye, gridStep, halfHeight } from "./camera";
 import { cssColor, disposeLine, lineSegments } from "./lines";
+import { candidatesOf, silhouetteSegments } from "./silhouette";
+import { styleDraws, type VisualStyle } from "./viewSettings";
 import { bodyMaterial, lifted, srgb } from "./materials";
 import { curvePolyline } from "../sketch/geom";
 import { conflictHeld } from "../sketch/annotate";
@@ -230,9 +232,16 @@ function faceGeometry(mesh: BodyMesh, k: number): THREE.BufferGeometry {
 
 export type BodyTint = "normal" | "preview_new" | "preview_add";
 
-/** One body: shaded faces and 1.3 px edges in `body_edge`, plus face and edge highlights for hover and selection. */
-export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; mesh: BodyMesh; tint: BodyTint; hover: Sel | null; selection: readonly Sel[] }) {
+/**
+ * One body in a visual style (viewport.rs body_scene), plus face and edge highlights for hover and selection:
+ * shaded faces with 1.3 px edges in `body_edge` (Shaded with edges); the faces alone (Shaded); the edges and the
+ * outlines of curved faces in `text`, no faces (Wireframe: a lit body still shows, as upstream draws a whole lit body
+ * from its faces); or shaded with edges, and the edges behind the model 1 px in `text` at 35% (Shaded with hidden
+ * edges).
+ */
+export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: BodyView; mesh: BodyMesh; tint: BodyTint; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
+  const draws = styleDraws(style);
   const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
   const bodyHover = hover?.kind === "body" && hover.body === view.name;
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
@@ -242,10 +251,27 @@ export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; m
     // Selected body: lit fill (110,170,235); hovered body: +40 per channel (viewport.rs:2062-2069).
     material.uniforms["base"]!.value = bodySelected ? srgb(FIXED.body_selected) : bodyHover ? lifted(baseCss, FIXED.hover_face_lift) : srgb(baseCss);
   }, [material, bodySelected, bodyHover, baseCss]);
-  const edges = useMemo(() => lineSegments(edgePositions(mesh), { color: t.body_edge, width: 1.3 }), [mesh, t.body_edge]);
+  const edgeColor = draws.faces ? t.body_edge : t.text;
+  const edges = useMemo(() => (draws.edges ? lineSegments(edgePositions(mesh), { color: edgeColor, width: 1.3 }) : null), [mesh, edgeColor, draws.edges]);
+  // Behind the model only: the depth test passes where a face is nearer than the edge. Pulled toward the eye by more
+  // than the faces are pushed back, so a visible edge (at its own depth, or its face's) never passes by roundoff. Opaque,
+  // `text` at 35% over the body's colour (upstream blends it translucent over the faces it shows through): a translucent
+  // fat line doubles its alpha where a curve's short segments overlap, beading every circle.
+  const hiddenEdges = useMemo(() => {
+    if (!draws.hiddenEdges) return null;
+    const c = srgb(baseCss).lerp(srgb(t.text), 0.35).multiplyScalar(255).round();
+    const l = lineSegments(edgePositions(mesh), { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
+    l.material.depthFunc = THREE.GreaterDepth;
+    l.material.depthWrite = false;
+    l.material.polygonOffset = true;
+    l.material.polygonOffsetFactor = -2;
+    l.material.polygonOffsetUnits = -16;
+    return l;
+  }, [mesh, t.text, baseCss, draws.hiddenEdges]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
-  useEffect(() => () => disposeLine(edges), [edges]);
+  useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
+  useEffect(() => () => void (hiddenEdges && disposeLine(hiddenEdges)), [hiddenEdges]);
 
   const faceSel = selection.filter((s) => s.kind === "face" && s.body === view.name).map((s) => (s as { index: number }).index);
   const faceHover = hover?.kind === "face" && hover.body === view.name ? hover.index : -1;
@@ -253,8 +279,12 @@ export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; m
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
     <group>
-      <mesh geometry={geometry} material={material} />
-      <primitive object={edges} />
+      {(draws.faces || bodySelected || bodyHover) && <mesh geometry={geometry} material={material} />}
+      {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
+          tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}
+      {edges && <primitive object={edges} renderOrder={hiddenEdges ? 2 : 0} />}
+      {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1} />}
+      {!draws.faces && <Silhouettes mesh={mesh} color={t.text} />}
       {faceSel.map((k) => (
         <FaceHighlight key={`fs${k}`} mesh={mesh} index={k} color={srgb(FIXED.sel_face)} lit={false} />
       ))}
@@ -274,6 +304,39 @@ export function FaceHover({ mesh, index, tint }: { mesh: BodyMesh; index: number
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
   const color = useMemo(() => lifted(baseCss, FIXED.hover_face_lift), [baseCss]);
   return <FaceHighlight mesh={mesh} index={index} color={color} lit />;
+}
+
+/** The Wireframe outlines of a body's curved faces from where the camera is (viewport.rs refresh_wireframe). */
+function Silhouettes({ mesh, color }: { mesh: BodyMesh; color: string }) {
+  const group = useRef<THREE.Group>(null);
+  const update = useMemo(
+    () => () => {
+      const g = group.current;
+      if (!g) return;
+      clearLines(g);
+      const c = camera.get();
+      const segs = silhouetteSegments(candidatesOf(mesh), c.perspective ? { eye: eye(c) } : { towardEye: back(c) });
+      if (!segs.length) return;
+      const l = lineSegments(segs, { color, width: 1.3 });
+      l.frustumCulled = false;
+      g.add(l);
+    },
+    [mesh, color],
+  );
+  useEffect(() => {
+    update();
+    const g = group.current;
+    return () => void (g && clearLines(g));
+  }, [update]);
+  useCameraTick(update);
+  return <group ref={group} />;
+}
+
+function clearLines(g: THREE.Group): void {
+  for (const child of [...g.children]) {
+    g.remove(child);
+    disposeLine(child as LineSegments2);
+  }
 }
 
 function FaceHighlight({ mesh, index, color, lit }: { mesh: BodyMesh; index: number; color: THREE.Vector3; lit: boolean }) {

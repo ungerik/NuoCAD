@@ -25,6 +25,8 @@ export type MenuItem =
       /** The item's tooltip, when it has more to say than its disabled reason (which is the tooltip otherwise). */
       readonly tip?: string;
       readonly checked?: boolean;
+      /** The menu stays open after this row runs (upstream's View menu, close_on_pick false), showing the new state. */
+      readonly stay?: boolean;
       readonly run?: () => void;
     };
 
@@ -89,7 +91,7 @@ export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; 
       } else if (e.key === "Enter" && lit >= 0) {
         const it = items[lit];
         if (typeof it === "object" && "label" in it && !it.disabled) {
-          onClose();
+          if (!it.stay) onClose();
           it.run?.();
         }
       }
@@ -121,7 +123,7 @@ export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; 
             onPointerEnter={() => setLit(it.disabled ? -1 : i)}
             onClick={() => {
               if (it.disabled) return;
-              onClose();
+              if (!it.stay) onClose();
               it.run?.();
             }}
           >

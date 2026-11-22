@@ -1,0 +1,69 @@
+// The navigation bar's menus and what its projection button does, ported from ui-egui navigation_bar_view.rs at
+// 578451de (style_menu, display_menu, display_pick, toggle_projection, tip): the visual-style menu and the View menu
+// the settings button opens. Rows for what NuoCAD has not ported are listed, disabled with the reason, as the toolbar
+// does. English labels from upstream's assets/locales/en.json.
+
+import type { MenuItem } from "../shell/Menu";
+import { useViewSettings, VISUAL_STYLES, type ViewSettings, type VisualStyle } from "./viewSettings";
+
+const NOT_YET = "not ported to NuoCAD yet";
+
+/** Why the projection controls are inert: a sketch is always drawn orthographic (nav.perspective.sketch, #2144). */
+export const PROJECTION_LOCKED = "Sketch editing uses orthographic view. Finish the sketch to switch perspective.";
+
+/** Writes view settings; the menus take it so a test can run them without the store. */
+export type SetSettings = (patch: Partial<ViewSettings>) => void;
+const setStore: SetSettings = (patch) => useViewSettings.setState(patch);
+
+/** The projection button and the menu's Perspective rows: the setting flips, unless a sketch is open
+ *  (navigation_bar_view.rs toggle_projection). */
+export function toggleProjection(s: ViewSettings, sketchOpen: boolean, set: SetSettings = setStore): void {
+  if (!sketchOpen) set({ perspective: !s.perspective });
+}
+
+/** The style button's tip: its name and the current style (navbar.value_tip "{name} · {value}"). */
+export function styleTip(s: ViewSettings): string {
+  return `Visual style · ${VISUAL_STYLES[s.visualStyle].label}`;
+}
+
+/** The visual-style menu: the four styles, the current one checked, then Translucent (later); a pick closes it. */
+export function styleMenuItems(s: ViewSettings, set: SetSettings = setStore): MenuItem[] {
+  return [
+    ...VISUAL_STYLES.map((v, i): MenuItem => ({ label: v.label, checked: s.visualStyle === i, run: () => set({ visualStyle: i as VisualStyle }) })),
+    "sep",
+    { label: "Translucent", disabled: "Later" },
+  ];
+}
+
+/** The View menu (display_menu): graphics, what the view shows, the projection, view options and the assistant. Rows
+ *  stay open on a pick, showing the new state, as upstream's (close_on_pick false). */
+export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetSettings = setStore): MenuItem[] {
+  const projection = (perspective: boolean): MenuItem => ({
+    label: perspective ? "Perspective" : "Orthographic",
+    checked: s.perspective === perspective,
+    disabled: sketchOpen ? PROJECTION_LOCKED : null,
+    stay: true,
+    run: () => s.perspective !== perspective && toggleProjection(s, sketchOpen, set),
+  });
+  return [
+    { heading: "Graphics" },
+    { label: "Preset", disabled: `${NOT_YET} (ambient occlusion, display quality and supersampling)` },
+    "sep",
+    { heading: "Show" },
+    { label: "Grid", checked: s.showGrid, stay: true, run: () => set({ showGrid: !s.showGrid }) },
+    { label: "Ground shadow", disabled: NOT_YET },
+    { label: "Ambient occlusion", disabled: NOT_YET },
+    { label: "Origin axes across the whole view", disabled: NOT_YET },
+    "sep",
+    { heading: "Projection" },
+    projection(false),
+    projection(true),
+    "sep",
+    { label: "Perspective while orbiting, ortho on faces", checked: s.autoOrthoFaces, stay: true, run: () => set({ autoOrthoFaces: !s.autoOrthoFaces }) },
+    { label: "Show tool at cursor", disabled: NOT_YET },
+    { label: "View angles", disabled: NOT_YET },
+    "sep",
+    { heading: "Assistant" },
+    { label: "Show agent cursor", disabled: NOT_YET },
+  ];
+}

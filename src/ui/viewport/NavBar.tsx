@@ -1,10 +1,16 @@
-// The bottom-centre navigation bar (ui-egui viewport.rs:3580-3672): orbit, spin, pan, zoom, fit, look at, home,
-// perspective, visual style and settings. Orbit, pan and zoom are sticky modes for the left button.
+// The bottom-centre navigation bar (ui-egui viewport.rs:3580-3672 at e9b1a077, the bar NuoCAD's shell keeps until the
+// shell redesign): orbit, spin, pan, zoom, fit, look at, home, perspective, visual style and settings. Orbit, pan and
+// zoom are sticky modes for the left button. Perspective, the style menu and the View menu the settings button opens
+// behave as upstream's at 578451de (navigation_bar_view.rs; navMenus.ts).
 
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { Icon } from "../icons/Icon";
+import { Menu } from "../shell/Menu";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
+import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
+import { useViewSettings } from "./viewSettings";
 
 export type StickyMode = "orbit" | "pan" | "zoom" | null;
 
@@ -13,26 +19,70 @@ export const useNavMode = create<{ mode: StickyMode }>()(() => ({ mode: null }))
 
 const NOT_YET = "not ported to NuoCAD yet";
 
+type OpenMenu = { readonly which: "style" | "display"; readonly anchor: HTMLElement };
+
 export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: StickyMode) => void }) {
   const s = useStore.getState();
+  const settings = useViewSettings();
+  const sketchOpen = useStore((st) => st.snapshot?.state.activeSketch != null);
+  // The projection the view is drawn with (lib.rs perspective_view): the button is lit by it, not by the setting.
+  const drawnPerspective = useSyncedPerspective();
+  const [open, setOpen] = useState<OpenMenu | null>(null);
   const toggle = (m: StickyMode) => setMode(mode === m ? null : m);
-  const btn = (icon: string, title: string, run: (() => void) | null, active = false) => (
-    <button key={icon} className={active ? "active" : ""} title={run ? title : `${title}\n${NOT_YET}`} onClick={run ?? undefined} style={run ? undefined : { opacity: 0.45 }}>
+  const toggleMenu = (which: OpenMenu["which"], anchor: HTMLElement) => setOpen(open?.which === which ? null : { which, anchor });
+  const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null } = {}) => (
+    <button
+      key={icon}
+      className={opts.active ? "active" : ""}
+      title={opts.disabled ?? (run ? title : `${title}\n${NOT_YET}`)}
+      aria-label={title}
+      aria-disabled={Boolean(opts.disabled) || !run}
+      onClick={run && !opts.disabled ? (e) => run(e.currentTarget) : undefined}
+      style={run && !opts.disabled ? undefined : { opacity: 0.45 }}
+    >
       <Icon id={icon} size={18} />
     </button>
   );
+  const menuAt = (anchor: HTMLElement, width: number) => {
+    const r = anchor.getBoundingClientRect();
+    // Above the bar, its right edge at the button's (the View menu's pivot, viewport.rs view_menu); the menu flips up
+    // when it would leave the window below.
+    return { x: Math.max(4, r.right - width), y: r.top - 6 };
+  };
   return (
-    <div className="navbar" onPointerDown={(e) => e.stopPropagation()}>
-      {btn("orbit", "Orbit (left drag)", () => toggle("orbit"), mode === "orbit")}
-      {btn("spin", "Continuous orbit", null)}
-      {btn("pan", "Pan (left drag)", () => toggle("pan"), mode === "pan")}
-      {btn("zoom", "Zoom (left drag)", () => toggle("zoom"), mode === "zoom")}
-      {btn("fit", "Fit (F6)", () => s.requestFit())}
-      {btn("lookat", "Look At the open sketch", () => s.requestLookAtSketch())}
-      {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
-      {btn("perspective", "Perspective", null)}
-      {btn("style", "Visual style", null)}
-      {btn("nav_settings", "Display settings", null)}
-    </div>
+    <>
+      <div className="navbar" onPointerDown={(e) => e.stopPropagation()}>
+        {btn("orbit", "Orbit (left drag)", () => toggle("orbit"), { active: mode === "orbit" })}
+        {btn("spin", "Continuous orbit", null)}
+        {btn("pan", "Pan (left drag)", () => toggle("pan"), { active: mode === "pan" })}
+        {btn("zoom", "Zoom (left drag)", () => toggle("zoom"), { active: mode === "zoom" })}
+        {btn("fit", "Fit (F6)", () => s.requestFit())}
+        {btn("lookat", "Look At the open sketch", () => s.requestLookAtSketch())}
+        {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
+        {btn("perspective", "Perspective / orthographic", () => toggleProjection(settings, sketchOpen), { active: drawnPerspective, disabled: sketchOpen ? PROJECTION_LOCKED : null })}
+        {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style" })}
+        {btn("nav_settings", "Display: graphics, grid, ground shadow, projection", (el) => toggleMenu("display", el), { active: open?.which === "display" })}
+      </div>
+      {/* Beside the bar, not in it: the bar's transform would place a fixed menu against the bar, not the window. */}
+      {open && (
+        <Menu
+          {...menuAt(open.anchor, open.which === "style" ? 200 : 300)}
+          anchors={[open.anchor]}
+          items={open.which === "style" ? styleMenuItems(settings) : displayMenuItems(settings, sketchOpen)}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
   );
+}
+
+/** Whether the camera is drawn in perspective now, re-rendering when that changes (an orbit off a standard view in the
+ *  "ortho on faces" mode changes it without a setting changing). */
+function useSyncedPerspective(): boolean {
+  const [perspective, setPerspective] = useState(() => camera.get().perspective);
+  useEffect(() => {
+    setPerspective(camera.get().perspective);
+    return camera.subscribe(() => setPerspective(camera.get().perspective));
+  }, []);
+  return perspective;
 }
