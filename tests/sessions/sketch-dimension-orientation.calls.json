@@ -1,0 +1,33 @@
+{
+  "description": "sketch.dimension as upstream's recipes send it (sketch.rs:3686-3692 at 578451de): a slider beside a fixed base placed by orientation vertical and by type distance_x, a point's type offset from the base, an aligned distance as a reference; refusals of a line with an ellipse and of a Tangent Arc from a fit point spline, and a Tangent Arc from a control point spline's end, its leg then bent. Then a plate whose top is projected under it: Fix on the projected outline adds nothing, and Polygon over it is refused naming none of its own constraints.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Slider" } } },
+    { "intent": "the base", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0]], "infer": false } } },
+    { "intent": "hold the base", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$1.created.curves.0" } } },
+    { "intent": "the slider beside its end", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[43, 10], [48, 10]], "infer": false, "connect": false } } },
+    { "intent": "the slider level", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "line": "$3.created.curves.0", "mode": "horizontal" } } },
+    { "intent": "the slider 5 long", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$3.created.curves.0"], "value": 5 } } },
+    { "intent": "10 above the base, by orientation", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.points.1", "$3.created.points.0"], "type": "distance", "orientation": "vertical", "value": 10 } } },
+    { "intent": "half a millimetre past its end, by distance_x", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.points.1", "$3.created.points.0"], "type": "distance_x", "value": 0.5 } } },
+    { "intent": "a point above the base", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [20, 25] } } },
+    { "intent": "its offset from the base", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$8.created.points.0", "$1.created.curves.0"], "type": "offset", "value": 20 } } },
+    { "intent": "the base's aligned length as a reference", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.points.0", "$1.created.points.1"], "orientation": "aligned", "driven": true } } },
+    { "intent": "an ellipse", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [20, -20], "major": [28, -15], "minor_radius": 4, "axes": false } } },
+    { "intent": "the base to the ellipse is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0", "$11.created.curves.0"] } } },
+    { "intent": "a control point spline", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[50, 30], [60, 40], [70, 30], [80, 40]] } } },
+    { "intent": "an arc leaving its end", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$13.created.points.3", "end": [90, 60] } } },
+    { "intent": "bend its last leg", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$13.created.points.2", "to": [74, 26] } } },
+    { "intent": "a fit point spline", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[50, -30], [60, -20], [70, -30], [80, -20]] } } },
+    { "intent": "an arc from its end is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$16.created.points.3", "end": [90, 0] } } },
+    { "intent": "done with the slider", "call": { "op": "sketch.finish", "params": { } } },
+    { "intent": "a plate outline on XZ", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Plate" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done with the outline", "call": { "op": "sketch.finish", "params": { } } },
+    { "intent": "the plate, 20 thick", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "a sketch on a plane beside the plate", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Under" } } },
+    { "intent": "the plate's face outline", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "face": { "step": "$22", "role": "bottom" } }] } } },
+    { "intent": "fix a projected side adds nothing", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "$24.created.curves.0" } } },
+    { "intent": "a regular polygon over the 40 by 30 outline is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.polygon", "params": { "lines": ["$24.created.curves.0", "$24.created.curves.1", "$24.created.curves.2", "$24.created.curves.3"] } } },
+    { "intent": "done under the plate", "call": { "op": "sketch.finish", "params": { } } }
+  ]
+}

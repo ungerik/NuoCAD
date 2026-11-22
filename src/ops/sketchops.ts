@@ -27,7 +27,7 @@ import { autoConstrain } from "../sketch/autoConstrain.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { endLeg, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import {
   addArc,
   addCircle,
@@ -166,7 +166,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
@@ -1318,7 +1318,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (was.status !== "ok") return undo("the sketch does not solve, so the snap's constraint was not added");
     const main = add();
     const report = solve(m);
-    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, main));
+    if (report.status !== "ok") return undo(report.reason ?? conflictsWith(report.conflicting, before));
     if (collapsed(before, m)) return undo(COLLAPSES);
     if (report.dof >= was.dof) return restore({});
     const old = new Set(before.constraints.map((k) => k.id));
@@ -1332,9 +1332,11 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
   }
 }
 
-/** Why a constraint is refused for over-constraining the sketch: what it conflicts with, `added` (itself) left out. */
-export function conflictsWith(conflicting: readonly string[], added: string | undefined): string {
-  const others = conflicting.filter((c) => c !== added);
+/** Why a constraint is refused for over-constraining the sketch: the constraints it conflicts with that the sketch had
+ *  before the edit (`before`), not the ones the edit itself added (upstream settle: a polygon's own equals are no reason). */
+export function conflictsWith(conflicting: readonly string[], before: SketchModel): string {
+  const had = new Set(before.constraints.map((k) => k.id));
+  const others = conflicting.filter((c) => had.has(c));
   return `that would over-constrain the sketch (it conflicts with ${others.length ? others.join(", ") : "what the other constraints already determine"})`;
 }
 
@@ -1553,7 +1555,8 @@ function concentricPoint(m: SketchModel, p: Record<string, unknown>, created: ()
 }
 
 /** The points sketch.constraint.fix acts on: the points named, and the points of the curves named (upstream fixes the
- *  curve, which also holds its radius), never the origin. */
+ *  curve, which also holds its radius), never the origin nor a linked point: projected geometry is always fixed, and
+ *  upstream c_fix leaves it alone (a Fix on it would only be redundant). */
 function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
   const refs: string[] = [];
   if (p["entity"] !== undefined) refs.push(str(p["entity"], "entity"));
@@ -1569,6 +1572,7 @@ function fixTargets(m: SketchModel, p: Record<string, unknown>): Set<string> {
     else for (const q of curvePoints(curveById(m, r))) pts.add(q);
   }
   pts.delete(ORIGIN);
+  for (const q of pts) if (pointById(m, q).link !== undefined) pts.delete(q);
   return pts;
 }
 
@@ -1725,7 +1729,10 @@ function widthArg(p: Record<string, unknown>): number {
 }
 
 /** The direction leaving curve `c` at its end point `q`, continuing the curve past that end (upstream leaving_dir); null
- *  when `q` is not an end of a line or arc. An arc's stored ends run counter-clockwise, whichever way it was drawn. */
+ *  when `q` is not an end of a line, arc or control point spline. An arc's stored ends run counter-clockwise, whichever
+ *  way it was drawn; a control point spline leaves its ends along its end legs (a clamped B-spline's end tangent). A fit
+ *  point spline has an end direction too upstream, but NuoCAD holds no tangency to one (spline.ts splineRefusal), so a
+ *  tangent arc does not leave it (tangentArc says why). */
 export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | null {
   const unit = (v: Vec2): Vec2 | null => {
     const l = Math.hypot(v[0], v[1]);
@@ -1734,6 +1741,11 @@ export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | nu
   if (c.type === "line") {
     const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
     return q === c.end ? unit(sub(b, a)) : q === c.start ? unit(sub(a, b)) : null;
+  }
+  if (c.type === "spline") {
+    if (!c.control || c.periodic || (q !== c.points[0] && q !== c.points.at(-1))) return null;
+    const leg = endLeg(c, q);
+    return unit(sub(pointById(m, leg.end).pos, pointById(m, leg.next).pos));
   }
   if (c.type !== "arc" || (q !== c.start && q !== c.end)) return null;
   const v = sub(pointById(m, q).pos, pointById(m, c.center).pos);
@@ -1764,7 +1776,7 @@ export function tangentStart(m: SketchModel, picked: string, curve?: string): { 
   return null;
 }
 
-/** Upstream arc_tangent: an arc leaving the end of a line or arc along it, to `end` (coordinates, or a point it then
+/** Upstream arc_tangent: an arc leaving the end of a line, an arc or a control point spline along it, to `end` (coordinates, or a point it then
  *  ends on, so a chain can close), held tangent to that curve. */
 function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const startRef = p["start"];
@@ -1776,7 +1788,17 @@ function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => C
   const end = endRef !== undefined ? pointById(m, endRef).pos : vec2(endV, "end");
   const curve = p["curve"] !== undefined ? curveRef(m, p["curve"], "curve") : undefined;
   const from = tangentStart(m, picked, curve);
-  if (!from) throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  if (!from) {
+    // A fit point spline ending there (at the picked point's place, as tangentStart looks): NuoCAD holds no tangency to
+    // one, where upstream draws the arc.
+    const here = pointById(m, picked).pos, tol = 1e-6 * Math.max(Math.hypot(here[0], here[1]), 1);
+    const endsHere = (q: string | undefined) => q !== undefined && dist(pointById(m, q).pos, here) <= tol;
+    const fit = (curve !== undefined ? [curveById(m, curve)] : m.curves.filter((c) => !c.construction)).find(
+      (c) => c.type === "spline" && !c.control && !c.periodic && (endsHere(c.points[0]) || endsHere(c.points.at(-1))),
+    );
+    if (fit) throw new RangeError(`${fit.id} is a fit point spline: its direction at an end depends on all its points, so an arc cannot be held tangent to it yet; a tangent arc leaves a line, an arc or a control point spline`);
+    throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
+  }
   const s0 = pointById(m, from.point).pos;
   const t = tangentArcCentre(leavingDir(m, from.curve, from.point)!, s0, end);
   if (!t) throw new RangeError("the end is straight ahead: draw a line instead");
@@ -1950,8 +1972,7 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
 function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
-  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
-  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const ty = dimensionType(p);
   const textAt = p["text_at"] === undefined ? undefined : vec2(p["text_at"], "text_at");
   const ent = (v: unknown, i: number): Ent => {
     const r = str(v, `entities[${i}]`);
@@ -2003,13 +2024,13 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else if (e1 && (("point" in e0 && "curve" in e1) || ("curve" in e0 && "point" in e1))) {
     const q = "point" in e0 ? e0.point : (e1 as { point: string }).point;
     const l = curveById(m, "curve" in e0 ? e0.curve : (e1 as { curve: string }).curve);
-    if (l.type !== "line") throw new RangeError("a point dimensions to a line (dimension a circle's centre point for its distance)");
+    if (l.type !== "line") refusePair(m, e0, e1, ty);
     const [a, b] = lineEnds(m, l), pq = pointById(m, q).pos;
     const len = dist(a, b);
     k = { kind: "point_line_distance", point: q, curve: l.id, value: Math.abs(((b[0] - a[0]) * (pq[1] - a[1]) - (b[1] - a[1]) * (pq[0] - a[0])) / len) };
   } else if (e1 && "curve" in e0 && "curve" in e1) {
     const ca = curveById(m, e0.curve), cb = curveById(m, e1.curve);
-    if (ca.type !== "line" || cb.type !== "line") throw new RangeError("cannot dimension that combination of entities (line-to-circle distances are not ported)");
+    if (ca.type !== "line" || cb.type !== "line") refusePair(m, e0, e1, ty);
     const [a0, a1] = lineEnds(m, ca), [b0, b1] = lineEnds(m, cb);
     const da = sub(a1, a0), db = sub(b1, b0);
     const cross = da[0] * db[1] - da[1] * db[0], dot = da[0] * db[0] + da[1] * db[1];
@@ -2090,6 +2111,37 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(scaledAbout ? { scaledAbout } : {}),
     ...(flip ? { flip: true as const } : {}),
   };
+}
+
+/** Refuses two entities no dimension rule took, naming them in pick order: an ellipse or a spline with a line, circle,
+ *  arc or point in upstream's words (the last arm of sketch.rs dimension_result); a line or point and a circle or arc,
+ *  or two circles or arcs, which measure to the edge, with the type that kept them from it (upstream measures to the edge
+ *  whatever the type). */
+function refusePair(m: SketchModel, e0: Ent, e1: Ent, ty: string): never {
+  const kinds = [e0, e1].map((e) => ("point" in e ? "point" : curveById(m, e.curve).type));
+  const pair = kinds.map((k) => (/^[aeiou]/.test(k) ? `an ${k}` : `a ${k}`)).join(" and ");
+  if (kinds.every((k) => k === "point" || k === "line" || k === "circle" || k === "arc")) {
+    throw new RangeError(`${pair} measure to the edge with type auto or distance: type ${ty} does not apply`);
+  }
+  throw new RangeError(`cannot dimension that combination of entities: ${pair}`);
+}
+
+/** The dimension types sketch.dimension takes; distance_x, distance_y and offset are upstream's other names for
+ *  horizontal, vertical and distance. */
+export const DIMENSION_TYPES = ["auto", "distance", "horizontal", "vertical", "distance_x", "distance_y", "offset", "length", "radius", "diameter", "angle", "arc_length"] as const;
+/** The orientations sketch.dimension takes: aligned is the distance itself. */
+export const DIMENSION_ORIENTATIONS = ["horizontal", "vertical", "aligned"] as const;
+
+/** Upstream dimension_result's type (sketch.rs:3686-3692): `orientation` horizontal or vertical turns type auto or distance
+ *  into that axis's distance, distance_x and distance_y are horizontal and vertical, offset is a distance. NuoCAD refuses
+ *  a type or orientation it does not know, where upstream measures the entities' default or ignores the orientation. */
+function dimensionType(p: Record<string, unknown>): string {
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
+  if (!(DIMENSION_TYPES as readonly string[]).includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation");
+  if (o !== undefined && !(DIMENSION_ORIENTATIONS as readonly string[]).includes(o)) throw new RangeError(`orientation must be one of ${DIMENSION_ORIENTATIONS.join(", ")}, not ${o}`);
+  if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty;
 }
 
 /** Upstream angle_from_shared_end: the angle between two lines that run from one shared end, from that end towards their
