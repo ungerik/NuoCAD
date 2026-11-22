@@ -38,8 +38,9 @@ import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
+import { hoverLit } from "./hover";
 import { pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
+import { Body, CameraAnimator, EdgeHighlight, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { onPlane, syncCamera, view } from "./view";
 
 (view.camera as THREE.OrthographicCamera & { manual?: boolean }).manual = true; // R3F must not resize its frustum
@@ -329,6 +330,10 @@ export function Viewport() {
     });
   }, [snap, preview]);
   const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
+  // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
+  // from the committed mesh, so the edge lit is the one a click picks (hover.ts).
+  const hovered = useMemo(() => hoverLit(hover, snap?.bodies ?? [], bodies.map((b) => b.view)), [hover, snap, bodies]);
+  const hoverOverMesh = hovered.over ? meshes.get(hovered.over.meshId) : undefined;
   // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
@@ -631,8 +636,9 @@ export function Viewport() {
         {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine") && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine"} hover={hover} />}
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hover} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} /> : null;
         })}
+        {hovered.over && hoverOverMesh && <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />}
         {sketches.map((k) => {
           const active = k.stepId === snap?.state.activeSketch;
           return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;

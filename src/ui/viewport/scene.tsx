@@ -277,7 +277,7 @@ function FaceHighlight({ mesh, index, color, lit }: { mesh: BodyMesh; index: num
 }
 
 /** Hover: black 2 px core in a light 5 px halo; selected: blue 3 px core in a 6 px rim (viewport.rs:2071-2077, 2201-2211). */
-function EdgeHighlight({ mesh, index, kind }: { mesh: BodyMesh; index: number; kind: "hover" | "selected" }) {
+export function EdgeHighlight({ mesh, index, kind }: { mesh: BodyMesh; index: number; kind: "hover" | "selected" }) {
   const lines = useMemo(() => {
     const pos = edgePositions(mesh, index);
     return kind === "hover"

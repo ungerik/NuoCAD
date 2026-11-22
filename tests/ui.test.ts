@@ -37,6 +37,7 @@ import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
+import { hoverLit } from "../src/ui/viewport/hover.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
@@ -1672,6 +1673,56 @@ describe("app state and sketch tools", () => {
     // Upstream's 6 px: 5 px off the edge still picks it, 8 px off picks the face beside it.
     expect(pickAt(front.x - 5, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("edge");
     expect(pickAt(front.x - 8, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("face");
+  });
+
+  // Value: protects=TODOS "Fillet hover and clicks pick against the committed bodies while a preview is drawn": with a
+  // Fillet preview drawn, the edge lit under the pointer is the edge a click picks. Picks are tested against the
+  // committed bodies (upstream view_pick: the session's world, under the preview's layer), and the hovered edge is lit
+  // from the committed body's mesh over the preview, as upstream's build_highlight draws it; fails_when=the hover's
+  // committed index is lit on the preview's mesh, whose edges are numbered anew (after the first pick another edge
+  // lights than the one a click takes); why_new=2026-10-25 Red Team, third pass; seam=an in-process runtime and the
+  // viewport's pick input; no_claim=the WebGL drawing (checked in the browser).
+  it("lights the edge a click picks while a Fillet preview is drawn", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "a plate");
+    const s = useStore.getState();
+    const committed = s.snapshot!.bodies;
+    const mesh = s.meshes.get(committed[0]!.meshId)!;
+    const linesOf = (m: { lines: Float32Array; edges: readonly { start: number; count: number }[] }, k: number) => {
+      const r = m.edges[k];
+      return r ? Array.from(m.lines.slice(3 * r.start, 3 * (r.start + r.count))) : [];
+    };
+    // No preview: a body lights its own hover.
+    const plain = hoverLit({ kind: "edge", body: "X", index: 3 }, committed, committed);
+    expect(plain).toEqual({ body: { kind: "edge", body: "X", index: 3 }, over: null });
+    // The Fillet dialog with the front-right corner picked, and its preview drawn.
+    const corner = committed[0]!.edges.findIndex((x) => x.ref?.role === "side:l1|side:l2");
+    const call: OpCall = { op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } };
+    s.openDialog({ kind: "fillet", edges: [{ body: "X", index: corner, ref: { step: e.feature, role: "side:l1|side:l2" }, label: "side:l1|side:l2" }], radius: "3 mm" });
+    s.requestPreview(call);
+    const key = previewKey(call, s.snapshot!.state.revision);
+    for (let i = 0; i < 100 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 5));
+    const preview = useStore.getState().preview!;
+    expect(preview.snapshot.bodies[0]!.meshId).not.toBe(committed[0]!.meshId);
+    const drawnMesh = preview.meshes.get(preview.snapshot.bodies[0]!.meshId)!;
+    // What is lit for a hover on each committed edge (as pickAt over the committed bodies names it) is that edge.
+    let renumbered = 0;
+    for (let k = 0; k < mesh.edges.length; k++) {
+      const lit = hoverLit({ kind: "edge", body: "X", index: k }, committed, preview.snapshot.bodies);
+      const lines = lit.over ? linesOf(useStore.getState().meshes.get(lit.over.meshId)!, lit.over.index) : lit.body?.kind === "edge" ? linesOf(drawnMesh, lit.body.index) : [];
+      if (JSON.stringify(linesOf(drawnMesh, k)) !== JSON.stringify(linesOf(mesh, k))) renumbered++;
+      expect(lines, `edge ${k}`).toEqual(linesOf(mesh, k));
+    }
+    expect(renumbered).toBeGreaterThan(0); // the preview's numbering differs: the check above is not vacuous
+    // A pick at the corner, under the preview's rounded face, is still the committed corner: a click there takes it out.
+    const at = project([40, 0, 5]);
+    const input: PickInput = { bodies: committed, meshes: useStore.getState().meshes, hidden: new Set(), planeSize: 0, accept: new Set(["edge"]), planesXray: false };
+    expect(pickAt(at.x, at.y, input)?.sel).toEqual({ kind: "edge", body: "X", index: corner });
+    s.requestPreview(null);
+    useStore.getState().openDialog(null);
   });
 
   // Value: protects=picking raycasts against the mesh the snapshot carries now: a fresh runtime numbers its meshes
