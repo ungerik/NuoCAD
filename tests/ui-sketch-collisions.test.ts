@@ -4,7 +4,8 @@
 // in-process CadRuntime, as tests/sketcher-ui.test.ts drives the sketch tools.
 
 import { describe, expect, it } from "vitest";
-import { createSketchOn, disabledReason, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { createSketchOn, disabledReason, openRedefine, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { editPatternOf } from "../src/ui/sketch/patterns.js";
 import { IMPLEMENTED, label, searchCommands } from "../src/ui/commands.js";
 import { intersectCall } from "../src/ui/dialogs/Dialogs.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
@@ -13,10 +14,10 @@ import { eventShapeOk, TrackRecorder, type TrackEvent } from "../src/ui/track.js
 import { outLabel } from "../src/ui/shell/ReplayBar.js";
 import { referencePreselection } from "../src/ui/sketch/reference.js";
 import { applyDimensionEdit, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
-import { activeSketch } from "../src/ui/sketch/tools.js";
+import { activeSketch, startTool, toolClick, useTool } from "../src/ui/sketch/tools.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
-import { connected, mutated, sketchOnXY } from "./ui-support.js";
+import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
 
 /** The params of a call, or undefined for none. */
 function paramsOf(call: unknown): unknown {
@@ -260,3 +261,30 @@ describe("a replay of the sketch packages' view state", () => {
   });
 });
 
+describe("a Dimension draft when a dialog opens", () => {
+  // Value: protects=a dialog opened without start() (Redefine Sketch Plane from the timeline, a sketch pattern's Edit)
+  // ends the tool's pending state as start() does (resetToolPending), so the Dimension tool's draft is not left drawn
+  // over the dialog; fails_when=useTool's dim survives the dialog opening; why_new=TODOS.md P2 (A Dimension draft stays
+  // drawn); seam=actions.openRedefine, patterns.editPatternOf, the store's dialogGen.
+  it("is dropped by Redefine Sketch Plane and a pattern's Edit", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: false } }, "a line");
+    const pattern = await mutated({ op: "sketch.edit", command: "sketch.pattern.rectangular", params: { entities: ["l1"], count: 2, spacing: 30 } }, "a copy beside");
+    const draft = async () => {
+      startTool("sketch.dimension");
+      const on = screenOf([10, 0]);
+      await toolClick(on.x, on.y, false);
+      for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+      expect(useTool.getState().dim).not.toBeNull();
+    };
+    await draft();
+    openRedefine(activeSketch()!.stepId);
+    expect(useStore.getState().dialog?.kind).toBe("redefine");
+    expect(useTool.getState().dim).toBeNull();
+    useStore.getState().openDialog(null);
+    await draft();
+    expect(editPatternOf(activeSketch()!, pattern.created!.curves[0]!)).toBe(true);
+    expect(useStore.getState().dialog?.kind).toBe("sketchPattern");
+    expect(useTool.getState().dim).toBeNull();
+  });
+});

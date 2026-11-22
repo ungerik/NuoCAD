@@ -37,6 +37,10 @@ export function repeatLast(): boolean {
 // dropped; createSketchOn takes it before closing the dialog.
 useStore.subscribe((s, prev) => {
   if (prev.dialog?.kind === "createSketch" && s.dialog?.kind !== "createSketch") toolAfterSketch = null;
+  // A dialog opening ends the tool (the store's openDialog), however it was opened: what the tool has pending goes with
+  // it, as start() drops it, so a Dimension draft is not left drawn over Redefine Sketch Plane (opened from the
+  // timeline) or a sketch pattern's Edit (patterns.ts editPatternOf), which do not go through start().
+  if (s.dialog && s.dialogGen !== prev.dialogGen) resetToolPending();
 });
 
 /** The tool Create Sketch will start once its sketch exists (for tests). */
