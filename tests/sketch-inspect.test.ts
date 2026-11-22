@@ -8,6 +8,9 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
+import type { SketchInspected } from "../src/ops/commands/sketch.inspect.js";
+import { validate } from "../src/ops/schema.js";
 import { looseEnds } from "../src/sketch/ends.js";
 import { bracket, expectClose, kernel, looseL, meta, must, solver } from "./support.js";
 
@@ -107,6 +110,28 @@ describe("what stage 1 adds to sketch.inspect", () => {
     const done = must(ops.sketch.inspect({ sketch: "Bracket" }));
     expect([done.open, done.finished]).toEqual([false, true]);
     expect(done.curves).toEqual(open.curves); // criterion 14: the same geometry
+  });
+
+  // Added by the /ship coverage audit of PR #29.
+  // Value: protects=an end that meets another curve by position only is read as untied, naming the end point it touches
+  // or the curve whose middle it lies on, as the sketch view marks it, and the reply still fits the published schema;
+  // fails_when=withReadFields maps every touch to {curve} (or {point}), or passes the touch through with keys the closed
+  // result schema refuses; why_new=the other loose-end test has open ends only, and the schema-fit test no untied end;
+  // seam=PilotCadOps.read; no_claim=which end is listed first (ends.ts's order).
+  it("reads untied ends by the point or the curve they touch", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "loose strokes")));
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a base")));
+    must(ops.sketch.line({ points: [[10, 0], [10, 10]], connect: false }, meta(ops, "a post from the base's middle")));
+    must(ops.sketch.line({ points: [[20, 0], [20, 10]], connect: false }, meta(ops, "a post from the base's end")));
+    const s = must(ops.read("sketch.inspect", {})) as SketchInspected;
+    expect(s.loose_ends.untied).toEqual([
+      { point: "l2.start", curve: "l2", touches: { curve: "l1" } },
+      { point: "l3.start", curve: "l3", touches: { point: "l1.end" } },
+    ]);
+    const view = ops.sketches()[0]!;
+    expect(s.loose_ends.untied).toEqual(looseEnds({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }).untied);
+    expect(validate("sketch.inspect", REGISTRY.get("sketch.inspect")!.result, s)).toBeNull();
   });
 
   // Value: protects=the reads are reads: no entry, no revision (criterion 16); fails_when=a read goes through mutate and

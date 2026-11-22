@@ -282,6 +282,22 @@ describe("the change report's other rows (coverage audit)", () => {
     expect(r.changed!.bodies).toEqual([expect.objectContaining({ name: "Plate", change: "removed" })]);
     expect(r.notices).toEqual([{ code: "steps_broke", what: "2 later steps no longer build", entities: [extrude.feature, fillet.feature] }]);
   });
+
+  // Added by the /ship coverage audit of PR #29.
+  // Value: protects=a retract that leaves a later projection without its source edge reports that step going from ok to
+  // conflict, and the steps_broke notice names it; fails_when=steps_broke counts failed and skipped steps only (a
+  // conflict is a step that no longer builds too), or a conflict is left out of changed.steps; why_new=the other
+  // steps_broke tests break steps to failed and skipped only; seam=PilotCadOps.retract; no_claim=the conflict's wording.
+  it("counts a step left in conflict among the steps an edit broke", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { name: "Plate" });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 50], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "up high")));
+    const projected = must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "the back edge")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.retract(extrude.feature, meta(ops, "no plate")));
+    expect(r.changed!.steps!.map((s) => [s.step, s.command, s.before, s.after])).toEqual([[projected.feature, "sketch.project", "ok", "conflict"]]);
+    expect(r.notices).toEqual([{ code: "steps_broke", what: "1 later step no longer builds", entities: [projected.feature] }]);
+  });
 });
 
 describe("a change report that throws", () => {
