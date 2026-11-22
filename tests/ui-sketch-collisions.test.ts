@@ -9,12 +9,13 @@ import { useStore } from "../src/ui/store.js";
 import { profileCurves } from "../src/ui/sketch/chains.js";
 import { dragSnapAt } from "../src/ui/sketch/drag.js";
 import { idlePoint } from "../src/ui/sketch/readout.js";
-import { activeSketch, projector, startTool, toolClick, toSketch } from "../src/ui/sketch/tools.js";
+import { activeSketch, projector, sketchPointAt, startTool, toolClick, toolMove, toSketch } from "../src/ui/sketch/tools.js";
+import { snapPoint, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
 import { EMPTY_TRACKING, useTracking } from "../src/ui/sketch/tracking.js";
 import { pixelSize } from "../src/ui/viewport/view.js";
 import { camera } from "../src/ui/viewport/camera.js";
-import { connected, mutated, screenOf } from "./ui-support.js";
+import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
 
 /** A 40 × 30 × 20 plate drawn on XY; the extrude's step. */
 async function plate(): Promise<string> {
@@ -102,5 +103,65 @@ describe("linked reference geometry in the sketcher UI", () => {
     } finally {
       hide();
     }
+  });
+});
+
+describe("the snap onto where two curves cross (upstream 43565cd33, #4967; 53941c82e, #15387)", () => {
+  // Value: protects=refine_snap's crossing snap: within 7 px of where two lines, circles or arcs cross, the pointer
+  // snaps there ("X"), ahead of a line's midpoint and a point on one curve, and the point goes as "x:<a>+<b>:x,y"; Shift
+  // (midpoints only) and Ctrl/Alt skip it, and a crossing that already has a point is the point's; fails_when=snapPoint
+  // has no crossing case, puts it after the midpoint or "On", or takes a crossing off an arc's span; why_new=#23 × #28
+  // (each named the other); seam=snapPoint.
+  it("snaps to the crossing of two curves and names both", () => {
+    const a: SnapCurve = { id: "l1", type: "line", a: [0, 0], b: [20, 20] };
+    const b: SnapCurve = { id: "l2", type: "line", a: [0, 20], b: [20, 0] };
+    const base: SnapInput = { cursor: [10.3, 10.2], px: 0.1, points: [], curves: [a, b], minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
+    expect(snapPoint(base)).toMatchObject({ label: "X", pos: [10, 10], ref: "x:l1+l2:10,10" });
+    // Ahead of a line's midpoint as near: the crossing is l3's middle too.
+    const c: SnapCurve = { id: "l3", type: "line", a: [10, 0], b: [10, 20] };
+    expect(snapPoint({ ...base, cursor: [10.3, 10.4], curves: [c, a] })).toMatchObject({ label: "X", ref: "x:l3+l1:10,10" });
+    // A line and a circle, and an arc whose span misses the crossing.
+    const circle: SnapCurve = { id: "c1", type: "circle", center: [0, 0], r: 10 };
+    const across: SnapCurve = { id: "l4", type: "line", a: [6, -20], b: [6, 20] };
+    const hit = snapPoint({ ...base, cursor: [6.2, 8.1], curves: [circle, across] });
+    expect(hit).toMatchObject({ label: "X", ref: "x:c1+l4:" + hit.pos[0] + "," + hit.pos[1] });
+    expect(hit.pos[0]).toBeCloseTo(6, 9);
+    expect(hit.pos[1]).toBeCloseTo(8, 9);
+    const lowArc: SnapCurve = { id: "a1", type: "arc", center: [0, 0], r: 10, a0: Math.PI, a1: 2 * Math.PI };
+    expect(snapPoint({ ...base, cursor: [6.2, 8.1], curves: [lowArc, across] }).label).not.toBe("X");
+    // Out of reach (7 px), with Shift, with Ctrl/Alt, or on a point already there: no crossing.
+    expect(snapPoint({ ...base, cursor: [10.8, 10] }).label).not.toBe("X");
+    expect(snapPoint({ ...base, midpointsOnly: true }).label).not.toBe("X");
+    expect(snapPoint({ ...base, suppress: true }).label).toBeNull();
+    expect(snapPoint({ ...base, points: [{ id: "p1", pos: [10, 10] }] })).toMatchObject({ label: "Pt", ref: "p1" });
+  });
+
+  // Value: protects=upstream 53941c82e (#15387): the Point tool clicked on the crossing of two lines makes a point held on
+  // both (a point-on-curve constraint on each), not a free point at their intersection; a Line drawn from a crossing
+  // starts there held on both; fails_when=the tool sends [x, y] for an "x:" snap, or the snap never offers it; why_new=the
+  // core took "x:" with #23 and nothing in src/ui sent it; seam=sketchPointAt, toolClick (runShape, arg).
+  it("holds a point and a line's start clicked on a crossing on both curves", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 20]], infer: false, connect: false } }, "a");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 20], [20, 0]], infer: false, connect: false } }, "b");
+    const at = screenOf([10, 10]);
+    expect(sketchPointAt(activeSketch()!, at.x + 2, at.y, NO_MODS, null)).toMatchObject({ label: "X", ref: "x:l1+l2:10,10" });
+    const heldOn = (point: string) => activeSketch()!.constraints.filter((k) => k.kind.kind === "point_on_curve" && k.kind.point === point).map((k) => (k.kind as { curve: string }).curve).sort();
+    startTool("sketch.point");
+    toolMove(at.x + 2, at.y, NO_MODS);
+    await toolClick(at.x + 2, at.y, false, NO_MODS);
+    const p = activeSketch()!.points.at(-1)!;
+    expect(p.pos[0]).toBeCloseTo(10, 9);
+    expect(p.pos[1]).toBeCloseTo(10, 9);
+    expect(heldOn(p.id)).toEqual(["l1", "l2"]);
+    await mutated({ op: "undo" }, "not the point");
+    startTool("sketch.line");
+    toolMove(at.x + 2, at.y, NO_MODS);
+    await toolClick(at.x + 2, at.y, false, NO_MODS);
+    const end = screenOf([30, 5]);
+    toolMove(end.x, end.y, NO_MODS);
+    await toolClick(end.x, end.y, false, NO_MODS);
+    const line = activeSketch()!.curves.at(-1)! as { start: string };
+    expect(heldOn(line.start)).toEqual(["l1", "l2"]);
   });
 });

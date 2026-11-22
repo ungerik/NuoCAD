@@ -336,10 +336,12 @@ export function keepsLineChain(): boolean {
 }
 
 /** Whether a point argument still names something in the sketch: a point, a curve's end or centre, or a snap onto a
- *  curve ("mid:<line>", "on:<curve>:x,y") while its curve is there (upstream 6b1eb5796, #11181). */
+ *  curve ("mid:<line>", "on:<curve>:x,y") while its curve is there (upstream 6b1eb5796, #11181), or onto two curves'
+ *  crossing ("x:<a>+<b>:x,y") while both are. */
 function refExists(sk: SketchView, ref: string): boolean {
   if (ref.startsWith("mid:")) return sk.curves.some((c) => c.id === ref.slice(4));
   if (ref.startsWith("on:")) return sk.curves.some((c) => c.id === ref.slice(3, ref.indexOf(":", 3)));
+  if (ref.startsWith("x:")) return ref.slice(2, ref.lastIndexOf(":")).split("+").every((id) => sk.curves.some((c) => c.id === id));
   return resolvePoint(asModel(sk), ref) !== null;
 }
 
@@ -897,10 +899,16 @@ function arg(p: Pt): unknown {
   return p.ref ?? [p.pos[0], p.pos[1]];
 }
 
-/** A circle's or centre arc's centre (tools.rs run_shape): a midpoint or on-curve snap as itself, so the centre is held
- *  there; anything else, an existing point included, as its place. */
+/** Whether a snap holds the point it places where it is: a midpoint, on-curve or crossing snap (tools.rs run_shape,
+ *  upstream #4691, #15387). */
+function holdingSnap(ref: string | undefined): ref is string {
+  return ref !== undefined && (ref.startsWith("mid:") || ref.startsWith("on:") || ref.startsWith("x:"));
+}
+
+/** A circle's or centre arc's centre (tools.rs run_shape): a midpoint, on-curve or crossing snap as itself, so the centre
+ *  is held there; anything else, an existing point included, as its place. */
 function centreArg(p: Pt): unknown {
-  return p.ref?.startsWith("mid:") || p.ref?.startsWith("on:") ? p.ref : xy(p);
+  return holdingSnap(p.ref) ? p.ref : xy(p);
 }
 
 function xy(p: Pt): [number, number] {
@@ -1021,9 +1029,9 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       break;
     }
     case "sketch.point":
-      // A midpoint or on-curve snap goes as itself, so the point is held there (upstream #4691); a snap to an existing
-      // point goes as its place, where `connect` joins them.
-      params = { point: p[0]!.ref?.startsWith("mid:") || p[0]!.ref?.startsWith("on:") ? p[0]!.ref : xy(p[0]!) };
+      // A midpoint, on-curve or crossing snap goes as itself, so the point is held there (upstream #4691, #15387); a snap
+      // to an existing point goes as its place, where `connect` joins them.
+      params = { point: holdingSnap(p[0]!.ref) ? p[0]!.ref : xy(p[0]!) };
       intent = `a point at ${p[0]!.pos[0].toFixed(2)}, ${p[0]!.pos[1].toFixed(2)}`;
       break;
     default:
