@@ -575,7 +575,8 @@ interface OpResult {
 }
 
 interface Changed {
-  /** Sketches whose content differs between the document before and after this entry. */
+  /** Sketches whose content differs between the document before and after this entry; at most
+   *  20, the rest counted in `sketches_omitted`. */
   sketches?: {
     id: string;
     /** "created" or "removed": the sketch is on one side only, and the row has no other field. */
@@ -584,7 +585,8 @@ interface Changed {
      *  0.000001 mm, largest first, then by point id as strings compare (`<`); at most 20. */
     moved?: { point: string; from: Vec2; to: Vec2 }[];
     moved_omitted?: number;
-    /** Circles in both whose radius changed more than 0.000001 mm; at most 20, as `moved`. */
+    /** Circles and ellipses in both whose radius (an ellipse's minor radius) changed more than
+     *  0.000001 mm; at most 20, as `moved`. */
     resized?: { curve: string; from: number; to: number }[];
     resized_omitted?: number;
     /** Ids in the sketch before and gone after, in the sketch's order; at most 20 per list. */
@@ -596,11 +598,14 @@ interface Changed {
      *  retract, resolve, undo and redo, and on the edits that record no decision (Trim, Break,
      *  Extend, the sketch fillet and chamfers, the rounded rectangle). At most 20. */
     inferred?: ConstraintRow[];
-    dof?: { before: number; after: number };          // when they differ
+    dof?: { before: number | null; after: number | null };
+                              // when they differ; null where the sketch does not solve (as sketch.inspect and sketch.solve)
     profiles?: { before: number; after: number; area_before: number; area_after: number };
                               // when the count differs, or the total area by more than 0.000001 mm²
   }[];
-  /** Bodies created, removed, or rebuilt as another shape. */
+  sketches_omitted?: number;
+  /** Bodies created, removed, or rebuilt as another shape; at most 20, the rest counted (and not
+   *  measured) in `bodies_omitted`. */
   bodies?: {
     name: string;
     change: "created" | "changed" | "removed";
@@ -608,10 +613,13 @@ interface Changed {
     faces: { before?: number; after?: number };
     edges: { before?: number; after?: number };
   }[];
+  bodies_omitted?: number;
   /** Steps in the state before and after, other than this entry's own, whose status differs. The
    *  entry's own step is the op's step, or the target of an amend or retract; undo, redo and
-   *  resolve have none. A step on one side only is not listed. */
+   *  resolve have none. A step on one side only is not listed. At most 20, the rest counted in
+   *  `steps_omitted` (the steps_broke notice counts all of them). */
   steps?: { step: string; command: string; before: StepStatus; after: StepStatus; error?: string }[];
+  steps_omitted?: number;
 }
 
 interface Notice { code: string; what: string; entities?: string[]; entities_omitted?: number }  // entities: at most 20

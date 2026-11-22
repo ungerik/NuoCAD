@@ -38,8 +38,8 @@ command defined there holds its id, effects, params and result schemas (built wi
 saying what it means: a length, a sketch, a body), variants and the function that answers it. Its overlay fields
 (`paramsSchema`, `resultSchema`, `effects`, `supportedVariants`, `rejectedModes`) are generated from the definition by
 `scripts/gen-catalogue.ts` and marked `"registry": true`; a hand edit makes `--check` fail. `read(id, params)`
-validates a definition's params against that schema (a refusal is `BadParams` at the JSON pointer of the bad value) and
-resolves its references (a sketch by step id or name, the open sketch when absent; an unknown one is
+takes absent params (`undefined` or `null`) as `{}` for every read, and validates a definition's params against that
+schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resolves its references (a sketch by step id or name, the open sketch when absent; an unknown one is
 `UnresolvedReference` listing the sketches on the path) before it runs, unless the definition keeps the checks it had
 (`ownChecks`). Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
 `sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
@@ -96,13 +96,19 @@ reply is stated where its params are.
 Every result of an entry that lands (an op, `amend`, `retract`, `resolve`, undo, redo, `sketch.cancel`) also carries,
 when not empty, `changed` and `notices` (`src/ops/changed.ts`, `src/ops/notices.ts`; stage 1 of
 `docs/plans/2026-11-21-agent-interface.md`). `changed` is a diff of the document before and after the entry:
-per sketch the points it moved (from, to; at most 20, largest move first, the rest counted), the circles it resized,
-the ids it deleted, the constraints it made unasked (`inferred`: the ties and inferred constraints its recorded
-decision lists), its degrees of freedom and its profiles (count and area) before and after; per body created, changed
-or removed its volume and face and edge counts; and the other steps whose status changed. `notices` are rules over that
-diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
-`not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does). A notice never
-refuses and never changes `evaluation.status`; a preview carries neither field, and a retry repeats the first answer's.
+per sketch the points it moved (from, to; largest move first), the circles and ellipses it resized (an ellipse's
+minor radius), the ids it deleted, the constraints it made unasked (`inferred`: the ties and inferred constraints its
+recorded decision lists), its degrees of freedom (`null` where the sketch does not solve, as `sketch.inspect` and
+`sketch.solve` report it) and its profiles (count and area) before and after; per body created, changed or removed its
+volume and face and edge counts; and the other steps whose status changed. Every list stops at 20 rows: `moved`,
+`resized`, each list of `deleted` and a notice's `entities` count the rest (`moved_omitted`, `resized_omitted`,
+`deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`
+and `steps` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`; only the bodies listed are measured). `notices` are
+rules over that diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
+`not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does; it counts every such
+step, past the 20 that `steps` lists). A notice never refuses and never changes `evaluation.status`; a preview carries
+neither field, and a retry repeats the first answer's. A change report that fails to compute is left out, and the
+result's first warning says so; the entry has landed either way.
 
 Errors extend `ErrorBase { code, what, fix?, recovery, sideEffects, context, traceId? }` and are
 never thrown across the interface or the MCP boundary:
