@@ -4,6 +4,7 @@
 // sketch's own X and Y, 2 decimals (prefs.rs show_mm, length_decimals 2), and start 26 px right and 10 px down from the
 // pointer, clear of the system arrow (tool_cursor.rs READOUT). Upstream's preference for the idle readout is on by
 // default; NuoCAD has no Preferences window, so it is always on. UI only: it runs no command.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";

@@ -3,6 +3,7 @@
 // With Projected Geometries off, a region whose outline runs along hidden linked geometry is not on screen, so a click in
 // it takes nothing, and a hidden hole's curves are left out (upstream view.rs sketch_curve_visible: geometry that is not
 // on screen is never clickable).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { SketchView } from "../../ops/cadops";
 import { curveEnds } from "../../sketch/model";

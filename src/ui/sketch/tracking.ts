@@ -9,6 +9,7 @@
 // Ctrl/Cmd or Alt (snapping off) and a drag hide them; leaving the sketch forgets the references. With Projected
 // Geometries off, hidden linked geometry is no reference (upstream view.rs sketch_curve_visible: what is not on screen is
 // never taken).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";

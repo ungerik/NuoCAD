@@ -1,5 +1,6 @@
 // The idle cursor readout (readout.ts), ported from ui-egui sketch_cursor_readout.rs: with a sketch open and no tool
 // running, the pointer's place on the sketch beside it, in text_dim at the size of the tools' readout.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { useStore } from "../store";
 import { idlePoint, READOUT, readoutText, useIdlePointer } from "./readout";

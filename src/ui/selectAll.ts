@@ -3,6 +3,7 @@
 // curves, the origin left out; outside a sketch every shown body. A curve or point with a link (projected, intersected or
 // included reference geometry) is never taken, so Delete or X after Select All leaves the projection alone. It replaces
 // the selection and is not an undo step. A focused text field keeps its own Ctrl+A (keys.ts skips text fields).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import type { Snapshot } from "../runtime/protocol";
 import { curvePoints, ORIGIN } from "../sketch/model";
