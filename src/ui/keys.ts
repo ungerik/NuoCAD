@@ -3,11 +3,13 @@
 // dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
 // nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
-// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, from a text field too, before the
+// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
+import { openPreferences } from "./dialogs/prefsPages";
+import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
@@ -91,6 +93,8 @@ export function installKeys(): () => void {
     const k = e.key.toLowerCase();
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : null;
     if (run) e.preventDefault(), void (e.repeat || run());
+    // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
+    if (k === "," && !e.shiftKey) e.preventDefault(), void (e.repeat || openPreferences());
   };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
@@ -134,7 +138,8 @@ export function installKeys(): () => void {
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
         // pending points): this press puts it down, and the next quick one finishes (toolbar.rs shortcuts).
-        if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
+        // Preferences › Sketch › "Double Esc finishes the sketch" off: Esc never leaves it (toolbar.rs, upstream 6f5894683).
+        if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
@@ -189,14 +194,11 @@ export function installKeys(): () => void {
       }
     }
     // Command keys (CommandSpec .key): a sketch tool's key outside a sketch starts Create Sketch first (keymap.rs:114-134).
-    const sketching = s.snapshot?.state.activeSketch != null;
-    const k = e.key.toUpperCase();
-    const hit = COMMANDS.find((c) => c.shortcut === k);
-    const pick = sketching ? COMMANDS.find((c) => c.shortcut === k && c.tab === "SKETCH") ?? hit : COMMANDS.find((c) => c.shortcut === k && c.tab !== "SKETCH") ?? hit;
+    const pick = commandForKey(e.key, s.snapshot?.state.activeSketch != null);
     if (pick) {
       e.preventDefault();
       // Pressed again, the running tool or dialog's key closes it (upstream #18071); a held key does nothing more.
-      if (!e.repeat && !endRunningCommand(pick.id)) void start(pick.id);
+      if (!e.repeat && !endRunningCommand(pick.id, "key")) void start(pick.id);
     }
   };
   // The other Shift may still be held; a window that loses focus gets no keyup, so Shift counts as released.
@@ -227,4 +229,21 @@ export function installKeys(): () => void {
     removeEventListener("blur", blur);
     removeEventListener("beforeunload", leave);
   };
+}
+
+/** Whether a command's key runs in a sketch and in the model alike when Preferences keeps their keys apart (keymap.rs
+ *  runs_everywhere): one on no tab, and inspecting, views and files wherever their buttons sit (Measure's I). */
+function runsEverywhere(c: (typeof COMMANDS)[number]): boolean {
+  return !c.tab || ["inspect.", "view.", "file."].some((p) => c.id.startsWith(p));
+}
+
+/** The command a key runs (keymap.rs command_for): one of the mode the view is in (a sketch command while a sketch is
+ *  open, a model command otherwise) before any other. With Preferences › Shortcuts › "Keep model keys out of sketches"
+ *  on (upstream 6be5be7f0, #7675), only one of that mode or one that works everywhere: a model command's key pressed in
+ *  a sketch (E, F) runs nothing, nor a sketch tool's in the model. */
+export function commandForKey(key: string, sketching: boolean, keysOnly = prefs().sketch_keys_only): (typeof COMMANDS)[number] | undefined {
+  const k = key.toUpperCase();
+  const bound = COMMANDS.filter((c) => c.shortcut === k);
+  const mine = bound.find((c) => (c.tab === "SKETCH") === sketching);
+  return keysOnly ? (mine ?? bound.find(runsEverywhere)) : (mine ?? bound[0]);
 }

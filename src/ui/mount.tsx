@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
+import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
 import { THEMES, type ThemeName } from "./theme.js";
 import { recorder } from "./track.js";
@@ -14,8 +15,13 @@ export interface MountOptions {
   /** The CAD runtime's end of the protocol: a Worker running `serveRuntime` (`nuocad/worker`), or any transport with
    *  the same shape. */
   readonly runtime: Transport | Worker;
-  /** The colour theme; default dark, as upstream starts. */
+  /** The colour theme while the user has not chosen one in Preferences (a choice there is kept and wins); default
+   *  dark, as upstream starts. */
   readonly theme?: ThemeName;
+  /** Where the user's preferences are kept (src/ui/prefs.ts): by default the page's localStorage under the key
+   *  `nuocad.prefs`; a host may give its own storage (the Web Storage shape) and key, or `storage: null` to keep them
+   *  for the page's life only, and defaults of its own for settings the user has not chosen. */
+  readonly preferences?: PrefsOptions;
 }
 
 export interface MountedNuoCAD {
@@ -51,8 +57,11 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   const page = document.documentElement;
   const pageProperties = THEME_PROPERTIES.map((name) => [name, page.style.getPropertyValue(name), page.style.getPropertyPriority(name)] as const);
   const pageTheme = page.dataset["theme"];
-  // Through the store, so the viewport, icons and overlays (which read the store's theme) match the stylesheet.
-  useStore.getState().setTheme(options.theme ?? "dark");
+  // The preferences, from where the host keeps them; the mount's theme is the default the user's choice overrides.
+  configurePrefsStorage({ ...options.preferences, defaults: { ...(options.theme ? { theme: options.theme } : {}), ...options.preferences?.defaults } });
+  // Through the store, so the viewport, icons and overlays (which read the store's theme) match the stylesheet; the
+  // Theme preference and, for System, the operating system's light or dark setting keep it current.
+  const stopTheme = followThemePreference();
   // The session track records from the first snapshot on (src/ui/track.ts), unless the app was removed meanwhile.
   const ready = useStore
     .getState()
@@ -71,6 +80,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (unmounted) return;
       unmounted = true;
       recorder.dispose(); // its store and camera subscriptions would outlive the app
+      stopTheme();
       root.unmount();
       for (const [name, value, priority] of pageProperties) {
         if (value === "") page.style.removeProperty(name);
@@ -81,5 +91,27 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       else page.dataset["theme"] = pageTheme;
       mounted = false;
     },
+  };
+}
+
+/** The theme a Theme preference shows: System follows the operating system's dark or light setting (prefs.rs
+ *  system_dark), dark when the browser does not say. */
+export function resolvedTheme(pref: ThemePref, systemDark: boolean | null): ThemeName {
+  return pref === "system" ? (systemDark === false ? "light" : "dark") : pref;
+}
+
+/** Applies the Theme preference now and whenever it, or (for System) the operating system's setting, changes. */
+function followThemePreference(): () => void {
+  const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+  const apply = () => {
+    const theme = resolvedTheme(usePrefs.getState().prefs.theme, media ? media.matches : null);
+    if (useStore.getState().theme !== theme || document.documentElement.dataset["theme"] !== theme) useStore.getState().setTheme(theme);
+  };
+  apply();
+  const stop = usePrefs.subscribe((s, before) => s.prefs.theme !== before.prefs.theme && apply());
+  media?.addEventListener?.("change", apply);
+  return () => {
+    stop();
+    media?.removeEventListener?.("change", apply);
   };
 }

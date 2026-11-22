@@ -2,6 +2,7 @@
 // prepended and selected while a sketch is open), and the panels built from the command registry with their promoted
 // buttons and a dropdown of every command in the panel. Disabled commands say why in their tooltip.
 
+import { prefs } from "../prefs";
 import { useEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
@@ -27,9 +28,13 @@ function activeCommand(): string | null {
 }
 
 /** The running tool or dialog's command pressed again (its toolbar button or its shortcut) closes it, as Esc does
- *  (toolbar.rs end_running_command, upstream #18071; upstream's preferences for both are on by default). Returns whether
- *  it closed anything; an edit in flight keeps its dialog. */
-export function endRunningCommand(id: string): boolean {
+ *  (toolbar.rs end_running_command, upstream #18071), unless Preferences › Sketch turns that off for the button
+ *  ("Clicking the running tool's button ends it", ribbon_click_ends_tool) or the key ("Pressing an active tool's
+ *  shortcut again closes it", shortcut_again_ends_tool): the command then starts again. Returns whether it closed
+ *  anything; an edit in flight keeps its dialog. */
+export function endRunningCommand(id: string, by: "button" | "key"): boolean {
+  const p = prefs();
+  if (!(by === "button" ? p.ribbon_click_ends_tool : p.shortcut_again_ends_tool)) return false;
   if (activeCommand() !== id) return false;
   const s = useStore.getState();
   if (s.tool === id) endTool();
@@ -48,7 +53,7 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
       aria-pressed={Object.hasOwn(TOOLS, c.id) || Object.values(DIALOG_COMMAND).includes(c.id) ? active : undefined}
-      onClick={() => void (endRunningCommand(c.id) || start(c.id))}
+      onClick={() => void (endRunningCommand(c.id, "button") || start(c.id))}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
           NuoCAD dims them, since most commands are not ported yet and the difference must be visible. */}

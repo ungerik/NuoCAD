@@ -13,6 +13,7 @@ import type { OpCall } from "../../runtime/protocol";
 import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { Icon } from "../icons/Icon";
+import { prefs, usePrefs, type Prefs } from "../prefs";
 import { sameSel, useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
@@ -310,7 +311,16 @@ export function glyphLabelAt(pointer: { x: number; y: number }, glyph: { x: numb
 
 /** A dimension's lines, arcs and arrows, and its text on the viewport-coloured box unless `text` is false (the value
  *  editor covers it). */
+/** A dimension's colour: Preferences › Sketch › Dimension color's own colour when set, else the theme's, or text_dim
+ *  for a driven one (prefs.rs dimension_colour, upstream c1500382e). Conflicts, selection and hover keep theirs. */
+export function dimensionColour(driven: boolean, p: Prefs = prefs()): string {
+  const c = p.dimension_colour;
+  return c ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : driven ? "var(--text_dim)" : "var(--dimension)";
+}
+
 function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean }) {
+  // Preferences › Sketch › Dimension text size (the box was laid out at this scale, annotate.ts layoutDimensions).
+  const scale = usePrefs((s) => s.prefs.dimension_text_scale);
   return (
     <g stroke={color} fill={color}>
       {d.lines.map(([a, b], i) => (
@@ -325,7 +335,7 @@ function DimShape({ d, color, text }: { d: DimView; color: string; text: boolean
       {text && (
         <>
           <rect x={d.at.x - d.half.w} y={d.at.y - d.half.h} width={2 * d.half.w} height={2 * d.half.h} rx={2} className="dimbox" stroke="none" />
-          <text x={d.at.x} y={d.at.y + 5} textAnchor="middle" stroke="none" className="dimtext">
+          <text x={d.at.x} y={d.at.y + 5 * scale} textAnchor="middle" stroke="none" className="dimtext" style={scale === 1 ? undefined : { fontSize: `${13 * scale}px` }}>
             {d.text}
           </text>
         </>
@@ -353,6 +363,8 @@ export function SketchOverlay() {
   const hoverHit = useTool((s) => s.hoverHit);
   const liveDim = useTool((s) => s.dim);
   const tool = useStore((s) => s.tool);
+  // The sketch's look follows Preferences (dimension text and colour, decimals, glyphs zoomed out).
+  const pr = usePrefs((s) => s.prefs);
   const edit = useDimEdit();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
@@ -437,11 +449,11 @@ export function SketchOverlay() {
         <LooseEndMarkers sk={sk} project={p} />
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
-          const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : d.driven ? "var(--text_dim)" : "var(--dimension)";
+          const color = conflicting.has(d.id) ? "var(--error)" : lit(sel) || hovered(sel) ? "var(--accent)" : dimensionColour(d.driven, pr);
           return <DimShape key={d.id} d={d} color={color} text={d.id !== edit.id} />;
         })}
         {/* The Dimension tool's draft, drawn as it will be placed (dim_view.rs show); a pinned value box covers its text. */}
-        {draft && <DimShape d={draft} color={liveDim!.draft!.constraint.driven ? "var(--text_dim)" : "var(--dimension)"} text={!liveDim!.pinned} />}
+        {draft && <DimShape d={draft} color={dimensionColour(liveDim!.draft!.constraint.driven, pr)} text={!liveDim!.pinned} />}
         {tied && (
           <g stroke="var(--accent)" fill="var(--accent)">
             {tied.curves.map((id) => {

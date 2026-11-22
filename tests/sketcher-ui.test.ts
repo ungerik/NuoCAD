@@ -320,12 +320,12 @@ describe("a running tool's key pressed again", () => {
     expect(useStore.getState().tool).toBeNull();
     key("l");
     expect(useStore.getState().tool).toBe("sketch.line");
-    expect(endRunningCommand("sketch.circle.center")).toBe(false);
+    expect(endRunningCommand("sketch.circle.center", "key")).toBe(false);
     expect(useStore.getState().tool).toBe("sketch.line");
-    expect(endRunningCommand("sketch.line")).toBe(true);
+    expect(endRunningCommand("sketch.line", "key")).toBe(true);
     expect(useStore.getState().tool).toBeNull();
     useStore.getState().openDialog({ kind: "measure", items: [] } as never);
-    expect(endRunningCommand("inspect.measure")).toBe(true);
+    expect(endRunningCommand("inspect.measure", "key")).toBe(true);
     expect(useStore.getState().dialog).toBeNull();
   });
 });

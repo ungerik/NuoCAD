@@ -25,6 +25,7 @@ import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
+import { facedSketch } from "../viewTurns";
 import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
 import { curveChain } from "../sketch/chains";
 import { useIdlePointer } from "../sketch/readout";
@@ -305,6 +306,7 @@ export function Viewport() {
     // No point traced (no curves, or none that resolves): the view turns onto the plane without fitting.
     const corners = lo[0] <= hi[0] ? ([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]] as const).map((p) => toWorld(activeFrame, p).toArray() as V3) : [];
     camera.animateTo(ontoSketch({ ...cur, ...o, target: activeFrame.origin }, corners, view.width / Math.max(1, view.height)));
+    facedSketch(sk.stepId, camera.goal()); // the view the sketch opened with, for "When a sketch ends" (viewTurns.ts)
   }, [lookReq]);
 
   useEffect(() => {

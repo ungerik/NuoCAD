@@ -1,5 +1,6 @@
 // The application bar, 34 px and dark in both themes (ui-egui toolbar.rs:285-440, documents.rs:368-516): the brand
-// mark, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version.
+// mark, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version. The
+// gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as File › Preferences… and Ctrl+, do.
 
 import { useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
@@ -10,7 +11,7 @@ import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
 import { Menu, type MenuItem } from "./Menu";
 import { MicButton } from "./VoicePanel";
-import { useVoice } from "../voice";
+import { openPreferences } from "../dialogs/prefsPages";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
 function Brand() {
@@ -28,8 +29,6 @@ const NOT_YET = "not ported to NuoCAD yet";
 
 export function AppBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
-  const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
   // The open design's, not the replay's prefix (which may be the empty design).
   const revision = useStore(openRevision);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
@@ -49,13 +48,7 @@ export function AppBar() {
     { label: "Export STEP…", disabled: NOT_YET },
     { label: "Save as mesh…", disabled: NOT_YET },
     "sep",
-    { label: "Preferences…", key: "Ctrl+,", disabled: NOT_YET },
-  ];
-  const settingsItems: MenuItem[] = [
-    { label: "Dark theme", checked: theme === "dark", run: () => setTheme("dark") },
-    { label: "Light theme", checked: theme === "light", run: () => setTheme("light") },
-    "sep",
-    { label: "Voice Notes…", tip: "The key and mouse button that record a voice note, and this design's notes", run: () => useVoice.setState({ panel: true }) },
+    { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];
   const helpItems: MenuItem[] = [
     { label: "Keyboard Shortcuts", disabled: NOT_YET },
@@ -96,7 +89,7 @@ export function AppBar() {
         <button className="rbtn" title="Help" onClick={(e) => open(e, helpItems)}>
           <Icon id="help" size={16} dark />
         </button>
-        <button className="rbtn" title="Preferences (Ctrl+,)" onClick={(e) => open(e, settingsItems)}>
+        <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark />
         </button>
         <span className="version">solidcraft UI port</span>

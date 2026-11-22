@@ -8,6 +8,7 @@ import type { SketchView } from "../../ops/cadops";
 import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
 import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
 import { patternGlyphs } from "./patterns";
+import { angleText, lengthNumber, prefs, type Prefs } from "../prefs";
 import { offsetDimensionPoints } from "../../sketch/offset";
 
 type S = { x: number; y: number };
@@ -116,17 +117,47 @@ export function glyphEntities(sk: SketchView, g: Glyph): { curves: string[]; poi
   return { curves: [...new Set(refs.flatMap((r) => r.curves))], points: [...new Set(refs.flatMap((r) => r.points))] };
 }
 
-/** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
- *  the dimension texts in `avoid`. */
 /** Screen pixels per millimetre of the sketch plane below which the constraint glyphs hide: zoomed out that far, a
- *  10 mm feature is smaller than a glyph (sketch_tools.rs MIN_GLYPH_PX_PER_MM, upstream #8980; its preference is on by
- *  default, and NuoCAD has no Preferences window, so it always applies). */
+ *  10 mm feature is smaller than a glyph (sketch_tools.rs MIN_GLYPH_PX_PER_MM, upstream #8980). Preferences › Sketch ›
+ *  "Hide glyphs zoomed out" (on by default) turns the hiding off. */
 export const MIN_GLYPH_PX_PER_MM = 2;
 
-export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = []): Glyph[] {
+/** Below MIN_GLYPH_PX_PER_MM, the glyphs still draw while the sketch's points and curves span at least this many screen
+ *  pixels (the larger side of their bounds), twenty glyphs across: a large sketch that still fills the view keeps its
+ *  glyphs, a small one far away loses them (sketch_tools.rs MIN_GLYPH_SPAN_PX, upstream 8f67c7fb9, #10518). */
+export const MIN_GLYPH_SPAN_PX = 20 * GLYPH;
+
+/** Whether the constraint glyphs draw at `pxPerMm` (sketch_tools.rs constraint_glyphs_visible_at_scale): always with the
+ *  preference off; zoomed in far enough; or zoomed out while the sketch still spans the view (`spanPx`, measured only
+ *  then). */
+export function glyphsVisibleAtScale(pxPerMm: number, hideWhenZoomedOut: boolean, spanPx: () => number): boolean {
+  return !hideWhenZoomedOut || pxPerMm >= MIN_GLYPH_PX_PER_MM || spanPx() >= MIN_GLYPH_SPAN_PX;
+}
+
+/** The larger side, in screen pixels, of the bounds of the sketch's points and curves (sketch_tools.rs sketch_span_px);
+ *  it stops measuring once that reaches MIN_GLYPH_SPAN_PX. */
+export function sketchSpanPx(sk: SketchView, project: Projector): number {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const side = () => Math.max(x1 - x0, y1 - y0);
+  const at = function* () {
+    for (const p of sk.points) yield p.pos;
+    for (const c of sk.curves) yield* curvePolyline(sk, c);
+  };
+  for (const q of at()) {
+    const s = project(q);
+    if (!s) continue;
+    x0 = Math.min(x0, s.x), y0 = Math.min(y0, s.y), x1 = Math.max(x1, s.x), y1 = Math.max(y1, s.y);
+    if (side() >= MIN_GLYPH_SPAN_PX) return side();
+  }
+  return x0 <= x1 ? side() : 0;
+}
+
+/** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
+ *  the dimension texts in `avoid`. */
+export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = [], hideWhenZoomedOut = prefs().hide_constraint_glyphs_zoomed_out): Glyph[] {
   // One millimetre along the sketch's X near its origin, on screen.
   const o = project([0, 0]), x = project([1, 0]);
-  if (o && x && Math.hypot(x.x - o.x, x.y - o.y) < MIN_GLYPH_PX_PER_MM) return [];
+  if (o && x && !glyphsVisibleAtScale(Math.hypot(x.x - o.x, x.y - o.y), hideWhenZoomedOut, () => sketchSpanPx(sk, project))) return [];
   const out: Glyph[] = [];
   const taken: S[] = [];
   const free = (p: S) =>
@@ -256,17 +287,18 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
 }
 
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
-export function dimensionText(k: DimensionKind, driven: boolean, value = k.value): string {
-  // A length says its unit, with the design's 2 decimals, as the value inputs and the pointer's coordinates do
-  // (dim_view.rs label, upstream #1155); an angle 1 decimal of degrees.
-  const len = (v: number) => `${v.toFixed(2)} mm`;
-  const deg = (v: number) => `${((v * 180) / Math.PI).toFixed(1)}°`;
+export function dimensionText(k: DimensionKind, driven: boolean, value = k.value, p: Prefs = prefs()): string {
+  // A length says its unit, with the Length decimals preference (default 2), as the value inputs and the pointer's
+  // coordinates do (dim_view.rs label, upstream #1155); an angle with Angle decimals (default 1; upstream 9c891e89e,
+  // #18253).
+  const len = (v: number) => `${lengthNumber(v, p)} mm`;
+  const deg = (v: number) => angleText((v * 180) / Math.PI, p);
   const t = k.kind === "radius" ? `R${len(value)}` : k.kind === "diameter" ? `Ø${len(value)}` : k.kind === "angle" || k.kind === "line_angle" ? deg(value) : len(value);
   return driven ? `(${t})` : t;
 }
 
 /** Dimension lines, arrows and text boxes in screen space; `px` is mm per pixel (for default text positions). */
-export function layoutDimensions(sk: SketchView, project: Projector, px: number): DimView[] {
+export function layoutDimensions(sk: SketchView, project: Projector, px: number, p: Prefs = prefs()): DimView[] {
   const m = asModel(sk);
   const out: DimView[] = [];
   /** Text boxes laid out so far (screen), in draw order. */
@@ -274,12 +306,12 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
   const overlaps = (v: DimView) => placed.some((q) => Math.abs(q.x - v.at.x) < q.w + v.half.w - 0.5 && Math.abs(q.y - v.at.y) < q.h + v.half.h - 0.5);
   for (const c of sk.constraints) {
     if (!isDimension(c.kind)) continue;
-    let v = layoutDimension(sk, m, c, c.textAt ?? null, project, px);
+    let v = layoutDimension(sk, m, c, c.textAt ?? null, project, px, p);
     // A text that would land on an already laid-out dimension's text steps to the next row, up to six times: across the
     // dimension line for a linear one, out from its centre for the rest (dim_view.rs show, upstream #44).
     for (let i = 0; i < 6 && v && overlaps(v.view); i++) {
       const row = (2 * v.view.half.h + 2) * px;
-      v = layoutDimension(sk, m, c, [v.at[0] + v.away[0] * row, v.at[1] + v.away[1] * row], project, px) ?? v;
+      v = layoutDimension(sk, m, c, [v.at[0] + v.away[0] * row, v.at[1] + v.away[1] * row], project, px, p) ?? v;
     }
     if (!v) continue;
     placed.push({ x: v.view.at.x, y: v.view.at.y, w: v.view.half.w, h: v.view.half.h });
@@ -290,8 +322,10 @@ export function layoutDimensions(sk: SketchView, project: Projector, px: number)
 
 /** One dimension laid out with its text at `textAt` (sketch coordinates; null: its default place): the view, where its
  *  text is, and the way it steps clear of another text (unit vector, sketch coordinates). */
-function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: SketchConstraint, textAt: P2 | null, project: Projector, px: number): { view: DimView; at: P2; away: P2 } | null {
+function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: SketchConstraint, textAt: P2 | null, project: Projector, px: number, p: Prefs): { view: DimView; at: P2; away: P2 } | null {
   const P = (id: string) => pointAt(sk, id);
+  // Preferences › Sketch › Dimension text size scales the value and its box (prefs.rs dimension_text_scale, c1500382e).
+  const scale = p.dimension_text_scale;
   {
     const k = c.kind;
     if (!isDimension(k)) return null;
@@ -301,8 +335,8 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
     } catch {
       return null;
     }
-    const text = dimensionText(k, c.driven, value);
-    const half = { w: (text.length * 7.6) / 2 + 3, h: 10 };
+    const text = dimensionText(k, c.driven, value, p);
+    const half = { w: (text.length * 7.6 * scale) / 2 + 3, h: 10 * scale };
     /** How far across its measured line a linear dimension's unplaced text sits: 22 px, or more when its box (drawn
      *  level on screen) reaches further across than that, so it keeps 8 px clear (dims.rs linear_offset, #12482). */
     const linearOff = (n: P2) => Math.max(22, Math.abs(half.w * n[0]) + Math.abs(half.h * n[1]) + 8) * px;

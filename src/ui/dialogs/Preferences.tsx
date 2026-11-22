@@ -1,0 +1,215 @@
+// The Preferences window (ui-egui prefs.rs show, the window's behaviour in prefsPages.ts): the page list with its group
+// headings and the search field over it, the page or the search's matches, and the footer with Restore page defaults,
+// OK, Cancel and Apply. Typing anywhere in the window outside a field goes to the search, Ctrl/Cmd+F focuses it, Esc
+// clears a search and otherwise cancels. It sits above the sketch's value boxes (upstream 18b00a419, #9016). Drawn in
+// NuoCAD's own dialog style; upstream's window design is under its brand licence (LICENSE-BRAND).
+
+import { useEffect, useRef } from "react";
+import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
+import { useStore } from "../store";
+import { THEMES } from "../theme";
+import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, type Row } from "./prefsPages";
+
+const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+const rgb = (h: string): Rgb | null => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h);
+  return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : null;
+};
+
+function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: boolean; current: boolean }) {
+  const enabled = rowEnabled(row, p);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (outlined || current) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [outlined, current]);
+  const cls = `prow${enabled ? "" : " off"}${outlined ? " revealed" : ""}${current ? " current" : ""}`;
+  const theme = useStore((s) => s.theme);
+  switch (row.kind) {
+    case "check":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <label className="pcheck">
+            <input type="checkbox" checked={p[row.key]} disabled={!enabled} onChange={(e) => setPref(row.key, e.target.checked)} />
+            <span>{row.label}</span>
+          </label>
+        </div>
+      );
+    case "whole":
+      return (
+        <div ref={ref} className={cls}>
+          <span className="plabel">{row.label}</span>
+          <input
+            type="number"
+            aria-label={row.label}
+            min={row.min}
+            max={row.max}
+            step={1}
+            value={p[row.key]}
+            onChange={(e) => {
+              const v = Math.round(Number(e.target.value));
+              if (Number.isFinite(v)) setPref(row.key, Math.max(row.min, Math.min(row.max, v)));
+            }}
+          />
+          <span className="psample">{row.sample(p)}</span>
+        </div>
+      );
+    case "choice":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <div className="pseg" role="radiogroup" aria-label={row.label}>
+            {row.options.map((o) => (
+              <button key={o.value} role="radio" aria-checked={p[row.key] === o.value} className={p[row.key] === o.value ? "on" : ""} onClick={() => setPref(row.key, o.value as never)}>
+                {o.label}
+                {o.sub && <small>{o.sub}</small>}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    case "combo":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <select aria-label={row.label} value={row.options.findIndex((o) => sameCombo(o, p[row.key]))} onChange={(e) => setPref(row.key, row.options[Number(e.target.value)] ?? DEFAULT_PREFS[row.key])}>
+            {row.options.map((o, i) => (
+              <option key={i} value={i}>
+                {comboLabel(o)}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    case "scale":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.key]} onChange={(e) => setPref(row.key, Number(e.target.value))} />
+          <span className="psample">{Math.round(p[row.key] * 100)}%</span>
+        </div>
+      );
+    case "colour": {
+      const c = p[row.key];
+      const themeColour = THEMES[theme].dimension;
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <div className="pseg" role="radiogroup" aria-label={row.label}>
+            <button role="radio" aria-checked={c === null} className={c === null ? "on" : ""} onClick={() => setPref(row.key, null)}>
+              Theme
+            </button>
+            <button role="radio" aria-checked={c !== null} className={c !== null ? "on" : ""} onClick={() => setPref(row.key, c ?? rgb(themeColour) ?? [0, 0, 0])}>
+              Custom
+            </button>
+          </div>
+          <input type="color" aria-label={`${row.label}: custom`} disabled={c === null} value={c ? hex(c) : themeColour} onChange={(e) => setPref(row.key, rgb(e.target.value))} />
+        </div>
+      );
+    }
+    case "action":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <button className="btn" onClick={row.run}>
+            {row.button}
+          </button>
+        </div>
+      );
+  }
+}
+
+export function PreferencesWindow() {
+  const w = usePrefsWindow();
+  const p = usePrefs((s) => s.prefs);
+  const search = useRef<HTMLInputElement>(null);
+  const pending = applyPending(w);
+  useEffect(() => {
+    if (!w.open) return;
+    // The window's own keys, before the app's (capture): the app's shortcuts do not run behind it.
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const inField = t !== search.current && (t?.tagName === "INPUT" || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA");
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), e.stopPropagation(), search.current?.focus();
+      if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key) && !inField && searchKey(e.key)) return e.preventDefault(), e.stopPropagation();
+      if (e.key === "Escape") return e.preventDefault(), e.stopPropagation(), pressPrefsButton("cancel");
+      // Typing anywhere goes to the search (prefs_window.rs drive_search).
+      if (!inField && t !== search.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setSearch(usePrefsWindow.getState().filter + e.key);
+        search.current?.focus();
+      }
+      e.stopPropagation();
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [w.open]);
+  if (!w.open) return null;
+  const querying = w.filter.trim() !== "";
+  const hits = querying ? searchHits(w.filter) : [];
+  const current = hits[Math.min(w.cursor, hits.length - 1)];
+  const page = PAGES[w.page]!;
+  const body = querying
+    ? PAGES.map((pg, i) => ({ pg, i, sections: pg.sections.map((s) => ({ ...s, rows: s.rows.filter((r) => rowMatches(r, w.filter)) })).filter((s) => s.rows.length) })).filter((x) => x.sections.length)
+    : [{ pg: page, i: w.page, sections: page.sections }];
+  return (
+    <div className="prefs-backdrop">
+      <div className="prefs" role="dialog" aria-modal="true" aria-label="Preferences">
+        <div className="prefs-title">
+          <span>Preferences</span>
+          <input ref={search} className="prefs-search" type="search" placeholder="Search preferences" aria-label="Search preferences" value={w.filter} onChange={(e) => setSearch(e.target.value)} />
+          <button className="prefs-close" title="Close (Esc): put the settings back as they were" aria-label="Close" onClick={() => pressPrefsButton("cancel")}>
+            ×
+          </button>
+        </div>
+        <div className="prefs-main">
+          <nav className="prefs-pages" aria-label="Preferences pages">
+            {PAGES.map((pg, i) => (
+              <div key={pg.id}>
+                {pg.group && <div className="prefs-group">{pg.group}</div>}
+                <button className={`prefs-page${!querying && i === w.page ? " on" : ""}`} aria-current={!querying && i === w.page ? "page" : undefined} onClick={() => showPage(i)}>
+                  {pg.label}
+                </button>
+              </div>
+            ))}
+          </nav>
+          <div className="prefs-body">
+            {body.map(({ pg, i, sections }) => (
+              <div key={pg.id} className="prefs-pagebody">
+                {querying ? <div className="prefs-path">{pagePath(i)}</div> : (
+                  <div className="prefs-head">
+                    <h2>{pg.label}</h2>
+                    <div className="prefs-sub">{pg.subtitle}</div>
+                  </div>
+                )}
+                {sections.map((s) => (
+                  <section key={s.title} className="prefs-section">
+                    <h3>{s.title}</h3>
+                    {s.rows.map((r) => (
+                      <Setting key={r.label} row={r} p={p} outlined={!querying && w.reveal?.page === i && w.reveal.label === r.label} current={querying && current?.page === i && current.label === r.label} />
+                    ))}
+                  </section>
+                ))}
+              </div>
+            ))}
+            {querying && hits.length === 0 && <div className="prefs-none">No matching preferences</div>}
+          </div>
+        </div>
+        <div className="prefs-footer">
+          <button className="btn" title="Every setting on this page back to its default" disabled={querying} onClick={() => pressPrefsButton("defaults")}>
+            Restore page defaults
+          </button>
+          <span className="spacer" />
+          <button className="btn ok" onClick={() => pressPrefsButton("ok")}>
+            OK
+          </button>
+          <button className="btn" onClick={() => pressPrefsButton("cancel")}>
+            Cancel
+          </button>
+          <button className="btn" disabled={!pending} onClick={() => pressPrefsButton("apply")}>
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

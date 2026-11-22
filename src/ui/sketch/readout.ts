@@ -1,14 +1,16 @@
 // The cursor's coordinates in the open sketch (ui-egui tools.rs preview and sketch_cursor_readout.rs, upstream #11070,
 // #9480): a sketch tool shows the point it would place, and with no tool running the readout shows where the pointer
 // meets the sketch plane, or the exact place of a point of the sketch within 10 px. Both read "x mm, y mm" in the
-// sketch's own X and Y, 2 decimals (prefs.rs show_mm, length_decimals 2), and start 26 px right and 10 px down from the
-// pointer, clear of the system arrow (tool_cursor.rs READOUT). Upstream's preference for the idle readout is on by
-// default; NuoCAD has no Preferences window, so it is always on. UI only: it runs no command.
+// sketch's own X and Y with the Length decimals preference (prefs.rs show_mm, length_decimals, default 2), and start
+// 26 px right and 10 px down from the pointer, clear of the system arrow (tool_cursor.rs READOUT). Preferences › Sketch
+// › "Show the cursor's coordinates in a sketch" (sketch_cursor_coordinates, on by default) turns the idle readout off.
+// UI only: it runs no command.
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import type { P2, Projector } from "./geom";
+import { lengthNumber, prefs, type Prefs } from "../prefs";
 
 /** From the pointer's hot spot to the readout's top-left corner (tool_cursor.rs READOUT). */
 export const READOUT = { x: 26, y: 10 } as const;
@@ -18,8 +20,8 @@ export const READOUT = { x: 26, y: 10 } as const;
 export const POINT_REACH = 10;
 
 /** The readout's text for sketch point `p`. */
-export function readoutText(p: P2): string {
-  return `${p[0].toFixed(2)} mm, ${p[1].toFixed(2)} mm`;
+export function readoutText(p: P2, pr: Prefs = prefs()): string {
+  return `${lengthNumber(p[0], pr)} mm, ${lengthNumber(p[1], pr)} mm`;
 }
 
 /** Where the pointer is over the model with no tool running (screen px), else null. */
