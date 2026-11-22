@@ -1,0 +1,97 @@
+// Where the sketch packages' UIs met (TODOS.md "Sketch packages: where the merged features collide" and "what the
+// parallel merges left"): the inline dimension editor on dimensions other steps placed, the construction drawing mode
+// on reference geometry, the S box, replays and a Dimension draft left drawn. Driven through the store over an
+// in-process CadRuntime, as tests/sketcher-ui.test.ts drives the sketch tools.
+
+import { describe, expect, it } from "vitest";
+import { useStore } from "../src/ui/store.js";
+import { applyDimensionEdit, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
+import { activeSketch } from "../src/ui/sketch/tools.js";
+import type { SketchView } from "../src/ops/cadops.js";
+import { mutated, sketchOnXY } from "./ui-support.js";
+
+/** The value of dimension `id` of the open sketch (mm, or radians for an angle). */
+function valueOf(id: string): number {
+  return (activeSketch()!.constraints.find((c) => c.id === id)!.kind as { value: number }).value;
+}
+
+/** Opens the inline editor on dimension `id`, types `text` and presses Enter, as a double-click and the keys do. */
+async function typeInto(id: string, text: string): Promise<void> {
+  startDimensionEdit(id);
+  expect(useDimEdit.getState().id).toBe(id);
+  useDimEdit.setState({ text });
+  await applyDimensionEdit();
+  await useStore.getState().settled();
+}
+
+/** A point's position in the open sketch. */
+function at(sk: SketchView, id: string): readonly [number, number] {
+  const p = sk.points.find((q) => q.id === id)!.pos;
+  return [p[0], p[1]];
+}
+
+describe("the inline editor on a dimension another step placed", () => {
+  // Value: protects=every driving dimension's value can be edited in the viewport (dim_view.rs open_editor and
+  // change_value: upstream gives each one a parameter, parameters.change sets it): AutoConstrain's, a Fillet's and a
+  // rounded rectangle's radius go through sketch.toggle_driven's `value` (the dimension stays driving at the typed value),
+  // and a second edit amends that same step rather than adding another; fails_when=the editor answers "this dimension has
+  // no value to change" (TODOS.md P1, #23 × the click-to-edit box), or every edit adds a step; why_new=the collision
+  // review of 2026-11-21; seam=startDimensionEdit, applyDimensionEdit.
+  it("changes AutoConstrain's, a fillet's and a rounded rectangle's dimensions", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a circle");
+    const auto = await mutated({ op: "sketch.edit", command: "sketch.auto_constrain", params: {} }, "constrain it");
+    const diameter = auto.created!.dimensions.find((id) => activeSketch()!.constraints.find((c) => c.id === id)!.kind.kind === "diameter")!;
+    expect(diameter).toBeDefined();
+    const steps = rt.ops.foldedSteps().length;
+    await typeInto(diameter, "14");
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(valueOf(diameter)).toBeCloseTo(14, 9);
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    await typeInto(diameter, "16");
+    expect(valueOf(diameter)).toBeCloseTo(16, 9);
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1); // the same step, amended
+
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [40, 0], p1: [60, 20] } }, "a square");
+    const corner = activeSketch()!.curves.find((c) => c.type === "line")!;
+    const fillet = await mutated({ op: "sketch.edit", command: "sketch.fillet", params: { point: (corner as { end: string }).end, radius: 2 } }, "round a corner");
+    const r = fillet.created!.dimensions[0]!;
+    await typeInto(r, "3");
+    expect(valueOf(r)).toBeCloseTo(3, 9);
+    expect(activeSketch()!.report.status).toBe("ok");
+
+    const rounded = await mutated({ op: "sketch.edit", command: "sketch.rectangle.rounded", params: { p0: [0, 40], p1: [20, 60], radius: 2 } }, "a rounded square");
+    const rr = rounded.created!.dimensions[0]!;
+    await typeInto(rr, "4");
+    expect(valueOf(rr)).toBeCloseTo(4, 9);
+    // The other three corners are Equal to the first: they follow.
+    const arcs = activeSketch()!.curves.filter((c) => c.type === "arc" && rounded.created!.curves.includes(c.id)) as { center: string; start: string }[];
+    expect(arcs).toHaveLength(4);
+    for (const a of arcs) expect(Math.hypot(at(activeSketch()!, a.start)[0] - at(activeSketch()!, a.center)[0], at(activeSketch()!, a.start)[1] - at(activeSketch()!, a.center)[1])).toBeCloseTo(4, 7);
+  });
+
+  // Value: protects=the dimensions Trim leaves when it releases an offset keep the offset's one distance (upstream
+  // release_offsets: "the dimensions keep the offset's driving parameter"), so editing any of them amends the offset's
+  // `distance` and every copy follows; fails_when=the ones Trim minted answer "no value to change", or an edit moves one
+  // copy alone; why_new=TODOS.md P1 (#23 × #20); seam=applyDimensionEdit, dimensionAmend.
+  it("edits the dimensions a Trim leaves when it releases an offset", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1"], value: 40 } }, "40 wide");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l2"], value: 30 } }, "30 high");
+    const o = await mutated({ op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "l2", "l3", "l4"], distance: 2, side: [-5, -5] } }, "2 mm out");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[20, -10], [20, 10]], infer: false } }, "a cutter");
+    const trim = await mutated({ op: "sketch.edit", command: "sketch.trim", params: { curve: "l1", at: [30, 0] } }, "cut the source");
+    const left = trim.created!.dimensions.filter((id) => activeSketch()!.constraints.find((c) => c.id === id)?.kind.kind === "point_line_distance");
+    expect(left.length).toBeGreaterThan(0);
+    await typeInto(left[0]!, "5");
+    expect(useDimEdit.getState().id).toBeNull();
+    const sk = activeSketch()!;
+    const pts = o.created!.curves.flatMap((id) => {
+      const c = sk.curves.find((x) => x.id === id) as { start: string; end: string } | undefined;
+      return c ? [at(sk, c.start), at(sk, c.end)] : [];
+    });
+    const box = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+    box.forEach((v, i) => expect(v).toBeCloseTo([-5, -5, 45, 35][i]!, 6));
+  });
+});
