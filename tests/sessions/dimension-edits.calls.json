@@ -1,0 +1,23 @@
+{
+  "description": "The calls the inline dimension editor sends for dimensions whose step holds no value (TODOS.md P1, a dimension AutoConstrain made cannot be edited): sketch.toggle_driven with a value on a driving dimension of AutoConstrain, then an amend of that step for the next edit; the same for a Fillet's and a rounded rectangle's radius; and an offset Trim released, its released dimensions edited through the offset's distance.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 15], "radius": 5 } } },
+    { "intent": "constrain it", "call": { "op": "sketch.edit", "command": "sketch.auto_constrain", "params": {} } },
+    { "intent": "edit AutoConstrain's first dimension to 14", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.0", "driven": false, "value": 14 } } },
+    { "intent": "and again to 16", "call": { "op": "amend", "stepId": "$3", "params": { "value": 16 } } },
+    { "intent": "a square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [40, 0], "p1": [60, 20] } } },
+    { "intent": "round a corner", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "point": "$5.created.points.1", "radius": 2 } } },
+    { "intent": "edit the fillet's radius to 3", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$6.created.dimensions.0", "driven": false, "value": 3 } } },
+    { "intent": "a rounded square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.rounded", "params": { "p0": [0, 40], "p1": [20, 60], "radius": 2 } } },
+    { "intent": "edit its radius to 4", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$8.created.dimensions.0", "driven": false, "value": 4 } } },
+    { "intent": "a rectangle to offset", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [70, 0], "p1": [110, 30] } } },
+    { "intent": "40 wide", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$10.created.curves.0"], "value": 40 } } },
+    { "intent": "30 high", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$10.created.curves.1"], "value": 30 } } },
+    { "intent": "2 mm out", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$10.created.curves.0", "$10.created.curves.1", "$10.created.curves.2", "$10.created.curves.3"], "distance": 2, "side": [65, -5] } } },
+    { "intent": "a cutter", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[90, -10], [90, 10]], "infer": false } } },
+    { "intent": "cut the source, releasing the offset", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$10.created.curves.0", "at": [100, 0] } } },
+    { "intent": "edit a released dimension to 5: the offset's distance", "call": { "op": "amend", "stepId": "$13", "params": { "distance": 5 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}
