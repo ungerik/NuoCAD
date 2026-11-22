@@ -9,8 +9,9 @@ import { useStore } from "../src/ui/store.js";
 import { profileCurves } from "../src/ui/sketch/chains.js";
 import { dragSnapAt } from "../src/ui/sketch/drag.js";
 import { idlePoint } from "../src/ui/sketch/readout.js";
-import { activeSketch, endTool, projector, sketchPointAt, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
-import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { activeSketch, endTool, preselectionCall, projector, shiftChanged, sketchPointAt, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
+import { midpointRings, previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { start } from "../src/ui/actions.js";
 import { curvePolyline } from "../src/ui/sketch/geom.js";
 import { snapPoint, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
@@ -28,6 +29,11 @@ async function plate(): Promise<string> {
 }
 
 const NO_MODS = { ctrl: false, alt: false, shift: false };
+
+/** The params of a call, or undefined for none. */
+function paramsOf(call: unknown): unknown {
+  return (call as { params?: unknown } | null)?.params;
+}
 
 describe("linked reference geometry in the sketcher UI", () => {
   // Value: protects=upstream select_all (crates/engine/src/cmd/edit.rs): in an open sketch Select All takes the sketch's
@@ -207,5 +213,59 @@ describe("the Centre Point Arc follows the cursor either way (upstream a95f30f18
       expect(poly.some((q) => Math.hypot(q[0] - through[0], q[1] - through[1]) < 0.05)).toBe(true);
       endTool();
     }
+  });
+});
+
+describe("Coincident with a line's midpoint", () => {
+  // Value: protects=upstream sketch_selection.rs coincident_operands (#10311): a selected line midpoint (selected with no
+  // tool out) and a point or another curve, either way round, go to Coincident at once as `{midpoint: <line>}`, and the
+  // line's middle lands on the other line; fails_when=preselectionCall maps a selected midpoint to nothing for Coincident
+  // (the tool then waits for picks); why_new=#28 ported the selection and #23 the operand, neither joined them;
+  // seam=preselectionCall, start.
+  it("applies at once to a selected midpoint and a line, either way round", async () => {
+    for (const reverse of [false, true]) {
+      await sketchOnXY();
+      await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[10, 10], [30, 20]], infer: false, connect: false } }, "l1");
+      await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 40], [60, 40]], infer: false, connect: false } }, "l2");
+      await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entities: ["l2"] } }, "hold l2");
+      const middle = { kind: "skmid" as const, id: "l1" }, line = { kind: "skcurve" as const, id: "l2" };
+      const sel = reverse ? [line, middle] : [middle, line];
+      expect(paramsOf(preselectionCall("sketch.constraint.coincident", sel))).toEqual(reverse ? { a: "l2", b: { midpoint: "l1" } } : { a: { midpoint: "l1" }, b: "l2" });
+      useStore.setState({ selection: sel });
+      await start("sketch.constraint.coincident");
+      const sk = activeSketch()!;
+      const l1 = sk.curves.find((c) => c.id === "l1")! as { start: string; end: string };
+      const y = (id: string) => sk.points.find((p) => p.id === id)!.pos[1];
+      expect((y(l1.start) + y(l1.end)) / 2).toBeCloseTo(40, 6);
+      expect(useStore.getState().tool).toBeNull();
+    }
+    // A midpoint and a point too; the same midpoint twice is no pair.
+    expect(paramsOf(preselectionCall("sketch.constraint.coincident", [{ kind: "skpoint", id: "p1" }, { kind: "skmid", id: "l1" }]))).toEqual({ a: "p1", b: { midpoint: "l1" } });
+    expect(preselectionCall("sketch.constraint.coincident", [{ kind: "skmid", id: "l1" }, { kind: "skmid", id: "l1" }])).toBeNull();
+  });
+
+  // Value: protects=the Coincident tool's Shift midpoint behaves as Horizontal/Vertical's: Shift pressed with the pointer
+  // still offers the midpoint under it at once (keys.ts calls shiftChanged), and the overlay rings the offered midpoint
+  // and a midpoint already picked; fails_when=shiftChanged answers only Horizontal/Vertical, or midpointRings leaves
+  // Coincident out (no ring on the first pick); why_new=TODOS.md P2 "Coincident with a midpoint selected without a tool";
+  // seam=shiftChanged, midpointRings; no_claim=the SVG drawing itself (no DOM lane).
+  it("offers a midpoint when Shift goes down and rings the one picked", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], infer: false, connect: false } }, "l1");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 10], [20, 10]], infer: false, connect: false } }, "l2");
+    startTool("sketch.constraint.coincident");
+    const near = screenOf([10.2, 0]);
+    toolMove(near.x, near.y, NO_MODS);
+    expect(useTool.getState().hoverMid).toBeNull();
+    shiftChanged(true);
+    expect(useTool.getState().hoverMid).toMatchObject({ line: "l1", at: [10, 0] });
+    expect(useTool.getState().hover?.label).toBe("Midpoint");
+    expect(midpointRings("sketch.constraint.coincident", useTool.getState(), activeSketch()!).offered).toEqual([10, 0]);
+    await toolClick(near.x, near.y, false, { ...NO_MODS, shift: true });
+    expect(useTool.getState().picks).toEqual(["mid:l1"]);
+    expect(midpointRings("sketch.constraint.coincident", useTool.getState(), activeSketch()!).picked).toEqual([[10, 0]]);
+    shiftChanged(false);
+    expect(useTool.getState().hoverMid).toBeNull();
+    endTool();
   });
 });

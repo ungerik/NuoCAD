@@ -131,7 +131,6 @@ export function hint(id: string): string {
     case "sketch.arc.center_point": return "Arc: click centre and start, go round either way and click the end, or type a signed sweep";
     case "sketch.point": return "Point: click where it goes";
     case "sketch.project": return "Project: click edges, faces, vertices, other sketches' curves, axes or planes";
-    case "sketch.intersect": return "Intersect: click bodies, faces or edges that cross the sketch plane";
     case "sketch.include_3d": return "Include 3D Geometry: click edges or vertices";
     case "sketch.spline.fit_point": return "Spline: click fit points; click the start to close smoothly, or right-click to finish; Backspace takes back a point";
     case "sketch.spline.control_point": return "Control point spline: click control points; right-click to finish";
@@ -427,11 +426,17 @@ function dimensionPicks(st: ToolState, target: { id: string; mid: boolean }, sna
   return picks;
 }
 
-/** Shift pressed or released: the Horizontal/Vertical tool offers or withdraws a line's midpoint at once, as upstream
+/** The tools whose Shift-click takes a line's midpoint as a point (tools.rs midpoint_at): Horizontal/Vertical (upstream
+ *  #2087) and, in NuoCAD, Coincident, whose command takes `{midpoint}` as either operand. */
+function takesShiftMidpoint(cmd: string | null): boolean {
+  return cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.constraint.coincident";
+}
+
+/** Shift pressed or released: Horizontal/Vertical and Coincident offer or withdraw a line's midpoint at once, as upstream
  *  reads the modifiers every frame, not only when the pointer moves. */
 export function shiftChanged(down: boolean): void {
   const st = useTool.getState();
-  if (useStore.getState().tool !== "sketch.constraint.horizontal_vertical" || !st.cursorPx) return;
+  if (!takesShiftMidpoint(useStore.getState().tool) || !st.cursorPx) return;
   toolMove(st.cursorPx.x, st.cursorPx.y, { ctrl: false, alt: false, shift: down });
 }
 
@@ -487,10 +492,10 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
-    const offered = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
+    const offered = takesShiftMidpoint(cmd) && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
     // Every tool tracks the snapped point under the pointer, for its ring, snap label and coordinates (tools.rs on_hover):
     // with Shift, Horizontal/Vertical's or Coincident's offered midpoint.
-    const hover: Snapped | null = (kind.kind === "hv" || cmd === "sketch.constraint.coincident") && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
+    const hover: Snapped | null = takesShiftMidpoint(cmd) && offered ? { pos: offered.at, label: "Midpoint" } : sketchPointAt(sk, x, y, mods, null);
     const patch: { -readonly [K in keyof ToolState]?: ToolState[K] } = { hoverHit: same ? st.hoverHit : hit, cursorPx: { x, y }, hoverMid: offered, hover };
     if (st.dim && !st.dim.pinned) {
       const at = toSketch(sk, x, y);
@@ -745,8 +750,8 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     return;
   }
   if (kind.kind === "pick") {
-    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (upstream #10311 sends a selected
-    // midpoint; NuoCAD selects no midpoints without a tool yet).
+    // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (NuoCAD's: upstream's tool takes
+    // none, and a midpoint selected without a tool goes through preselectionCall, #10311).
     const mid = cmd === "sketch.constraint.coincident" && mods.shift ? midpointAt(sk, x, y, 12) : null;
     const id = mid ? `mid:${mid.line}` : hit?.id;
     if (!id || st.picks.includes(id)) return;
@@ -1102,12 +1107,18 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
     if (kept.length && kept.length <= 10_000 && kept.every((x) => x.kind === "skpoint" || x.kind === "skcurve")) return { op: "sketch.edit", command: cmd, params: { entities: kept.map((x) => x.id!) } };
     return null;
   }
+  // A line's midpoint selected with no tool, and a point or a curve, either way round (sketch_selection.rs
+  // coincident_operands, upstream #10311): the midpoint goes as `{midpoint: <line>}`.
+  if (cmd === "sketch.constraint.coincident" && sel.length === 2 && sel.some((s) => s.kind === "skmid")) {
+    const operand = (s: { kind: string; id?: string }) => (s.kind === "skmid" ? { midpoint: s.id! } : s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null);
+    const [a, b] = sel.map(operand);
+    return a !== null && b !== null && a !== undefined && b !== undefined && JSON.stringify(a) !== JSON.stringify(b) ? { op: "sketch.edit", command: cmd, params: { a, b } } : null;
+  }
   const ids = sel.map((s) => (s.kind === "skpoint" || s.kind === "skcurve" ? s.id! : null));
   if (!ids.length || ids.some((x) => x === null) || new Set(ids).size !== ids.length) return null;
   const [a, b] = ids as string[];
   const curve = (i: number) => sel[i]!.kind === "skcurve";
   switch (cmd) {
-    case "sketch.constraint.fix": return { op: "sketch.edit", command: cmd, params: { entities: ids as string[] } };
     case "sketch.constraint.horizontal_vertical":
       if (ids.length === 1 && curve(0)) return { op: "sketch.edit", command: cmd, params: { line: a! } };
       if (ids.length === 2 && !curve(0) && !curve(1)) return { op: "sketch.edit", command: cmd, params: { points: [a!, b!] } };

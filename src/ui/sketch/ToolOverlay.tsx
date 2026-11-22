@@ -28,6 +28,8 @@ import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slot
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState, clickThroughBox, sketchPointAt } from "./tools";
 import { ellipseOutline, isSplineTool, splinePreview } from "./splineTool";
+import { lineMidpoint } from "./midpoints";
+import type { SketchView } from "../../ops/cadops";
 
 /** What a preview needs besides the points: the polygon's sides, a typed slot width, the open sketch (a tangent arc's
  *  start curve) and the first click's snap. */
@@ -89,6 +91,21 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
     }
     default: return [];
   }
+}
+
+/**
+ * The midpoint rings a tool shows (tools.rs preview): Horizontal/Vertical, Coincident and Dimension ring the midpoint
+ * offered under the cursor (Horizontal/Vertical's and Coincident's Shift midpoint as an 8 px accent ring labelled
+ * "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and the midpoints picked (6 px
+ * accent rings), the Dimension tool's first snap included. Sketch coordinates.
+ */
+export function midpointRings(cmd: string | null, st: Pick<ToolState, "picks" | "midSnap" | "hoverMid">, sk: SketchView): { offered: P2 | null; picked: P2[] } {
+  if (cmd !== "sketch.constraint.horizontal_vertical" && cmd !== "sketch.constraint.coincident" && cmd !== "sketch.dimension") return { offered: null, picked: [] };
+  const picked = [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
+    const m = p.startsWith("mid:") ? lineMidpoint(sk, p.slice(4)) : null;
+    return m ? [m] : [];
+  });
+  return { offered: offeredMidpoint(st)?.at ?? null, picked };
 }
 
 /** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
@@ -304,19 +321,9 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
-  // Horizontal/Vertical and Dimension: the midpoint offered under the cursor (Horizontal/Vertical's Shift midpoint as an
-  // 8 px accent ring labelled "Midpoint", the Dimension tool's snap as a snapped hover's r 6 ring labelled "Mid") and
-  // midpoint picks (6 px accent rings), the Dimension tool's first snap included.
-  const midTools = cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.dimension";
-  const mids = midTools
-    ? [...st.picks, ...(cmd === "sketch.dimension" && st.midSnap && st.picks.length === 1 ? [st.midSnap] : [])].flatMap((p) => {
-        const l = p.startsWith("mid:") ? sk.curves.find((c) => c.id === p.slice(4)) : undefined;
-        const a = l?.type === "line" ? sk.points.find((q) => q.id === l.start)?.pos : undefined, b = l?.type === "line" ? sk.points.find((q) => q.id === l.end)?.pos : undefined;
-        return a && b ? [at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])] : [];
-      })
-    : [];
-  const om = midTools ? offeredMidpoint(st) : null;
-  const offered = om ? at(om.at) : null;
+  const rings = midpointRings(cmd, st, sk);
+  const mids = rings.picked.map(at);
+  const offered = rings.offered ? at(rings.offered) : null;
   return (
     <>
       {(offered || mids.length > 0) && (
