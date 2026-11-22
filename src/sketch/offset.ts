@@ -725,8 +725,10 @@ function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: 
       addConstraint(m, { kind: "parallel", a: source, b: l.id });
       made.push(l.id);
     } else {
-      // The arc's own ends, on its circle, until the refresh moves them to the corners.
-      const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: pc.a, ref: pa }, { pos: pc.b, ref: pb }) : addArc(m, { pos: pc.c }, { pos: pc.b, ref: pb }, { pos: pc.a, ref: pa });
+      // The arc's own ends, on its circle, until the refresh moves them to the corners. A copy of a clockwise arc runs
+      // clockwise too, its `start` beside its source's (NuoCAD's: upstream's copy runs anticlockwise).
+      const cw = copiesClockwise(m, source);
+      const a = pc.ccw ? addArc(m, { pos: pc.c }, { pos: pc.a, ref: pa }, { pos: pc.b, ref: pb }, cw) : addArc(m, { pos: pc.c }, { pos: pc.b, ref: pb }, { pos: pc.a, ref: pa }, cw);
       fixPoint(m, a.center);
       made.push(a.id);
     }
@@ -1289,8 +1291,16 @@ function makeRole(m: SketchModel, role: OffsetRole, w: Walk, span: Span, pa: Vec
     return;
   }
   const c = span.arc!.c;
-  const arc = w.forward ? addArc(m, { pos: c }, { pos: pa, ref: role.start }, { pos: pb, ref: role.end }, false, role.output) : addArc(m, { pos: c }, { pos: pb, ref: role.end }, { pos: pa, ref: role.start }, false, role.output);
+  const cw = copiesClockwise(m, w.curve);
+  const arc = w.forward ? addArc(m, { pos: c }, { pos: pa, ref: role.start }, { pos: pb, ref: role.end }, cw, role.output) : addArc(m, { pos: c }, { pos: pb, ref: role.end }, { pos: pa, ref: role.start }, cw, role.output);
   fixPoint(m, arc.center);
+}
+
+/** Whether a copy of curve `source` is a clockwise arc: the copy of a clockwise-drawn arc runs clockwise too, so its
+ *  `start` and `end` lie beside its source's (model.ts SketchArc `reversed`). */
+function copiesClockwise(m: SketchModel, source: string): boolean {
+  const c = m.curves.find((x) => x.id === source);
+  return c?.type === "arc" && c.reversed;
 }
 
 /** What a convex copy's refresh changes (upstream refresh_convex_offset), checked before anything is changed. */

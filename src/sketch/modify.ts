@@ -108,7 +108,9 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
     for (let i = 1; i < chain.length - 1; i++) pieces.push(addLine(m, chain[i]!, chain[i + 1]!, c.construction).id);
     return { pieces, points };
   }
-  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: false, construction: c.construction });
+  // A clockwise arc's pieces run clockwise too, so each piece's `start` is the end the arc was drawn from (NuoCAD's:
+  // upstream builds them anticlockwise). A circle has no direction: its arcs run anticlockwise.
+  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: c.type === "arc" && c.reversed, construction: c.construction });
   if (c.type === "arc") {
     const chain = [c.start, ...points, c.end];
     replaceCurve(m, id, { ...c, end: chain[1]! });
@@ -256,10 +258,11 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const k = full ? (tq > ts[0]! && tq < ts[1]! ? 0 : 1) : ts.filter((t) => t < tq).length;
   let gone = pieces[k]!;
   if (gone === id) {
-    // The curve keeps its id (and its constraints): it takes a kept piece's geometry.
+    // The curve keeps its id (and its constraints): it takes a kept piece's geometry, and keeps its own direction
+    // (upstream swaps the curves' kind only, so a clockwise arc stays clockwise).
     const other = pieces.find((x) => x !== id)!;
     const mine = curveById(m, id), theirs = curveById(m, other);
-    replaceCurve(m, id, { ...theirs, id, construction: mine.construction } as SketchCurve);
+    replaceCurve(m, id, { ...theirs, id, construction: mine.construction, ...(mine.type === "arc" ? { reversed: mine.reversed } : {}) } as SketchCurve);
     replaceCurve(m, other, { ...mine, id: other } as SketchCurve);
     gone = other;
   }
