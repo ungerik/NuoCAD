@@ -1836,6 +1836,8 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
   "sketch.circle.two_point": ["radius", "diameter"],
   "sketch.circle.three_point": ["radius", "diameter"],
   "sketch.arc.center_point": ["radius", "sweep"],
+  // Its major radius from the centre to the end of the major axis, and its minor radius (upstream 80fb02f0b, #10279).
+  "sketch.ellipse": ["major_radius", "minor_radius"],
   "sketch.slot.center_to_center": ["length", "width"],
   "sketch.slot.overall": ["length", "width"],
   "sketch.slot.center_point": ["length", "width"],
@@ -1899,6 +1901,9 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
     let v = value as number;
     const [entities, type] =
       create === "sketch.line" || create === "sketch.line.midpoint" ? [[curve(0)], role]
+      // Upstream dimensions the major radius with its `major` type; NuoCAD has none, and measures the same size as the
+      // distance from the centre to the end of the major axis. A radius on an ellipse is its minor radius.
+      : create === "sketch.ellipse" ? role === "major_radius" ? ellipseMajorEnds(m, curve(0)) : [[curve(0)], "radius"]
       : (create as string).startsWith("sketch.rectangle.") ? [[curve(role === "height" ? 1 : 0)], "length"]
       : (create as string).startsWith("sketch.slot.") ? role === "width" ? [[curve(1)], "diameter"] : [[curve(0)], "length"]
       : (create as string).startsWith("sketch.polygon.") ? role === "length" ? [[curve(0)], "length"] : [[supportCircle(m, curves)], "radius"]
@@ -1915,6 +1920,13 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
     } else if (r) dof = r.dof;
   }
   return shape.incidental ?? [];
+}
+
+/** An ellipse's centre and the end of its major axis, measured as a distance: its major radius. */
+function ellipseMajorEnds(m: SketchModel, id: string): [string[], string] {
+  const e = curveById(m, id);
+  if (e.type !== "ellipse") throw new RangeError("the creator did not return the expected curve");
+  return [[e.center, e.major], "distance"];
 }
 
 /** A polygon's support circle: the first circle it made (upstream PolygonResult.support_circle). */

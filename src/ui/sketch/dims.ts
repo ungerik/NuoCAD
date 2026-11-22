@@ -1,6 +1,7 @@
 // Inline dimensions while drawing, ported from ui-egui sketch_dims.rs: once a shape's first point is down, value boxes
 // (line and midpoint-line Length and Angle, rectangle Width and Height, circle Diameter, centre-arc Radius then Sweep,
-// polygon Radius or side Length and Sides, slot Length then Width) sit next to what they measure and follow the cursor.
+// polygon Radius or side Length and Sides, slot Length then Width, ellipse Major radius then Minor radius: upstream
+// 80fb02f0b, #10279) sit next to what they measure and follow the cursor.
 // Sides is a count, sent with the shape, not a dimension. A typed box is locked: its value stops following and decides where the next
 // point goes; on the shape's last point the locked values become driving dimensions (sketch.draw.dimensioned). Values
 // are numbers in mm and degrees (expressions are not ported yet).
@@ -11,7 +12,7 @@ import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
 export interface DimBox {
-  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides" | "Distance" | "Distance 2";
+  readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides" | "Distance" | "Distance 2" | "Major radius" | "Minor radius";
   /** `count`: a polygon's sides; `param`: a length sent with the shape (a rounded rectangle's radius, a corner tool's
    *  value); neither becomes one of the shape's dimensions (sketch_dims.rs is_dimension). */
   readonly kind: "length" | "angle" | "count" | "param";
@@ -36,6 +37,8 @@ export function boxesFor(cmd: string, n: number): DimBox[] {
   if (cmd === "sketch.polygon.edge" && n === 1) return [box("Length", "length"), box("Sides", "count")];
   if (isSlot(cmd) && n === 1) return [box("Length", "length")];
   if (isSlot(cmd) && n === 2) return [box("Width", "length")];
+  if (cmd === "sketch.ellipse" && n === 1) return [box("Major radius", "length")];
+  if (cmd === "sketch.ellipse" && n === 2) return [box("Minor radius", "length")];
   if (cmd === "sketch.arc.center_point" && n === 1) return [box("Radius", "length")];
   if (cmd === "sketch.arc.center_point" && n === 2) return [box("Sweep", "angle")];
   return [];
@@ -151,6 +154,18 @@ export function effective(cmd: string, pts: readonly P2[], boxes: readonly DimBo
   if (cmd === "sketch.arc.center_point" && pts.length === 1) {
     const d = dirOrX(v), r = lk("Radius") ?? Math.hypot(v[0], v[1]);
     return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  if (cmd === "sketch.ellipse" && pts.length === 1) {
+    const d = dirOrX(v), r = lk("Major radius") ?? Math.hypot(v[0], v[1]);
+    return [a[0] + d[0] * r, a[1] + d[1] * r];
+  }
+  // A typed minor radius puts the third point on the minor axis, on the cursor's side.
+  if (cmd === "sketch.ellipse" && pts.length === 2) {
+    const r = lk("Minor radius");
+    if (r === null) return h;
+    const c = pts[0]!, d = dirOrX([a[0] - c[0], a[1] - c[1]]), n: P2 = [-d[1], d[0]];
+    const side = sign(n[0] * (h[0] - c[0]) + n[1] * (h[1] - c[1]));
+    return [c[0] + n[0] * r * side, c[1] + n[1] * r * side];
   }
   if (cmd === "sketch.arc.center_point" && pts.length === 2) {
     const c = pts[0]!, r = Math.hypot(a[0] - c[0], a[1] - c[1]);
@@ -270,6 +285,20 @@ export function live(cmd: string, pts: readonly P2[], e: P2, px: number, arcTurn
     // (upstream 46438b14a, #12208).
     const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
     return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [e[0] + d[0] * 2.5 * off, e[1] + d[1] * 2.5 * off] }];
+  }
+  if (cmd === "sketch.ellipse" && pts.length === 1) {
+    const d = dirOrX([e[0] - a[0], e[1] - a[1]]);
+    return [{ value: Math.hypot(e[0] - a[0], e[1] - a[1]), at: [(a[0] + e[0]) / 2 - d[1] * off, (a[1] + e[1]) / 2 + d[0] * off] }];
+  }
+  if (cmd === "sketch.ellipse" && pts.length === 2) {
+    // The minor radius of the ellipse through the cursor, as the preview draws it; the box sits beyond the cursor, away
+    // from the major axis (#2201).
+    const u = dirOrX([a[0] - first[0], a[1] - first[1]]), d: P2 = [e[0] - first[0], e[1] - first[1]];
+    const cross = u[0] * d[1] - u[1] * d[0], y = Math.abs(cross);
+    const k = 1 - ((d[0] * u[0] + d[1] * u[1]) / Math.max(Math.hypot(a[0] - first[0], a[1] - first[1]), 1e-12)) ** 2;
+    const r = k > 1e-12 ? y / Math.sqrt(k) : y;
+    const side = sign(cross);
+    return [{ value: r, at: [e[0] - u[1] * side * 2.5 * off, e[1] + u[0] * side * 2.5 * off] }];
   }
   if (cmd === "sketch.arc.center_point" && pts.length === 2) {
     // Signed: the arc runs the way the cursor went round (#6645).
@@ -414,13 +443,14 @@ export function formatBox(b: DimBox, v: number): string {
   return b.kind === "angle" ? formatAngle((v * 180) / Math.PI) : formatBare(v);
 }
 
-/** The typed values that become the shape's dimensions, by role (sketch_dims.rs dimensions): mm, degrees for angles. */
+/** The typed values that become the shape's dimensions, by role (sketch_dims.rs dimensions): mm, degrees for angles; a
+ *  label's space is `_` in its role (Major radius: major_radius, upstream 80fb02f0b). */
 export function dimensionsOf(boxes: readonly DimBox[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const b of boxes) {
     if (!b.locked || b.kind === "count" || b.kind === "param") continue;
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
-    if (v !== null) out[b.label.toLowerCase()] = v;
+    if (v !== null) out[b.label.toLowerCase().replace(/ /g, "_")] = v;
   }
   return out;
 }

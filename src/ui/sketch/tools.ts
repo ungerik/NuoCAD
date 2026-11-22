@@ -461,7 +461,7 @@ function pickOptions(cmd: string): { points: boolean } {
 function sync(cmd: string, st: ToolState): Partial<ToolState> {
   if (st.stage === st.pts.length) return {};
   let history = st.history;
-  if (st.stage === 1 && st.pts.length === 2 && (cmd === "sketch.arc.center_point" || cmd.startsWith("sketch.slot."))) history = [...history, ...st.boxes.filter((b) => b.locked)];
+  if (st.stage === 1 && st.pts.length === 2 && (cmd === "sketch.arc.center_point" || cmd === "sketch.ellipse" || cmd.startsWith("sketch.slot."))) history = [...history, ...st.boxes.filter((b) => b.locked)];
   else if (st.pts.length <= st.stage || cmd === "sketch.line") history = [];
   const boxes = boxesFor(cmd, st.pts.length);
   return { boxes, history, stage: st.pts.length, focus: boxes.length ? 0 : null };

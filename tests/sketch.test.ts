@@ -1608,6 +1608,30 @@ describe("typed values while drawing", () => {
     expectClose((Math.atan2(e[1] - s[1], e[0] - s[0]) * 180) / Math.PI, 60, 1e-6);
     expectClose(Math.hypot(e[0] - s[0], e[1] - s[1]), 30, 1e-6);
   });
+
+  // Value: protects=upstream 80fb02f0b (#10279): sketch.draw.dimensioned takes an ellipse's major_radius (a distance
+  // from its centre to the end of its major axis; NuoCAD has no `major` dimension type) and minor_radius (a radius on
+  // the ellipse, its minor radius), and the solve sizes the ellipse to them, as upstream's
+  // an_ellipse_takes_a_typed_major_and_minor_radius (12 and 5 from a 10 × 4 drawing); fails_when=the ellipse is not a
+  // dimensioned creator, the major radius lands on the minor one or on the axis line's full length; why_new=the Ellipse
+  // tool's new value boxes send it; seam=none.
+  it("types an ellipse's major and minor radius", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketchOn(ops);
+    const r = must(ops.sketch.drawDimensioned({ command: "sketch.ellipse", params: { center: [0, 0], major: [10, 0], minor_radius: 4 }, dimensions: { major_radius: 12, minor_radius: 5 } }, meta(ops, "a 24 × 10 ellipse")));
+    const kinds = view(ops).constraints.filter((c) => r.created!.dimensions.includes(c.id)).map((c) => [c.kind.kind, (c.kind as { value: number }).value, c.driven]);
+    expect(kinds).toEqual([["distance", 12, false], ["radius", 5, false]]);
+    const e = view(ops).curves.find((c) => c.id === r.created!.curves[0]) as { type: string; r: number; center: string; major: string };
+    expect(e.type).toBe("ellipse");
+    expectClose(e.r, 5, 1e-6);
+    const [c, m] = [pos(ops, e.center), pos(ops, e.major)];
+    expectClose(Math.hypot(m[0] - c[0], m[1] - c[1]), 12, 1e-6);
+    // An amend of the typed values replays the step with the new ones.
+    must(ops.amend(r.feature, { dimensions: { major_radius: 15, minor_radius: 5 } }, meta(ops, "longer")));
+    const [c2, m2] = [pos(ops, e.center), pos(ops, e.major)];
+    expectClose(Math.hypot(m2[0] - c2[0], m2[1] - c2[1]), 15, 1e-6);
+    expect(refused(ops.sketch.drawDimensioned({ command: "sketch.ellipse", params: { center: [40, 0], major: [50, 0], minor_radius: 4 }, dimensions: { radius: 5 } }, meta(ops, "a bare radius")), "BadParams").what).toContain("major_radius, minor_radius");
+  });
 });
 
 describe("editing", () => {
