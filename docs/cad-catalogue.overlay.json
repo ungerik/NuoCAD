@@ -3404,13 +3404,24 @@
               "distance",
               "horizontal",
               "vertical",
+              "distance_x",
+              "distance_y",
+              "offset",
               "length",
               "radius",
               "diameter",
               "angle",
               "arc_length"
             ],
-            "description": "what to measure; default auto, inferred from the entities (and text_at)"
+            "description": "what to measure; default auto, inferred from the entities (and text_at). distance_x and distance_y are horizontal and vertical, offset is distance"
+          },
+          "orientation": {
+            "enum": [
+              "horizontal",
+              "vertical",
+              "aligned"
+            ],
+            "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned (and any other type) leaves the type as it is"
           },
           "value": {
             "type": "number",

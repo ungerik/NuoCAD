@@ -166,7 +166,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
-  "sketch.dimension": ["entities", "type", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
@@ -1950,8 +1950,7 @@ function inferAtStart(m: SketchModel, lineId: string, axis: boolean): Constraint
 function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const ents = p["entities"];
   if (!Array.isArray(ents) || ents.length < 1 || ents.length > 2) throw new RangeError("entities must list one or two sketch entities");
-  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
-  if (!["auto", "distance", "horizontal", "vertical", "length", "radius", "diameter", "angle", "arc_length"].includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const ty = dimensionType(p);
   const textAt = p["text_at"] === undefined ? undefined : vec2(p["text_at"], "text_at");
   const ent = (v: unknown, i: number): Ent => {
     const r = str(v, `entities[${i}]`);
@@ -2090,6 +2089,24 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(scaledAbout ? { scaledAbout } : {}),
     ...(flip ? { flip: true as const } : {}),
   };
+}
+
+/** The dimension types sketch.dimension takes; distance_x, distance_y and offset are upstream's other names for
+ *  horizontal, vertical and distance. */
+export const DIMENSION_TYPES = ["auto", "distance", "horizontal", "vertical", "distance_x", "distance_y", "offset", "length", "radius", "diameter", "angle", "arc_length"] as const;
+/** The orientations sketch.dimension takes: aligned is the distance itself. */
+export const DIMENSION_ORIENTATIONS = ["horizontal", "vertical", "aligned"] as const;
+
+/** Upstream dimension_result's type (sketch.rs:3686-3692): `orientation` horizontal or vertical turns type auto or distance
+ *  into that axis's distance, distance_x and distance_y are horizontal and vertical, offset is a distance. NuoCAD refuses
+ *  a type or orientation it does not know, where upstream measures the entities' default or ignores the orientation. */
+function dimensionType(p: Record<string, unknown>): string {
+  const ty = p["type"] === undefined ? "auto" : str(p["type"], "type");
+  if (!(DIMENSION_TYPES as readonly string[]).includes(ty)) throw new RangeError(`unknown dimension type ${ty}`);
+  const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation");
+  if (o !== undefined && !(DIMENSION_ORIENTATIONS as readonly string[]).includes(o)) throw new RangeError(`orientation must be one of ${DIMENSION_ORIENTATIONS.join(", ")}, not ${o}`);
+  if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty;
 }
 
 /** Upstream angle_from_shared_end: the angle between two lines that run from one shared end, from that end towards their
