@@ -27,6 +27,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   (`free`, from solver probes through the new `SketchSolver.freedoms`, cached by the replayer; absent when #23's
   report says `determination: "skipped"`), each constraint's `redundant`, each profile's `material` and naming `pick`,
   `finished`, `profile_error` and the loose ends the sketch view marks.
+- **`sketch.inspect`'s published result schema carries the links** the report gained in #31 (a curve's and a point's
+  `link`, the sketch's `links`), so a reply with linked geometry fits the schema an agent is given.
 - **Every mutation result reports what it changed** (`changed`, `src/ops/changed.ts`): per sketch the points it moved,
   the circles it resized, the ids it deleted, the constraints it made unasked (`inferred`), and its degrees of freedom
   and profiles before and after; per body its volume and face and edge counts; and the other steps whose status

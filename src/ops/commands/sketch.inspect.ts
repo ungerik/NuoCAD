@@ -3,7 +3,8 @@
 // answered by PilotCadOps with #23's checks: ownChecks); this definition gives it its schemas, and stage 1 of
 // docs/plans/2026-11-21-agent-interface.md adds fields on top (withReadFields): which coordinates are still free (solver
 // probes within DETERMINED_PROBES), the loose ends the sketch view marks, each profile's material and naming pick, each
-// constraint's redundant flag, whether the sketch is finished, and why it has no profiles.
+// constraint's redundant flag, whether the sketch is finished, and why it has no profiles. Links (a curve's and a
+// point's `link`, the sketch's `links`) are upstream's keys, read from the link model of #27 (src/sketch/link.ts).
 
 import type { Vec2 } from "../../kernel/types.js";
 import { looseEnds } from "../../sketch/ends.js";
@@ -18,8 +19,9 @@ const free = (description: string) => optional(array(text(), {}, `stage 1: ${des
 const own = {
   id: text(),
   construction: flag(),
-  fixed: flag("locked: every point of it fixed (never a circle's or an ellipse's, whose radius is free)"),
+  fixed: flag("locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"),
   fully_constrained: flag("everything that defines it is determined by the constraints"),
+  link: optional(text(undefined, "for linked reference geometry: the id of the link that owns it (absent otherwise)")),
   free: free("\"radius\" when a circle's or an ellipse's radius can still change; empty otherwise"),
 };
 const curveSchema = union(
@@ -38,6 +40,7 @@ const pointSchema = object({
   world: point3("in model coordinates"),
   fixed: flag("held where it is: a fixed point, or a driving fix constraint names it"),
   fully_constrained: flag("the constraints determine it"),
+  link: nullable(text(), "for a linked point: the id of the link that owns it; null otherwise"),
   free: optional(array(oneOf(["x", "y"]), {}, "stage 1: the coordinates that can still change; a point on a slanted line has one freedom and both free (absent when not measured)")),
 });
 const profileSchema = object({
@@ -50,6 +53,28 @@ const profileSchema = object({
   pick: union([object({ curves: array(text()) }), object({ point: point2() })], "{curves} or {point}", "stage 1: the pick that names this profile alone"),
 });
 const end = object({ point: text(), curve: text() });
+const stepEntity = object({ step: text(), role: optional(text()), index: optional(integer()) });
+/** What a link refers to, as the step that made it names it (src/ops/links.ts refJson). */
+const linkSource = union(
+  [
+    literal("origin"),
+    object({ axis: oneOf(["X", "Y", "Z"]) }),
+    object({ plane: oneOf(["XY", "XZ", "YZ"]) }),
+    object({ edge: stepEntity }),
+    object({ face: stepEntity }),
+    object({ vertex: stepEntity }),
+    object({ body: object({ step: text() }) }),
+    object({ sketch: text(), curve: text() }),
+    object({ sketch: text(), point: text() }),
+  ],
+  "a reference as sketch.project takes it",
+);
+const linkSchema = object({
+  id: text(undefined, "the link's id, as a curve's and a point's link name it"),
+  kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"),
+  source: linkSource,
+  ref: integer("the index of the reference in that step's refs"),
+});
 
 const result = object({
   id: text(undefined, "the sketch's sketch.create step id"),
@@ -66,6 +91,7 @@ const result = object({
   points: array(pointSchema),
   constraints: array(constraintRowSchema),
   profiles: array(profileSchema),
+  links: array(linkSchema, {}, "links to geometry outside the sketch (projections, intersections, includes), as saved"),
   open: flag("open for editing (not closed by sketch.finish)"),
   finished: flag("stage 1: closed and solved, so features may build from it"),
   profile_error: optional(string("stage 1: why the sketch has no profiles although it has curves")),
@@ -87,8 +113,9 @@ export const sketchInspect = defineCommand({
   result,
   supported: ["sketch (a step id or a name; default the open sketch)"],
   rejected: [
-    "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, links, wires and visible (3D sketches and visibility are not ported; sketch.inspect does not report links yet)",
-    "a curve's and a point's link, a point's fixed_by, a constraint's param and expression (sketch.inspect does not report links yet; expressions are not ported)",
+    "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, wires and visible (3D sketches and visibility are not ported)",
+    "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
+    "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
     "conic curves, a spline's tangent_handles, knots and weights (not ported)",
     "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
   ],
