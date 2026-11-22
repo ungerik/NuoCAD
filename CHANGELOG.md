@@ -8,8 +8,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), the pin, unchanged. Ported from it:
 43565cd33 (#4967) and 53941c82e (#15387), a95f30f18 (#6645), 07fa5e4f1 (#9945), 21f6b2d59 (#17189), 15bf23036,
-b41c817b1, 1939adba6 and afe7dcd4e (the `x` / `y` half), d7252f224, 184d4720b and 3bab870ae, and code read at the pin
-where no single commit holds it (named below).
+b41c817b1, 1939adba6 and afe7dcd4e (the `x` / `y` half), d7252f224, 184d4720b and 3bab870ae, 80fb02f0b (#10279),
+b5d931ff4 (#10391), 12cf0b295 (#16343, in part), and code read at the pin where no single commit holds it (named
+below).
 
 Closes the two `TODOS.md` entries the review of the eight merged sketch packages wrote ("where the merged features
 collide", "what the parallel merges left"). Each fix started as a failing test; what is left is in "Sketch: what the
@@ -68,13 +69,20 @@ collide", "what the parallel merges left"). Each fix started as a failing test; 
   selection; O outside a sketch opens Create Sketch first, as L, R, C, D, T and P do (`keymap.rs`).
 - **Replays** record the Projected Geometries switch, the construction mode and the Sketch Report window; the replay
   bar names a dialog by its title. A Dimension draft is dropped when any dialog opens.
+- **Parked UI commits, triaged again:** of the 28 whose features landed on 2026-11-21, the three small ones are
+  ported: the Ellipse tool's Major radius and Minor radius boxes, with `sketch.draw.dimensioned` taking
+  `sketch.ellipse` (`major_radius` a distance from the centre to the major end, NuoCAD having no `major` type;
+  80fb02f0b); Trim of a line keeping the distance a released offset copy is held at, moved to the end it keeps
+  (`remove_piece`'s witnesses, b5d931ff4); a Project click on nothing saying "Project: nothing under the cursor"
+  (12cf0b295; projecting a hole's rim from a click in it is not ported). `TODOS.md` lists the rest by status.
 - **`spec/cad-api.ts`:** `SketchCreateParams.flip` and `PlaneRef` `{face: {step, role}}` / `{face: {step, index}}`.
 - **Comments and headers:** comments that said a landed thing had not landed are corrected; the sketcher UI files of
   #28 name the commit they were read at, and `selectAll.ts` and `IdleReadout.tsx` their upstream files (guide §2.2).
 - **Recorded sessions:** `sketch-mixed` (one sketch on a plate's face with a spline, an ellipse, an offset, a
   pattern, a projection, a polygon, dimensions to `x` and to a model edge and AutoConstrain, extruded, with the plate
-  amended under it), `sketch-axes-edges`, `sketch-dimension-orientation`, `sketch-faults` and `dimension-edits`.
-- **The ledger:** the rows these touch carry a note through `ledger.ts reconcile`; no pin moved.
+  amended under it), `sketch-axes-edges`, `sketch-dimension-orientation`, `sketch-faults`, `dimension-edits` and
+  `sketch-ported-small`.
+- **The ledger:** the 25 rows these touch carry a note through `ledger.ts reconcile`; no pin moved.
 
 ## Unreleased: the sketch docs after the eight sketch packages merged (2026-11-21)
 
