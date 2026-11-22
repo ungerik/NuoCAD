@@ -30,7 +30,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`sketch.inspect`'s published result schema carries the links** the report gained in #31 (a curve's and a point's
   `link`, the sketch's `links`), so a reply with linked geometry fits the schema an agent is given.
 - **Every mutation result reports what it changed** (`changed`, `src/ops/changed.ts`): per sketch the points it moved,
-  the circles it resized, the ids it deleted, the constraints it made unasked (`inferred`), and its degrees of freedom
+  the circles and ellipses it resized, the ids it deleted, the constraints it made unasked (`inferred`), and its degrees of freedom
   and profiles before and after; per body its volume and face and edge counts; and the other steps whose status
   changed. **`notices`** (`src/ops/notices.ts`) point at what was likely not meant: `profiles_changed` (a dimension
   pulled an outline through itself), `open_ends` and `not_fully_constrained` on `sketch.finish`, and `steps_broke`.
