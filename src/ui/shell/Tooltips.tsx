@@ -14,12 +14,17 @@ export function tooltipTarget(el: Element | null): HTMLElement | SVGElement | nu
   return t instanceof HTMLElement || t instanceof SVGElement ? t : null;
 }
 
-/** The element's tooltip text, its title moved aside first; empty when it has none. */
+/** The element's tooltip text, its title moved aside first; empty when it has none. A control with no other name (an
+ *  icon button) keeps its title as its name meanwhile. */
 export function takeTitle(el: Element): string {
   const title = el.getAttribute("title");
   if (title !== null) {
     el.setAttribute("data-tip", title);
     el.removeAttribute("title");
+    if ((!el.hasAttribute("aria-label") || el.hasAttribute("data-tip-label")) && !el.textContent?.trim()) {
+      el.setAttribute("aria-label", title);
+      el.setAttribute("data-tip-label", "");
+    }
   }
   return el.getAttribute("data-tip") ?? "";
 }
@@ -29,6 +34,10 @@ export function restoreTitle(el: Element): void {
   const tip = el.getAttribute("data-tip");
   if (tip !== null && !el.hasAttribute("title")) el.setAttribute("title", tip);
   el.removeAttribute("data-tip");
+  if (el.hasAttribute("data-tip-label")) {
+    el.removeAttribute("aria-label");
+    el.removeAttribute("data-tip-label");
+  }
   if (el.getAttribute("aria-describedby") === TIP_ID) el.removeAttribute("aria-describedby");
 }
 

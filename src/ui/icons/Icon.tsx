@@ -50,6 +50,10 @@ export const Icon = memo(function Icon({ id, size, dark, accent, opacity, title 
     <span
       className="icon"
       title={title}
+      // A picture beside its label: assistive technology reads the label (or the button's name), not the drawing.
+      aria-hidden={title ? undefined : true}
+      role={title ? "img" : undefined}
+      aria-label={title}
       style={{ width: size, height: size, opacity: opacity ?? 1 }}
       dangerouslySetInnerHTML={{ __html: html }}
     />

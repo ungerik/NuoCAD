@@ -524,16 +524,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** /ship pre-landing review 2026-10-20 (performance, deferred item 14).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
-## P2 — Accessibility of the app shell
-
-- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
-- **What:** Toolbar buttons carry `aria-label` (from the command registry) and `aria-disabled`, and the tool and dialog buttons `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
-- **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
-- **Pros:** Mostly mechanical once the registry supplies labels.
-- **Cons:** The viewport itself stays pointer-first.
-- **Context:** /ship pre-landing review 2026-10-20 (design/a11y, deferred item 14).
-- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
-
 ## P3 — Simplifications the review advised
 
 - **What:** Fold the duplicate point-in-polygon helpers (`profiles.ts` `inside`, `geom.ts` `insidePolygon`) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; move the Extrude and Fillet dialogs' remaining shared plumbing (the preview request and dialog-error effect, the apply body) next to `useApply`.
@@ -599,6 +589,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
 
 ## Completed
+
+### P2 — Accessibility of the app shell
+
+- **What:** Toolbar buttons carry `aria-label` (from the command registry) and `aria-disabled`, and the tool and dialog buttons `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
+- **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
+- **Pros:** Mostly mechanical once the registry supplies labels.
+- **Cons:** The viewport itself stays pointer-first.
+- **Context:** /ship pre-landing review 2026-10-20 (design/a11y, deferred item 14).
+- **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
+- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. Menus are `menu`s of `menuitem` and `menuitemcheckbox` rows (disabled rows `aria-disabled`, the lit row the active descendant), take the focus while open, close on Tab and give the focus back; the button that opened one carries `aria-haspopup` and `aria-expanded`. Dialogs and the Sketch Report are `dialog`s named by their title, with named fold buttons; the sketch palette is a named region. The S box is a combobox over a listbox of options. Icons beside a label are hidden from assistive technology, and the styled tooltip (`role="tooltip"`) describes its element while it shows. Dialogs do not trap the focus: they are not modal (the viewport takes picks while one is open, as upstream's do), so a dialog takes the focus only when nothing has it, Tab may leave it, and it gives the focus back on closing (`src/ui/shell/focus.ts`). `tests/ui-a11y.test.ts`. Left: the viewport stays pointer-first, and the browser tree and timeline have no tree or list roles yet.
 
 ### P1 and P2 — Sketch packages: where the merged features collide, and what the parallel merges left
 

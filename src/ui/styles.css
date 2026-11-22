@@ -88,6 +88,8 @@ input { font: inherit; }
 /* ---- menus (context_menu.rs:1553,1772-1837) ------------------------------------------------------------------- */
 .menu { position: fixed; z-index: 50; min-width: 200px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); }
 [data-theme="light"] .menu { box-shadow: 0 3px 12px rgba(0,0,0,0.2); }
+/* A menu or dialog holds the focus itself only to hand it on (shell/focus.ts): its lit row or fields show where it is. */
+.menu:focus, .dialog:focus { outline: none; }
 .menu .row { height: 24px; display: flex; align-items: center; padding: 0 10px 0 6px; border-radius: 3px; font-size: 13px; gap: 8px; white-space: nowrap; cursor: default; }
 .menu .row.disabled { color: color-mix(in srgb, var(--text_dim) 75%, transparent); }
 .menu .row .key { margin-left: auto; padding-left: 24px; color: var(--text_dim); font-size: 13px; }
