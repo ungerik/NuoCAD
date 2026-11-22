@@ -34,9 +34,9 @@ collide", "what the parallel merges left"). Each fix started as a failing test; 
   dimensions amend the offset's distance (`release_offsets`).
 - **Construction mode** applies to Project, Intersect and Include 3D Geometry (07fa5e4f1).
 - **Clockwise arcs:** Trim of the piece at a clockwise arc's end keeps it clockwise, with `a1.start` where it was
-  drawn from (upstream `remove_piece`); Break's new piece and an offset's copy of a clockwise arc run clockwise
-  (NuoCAD's own: upstream builds them anticlockwise; `TODOS.md` asks to decide); a mirrored arc's copy starts at the
-  image of the original's start (upstream `copy_through`).
+  drawn from (upstream `remove_piece`); a mirrored arc's copy starts at the image of the original's start (upstream
+  `copy_through`). Break's new piece and an offset's copy of a clockwise arc stay anticlockwise, as upstream's
+  `split_at` and `offset_side` build them (the owner's decision: follow upstream where it makes porting easier).
 - **Refusals name the right thing:** `sketch.dimension` of an ellipse or spline with a line, circle or point says
   upstream's "cannot dimension that combination of entities: a line and an ellipse"; a chamfer of a line and an arc
   points to Fillet; a drag of projected geometry names Break Link; Polygon over projected lines names only

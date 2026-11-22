@@ -110,9 +110,8 @@ function splitAt(m: SketchModel, id: string, ts: readonly number[]): { pieces: s
     for (let i = 1; i < chain.length - 1; i++) pieces.push(addLine(m, chain[i]!, chain[i + 1]!, c.construction).id);
     return { pieces, points };
   }
-  // A clockwise arc's pieces run clockwise too, so each piece's `start` is the end the arc was drawn from (NuoCAD's:
-  // upstream builds them anticlockwise). A circle has no direction: its arcs run anticlockwise.
-  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: c.type === "arc" && c.reversed, construction: c.construction });
+  // New pieces run anticlockwise, a clockwise arc's too, as upstream split_at builds them (`reversed: false`).
+  const arc = (from: string, to: string): SketchArc => ({ id: fresh(m, "a"), type: "arc", center: c.center, start: from, end: to, reversed: false, construction: c.construction });
   if (c.type === "arc") {
     const chain = [c.start, ...points, c.end];
     replaceCurve(m, id, { ...c, end: chain[1]! });

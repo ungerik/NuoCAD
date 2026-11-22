@@ -30,7 +30,7 @@ function clockwiseArc(ops: PilotCadOps): void {
   expect(arc(ops, "a1").reversed).toBe(true);
 }
 
-describe("clockwise arcs cut into pieces keep their direction", () => {
+describe("clockwise arcs cut into pieces, named as upstream names them", () => {
   // Upstream remove_piece swaps only the curves' `kind` when the piece that keeps the id is the one removed
   // (sketch_modify.rs remove_piece, "The original curve keeps its id"): `reversed` stays with the id, so `a1.start` is
   // still where the arc was drawn from.
@@ -47,31 +47,32 @@ describe("clockwise arcs cut into pieces keep their direction", () => {
     expect(view(ops).report.status).toBe("ok");
   });
 
-  // NuoCAD's: upstream split_at builds the new pieces with `reversed: false` (sketch_modify.rs split_at's `push`), so a
-  // clockwise arc broken in two has one piece running clockwise and one anticlockwise. Here each piece runs the way the
-  // arc was drawn: the pieces join end to start as a counter-clockwise arc's do.
-  it("Break of a clockwise arc leaves both pieces clockwise, joined end to start", () => {
+  // Upstream split_at builds the new pieces with `reversed: false` (sketch_modify.rs split_at's `push`), and so does
+  // NuoCAD, to keep ports simple: the arc keeps its id and its direction, and its new piece runs anticlockwise, so its
+  // `start` is the cut, not the end the arc was drawn from.
+  it("Break of a clockwise arc keeps the arc clockwise and builds the new piece anticlockwise, as upstream", () => {
     const ops = open();
     clockwiseArc(ops);
     must(ops.sketch.break({ curve: "a1", points: [[0, -10]] }, meta(ops, "break it at the bottom")));
     expect(arc(ops, "a1").reversed).toBe(true);
-    expect(arc(ops, "a2").reversed).toBe(true);
-    expectClose(at(ops, "a2.start"), [10, 0], 1e-6); // where the arc was drawn from
-    expectClose(at(ops, "a2.end"), [0, -10], 1e-6);
+    expect(arc(ops, "a2").reversed).toBe(false);
     expectClose(at(ops, "a1.start"), [0, -10], 1e-6);
     expectClose(at(ops, "a1.end"), [0, 10], 1e-6);
-    expect(resolvePoint(model(ops), "a2.end")).toBe(resolvePoint(model(ops), "a1.start"));
+    expectClose(at(ops, "a2.start"), [0, -10], 1e-6); // the cut
+    expectClose(at(ops, "a2.end"), [10, 0], 1e-6); // where the arc was drawn from
+    expect(resolvePoint(model(ops), "a2.start")).toBe(resolvePoint(model(ops), "a1.start"));
   });
 
-  // NuoCAD's, as Break: upstream offset_side adds the copy with add_arc, not reversed (sketch_modify.rs offset_side).
-  it("an offset copy of a clockwise arc runs clockwise, its start beside the source's start", () => {
+  // Upstream offset_side adds the copy with add_arc, not reversed (sketch_modify.rs offset_side), and so does NuoCAD:
+  // a clockwise arc's copy runs anticlockwise, its `start` beside its source's end.
+  it("an offset copy of a clockwise arc runs anticlockwise, as upstream", () => {
     const ops = open();
     clockwiseArc(ops);
     must(ops.sketch.offset({ curves: ["a1"], distance: 2 }, meta(ops, "offset it")));
     const copy = view(ops).curves.find((c) => c.id !== "a1" && c.type === "arc") as SketchArc;
-    expect(copy.reversed).toBe(true);
-    expectClose(at(ops, `${copy.id}.start`), [8, 0], 1e-6);
-    expectClose(at(ops, `${copy.id}.end`), [0, 8], 1e-6);
+    expect(copy.reversed).toBe(false);
+    expectClose(at(ops, `${copy.id}.start`), [0, 8], 1e-6);
+    expectClose(at(ops, `${copy.id}.end`), [8, 0], 1e-6);
   });
 
   // Upstream copy_through: `reversed: if flip { !cu.reversed } else { cu.reversed }`, so a mirrored copy's start is the

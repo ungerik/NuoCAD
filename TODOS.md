@@ -7,6 +7,67 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
+## P1 — What can be built in parallel (analysis of 2026-11-22)
+
+- **What:** Which entries of this file can run as their own Conductor workspace now, which wait for a branch in
+  flight, and which wait for an owner decision. Two branches were open when this was written:
+  - `ungerik/sketch-features-finish` closed "Sketch packages: where the merged features collide" and "what the
+    parallel merges left" (Completed) and holds "Sketch: what the 2026-11-22 round left" (below). It changes
+    `src/sketch/**`, `src/ui/sketch/**`, `src/ops/sketchops.ts`, `src/ops/links.ts` and `src/ops/cadops.ts`.
+  - `ungerik/ai-mcp-support-improve` (the agent interface: a command registry, reads and change reports) changes
+    `src/ops/registry.ts`, `schema.ts`, `replay.ts`, `rows.ts`, `notices.ts`, `src/runtime/**`,
+    `src/sketch/inspect.ts` and `src/sketch/planegcs.ts`.
+
+  **Can start now, touching neither branch's files:**
+  - Step E1 of the extensions plan (packaging: entry points, a build that emits, a version, a package an npm project
+    installs; `package.json` is still the private `nuocad-port-tooling`), S. Wingwright Studio's W1 waits for it.
+  - Step M1 of the extensions plan (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose), S. M2 (mesh
+    bodies) and M4 (mesh export) wait for it. E1 and M1 can share one workspace.
+  - "Continue the UI port" (2): the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`), M.
+  - "Continue the UI port" (4): perspective, visual styles and the nav-bar settings, M.
+  - "Continue the UI port" (5), its open half: Preferences that persist, M. About fifteen parked upstream tool
+    changes that are a preference upstream wait for it ("Sketch-tool UI commits triaged at 578451de", "With
+    Preferences").
+  - "Continue the UI port" (6): styled tooltips and the Ubuntu font, S.
+  - The small UI ports of "Upstream changes found at 2741cd9a": Ctrl/Cmd+1…7 views, trackpad swipe and pinch, a
+    "select…" refusal as a hint, tooltip help for Combine, Loft, Mirror, the patterns and Sweep, S.
+  - "Edit Feature keeps whole-body and whole-sketch selections", "Fillet hover and clicks pick against the committed
+    bodies while a preview is drawn", "Accessibility of the app shell", S each.
+  - The roadmap pointer of "Upstream changes found at 578451de": AGENTS.md, guide §13.3–13.4 and the
+    `solidcraft-sync` skill diff only `ROADMAP.md`; upstream moved the milestone status to `docs/roadmap-detail.md`.
+  - The P3 entries that touch only `src/ui/icons`, `scripts/gen-ui-assets.ts` or the toolbar (icon allowlist, the
+    palette from TOML, collapsing panels in a narrow window).
+
+  **Mostly independent, better after `ungerik/ai-mcp-support-improve` merges:** step 1 of the workshop-plate slice
+  (`solid.hole`, through holes on a face, oracle cases 84 and 88; `docs/plans/2026-11-14-workshop-plate-slice.md`),
+  the first step of milestone 2. It adds a command, so it touches the new command registry.
+
+  **After `ungerik/sketch-features-finish` merges (same files):** the items of "Sketch: what the 2026-11-22 round
+  left", each S except the 3D-view picking of model edges (M); projecting ellipses and splines ("Reference geometry:
+  what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet"); sketch names matched ignoring
+  ASCII case and `solid.extrude` by name ("Upstream changes found at 578451de"); the profile check with a spline (same
+  entry); the "Not ported, M or more" commits of "Sketch-tool UI commits triaged at 578451de"; "planegcs runs out of
+  memory far below MAX_ENTITIES" (also after the other branch, which changes `planegcs.ts`).
+
+  **After `ungerik/ai-mcp-support-improve` merges (replay and runtime):** "Incremental replay", "get_state payload",
+  "One document's WebAssembly trap stops every document", "Exposure-policy eval", "One operationId per user action",
+  "Sketch edits replay twice and clone the model per step".
+
+  **Waiting for an owner decision:**
+  - Follow upstream's shell redesign (#2016) or not ("Upstream's shell redesign" below): it holds the UI triage of
+    about 1,465 upstream commits and the tool-variant ports.
+  - Whether `solid.hole` takes sketch points as positions from its first step (the slice plan's "Decide first"):
+    yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
+    later is additive.
+  - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
+- **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
+  which files a branch in flight holds keeps the next parallel round from colliding the same way.
+- **Context:** Several agents edit this file at once (two chats share the `ungerik/sketch-features-finish`
+  checkout); a new workspace should name the entry it takes in its first commit here, so the next agent reading
+  this file sees it taken. Recommended first round: E1 with M1, Preferences, and the extrude arrow manipulator.
+  Rewrite this entry when either branch merges.
+- **Effort:** none itself; per item as named. **Priority:** P1. **Depends on:** nothing.
+
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
 - **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
@@ -29,10 +90,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** The round that closed "where the merged features collide" and "what the parallel merges left" (Completed,
   below) left these:
-  - **Decide: clockwise pieces.** Break's new piece and an offset's copy of a clockwise arc now run clockwise, so
-    `a2.start` names the end a person reads as its start. Upstream builds both anticlockwise (`sketch_modify.rs`
-    `split_at`, `offset_side`); NuoCAD's comments mark the difference (`splitAt` in `src/sketch/modify.ts`,
-    `copiesClockwise` in `src/sketch/offset.ts`). Keep it, or follow upstream and record the sessions again.
   - **A mirrored broken circle fails after a Move:** two arcs sharing both ends, mirrored, then `sketch.move` of one
     of them: planegcs reports success but lists the arcs as conflicting, so the step lands failed. Older than the
     round; the fix for a mirrored single arc (`src/sketch/planegcs-mirror.ts`) does not cover it.
@@ -57,8 +114,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     so `keepSide` (`src/sketch/offset.ts`) does not turn it. Upstream records no side at all and, read not run, shows
     the closed-loop fault this round fixed; a candidate for "File the solidcraft inconsistencies as upstream issues".
 - **Why:** Each was found while fixing its neighbour and is outside that fix.
-- **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P1 for the decision and the
-  broken circle, P2 for the rest. **Depends on:** the owner for the first bullet.
+- **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P1 for the broken circle, P2 for
+  the rest. **Depends on:** nothing.
 
 ## P2 — Upstream's shell redesign (#2016), with its icons and palette
 
@@ -502,7 +559,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   copy lands and fully constrains the source in upstream too (built and run at the pin); Include 3D Geometry of an
   already projected rim lays a second copy in upstream too, while Intersect refuses it; a chamfer of a line and an arc
   is refused upstream too (the message now points to Fillet); a circular pattern's copy of a projected edge listed
-  free did not reproduce (with a free centre it is free). What the round left is in "Sketch: what the 2026-11-22
+  free did not reproduce (with a free centre it is free). Break's new piece and an offset's copy of a clockwise arc
+  stay anticlockwise, as upstream builds them: the owner chose upstream's naming over a NuoCAD-only one, to keep
+  porting simple (2026-11-22). What the round left is in "Sketch: what the 2026-11-22
   round left".
 
 ### P1 — Spline curves in the sketcher
