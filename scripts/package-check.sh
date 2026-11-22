@@ -5,8 +5,8 @@
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
 #      .wasm files of the peer packages, and checks both .wasm files were emitted.
-# Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag;
-# scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
+# Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
+# on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
 #
 #   scripts/package-check.sh [--keep]     --keep leaves the temporary project for a look (its path is printed)
 set -euo pipefail
@@ -41,7 +41,7 @@ if printf '%s\n' "$LISTING" | grep -E '^package/(src|tests|scripts|spec)/|\.wasm
   echo "the tarball carries sources, tests or WebAssembly (listed above)" >&2
   exit 1
 fi
-# The source maps name lines only: one that embeds its sources would ship the TypeScript after all.
+# The build writes no source maps (vite.lib.config.ts); one that embeds its sources would ship the TypeScript.
 mkdir -p "$WORK/unpacked"
 tar -xzf "$TARBALL" -C "$WORK/unpacked"
 if grep -rlq '"sourcesContent"' --include='*.map' "$WORK/unpacked"; then

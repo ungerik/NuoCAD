@@ -96,7 +96,8 @@ plan; the theme seam a NuoCAD-shell host needs comes with E7.
 - `scripts/package-check.sh` (network): packs the tarball, installs it into a fresh npm project with only Node, builds
   the plate of `tests/sessions/plate.nuocad` there and checks its volume, type-checks a host against the declarations
   under `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are
-  emitted. The release workflow runs it on every tag; `scripts/test.sh` does not, since it needs the network.
+  emitted. The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks
+  the package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
 
 ## Versions
 

@@ -135,6 +135,31 @@ describe("mountNuoCAD", () => {
     expect(useStore.getState().ready).toBe(true);
   });
 
+  // Value: protects=mounting again on another runtime forgets the earlier design's file, so Save cannot write the new
+  // runtime's design over it, while mounting again on the same runtime (the same design) keeps it; fails_when=connect
+  // keeps the store's doc when the client changes, or drops it when it does not; why_new=review finding (red-team,
+  // store.ts connect, data loss); seam=none; no_claim=what the file system does on Save.
+  it("forgets the earlier design's file only when mounted again on another runtime", async () => {
+    const opened = { name: "plate.nuocad", savedRevision: 3, project: null, handle: {} as never };
+    const runtime = heldRuntime();
+    const first = mount(runtime.transport);
+    runtime.hello({ kind: "ready" });
+    await first.ready;
+    useStore.setState({ doc: opened });
+    first.unmount();
+    const same = mount(runtime.transport);
+    await same.ready;
+    expect(useStore.getState().doc).toBe(opened);
+    same.unmount();
+    const other = heldRuntime();
+    const elsewhere = mount(other.transport);
+    expect(useStore.getState().doc.handle).toBeNull();
+    expect(useStore.getState().doc.name).toBe("Untitled");
+    other.hello({ kind: "ready" });
+    await elsewhere.ready;
+    expect(useStore.getState().ready).toBe(true);
+  });
+
   // Value: protects=a connect whose mount was replaced writes nothing: the new mount's state (here its runtime's
   // failure) stays; fails_when=connect reads the module's current client after its awaits instead of its own, so the old
   // runtime's late hello marks the new mount ready; why_new=review finding (state-machines, store.ts connect);
@@ -159,14 +184,41 @@ describe("mountNuoCAD", () => {
   // while NuoCAD is mounted (unmount restores the earlier ones).
   it("restores the page root's style and theme on unmount", () => {
     const page = document.documentElement;
-    page.setAttribute("style", "--accent: #123456");
-    page.dataset["theme"] = "host";
-    const m = mount(heldRuntime().transport, "light");
-    expect(page.dataset["theme"]).toBe("light");
-    m.unmount();
-    expect(page.getAttribute("style")).toBe("--accent: #123456");
-    expect(page.dataset["theme"]).toBe("host");
-    page.removeAttribute("style");
-    delete page.dataset["theme"];
+    try {
+      page.setAttribute("style", "--accent: #123456");
+      page.dataset["theme"] = "host";
+      const m = mount(heldRuntime().transport, "light");
+      expect(page.dataset["theme"]).toBe("light");
+      m.unmount();
+      expect(page.getAttribute("style")).toBe("--accent: #123456");
+      expect(page.dataset["theme"]).toBe("host");
+      // A page that had neither gets neither back.
+      page.removeAttribute("style");
+      delete page.dataset["theme"];
+      mount(heldRuntime().transport).unmount();
+      expect(page.hasAttribute("style")).toBe(false);
+      expect("theme" in page.dataset).toBe(false);
+    } finally {
+      page.removeAttribute("style");
+      delete page.dataset["theme"];
+    }
+  });
+
+  // Value: protects=mounting again on a runtime whose worker has died shows why (startError) and resolves ready, rather
+  // than reusing a dead client silently or waiting; fails_when=the reused client's dead state is not reported, or connect
+  // makes a fresh client that waits for a hello the dead worker never sends; why_new=the per-transport client of the
+  // review fix; seam=none; no_claim=how a host restarts its worker.
+  it("reports a dead runtime when mounted again on it", async () => {
+    const runtime = heldRuntime();
+    const first = mount(runtime.transport);
+    runtime.hello({ kind: "ready" });
+    await first.ready;
+    first.unmount();
+    runtime.transport.onerror?.(new Error("out of memory"));
+    const again = mount(runtime.transport);
+    const outcome = await Promise.race([again.ready.then(() => "settled"), new Promise((r) => setTimeout(() => r("hung"), 1000))]);
+    expect(outcome).toBe("settled");
+    expect(useStore.getState().ready).toBe(false);
+    expect(useStore.getState().startError).toMatch(/the CAD runtime stopped: out of memory/);
   });
 });

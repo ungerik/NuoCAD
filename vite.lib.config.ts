@@ -18,7 +18,9 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     minify: false,
-    sourcemap: true,
+    // No source maps: the tarball holds no TypeScript, so a map could only point at files a host does not have (Vite's
+    // dev server warns about each). The JavaScript is not minified, so a host's stack traces stay readable.
+    sourcemap: false,
     copyPublicDir: false,
     lib: {
       entry: { index: "src/lib/index.ts", sdk: "src/lib/sdk.ts", ui: "src/lib/ui.ts", worker: "src/lib/worker.ts" },
@@ -28,8 +30,6 @@ export default defineConfig({
     rollupOptions: {
       // A subpath of a dependency (`three/examples/jsm/...`, `react-dom/client`) is external too.
       external: (id) => external.some((dep) => id === dep || id.startsWith(`${dep}/`)),
-      // The maps name lines for a host's stack traces; they carry no source, so the tarball holds no TypeScript.
-      output: { sourcemapExcludeSources: true },
     },
   },
 });
