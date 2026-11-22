@@ -25,10 +25,12 @@ export function readoutText(p: P2): string {
 export const useIdlePointer = create<{ at: { x: number; y: number } | null }>()(() => ({ at: null }));
 
 /** The sketch coordinates the idle readout shows for the pointer at (x, y): the nearest point of the sketch within
- *  POINT_REACH, else `plane` (where the pointer's ray meets the sketch plane; null when it runs along it). */
-export function idlePoint(sk: SketchView, project: Projector, x: number, y: number, plane: P2 | null): P2 | null {
+ *  POINT_REACH, else `plane` (where the pointer's ray meets the sketch plane; null when it runs along it). `skipLinked`
+ *  (Projected Geometries off, tools.ts hidesLinked): a linked point is not read (sketch_cursor_readout.rs). */
+export function idlePoint(sk: SketchView, project: Projector, x: number, y: number, plane: P2 | null, skipLinked = false): P2 | null {
   let best: { at: P2; d: number } | null = null;
   for (const p of sk.points) {
+    if (skipLinked && p.link !== undefined) continue;
     const s = project(p.pos);
     const d = s ? Math.hypot(s.x - x, s.y - y) : Infinity;
     if (Number.isFinite(d) && d < POINT_REACH && (!best || d < best.d)) best = { at: p.pos, d };

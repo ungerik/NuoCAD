@@ -700,7 +700,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     // Mirror: a click inside a closed region, off its curves, adds its outline and holes to what is mirrored, or takes
     // them out when all are in (upstream 6c764dce0, #8390).
     if (cmd === "sketch.mirror" && !hit && landed) {
-      const curves = profileCurves(sk, landed);
+      const curves = profileCurves(sk, landed, hidesLinked(sk));
       if (!curves) return;
       const s = useStore.getState();
       const has = (id: string) => s.selection.some((q) => q.kind === "skcurve" && q.id === id);
