@@ -166,4 +166,39 @@ describe("faults inside one package", () => {
       for (const p of v.points) expectClose(p.pos, p.id === "origin" ? [0, 0] : [before.get(p.id)![0], before.get(p.id)![1] + 10], 1e-9);
     }
   });
+
+  // Upstream mirror holds each copied point symmetric to its original (sketch_modify.rs mirror: a Symmetric per point
+  // of the point map), an arc's centre and both ends. planegcs keeps an arc's ends at one radius from its centre itself
+  // (arc_rules), so the third Symmetric repeats what the other two and the copy's own rules already hold: it was named
+  // redundant, and a Move of the arc then failed to solve. The constraints stay upstream's; the solve holds one end of
+  // the copy by the arc's sweep instead (planegcs-mirror.ts).
+  it("Mirror of an arc reports nothing redundant, and a Move of the arc then solves with the copy following", () => {
+    const arcs: [string, (ops: PilotCadOps) => unknown][] = [
+      ["three-point", (ops) => must(ops.sketch.arcThreePoint({ start: [5, 5], through: [10, 10], end: [15, 5] }, meta(ops, "an arc")))],
+      ["centre-point", (ops) => must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [15, 5], end: [10, 10] }, meta(ops, "an arc")))],
+      ["clockwise", (ops) => must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [15, 5], end: [10, 10], clockwise: true }, meta(ops, "an arc")))],
+    ];
+    const axes: [string, [number, number][]][] = [["vertical", [[0, -20], [0, 20]]], ["horizontal", [[-20, 0], [20, 0]]], ["slanted", [[-20, -20], [20, 20]]]];
+    for (const [kind, draw] of arcs) {
+      for (const [axis, ends] of axes) {
+        const label = `${kind} arc, ${axis} mirror`;
+        const ops = open();
+        must(ops.sketch.line({ points: ends }, meta(ops, "the mirror line")));
+        draw(ops);
+        const copy = must(ops.sketch.mirror({ entities: ["a1"], line: "l1" }, meta(ops, "mirror it"))).created!.curves[0]!;
+        expect(view(ops).report, label).toMatchObject({ status: "ok", redundant: [] });
+        must(ops.sketch.move({ entities: ["a1"], translate: [3, 2] }, meta(ops, "move the arc")));
+        expect(view(ops).report, label).toMatchObject({ status: "ok", redundant: [] });
+        // The copy is the moved arc's mirror image, point for point.
+        const [a, b] = ends.map((q) => [q[0], q[1]] as [number, number]) as [[number, number], [number, number]];
+        const u = [b[0] - a[0], b[1] - a[1]], n = Math.hypot(u[0]!, u[1]!), d = [u[0]! / n, u[1]! / n];
+        const reflect = (q: readonly number[]) => {
+          const t = (q[0]! - a[0]) * d[0]! + (q[1]! - a[1]) * d[1]!, f = [a[0] + d[0]! * t, a[1] + d[1]! * t];
+          return [2 * f[0]! - q[0]!, 2 * f[1]! - q[1]!];
+        };
+        for (const role of ["start", "end", "center"]) expectClose(at(ops, `${copy}.${role}`), reflect(at(ops, `a1.${role}`)), 1e-6);
+        must(ops.sketch.finish({}, meta(ops, "finish")));
+      }
+    }
+  });
 });

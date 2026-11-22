@@ -14,6 +14,7 @@ import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms } from "./offset.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
+import { mirroredArcEnds } from "./planegcs-mirror.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -367,9 +368,11 @@ export class PlanegcsSolver implements SketchSolver {
     for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims));
     // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
     for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
+    // A mirrored arc's end its centre and other end already place is held by the arc's sweep (planegcs-mirror.ts).
+    const mirrored = mirroredArcEnds(model, out);
     for (const c of model.constraints) {
       if (out.has(c.id) || terms.ignored.has(c.id)) continue;
-      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : constraintPrims(model, c, L)));
+      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L))));
     }
     prims.push(...plan.extra);
     for (const id of terms.heldRadii) prims.push(...pinRadius(model, L, `#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
