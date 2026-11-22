@@ -689,30 +689,115 @@
           "body": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "x-kind": "body-ref",
+            "description": "one body by name; default all"
           }
-        }
+        },
+        "x-kind": "object"
       },
       "resultSchema": {
         "type": "object",
-        "required": [
-          "bodies"
-        ],
+        "additionalProperties": false,
         "properties": {
           "bodies": {
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "name",
-                "measures"
-              ],
+              "additionalProperties": false,
               "properties": {
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
                 },
                 "measures": {
                   "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "volume_mm3": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "area_mm2": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "center_of_mass": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    "bbox": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        "max": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "faces": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "edges": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  },
                   "required": [
                     "volume_mm3",
                     "area_mm2",
@@ -720,14 +805,26 @@
                     "bbox",
                     "faces",
                     "edges"
-                  ]
+                  ],
+                  "x-kind": "object"
                 }
-              }
-            }
+              },
+              "required": [
+                "name",
+                "measures"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
           }
-        }
+        },
+        "required": [
+          "bodies"
+        ],
+        "x-kind": "object"
       },
-      "authored": true
+      "authored": false,
+      "registry": true
     },
     "inspect.section": {
       "canonicalId": "inspect.section",
@@ -5401,9 +5498,11 @@
       "toolName": "sketch_export_dxf",
       "method": "ops.sketch.exportDxf",
       "namespace": "sketch",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "sketch, units, layer, layers, join"
+      ],
       "rejectedModes": [
         "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"
       ],
@@ -5414,9 +5513,10 @@
         "properties": {
           "sketch": {
             "type": "string",
-            "description": "the sketch's sketch.create stepId or its name; default the open sketch",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "x-kind": "sketch-ref",
+            "description": "a sketch: its sketch.create step id or its name; default the open sketch"
           },
           "units": {
             "enum": [
@@ -5428,33 +5528,60 @@
               "m",
               "ft"
             ],
+            "x-kind": "one-of",
             "description": "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored"
           },
           "layer": {
             "type": "string",
-            "description": "the one layer's name (default \"0\"), on one line, without control characters",
+            "minLength": 1,
             "maxLength": 255,
-            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            "x-kind": "text",
+            "description": "the one layer's name (default \"0\"), on one line, without control characters"
           },
           "layers": {
             "enum": [
               "single",
               "roles"
             ],
+            "x-kind": "one-of",
             "description": "default single (every curve on `layer`); roles puts outer outlines on OUTLINE and holes on CUT"
           },
           "join": {
             "type": "boolean",
+            "x-kind": "flag",
             "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves"
           },
           "path": {
-            "type": "null",
+            "const": null,
+            "x-kind": "literal",
             "description": "refused unless null: NuoCAD's core writes no files; the DXF text is returned, and the app saves it"
           }
-        }
+        },
+        "x-kind": "object"
       },
-      "resultSchema": null,
-      "authored": true
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dxf": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the DXF file's text"
+          },
+          "entities": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many entities the file holds"
+          }
+        },
+        "required": [
+          "dxf",
+          "entities"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.extend": {
       "canonicalId": "sketch.extend",
@@ -6071,8 +6198,16 @@
       "namespace": "sketch",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "sketch (a step id or a name; default the open sketch)"
+      ],
+      "rejectedModes": [
+        "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, wires and visible (3D sketches and visibility are not ported)",
+        "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
+        "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
+        "conic curves, a spline's tangent_handles, knots and weights (not ported)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -6082,12 +6217,1573 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
+            "x-kind": "sketch-ref",
             "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
           }
-        }
+        },
+        "x-kind": "object"
       },
-      "resultSchema": null,
-      "authored": true
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the sketch's sketch.create step id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text"
+          },
+          "plane": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "xDir": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "yDir": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "normal": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              }
+            },
+            "required": [
+              "origin",
+              "xDir",
+              "yDir",
+              "normal"
+            ],
+            "x-kind": "object",
+            "description": "its plane in the design"
+          },
+          "status": {
+            "enum": [
+              "solved",
+              "failed"
+            ],
+            "x-kind": "one-of"
+          },
+          "dof": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "degrees of freedom left (0: fully constrained); null when the solve failed"
+          },
+          "fully_constrained": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "constraints the solver names as conflicting"
+          },
+          "redundant": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "constraints that hold but add nothing"
+          },
+          "solver": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text"
+          },
+          "determination": {
+            "enum": [
+              "measured",
+              "skipped"
+            ],
+            "x-kind": "one-of",
+            "description": "whether each curve's and point's fully_constrained was measured (skipped past the probe budget)"
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "line",
+                      "x-kind": "literal"
+                    },
+                    "start": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "start_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "end_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "construction": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "fixed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"
+                    },
+                    "fully_constrained": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "everything that defines it is determined by the constraints"
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "for linked reference geometry: the id of the link that owns it (absent otherwise)"
+                    },
+                    "free": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "stage 1: \"radius\" when a circle's or an ellipse's radius can still change; empty otherwise (absent when not measured)"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "start",
+                    "end",
+                    "start_at",
+                    "end_at",
+                    "id",
+                    "construction",
+                    "fixed",
+                    "fully_constrained"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "circle",
+                      "x-kind": "literal"
+                    },
+                    "center": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "center_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "construction": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "fixed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"
+                    },
+                    "fully_constrained": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "everything that defines it is determined by the constraints"
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "for linked reference geometry: the id of the link that owns it (absent otherwise)"
+                    },
+                    "free": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "stage 1: \"radius\" when a circle's or an ellipse's radius can still change; empty otherwise (absent when not measured)"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "center",
+                    "center_at",
+                    "radius",
+                    "id",
+                    "construction",
+                    "fixed",
+                    "fully_constrained"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "arc",
+                      "x-kind": "literal"
+                    },
+                    "center": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "start": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "end": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "center_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "start_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "end_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the distance from its centre to its start"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "construction": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "fixed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"
+                    },
+                    "fully_constrained": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "everything that defines it is determined by the constraints"
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "for linked reference geometry: the id of the link that owns it (absent otherwise)"
+                    },
+                    "free": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "stage 1: \"radius\" when a circle's or an ellipse's radius can still change; empty otherwise (absent when not measured)"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "center",
+                    "start",
+                    "end",
+                    "center_at",
+                    "start_at",
+                    "end_at",
+                    "radius",
+                    "id",
+                    "construction",
+                    "fixed",
+                    "fully_constrained"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "ellipse",
+                      "x-kind": "literal"
+                    },
+                    "center": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "major": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "the end of the axis as drawn"
+                    },
+                    "center_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "major_at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": false,
+                      "x-kind": "point2"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "the radius across the drawn axis (upstream's minor radius)"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "construction": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "fixed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"
+                    },
+                    "fully_constrained": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "everything that defines it is determined by the constraints"
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "for linked reference geometry: the id of the link that owns it (absent otherwise)"
+                    },
+                    "free": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "stage 1: \"radius\" when a circle's or an ellipse's radius can still change; empty otherwise (absent when not measured)"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "center",
+                    "major",
+                    "center_at",
+                    "major_at",
+                    "radius",
+                    "id",
+                    "construction",
+                    "fixed",
+                    "fully_constrained"
+                  ],
+                  "x-kind": "object"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "spline",
+                      "x-kind": "literal"
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "points_at": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": false,
+                        "x-kind": "point2"
+                      },
+                      "x-kind": "array"
+                    },
+                    "control": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "the points are a B-spline's control points, not fit points"
+                    },
+                    "degree": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "periodic": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "construction": {
+                      "type": "boolean",
+                      "x-kind": "flag"
+                    },
+                    "fixed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "locked: every point of it fixed, or linked (an unlinked circle's or ellipse's never is: its radius is free)"
+                    },
+                    "fully_constrained": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "everything that defines it is determined by the constraints"
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "for linked reference geometry: the id of the link that owns it (absent otherwise)"
+                    },
+                    "free": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array",
+                      "description": "stage 1: \"radius\" when a circle's or an ellipse's radius can still change; empty otherwise (absent when not measured)"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "points",
+                    "points_at",
+                    "control",
+                    "degree",
+                    "periodic",
+                    "id",
+                    "construction",
+                    "fixed",
+                    "fully_constrained"
+                  ],
+                  "x-kind": "object"
+                }
+              ],
+              "x-kind": "union"
+            },
+            "x-kind": "array"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "in sketch coordinates"
+                },
+                "world": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "in model coordinates"
+                },
+                "fixed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "held where it is: a fixed point, or a driving fix constraint names it"
+                },
+                "fully_constrained": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "the constraints determine it"
+                },
+                "link": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "for a linked point: the id of the link that owns it; null otherwise"
+                },
+                "free": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "x",
+                      "y"
+                    ],
+                    "x-kind": "one-of"
+                  },
+                  "x-kind": "array",
+                  "description": "stage 1: the coordinates that can still change; a point on a slanted line has one freedom and both free (absent when not measured)"
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "world",
+                "fixed",
+                "fully_constrained",
+                "link"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "upstream's type name: Horizontal, Length, Coincident, ..."
+                },
+                "type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the constraint's kind as the sketch model names it: horizontal, length, coincident, ..."
+                },
+                "a": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "curve": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "point": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "p": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a pattern copy's seed point"
+                },
+                "q": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "a pattern copy's point"
+                },
+                "center": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text",
+                      "description": "a circular pattern's centre point; null for a rectangular one"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "angle": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "a circular pattern copy's turn, in radians as the model stores it"
+                },
+                "offset": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "a rectangular pattern copy's offset from its seed"
+                },
+                "directions": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text"
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": false,
+                            "x-kind": "point2"
+                          }
+                        ],
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": false,
+                        "x-kind": "tuple"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "x-kind": "nullable"
+                  },
+                  "x-kind": "array",
+                  "description": "a pattern copy's direction lines"
+                },
+                "reverse": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "an offset measured to the other side"
+                },
+                "inside": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a distance to a circle's edge measured from inside it"
+                },
+                "circles": {
+                  "enum": [
+                    "crossing",
+                    "nested"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)"
+                },
+                "at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "where a fix holds its point"
+                },
+                "flip": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "an angle measured to the second line's reversed direction"
+                },
+                "value": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "mm, or degrees for an angle"
+                },
+                "text_at": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "where a dimension's text was placed"
+                },
+                "driven": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a reference dimension: it shows what the sketch measures and drives nothing"
+                },
+                "redundant": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "stage 1: the last solve named it redundant"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "type",
+                "driven",
+                "redundant"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the profile's index, as solid.extrude's profiles take it"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "its area, holes taken out"
+                },
+                "centroid_sketch": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2",
+                  "description": "its area centroid, holes taken out"
+                },
+                "curves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the curves of its outer loop, each once, in loop order"
+                },
+                "holes": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "x-kind": "array",
+                  "description": "the curves of each hole's loop"
+                },
+                "material": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "stage 1: an extrude naming no profiles takes it (a loop inside another is its hole)"
+                },
+                "pick": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array"
+                        }
+                      },
+                      "required": [
+                        "curves"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": false,
+                          "x-kind": "point2"
+                        }
+                      },
+                      "required": [
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union",
+                  "description": "stage 1: the pick that names this profile alone"
+                }
+              },
+              "required": [
+                "index",
+                "area_mm2",
+                "centroid_sketch",
+                "curves",
+                "holes",
+                "material",
+                "pick"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the link's id, as a curve's and a point's link name it"
+                },
+                "kind": {
+                  "enum": [
+                    "project",
+                    "include",
+                    "intersect"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"
+                },
+                "source": {
+                  "anyOf": [
+                    {
+                      "const": "origin",
+                      "x-kind": "literal"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "axis": {
+                          "enum": [
+                            "X",
+                            "Y",
+                            "Z"
+                          ],
+                          "x-kind": "one-of"
+                        }
+                      },
+                      "required": [
+                        "axis"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "plane": {
+                          "enum": [
+                            "XY",
+                            "XZ",
+                            "YZ"
+                          ],
+                          "x-kind": "one-of"
+                        }
+                      },
+                      "required": [
+                        "plane"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "edge": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "role": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "index": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "edge"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "face": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "role": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "index": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "face"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "vertex": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "role": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            },
+                            "index": {
+                              "type": "integer",
+                              "x-kind": "integer"
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "vertex"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "x-kind": "object"
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sketch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        },
+                        "curve": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "sketch",
+                        "curve"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sketch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        },
+                        "point": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "x-kind": "text"
+                        }
+                      },
+                      "required": [
+                        "sketch",
+                        "point"
+                      ],
+                      "x-kind": "object"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "ref": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "the index of the reference in that step's refs"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "source",
+                "ref"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "links to geometry outside the sketch (projections, intersections, includes), as saved"
+          },
+          "open": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "open for editing (not closed by sketch.finish)"
+          },
+          "finished": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "stage 1: closed and solved, so features may build from it"
+          },
+          "profile_error": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "stage 1: why the sketch has no profiles although it has curves"
+          },
+          "loose_ends": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "open": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "point": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "curve": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    }
+                  },
+                  "required": [
+                    "point",
+                    "curve"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "ends that touch no other profile curve"
+              },
+              "untied": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "point": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "curve": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "touches": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "point": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            }
+                          },
+                          "required": [
+                            "point"
+                          ],
+                          "x-kind": "object"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "curve": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "x-kind": "text"
+                            }
+                          },
+                          "required": [
+                            "curve"
+                          ],
+                          "x-kind": "object"
+                        }
+                      ],
+                      "x-kind": "union"
+                    }
+                  },
+                  "required": [
+                    "point",
+                    "curve",
+                    "touches"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array",
+                "description": "ends that touch another curve only by position"
+              }
+            },
+            "required": [
+              "open",
+              "untied"
+            ],
+            "x-kind": "object",
+            "description": "stage 1: the ends the sketch view marks"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plane",
+          "status",
+          "dof",
+          "fully_constrained",
+          "failing",
+          "redundant",
+          "solver",
+          "determination",
+          "curves",
+          "points",
+          "constraints",
+          "profiles",
+          "links",
+          "open",
+          "finished",
+          "loose_ends"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.intersect": {
       "canonicalId": "sketch.intersect",
@@ -8303,8 +9999,14 @@
       "namespace": "sketch",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "sketch (a step id or a name; default the open sketch)"
+      ],
+      "rejectedModes": [
+        "solving again: every edit and finish already solved the sketch, so the status is the last entry's",
+        "planar_dof and wires_solve (3D sketch curves are not ported)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -8314,12 +10016,84 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
+            "x-kind": "sketch-ref",
             "description": "the sketch's sketch.create stepId or its name; default the open sketch (refused when none is open)"
           }
-        }
+        },
+        "x-kind": "object"
       },
-      "resultSchema": null,
-      "authored": true
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "solved",
+              "failed"
+            ],
+            "x-kind": "one-of",
+            "description": "upstream's values: the last solve converged without conflicts, or did not"
+          },
+          "dof": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "degrees of freedom left (0: fully constrained); null when the solve failed"
+          },
+          "failing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the constraints the solver names as conflicting"
+          },
+          "redundant": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "constraints that hold but add nothing"
+          },
+          "solver": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the solver that produced the positions"
+          },
+          "profiles": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "closed regions the sketch has now"
+          }
+        },
+        "required": [
+          "status",
+          "dof",
+          "failing",
+          "redundant",
+          "solver",
+          "profiles"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.spline.control_point": {
       "canonicalId": "sketch.spline.control_point",

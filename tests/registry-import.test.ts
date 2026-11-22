@@ -1,0 +1,25 @@
+// Importing the command definitions needs no kernel and no solver (docs/plans/2026-11-21-agent-interface.md, stage 1,
+// criterion 5): scripts/gen-catalogue.ts and, later, an MCP server's tool list read them before anything is loaded.
+// This file imports nothing from tests/support.ts, whose beforeAll loads both WASM modules.
+
+import { describe, expect, it } from "vitest";
+import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
+import { toJsonSchema } from "../src/ops/schema.js";
+
+describe("the command definitions", () => {
+  // Value: protects=the definitions import and emit their schemas with no kernel or solver loaded, every id is listed
+  // once, and each is a read-only command with a summary; fails_when=a definition imports a module that loads WASM or
+  // touches the DOM at import, an id is listed twice (the map would hide one), or a definition loses its summary;
+  // why_new=the registry is new; seam=none; no_claim=that a bundler tree-shakes them.
+  it("import and emit schemas without the kernel or the solver", () => {
+    expect(DEFINITIONS.map((d) => d.id)).toEqual(["sketch.inspect", "sketch.solve", "inspect.measure", "sketch.export_dxf"]);
+    expect(REGISTRY.size).toBe(DEFINITIONS.length);
+    for (const d of DEFINITIONS) {
+      expect(d.effects).toBe("read-only");
+      expect(d.summary.length).toBeGreaterThan(20);
+      expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });
+      expect(toJsonSchema(d.result)).toMatchObject({ type: "object" });
+    }
+    expect(typeof (globalThis as { document?: unknown }).document).toBe("undefined");
+  });
+});

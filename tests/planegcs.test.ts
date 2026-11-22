@@ -4,7 +4,7 @@
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { initPlanegcsSolver, MAX_GROUP_UNKNOWNS, MAX_SOLVE_UNKNOWNS } from "../src/sketch/planegcs.js";
-import { addConstraint, addEllipse, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
+import { addCircle, addConstraint, addEllipse, addLine, addLineAt, addPoint, emptySketch, pointById } from "../src/sketch/model.js";
 
 let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
 beforeAll(async () => {
@@ -96,5 +96,78 @@ describe("PlanegcsSolver ellipse layouts", () => {
     const m = emptySketch();
     for (let i = 0; i <= MAX_SOLVE_UNKNOWNS / 4; i++) addLineAt(m, { pos: [0, 3 * i] }, { pos: [10, 3 * i] });
     expect(() => solver.solve(m)).toThrow(/split it over several sketches/);
+  });
+});
+
+describe("PlanegcsSolver.freedoms", () => {
+  // Value: protects=a point held on a slanted line has one freedom and both coordinates free, while a point on a
+  // horizontal line has only x free; fails_when=freedoms reports free coordinates from the point's own two freedoms
+  // rather than from the probe (both lists would read x and y), or probes a determined point; why_new=freedoms is new
+  // (sketch.inspect's `free`); seam=PlanegcsSolver; no_claim=dof counting itself (planegcs).
+  it("names both coordinates of a point on a slanted line, and x alone on a horizontal one", () => {
+    const m = emptySketch();
+    const a = addPoint(m, [0, 0]), b = addPoint(m, [10, 10]), c = addPoint(m, [4, 4]);
+    const slant = addLine(m, a.id, b.id);
+    addConstraint(m, { kind: "coincident", a: "origin", b: a.id });
+    addConstraint(m, { kind: "fix", point: b.id, at: [10, 10] });
+    addConstraint(m, { kind: "point_on_curve", point: c.id, curve: slant.id });
+    const d = addPoint(m, [0, 20]), e = addPoint(m, [10, 20]);
+    const flat = addLine(m, d.id, e.id);
+    addConstraint(m, { kind: "fix", point: d.id, at: [0, 20] });
+    addConstraint(m, { kind: "horizontal", curve: flat.id });
+    expect(solver.solve(m).dof).toBe(2); // c slides along the slant, e along the flat line
+    const f = solver.freedoms(m);
+    expect(f.points.get(c.id)).toEqual(["x", "y"]);
+    expect(f.points.get(e.id)).toEqual(["x"]);
+    for (const id of ["origin", a.id, b.id, d.id]) expect(f.points.has(id)).toBe(false);
+    expect(f.radii.size).toBe(0);
+  });
+
+  // Value: protects=a fully fixed sketch has nothing free, and the points `determined` found are not probed again;
+  // fails_when=a fixed point is probed (planegcs would report a freedom pinned twice) or a determined point is listed;
+  // why_new=freedoms is new; seam=PlanegcsSolver; no_claim=none.
+  it("finds nothing free in a fixed sketch, and skips what determined found", () => {
+    const m = emptySketch();
+    const a = addPoint(m, [1, 2]);
+    addConstraint(m, { kind: "fix", point: a.id, at: [1, 2] });
+    solver.solve(m);
+    expect(solver.freedoms(m)).toEqual({ points: new Map(), radii: new Set() });
+    const free = emptySketch();
+    const q = addPoint(free, [3, 4]);
+    solver.solve(free);
+    expect(solver.freedoms(free).points.get(q.id)).toEqual(["x", "y"]);
+    expect(solver.freedoms(free, { points: new Set([q.id]), curves: new Set() }).points.has(q.id)).toBe(false);
+  });
+
+  // Value: protects=a point held on a circle at its top reads both coordinates free, as it does anywhere else on the
+  // circle; fails_when=freedoms reads one pose only (at the top, pinning y removes no freedom to first order, so the
+  // point reads x alone though its y changes as it slides); why_new=/code-review (determined reads two poses, freedoms
+  // one); seam=PlanegcsSolver; no_claim=the step size (NEARBY_STEP, shared with determined).
+  it("names both coordinates of a point on a circle at its top, as at any other place on it", () => {
+    for (const at of [[0, 5], [3, 4]] as const) {
+      const m = emptySketch();
+      const c = addCircle(m, { pos: [0, 0] }, 5);
+      addConstraint(m, { kind: "fix", point: c.center, at: [0, 0] });
+      addConstraint(m, { kind: "radius", curve: c.id, value: 5 });
+      const p = addPoint(m, [...at]);
+      addConstraint(m, { kind: "point_on_curve", point: p.id, curve: c.id });
+      expect(solver.solve(m).dof).toBe(1);
+      expect(pointById(m, p.id).pos[1]).toBeCloseTo(at[1], 9);
+      expect(solver.freedoms(m).points.get(p.id), `at ${at}`).toEqual(["x", "y"]);
+    }
+  });
+
+  // Value: protects=a circle's radius is free until a dimension or a point on it holds it; fails_when=the radius probe
+  // pins an arc's radius type on a circle, or a dimensioned radius is reported free; why_new=freedoms is new;
+  // seam=PlanegcsSolver; no_claim=arcs, whose radius follows from their points.
+  it("reports a circle's radius free until it is dimensioned", () => {
+    const m = emptySketch();
+    const c = addCircle(m, { pos: [5, 5] }, 2);
+    addConstraint(m, { kind: "fix", point: c.center, at: [5, 5] });
+    solver.solve(m);
+    expect([...solver.freedoms(m).radii]).toEqual([c.id]);
+    addConstraint(m, { kind: "radius", curve: c.id, value: 2 });
+    solver.solve(m);
+    expect(solver.freedoms(m).radii.size).toBe(0);
   });
 });

@@ -148,10 +148,16 @@ describe("sketch.inspect", () => {
     expect(si.points.filter((p) => p.id.startsWith("e1.")).every((p) => p.fully_constrained)).toBe(true);
     // Its radius across still moves: fixed points do not fix an ellipse (as a circle).
     expect(curve("e1")).toMatchObject({ fixed: false, fully_constrained: false });
+    // Added by the /ship coverage audit of PR #29 (stage 1's `free`).
+    // Value: protects=sketch.inspect names an ellipse's radius across as free while only its points are held, and not
+    // once a dimension holds it; fails_when=PlanegcsSolver.freedoms or withReadFields handles circles only (the class of
+    // slip the change report's `resized` had), or the ellipse's radius probe pins the wrong primitive at the nearby pose;
+    // why_new=the `free` tests read circles and points only; seam=PilotCadOps.sketch.inspect; no_claim=a rotated ellipse.
+    expect(curve("e1").free).toEqual(["radius"]);
     must(ops.sketch.dimension({ entities: ["e1"], type: "radius", value: 3 }, meta(ops, "its radius across")));
     si = must(ops.sketch.inspect({}));
     expect(si.dof).toBe(free - 5);
-    expect(curve("e1")).toMatchObject({ radius: 3, fixed: false, fully_constrained: true });
+    expect(curve("e1")).toMatchObject({ radius: 3, fixed: false, fully_constrained: true, free: [] });
     expect(curve("s1").fully_constrained).toBe(false);
     expect(si.points.filter((p) => p.id.startsWith("s1.")).some((p) => p.fully_constrained)).toBe(false);
   });

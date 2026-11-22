@@ -38,6 +38,18 @@ export interface Determination {
   readonly curves: ReadonlySet<string>;
 }
 
+/** Which coordinates the constraints leave free (NuoCAD's addition to upstream's report): per point that is not
+ *  determined, the coordinates whose pinning removes a degree of freedom (a point held on a slanted line has one freedom
+ *  and both coordinates free); and the circles and ellipses whose (minor) radius is free. A point or circle absent here has nothing free. */
+export interface Freedoms {
+  readonly points: ReadonlyMap<string, readonly ("x" | "y")[]>;
+  readonly radii: ReadonlySet<string>;
+}
+
+/** The solver cannot answer now but will on a retry (planegcs replacing a module that ran out of memory): a caller that
+ *  caches answers by sketch content caches nothing for this. */
+export class SolverRestarting extends Error {}
+
 /** A solve as callers hand it on: SketchSolver.solve, bound. */
 export type Solve = (model: SketchModel, options?: SolveOptions) => SolveReport;
 
@@ -47,4 +59,7 @@ export interface SketchSolver {
   solve(model: SketchModel, options?: SolveOptions): SolveReport;
   /** Which points and curves the constraints determine, at the model's current (solved) positions. */
   determined?(model: SketchModel): Determination;
+  /** Which coordinates and radii are free, at the model's current (solved) positions; only the points and circles
+   *  `determined` (when given) did not find determined are probed. */
+  freedoms?(model: SketchModel, determined?: Determination): Freedoms;
 }

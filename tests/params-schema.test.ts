@@ -16,7 +16,7 @@ import { kernel, solver } from "./support.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (f: string): unknown => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8"));
 type Schema = { properties?: Record<string, unknown>; required?: string[] };
-const OVERLAY = readJson("docs/cad-catalogue.overlay.json") as { entries: Record<string, { paramsSchema: Schema | null; authored: boolean }> };
+const OVERLAY = readJson("docs/cad-catalogue.overlay.json") as { entries: Record<string, { paramsSchema: Schema | null; authored: boolean; registry?: true }> };
 const LEDGER = readJson("docs/solidcraft-port-ledger.json") as { units: { id: string; kind: string; status: string }[] };
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -47,7 +47,8 @@ describe("the overlay's paramsSchema", () => {
     const ported = LEDGER.units.filter((u) => u.kind === "command" && u.id.startsWith("sketch.") && (u.status === "ported" || u.status === "reconciled")).map((u) => u.id);
     expect(ported.length).toBeGreaterThan(40);
     expect(ported.filter((id) => !OVERLAY.entries[id]?.paramsSchema)).toEqual([]);
-    expect(ported.filter((id) => !OVERLAY.entries[id]?.authored)).toEqual([]); // gen-catalogue.ts keeps authored entries only
+    // gen-catalogue.ts keeps authored entries, and writes a registry command's from its definition (src/ops/commands/).
+    expect(ported.filter((id) => !OVERLAY.entries[id]?.authored && !OVERLAY.entries[id]?.registry)).toEqual([]);
   });
 
   // Value: protects=the schema and the implementation name the same keys, so an agent that follows the schema is never

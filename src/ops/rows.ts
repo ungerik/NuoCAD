@@ -1,0 +1,49 @@
+// The rows a sketch is read as (docs/plans/2026-11-21-agent-interface.md, "Entity tables"): one shape per entity
+// wherever it is shown, so sketch.inspect, a change report's `inferred` and an over-constraint refusal's
+// `context.conflicting` say a constraint alike. The shape is sketch.inspect's (src/sketch/inspect.ts, PR #23), with
+// stage 1's `redundant` on each row.
+
+import { inspectedConstraint } from "../sketch/inspect.js";
+import type { SketchConstraint } from "../sketch/model.js";
+import { array, flag, nullable, number, object, oneOf, optional, point2, text, tuple, type Infer } from "./schema.js";
+
+/** A constraint: its id, upstream's type name, its kind, the kind's own fields as the sketch model names them (a
+ *  dimension's value in mm, or degrees for an angle), its placed text, whether it is a reference (driven) and whether the
+ *  last solve named it redundant. */
+export const constraintRowSchema = object({
+  id: text(),
+  name: text(200, "upstream's type name: Horizontal, Length, Coincident, ..."),
+  type: text(200, "the constraint's kind as the sketch model names it: horizontal, length, coincident, ..."),
+  a: optional(text()),
+  b: optional(text()),
+  curve: optional(text()),
+  point: optional(text()),
+  p: optional(text(undefined, "a pattern copy's seed point")),
+  q: optional(text(undefined, "a pattern copy's point")),
+  center: optional(nullable(text(undefined, "a circular pattern's centre point; null for a rectangular one"))),
+  angle: optional(number("a circular pattern copy's turn, in radians as the model stores it")),
+  offset: optional(point2("a rectangular pattern copy's offset from its seed")),
+  directions: optional(array(nullable(tuple([text(), point2()])), {}, "a pattern copy's direction lines")),
+  reverse: optional(flag("an offset measured to the other side")),
+  inside: optional(flag("a distance to a circle's edge measured from inside it")),
+  circles: optional(oneOf(["crossing", "nested"], "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)")),
+  at: optional(point2("where a fix holds its point")),
+  flip: optional(flag("an angle measured to the second line's reversed direction")),
+  value: optional(number("mm, or degrees for an angle")),
+  text_at: optional(point2("where a dimension's text was placed")),
+  driven: flag("a reference dimension: it shows what the sketch measures and drives nothing"),
+  redundant: flag("stage 1: the last solve named it redundant"),
+});
+export type ConstraintRow = Infer<typeof constraintRowSchema>;
+
+/** The row of constraint `c`: sketch.inspect's, with `redundant` from the ids the last solve named redundant. */
+export function constraintRow(c: SketchConstraint, redundant: ReadonlySet<string> | readonly string[]): ConstraintRow {
+  return { ...(inspectedConstraint(c) as unknown as ConstraintRow), redundant: "has" in redundant ? redundant.has(c.id) : redundant.includes(c.id) };
+}
+
+/** The rows of the constraints `ids` names that the sketch holds, in the order `ids` names them, at most `limit`. */
+export function constraintRows(constraints: readonly SketchConstraint[], ids: readonly string[], redundant: readonly string[], limit = 20): ConstraintRow[] {
+  const byId = new Map(constraints.map((c) => [c.id, c]));
+  const red = new Set(redundant);
+  return ids.flatMap((id) => (byId.has(id) ? [constraintRow(byId.get(id)!, red)] : [])).slice(0, limit);
+}

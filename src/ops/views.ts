@@ -1,0 +1,46 @@
+// The sketch views a UI runtime draws and the reads build on (moved unchanged out of cadops.ts, so a read in
+// src/ops/commands/ builds a SketchView without importing cadops.ts at run time).
+
+import type { Vec2 } from "../kernel/types.js";
+import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import type { SketchView } from "./cadops.js";
+import type { Replayer, ReplayState } from "./replay.js";
+
+/** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
+/** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
+ *  regions), kept per profile result: the replayer caches that by the sketch's hash, so a sketch that did not change
+ *  costs nothing on the next snapshot or preview. */
+const profileViews = new WeakMap<ProfileResult, { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null }>();
+export function profileViewParts(found: ProfileResult): { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null } {
+  let parts = profileViews.get(found);
+  if (!parts) {
+    const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
+    const material = nestedMaterial(found.profiles);
+    parts = { shapes, picks: namingPicks(found.profiles, shapes), material: material && new Set(material) };
+    profileViews.set(found, parts);
+  }
+  return parts;
+}
+
+export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
+  return [...state.sketches.values()].map((s) => {
+    const found = replayer.profiles(s);
+    const { shapes, picks, material } = profileViewParts(found);
+    const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
+    return {
+      stepId: s.stepId,
+      frame: structuredClone(s.frame),
+      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
+      curves: structuredClone(s.model.curves),
+      constraints: structuredClone(s.model.constraints),
+      ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
+      ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
+      closed: s.closed,
+      finished: s.finished,
+      report: structuredClone(s.report),
+      ...(determined ? { determined: { points: [...determined.points], curves: [...determined.curves] } } : {}),
+      profiles: found.profiles.map((p, i) => ({ ...shapes[i]!, curves: outerCurves(p), pick: picks[i]!, material: !material || material.has(p) })),
+      ...(found.error ? { profileError: found.error } : {}),
+    };
+  });
+}

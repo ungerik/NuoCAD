@@ -8,7 +8,7 @@ import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadop
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
-import type { SketchInspected } from "../sketch/inspect.js";
+import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
 export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
@@ -91,6 +91,9 @@ export type Request =
   | { readonly kind: "measure"; readonly body?: string }
   /** sketch.inspect of a sketch (default: the open one), for the Sketch Report window. */
   | { readonly kind: "sketch.inspect"; readonly sketch?: string }
+  /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure,
+   *  sketch.export_dxf) by id; during a replay it answers for the prefix shown. */
+  | { readonly kind: "read"; readonly id: string; readonly params: unknown }
   /** The document's log as a file (src/log/file.ts), for Save. */
   | { readonly kind: "log" }
   /** Replaces the document with the one a log file holds (Open); the document stays as it was when the file is refused. */
@@ -128,6 +131,8 @@ export type Response =
   | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "sketch.inspected"; readonly ok: true; readonly report: SketchInspected }
   | { readonly kind: "sketch.inspected"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "read"; readonly ok: true; readonly value: unknown }
+  | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "log"; readonly log: string; readonly revision: number }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
   | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }

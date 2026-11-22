@@ -14,10 +14,10 @@ import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measure
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
-import { findProfiles, loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { findProfiles, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
-import { inspectSketch, solvedReport, type SketchInspected, type SketchSolved } from "../sketch/inspect.js";
+import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
@@ -28,6 +28,14 @@ import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
+import { sketchesOf } from "./views.js";
+import { constraintRows } from "./rows.js";
+import { bodyChanges, diffStates, type Changed } from "./changed.js";
+import { noticesOf, type Notice } from "./notices.js";
+import { REGISTRY } from "./commands/index.js";
+import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
+import { resolveReferences, sketchOf, type ReadContext } from "./registry.js";
+import { validate } from "./schema.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -74,6 +82,11 @@ export interface OpResult {
   };
   readonly warnings: readonly string[];
   readonly operationId: string;
+  /** What the entry changed (src/ops/changed.ts): sketches, bodies and other steps' statuses, before and after. Absent
+   *  when nothing listed there changed, and on a preview. */
+  readonly changed?: Changed;
+  /** What the change may not have meant (src/ops/notices.ts); never a refusal. Absent when there is none. */
+  readonly notices?: readonly Notice[];
 }
 
 export interface State {
@@ -381,6 +394,8 @@ export interface CadOps {
     measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
   };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
+  read(id: string, params?: unknown): Result<unknown>;
   amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   retract(stepId: string, meta: Meta): Result<OpResult>;
   resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;
@@ -411,8 +426,8 @@ const KEYS = {
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
-/** The same commands named as the catalogue overlay names them. */
-const COMMANDS: readonly { id: string; method: string; toolName: string }[] = (Object.keys(KEYS) as KeyedCommand[]).map((id) => {
+/** The same commands named as the catalogue overlay names them, then the registry's reads that have no keys here. */
+const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.keys()].filter((id) => !(id in KEYS))].map((id) => {
   const [ns, ...rest] = id.split(".");
   return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
 });
@@ -585,18 +600,9 @@ export class PilotCadOps implements CadOps {
     patternRectangular: this.editOp("sketch.pattern.rectangular"),
     patternCircular: this.editOp("sketch.pattern.circular"),
     offset: this.editOp("sketch.offset"),
-    exportDxf: (params: ExportDxfParams): Result<DxfExport> => {
-      const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
-      if (!opts.ok) return opts;
-      // The steps' statuses and intents only: getState would deep-copy every step and measure every body.
-      const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
-      const gate = exportGateError(this.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })));
-      if (gate) return fail(gate);
-      const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
-      const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
-      if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
-      return exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
-    },
+    exportDxf: (params: ExportDxfParams): Result<DxfExport> => this.read("sketch.export_dxf", params) as Result<DxfExport>,
+    inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
+    solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -643,16 +649,6 @@ export class PilotCadOps implements CadOps {
         if (!sk?.closed) return fail(disabled("sketch.edit", `sketch ${id} did not build or is not finished`, "sketch.finish"));
         return this.appendOp("sketch.edit", { sketch: id }, meta);
       }),
-    inspect: (params: { sketch?: string }): Result<SketchInspected> => {
-      const sk = this.readSketch("sketch.inspect", params);
-      if (!sk.ok) return sk;
-      return ok(this.inspectOf(sk.value));
-    },
-    solve: (params: { sketch?: string }): Result<SketchSolved> => {
-      const sk = this.readSketch("sketch.solve", params);
-      if (!sk.ok) return sk;
-      return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
-    },
   };
 
   readonly solid = {
@@ -695,18 +691,74 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly inspect = {
-    measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => {
-      const bad = paramsError("inspect.measure", params);
-      if (bad) return fail(bad);
-      const out: { name: string; measures: Measures }[] = [];
-      for (const [name, b] of this.state.bodies) {
-        if (params.body && params.body !== name) continue;
-        out.push({ name, measures: structuredClone(this.replayer.measure(b.body)) });
-      }
-      if (params.body && out.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
-      return ok({ bodies: out });
-    },
+    measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => this.read("inspect.measure", params) as Result<{ bodies: { name: string; measures: Measures }[] }>,
   };
+
+  /**
+   * A read-only command of the registry (src/ops/commands/): looked up by id, its params validated against its schema,
+   * its references resolved (a sketch by step id or name, the open sketch when absent), then answered from the document.
+   * Nothing is appended. An id no command has is UnknownCommand with the nearest; a mutating command is BadParams at /id.
+   * Absent params (undefined or null) are {} for every read, so a caller (the MCP read tool) may leave them out.
+   */
+  read(id: string, params?: unknown): Result<unknown> {
+    if (typeof id !== "string" || !id) return fail(badParams("read", "/id", "a read-only command id from list_commands", id));
+    const def = REGISTRY.get(id);
+    if (!def || def.effects !== "read-only" || (!def.read && !def.ownChecks)) {
+      if (!def && !COMMAND_IDS.has(id)) return fail(unknownCommand(id, nearestCommand(id)));
+      return fail(badParams("read", "/id", "a read-only command (a mutation goes through execute, with meta)", id));
+    }
+    if (params == null) params = {};
+    if (def.ownChecks) return this[def.ownChecks](params as never);
+    const bad = validate(id, def.params, params) ?? def.check?.(params);
+    if (bad) return fail(bad);
+    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer };
+    const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
+    if (!resolved.ok) return resolved;
+    return def.read!(resolved.value, doc);
+  }
+
+  /** sketch.inspect with #23's checks (its definition sets ownChecks): #23's report with stage 1's fields. */
+  private inspectRead(params: { sketch?: string }): Result<SketchInspected> {
+    const sk = this.readSketch("sketch.inspect", params);
+    if (!sk.ok) return sk;
+    return ok(withReadFields(this.inspectOf(sk.value), { replayer: this.replayer }, sk.value));
+  }
+
+  /** sketch.solve with #23's checks (its definition sets ownChecks). */
+  private solveRead(params: { sketch?: string }): Result<SketchSolved> {
+    const sk = this.readSketch("sketch.solve", params);
+    if (!sk.ok) return sk;
+    return ok(solvedReport(sk.value.report, this.replayer.profiles(sk.value).profiles.length));
+  }
+
+  /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
+  private measureRead(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> {
+    const bad = paramsError("inspect.measure", params);
+    if (bad) return fail(bad);
+    const out: { name: string; measures: Measures }[] = [];
+    for (const [name, b] of this.state.bodies) {
+      if (params.body && params.body !== name) continue;
+      out.push({ name, measures: structuredClone(this.replayer.measure(b.body)) });
+    }
+    if (params.body && out.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
+    return ok({ bodies: out });
+  }
+
+  /** sketch.export_dxf with the checks it had before the registry (its definition sets ownChecks). */
+  private exportDxfRead(params: ExportDxfParams | undefined): Result<DxfExport> {
+    // Absent params are {} (the typed exportDxf() takes none); anything else that is not an object is refused.
+    if (params != null && (typeof params !== "object" || Array.isArray(params))) return fail(badParams("sketch.export_dxf", "/", "an object of named parameters", params));
+    const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
+    if (!opts.ok) return opts;
+    // The steps' statuses and intents only: getState would deep-copy every step and measure every body.
+    const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
+    const gate = exportGateError(this.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })));
+    if (gate) return fail(gate);
+    const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
+    const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
+    if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
+    return exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
+  }
 
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
@@ -724,14 +776,10 @@ export class PilotCadOps implements CadOps {
         if (bad) return fail(bad);
         return id === "edit.undo" ? this.undo(meta) : this.redo(meta);
       }
-      case "inspect.measure": return fail(badParams("inspect.measure", "/", "a read: call ops.inspect.measure, it takes no meta", undefined));
-      case "sketch.export_dxf": return fail(badParams("sketch.export_dxf", "/", "a read: call ops.sketch.exportDxf, it takes no meta", undefined));
-      case "sketch.inspect": return fail(badParams("sketch.inspect", "/", "a read: call ops.sketch.inspect, it takes no meta", undefined));
-      case "sketch.solve": return fail(badParams("sketch.solve", "/", "a read: call ops.sketch.solve, it takes no meta", undefined));
       default: {
+        if (REGISTRY.get(id)?.effects === "read-only") return fail(badParams(id, "/", "a read: call read(id, params); it takes no meta", undefined));
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
-        const nearest = id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
-        return fail(unknownCommand(id, nearest));
+        return fail(unknownCommand(id, nearestCommand(id)));
       }
     }
   }
@@ -773,7 +821,7 @@ export class PilotCadOps implements CadOps {
       if (isSketchEdit(step.command)) {
         // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
         const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
-        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves);
+        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves, String(step.params["sketch"]));
         if ("error" in tried) return fail(tried.error);
         return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
       }
@@ -945,7 +993,7 @@ export class PilotCadOps implements CadOps {
         if (!named.ok) return named;
         const p = named.value;
         const stepId = this.mintStep();
-        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId);
+        const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId), stepId, false, sketch.value);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided);
       });
@@ -953,7 +1001,7 @@ export class PilotCadOps implements CadOps {
 
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
    *  solve aborted), or what the replay decided for `stepId` (for the real append to record). */
-  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false): { error: ErrorBase } | { decided: Decided | undefined } {
+  private trial(command: string, append: () => Result<OpResult>, stepId: string, solves = false, sketch?: string): { error: ErrorBase } | { decided: Decided | undefined } {
     const outer = this.draft;
     this.draft = { state: this.state };
     try {
@@ -961,7 +1009,14 @@ export class PilotCadOps implements CadOps {
       if (!r.ok) return { error: r.error };
       const e = r.value.evaluation;
       const cause = e.error?.context["cause"];
-      if (e.status === "failed") return { error: sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined) };
+      if (e.status === "failed") {
+        const refused = sketchRefused(command, String(e.error?.context["detail"] ?? e.error?.what ?? "the edit does not apply"), typeof cause === "string" ? cause : undefined);
+        // An over-constraining edit names the constraints it conflicts with as rows, as sketch.inspect shows them.
+        const named = this.draft.state.steps.find((s) => s.stepId === stepId)?.conflicting;
+        const sk = sketch === undefined ? undefined : this.draft.state.sketches.get(sketch);
+        const rows = named && sk ? constraintRows(sk.model.constraints, named, sk.report.redundant) : [];
+        return { error: rows.length ? { ...refused, context: { ...refused.context, conflicting: rows } } : refused };
+      }
       // A reference whose source is gone or did not build is refused as it lands; on replay it is a conflict or a skip.
       if (e.status === "conflict" && e.conflict) {
         // A projection's corner, edge or face its step built but a later step took off the body (links.ts gone) is
@@ -1041,7 +1096,7 @@ export class PilotCadOps implements CadOps {
     const face = parseFacePlane(plane);
     if (face) {
       const producer = this.state.steps.find((s) => s.stepId === face.step);
-      if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      if (!producer?.topology) return fail(unresolvedReference(face, face.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
       const unstable = positionalRoles(id, "/plane/face/step", producer, "face", face.step);
       if (unstable) return fail(unstable);
       const hit = producer.topology.faces.find((f) => (face.role !== undefined ? f.role === face.role : f.index === face.index));
@@ -1085,7 +1140,7 @@ export class PilotCadOps implements CadOps {
   private namedRef(id: string, path: string, r: LinkRef): Result<LinkRef> {
     if (r.kind === "edge" || r.kind === "face" || r.kind === "vertex" || r.kind === "body") {
       const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
-      if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches"));
+      if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
       if (r.kind === "body") return ok(r);
       const unstable = positionalRoles(id, `${path}/${r.kind}/step`, producer, r.kind, r.ref.step);
       if (unstable) return fail(unstable);
@@ -1143,7 +1198,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** sketch.inspect's reply for a sketch on the path. */
-  private inspectOf(sk: SketchState): SketchInspected {
+  private inspectOf(sk: SketchState): InspectReport {
     const create = this.folded.steps.find((s) => s.stepId === sk.stepId);
     const index = [...this.state.sketches.keys()].indexOf(sk.stepId);
     const name = typeof create?.params["name"] === "string" ? create.params["name"] : `Sketch${index + 1}`;
@@ -1162,11 +1217,10 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** A sketch by its sketch.create step id or its name, among the sketches on the path. */
+  /** A sketch by its sketch.create step id or its name, among the sketches on the path (registry.ts sketchOf, the rule
+   *  the reads use too). */
   private sketchByKey(key: string): string | null {
-    if (this.state.sketches.has(key)) return key;
-    const named = this.folded.steps.filter((s) => s.command === "sketch.create" && s.params["name"] === key && this.state.sketches.has(s.stepId));
-    return named.length === 1 ? named[0]!.stepId : null;
+    return sketchOf({ state: this.state, folded: this.folded }, key);
   }
 
   /** The sketch on the path, other than `exceptStep`, whose name is `name` with ASCII case ignored, with its name as
@@ -1514,7 +1568,7 @@ export class PilotCadOps implements CadOps {
   /** A reference a fillet or a rebind may use: an extrude's role or index, or (for {all}) any step that built a body. */
   private edgeRefError(id: string, pointer: string, ref: EntityRef, wholeBody: boolean): ErrorBase | null {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
-    if (!producer || !producer.topology) return unresolvedReference(ref, ref.step, []);
+    if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
     if (producer.command !== "solid.extrude") {
       return badParams(id, pointer, `edges of a solid.extrude step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
@@ -1540,7 +1594,7 @@ export class PilotCadOps implements CadOps {
       return to.role !== undefined && ids.includes(to.role) ? null : unresolvedReference(to, to.step, ids);
     }
     const producer = this.state.steps.find((s) => s.stepId === to.step);
-    if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "sketches");
+    if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps");
     if (kind === "body") return null;
     const unstable = positionalRoles("resolve", "/choice/rebind/step", producer, kind, to.step);
     if (unstable) return unstable;
@@ -1563,6 +1617,21 @@ export class PilotCadOps implements CadOps {
     const items: readonly { index: number; role: string }[] = kind === "edge" ? (topo?.edges ?? []) : kind === "face" ? (topo?.faces ?? []) : (topo?.vertices ?? []);
     const role = items.find((x) => x.index === to.index)?.role;
     return role === undefined ? undefined : { step: to.step, role };
+  }
+
+  /** A reference whose step built no body: a body's name where its step was meant names that step; anything else lists
+   *  the steps that built one. */
+  private unknownProducer(ref: EntityRef): ErrorBase {
+    const body = this.state.bodies.get(ref.step);
+    if (body) {
+      const e = unresolvedReference(ref, ref.step, [body.step], "steps");
+      return { ...e, fix: `${brief(ref.step)} is a body, last built by step ${body.step}: name that step` };
+    }
+    const built = this.state.steps.filter((s) => s.topology && s.status !== "retracted").map((s) => s.stepId);
+    const onPath = this.state.steps.some((s) => s.stepId === ref.step && s.status !== "retracted");
+    const e = unresolvedReference(ref, ref.step, built, "steps");
+    if (!built.length) return e;
+    return { ...e, fix: onPath ? `step ${brief(ref.step)} built no body: use one of the steps in context.candidates` : `no step ${brief(ref.step)} on the path: use one of the steps in context.candidates` };
   }
 
   /** A rebind must keep the fillet on one body: the steps its other references resolve to, when on the path. */
@@ -1609,10 +1678,9 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
-    const before = new Set(this.state.bodies.keys());
-    const beforeHashes = new Map([...this.state.bodies].map(([n, b]) => [n, b.body]));
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
     const log = this.draft ? this.log.clone() : this.log;
+    const prior = this.state;
     const rec = log.append(entry);
     const folded = log.fold();
     const state = this.replayer.replay(folded);
@@ -1621,11 +1689,10 @@ export class PilotCadOps implements CadOps {
       this.folded = folded;
       this.state = state;
     }
-    const after = new Set(state.bodies.keys());
     const step = state.steps.find((s) => s.stepId === feature);
-    const created_bodies = [...after].filter((n) => !before.has(n));
-    const removed_bodies = [...before].filter((n) => !after.has(n));
-    const changed_bodies = [...after].filter((n) => before.has(n) && beforeHashes.get(n) !== state.bodies.get(n)!.body);
+    const bodies = [...bodyChanges(prior, state)];
+    const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
+    const created_bodies = named("created"), changed_bodies = named("changed"), removed_bodies = named("removed");
     const evaluation: OpResult["evaluation"] = step
       ? {
           status: step.status,
@@ -1641,6 +1708,14 @@ export class PilotCadOps implements CadOps {
       if (s.stepId === feature) continue;
       if (s.status === "failed") warnings.push(`step ${s.stepId} (${s.command}) is unbuildable: ${s.error}`);
       if (s.status === "skipped") warnings.push(`step ${s.stepId} (${s.command}) is skipped: ${s.error}`);
+    }
+    // The entry has landed: a change report that throws must not turn it into a failure the operationId then refuses to
+    // retry. Its warning goes first, so the cut below never drops it.
+    let report: { changed?: Changed; notices?: Notice[] } = {};
+    try {
+      report = this.changeReport(prior, state, entry);
+    } catch (e) {
+      warnings.unshift(`no change report for this entry: ${e instanceof Error ? e.message : String(e)}`);
     }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
@@ -1670,7 +1745,16 @@ export class PilotCadOps implements CadOps {
       evaluation,
       warnings,
       operationId: meta.operationId,
+      ...report,
     });
+  }
+
+  /** The change report and notices of an entry that landed (none for a draft: a preview or a sketch edit's trial). */
+  private changeReport(before: ReplayState, after: ReplayState, entry: Entry): { changed?: Changed; notices?: Notice[] } {
+    if (this.draft) return {};
+    const changed = diffStates(before, after, entry, this.replayer);
+    const notices = noticesOf(before, after, entry, this.replayer);
+    return { ...(Object.keys(changed).length ? { changed } : {}), ...(notices.length ? { notices } : {}) };
   }
 }
 
@@ -2289,6 +2373,11 @@ function isRebindChoice(c: unknown, bodyRef: boolean): c is { rebind: EntityRef 
 }
 
 
+/** The listed command id nearest to `id` by edit distance (none for an id too long to be a typo). */
+function nearestCommand(id: string): string | null {
+  return id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
+}
+
 function lev(a: string, b: string): number {
   const m = a.length, n = b.length;
   const d: number[] = Array.from({ length: n + 1 }, (_, j) => j);
@@ -2309,44 +2398,5 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
   return [...state.bodies].map(([name, b]) => {
     const topology = topo.get(b.step);
     return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}) };
-  });
-}
-
-/** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
-/** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
- *  regions), kept per profile result: the replayer caches that by the sketch's hash, so a sketch that did not change
- *  costs nothing on the next snapshot or preview. */
-const profileViews = new WeakMap<ProfileResult, { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null }>();
-function profileViewParts(found: ProfileResult): { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null } {
-  let parts = profileViews.get(found);
-  if (!parts) {
-    const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
-    const material = nestedMaterial(found.profiles);
-    parts = { shapes, picks: namingPicks(found.profiles, shapes), material: material && new Set(material) };
-    profileViews.set(found, parts);
-  }
-  return parts;
-}
-
-function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
-  return [...state.sketches.values()].map((s) => {
-    const found = replayer.profiles(s);
-    const { shapes, picks, material } = profileViewParts(found);
-    const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
-    return {
-      stepId: s.stepId,
-      frame: structuredClone(s.frame),
-      points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
-      curves: structuredClone(s.model.curves),
-      constraints: structuredClone(s.model.constraints),
-      ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
-      ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
-      closed: s.closed,
-      finished: s.finished,
-      report: structuredClone(s.report),
-      ...(determined ? { determined: { points: [...determined.points], curves: [...determined.curves] } } : {}),
-      profiles: found.profiles.map((p, i) => ({ ...shapes[i]!, curves: outerCurves(p), pick: picks[i]!, material: !material || material.has(p) })),
-      ...(found.error ? { profileError: found.error } : {}),
-    };
   });
 }

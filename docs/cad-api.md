@@ -24,6 +24,7 @@ filtered by the ledger's `scope` block (184 ids), with the overlay on top. From 
 - the generic `execute(id, params, meta)` for every id without a typed method, validated against
   the overlay's `paramsSchema` once authored (`null` until its port unit authors it; upstream's
   prose `params` doc is documentation, never the contract);
+- the generic `read(id, params)` for the read-only commands of the registry;
 - `batch(steps)` for batchable commands only.
 
 `upstreamId` and `canonicalId` are separate fields so a later divergence is a mapping change, not a
@@ -31,6 +32,19 @@ rename. They are equal for every entry today, and the tooling still assumes it: 
 checks a `canonicalId` against the upstream id union, and `gen-catalogue.ts` derives `method` and
 `toolName` from the upstream id. The first divergence therefore also adds a canonical id union to the
 generator and points both at it.
+
+**The command registry** (`src/ops/commands/`, since 2026-11-21; `docs/plans/2026-11-21-agent-interface.md`): a
+command defined there holds its id, effects, params and result schemas (built with `src/ops/schema.ts`, each param
+saying what it means: a length, a sketch, a body), variants and the function that answers it. Its overlay fields
+(`paramsSchema`, `resultSchema`, `effects`, `supportedVariants`, `rejectedModes`) are generated from the definition by
+`scripts/gen-catalogue.ts` and marked `"registry": true`; a hand edit makes `--check` fail. `read(id, params)`
+takes absent params (`undefined` or `null`) as `{}` for every read, and validates a definition's params against that
+schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resolves its references (a sketch by step id or name, the open sketch when absent; an unknown one is
+`UnresolvedReference` listing the sketches on the path) before it runs, unless the definition keeps the checks it had
+(`ownChecks`). Stage 1 holds the four reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`,
+`sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
+are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
+stage 2.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -62,8 +76,9 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`inspect.measure`, `sketch.inspect`, `sketch.solve`, `sketch.export_dxf`, `get_state`, `get_history`, `get_operation`,
-`list_commands`) take no `Meta` and append nothing.
+Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf` through `read(id, params)` or
+their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
+nothing; `execute` refuses a read with `BadParams` at `/`.
 
 ## 3. Results and errors are values
 
@@ -75,6 +90,26 @@ the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warn
 conflicts and unbuildable steps elsewhere on the path, at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
 
+A registry command's `resultSchema` in the overlay is generated from its definition (§1), so the shape of a read's
+reply is stated where its params are.
+
+Every result of an entry that lands (an op, `amend`, `retract`, `resolve`, undo, redo, `sketch.cancel`) also carries,
+when not empty, `changed` and `notices` (`src/ops/changed.ts`, `src/ops/notices.ts`; stage 1 of
+`docs/plans/2026-11-21-agent-interface.md`). `changed` is a diff of the document before and after the entry:
+per sketch the points it moved (from, to; largest move first), the circles and ellipses it resized (an ellipse's
+minor radius), the ids it deleted, the constraints it made unasked (`inferred`: the ties and inferred constraints its
+recorded decision lists), its degrees of freedom (`null` where the sketch does not solve, as `sketch.inspect` and
+`sketch.solve` report it) and its profiles (count and area) before and after; per body created, changed or removed its
+volume and face and edge counts; and the other steps whose status changed. Every list stops at 20 rows: `moved`,
+`resized`, each list of `deleted` and a notice's `entities` count the rest (`moved_omitted`, `resized_omitted`,
+`deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`
+and `steps` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`; only the bodies listed are measured). `notices` are
+rules over that diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
+`not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does; it counts every such
+step, past the 20 that `steps` lists). A notice never refuses and never changes `evaluation.status`; a preview carries
+neither field, and a retry repeats the first answer's. A change report that fails to compute is left out, and the
+result's first warning says so; the entry has landed either way.
+
 Errors extend `ErrorBase { code, what, fix?, recovery, sideEffects, context, traceId? }` and are
 never thrown across the interface or the MCP boundary:
 
@@ -82,9 +117,9 @@ never thrown across the interface or the MCP boundary:
 |---|---|---|---|
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
 | `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
-| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema` |
+| `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
-| `UnresolvedReference` | a reference names no entity of that step at call time | none | `ref`, `step`, `candidates` (the roles that exist) |
+| `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
@@ -134,6 +169,14 @@ checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
 
 ## 6. MCP exposure (gate decision d1a)
 
+**2026-11-21, owner decision, replacing d1a:** the server will expose a few generic tools (one per
+effect class, `batch`, and the tools about the document), not a tool per catalogue entry; a
+command's schema is read with `describe_command`. The design is stage 4 of
+`docs/plans/2026-11-21-agent-interface.md`. The rest of this section, the tool names in §1 and the
+tool calls in §8 describe the earlier decision and are rewritten when that stage is built. A registry command's schemas
+(§1, `src/ops/commands/`) are generated into the overlay from its definition, so the tool schema an MCP server sends
+for it and the check the runtime applies are one rule.
+
 Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
 from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
 non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_history`,
@@ -146,11 +189,12 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-22 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
-+ 6 non-catalogue), 70 authored params schemas, 114 of 184 fell back to a draft from the params doc (131
-params were opaque and carry only a description; every draft validates as JSON Schema), 227,761 bytes of
-serialised tool definitions (211,669 on 2026-11-21, before the sketch operand and `sketch.dimension`
-orientation schemas grew; 169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at `122f1135`,
-142,962 at `2741cd9a`). The `messages.count_tokens`
++ 6 non-catalogue), 70 params schemas (66 authored, 4 generated from the command registry), 114 of 184 fell
+back to a draft from the params doc (131 params were opaque and carry only a description; every draft
+validates as JSON Schema), 228,448 bytes of serialised tool definitions (227,761 before the four registry
+reads' schemas were generated from their definitions; 211,669 on 2026-11-21, before the sketch operand and
+`sketch.dimension` orientation schemas grew; 169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at
+`122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
 figure for `claude-opus-5-5` is **not yet recorded**: run
 `ANTHROPIC_API_KEY=… bun scripts/count-tool-tokens.ts --out docs/generated/tool-tokens.json` and
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of

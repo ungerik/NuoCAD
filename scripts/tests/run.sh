@@ -144,6 +144,12 @@ jq '(.commands[] | select(.id == "solid.fillet") | .id) = "solid.round"' "$D/doc
 jq '.renames = {"solid.fillet": "solid.round"} | .scope.ids = ((.scope.ids - ["solid.fillet"]) + ["solid.round"])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "gen-catalogue: a ledger rename carries the authored entry" 0 "carried authored entry solid.fillet → solid.round" -- bun "$D/scripts/gen-catalogue.ts"
 expect "gen-catalogue: the carried entry keeps its schema and notes the rename" 0 "" -- jq -e '.entries["solid.round"] | .authored and .paramsSchema != null and (.note | test("renamed upstream from solid.fillet"))' "$D/docs/cad-catalogue.overlay.json"
+# Value: protects=a registry command's overlay fields are generated from its definition in src/ops/commands/, so a
+# hand edit of one is stale (docs/plans/2026-11-21-agent-interface.md, stage 1, criterion 4); fails_when=the generator
+# keeps a hand-edited schema for a registry entry (as it keeps an authored one); why_new=the registry is new; seam=none;
+# no_claim=that the definitions themselves are right (tests/registry.test.ts).
+D=$(scratch registry); jq '.entries["sketch.solve"].paramsSchema.properties.sketch.maxLength = 7' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
+expect "gen-catalogue: a hand edit of a registry entry's schema is stale" 1 "stale: docs/cad-catalogue.overlay.json" -- bun "$D/scripts/gen-catalogue.ts" --check
 # A row's source line follows the pin when its file is the pin's; a source a human pointed at another file stays.
 D=$(scratch srcline); jq '(.units[] | select(.id == "body.rename") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "gen-ledger-units: a stale source line makes the ledger stale" 1 "ledger is stale" -- bun "$D/scripts/gen-ledger-units.ts" --check
