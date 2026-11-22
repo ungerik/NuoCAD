@@ -71,6 +71,18 @@ describe("nuocad/worker", () => {
     expect(measuredVolume(await client.request({ kind: "measure" }))).toBeCloseTo(PLATE_VOLUME_MM3, 6);
   });
 
+  // Value: protects=serveRuntime ignores a message that is no request envelope (the host's own code shares the worker),
+  // so the worker raises no error event that the client would read as the runtime gone, and later requests are still
+  // answered; fails_when=the envelope is destructured unguarded again; why_new=review finding (red-team, serve.ts);
+  // seam=none; no_claim=what a host should post to its worker.
+  it("ignores a message that is no request envelope and keeps answering", async () => {
+    const { scope, transport } = channel();
+    const client = new RuntimeClient(transport);
+    await serveRuntime({}, {}, scope);
+    for (const data of [null, 42, "hello", { id: "x", body: {} }, { id: 1 }]) expect(() => scope.onmessage?.({ data } as MessageEvent)).not.toThrow();
+    expect((await client.request({ kind: "measure" })).kind).toBe("measured");
+  });
+
   it("answers a malformed request with a value, not silence", async () => {
     const { scope, transport } = channel();
     const client = new RuntimeClient(transport);

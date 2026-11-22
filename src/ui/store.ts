@@ -239,6 +239,9 @@ export interface AppState {
 }
 
 let client: RuntimeClient | null = null;
+/** The client of each transport: a worker says hello once, so a second connect on it (NuoCAD mounted again on the same
+ *  runtime) reuses the client that heard it instead of waiting for a hello that never comes. */
+const clients = new WeakMap<Transport, RuntimeClient>();
 /** The mutation queue: each waits for the one before it to answer. */
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
@@ -372,15 +375,19 @@ export const useStore = create<AppState>()((set, get) => {
     replay: null,
 
     async connect(transport) {
-      client = new RuntimeClient(transport);
+      const c = clients.get(transport) ?? new RuntimeClient(transport);
+      clients.set(transport, c);
+      client = c;
+      set({ ready: false, startError: null });
       try {
-        await client.ready;
-        const r = await client.request({ kind: "snapshot" });
+        await c.ready;
+        const r = await c.request({ kind: "snapshot" });
+        if (client !== c) return; // a later connect (the app mounted again) owns the state now
         if (r.kind === "failed") throw new Error(r.error.what);
         if (r.kind === "snapshot") adopt(r.snapshot);
         set({ ready: true });
       } catch (e) {
-        set({ startError: e instanceof Error ? e.message : String(e) });
+        if (client === c) set({ startError: e instanceof Error ? e.message : String(e) });
       }
     },
 

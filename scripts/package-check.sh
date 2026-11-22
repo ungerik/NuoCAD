@@ -9,7 +9,7 @@
 # scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
 #
 #   scripts/package-check.sh [--keep]     --keep leaves the temporary project for a look (its path is printed)
-set -eu
+set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
@@ -39,6 +39,13 @@ for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/wo
 done
 if printf '%s\n' "$LISTING" | grep -E '^package/(src|tests|scripts|spec)/|\.wasm$' >&2; then
   echo "the tarball carries sources, tests or WebAssembly (listed above)" >&2
+  exit 1
+fi
+# The source maps name lines only: one that embeds its sources would ship the TypeScript after all.
+mkdir -p "$WORK/unpacked"
+tar -xzf "$TARBALL" -C "$WORK/unpacked"
+if grep -rlq '"sourcesContent"' --include='*.map' "$WORK/unpacked"; then
+  echo "a source map in the tarball embeds its sources (sourcesContent)" >&2
   exit 1
 fi
 

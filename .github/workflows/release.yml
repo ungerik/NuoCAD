@@ -4,9 +4,12 @@ name: release
 # installed into a fresh npm project with only Node, docs/library.md), and the tarball attached to the tag's GitHub
 # release, which an embedding app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
 # No version is tagged until the repository is public (owner, 2026-11-22), so this does not run before then.
+# A manual run (workflow_dispatch) checks the package of any branch without publishing: until the first tag it is the
+# only way the package check runs in CI.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,6 +29,7 @@ jobs:
         with:
           node-version: "22"
       - name: The tag names package.json's version
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           version=$(node -p 'require("./package.json").version')
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, package.json $version" >&2; exit 1; }
@@ -47,6 +51,7 @@ jobs:
 
   # Only this job can write: it runs no dependency code, it attaches the tarball the checked job built.
   publish:
+    if: startsWith(github.ref, 'refs/tags/')
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10

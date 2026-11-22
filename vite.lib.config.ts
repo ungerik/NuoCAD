@@ -28,6 +28,8 @@ export default defineConfig({
     rollupOptions: {
       // A subpath of a dependency (`three/examples/jsm/...`, `react-dom/client`) is external too.
       external: (id) => external.some((dep) => id === dep || id.startsWith(`${dep}/`)),
+      // The maps name lines for a host's stack traces; they carry no source, so the tarball holds no TypeScript.
+      output: { sourcemapExcludeSources: true },
     },
   },
 });

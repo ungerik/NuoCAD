@@ -25,7 +25,11 @@ export async function serveRuntime(wasm: WasmLocations, options: OpsOptions = {}
     return;
   }
   scope.onmessage = (e: MessageEvent) => {
-    const { id, body } = e.data as Envelope<Request>;
+    // The host's own code shares this worker: a message that is no request envelope is not the runtime's to answer, and
+    // throwing on it would fire the worker's error event, which the client reads as the runtime gone.
+    const envelope = e.data as Partial<Envelope<Request>> | null;
+    if (typeof envelope !== "object" || envelope === null || typeof envelope.id !== "number" || typeof envelope.body !== "object" || envelope.body === null) return;
+    const { id, body } = envelope as Envelope<Request>;
     // handle() answers defects itself; this is the last guard (an answer that cannot be cloned included), so the
     // client's waiting promise always resolves.
     try {

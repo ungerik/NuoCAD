@@ -107,12 +107,66 @@ describe("mountNuoCAD", () => {
     early.hello({ kind: "ready" });
     await gone.ready;
     expect(start).not.toHaveBeenCalled();
+    // The unmounted mount's connect may have set ready; start from a clean state so the next assertion can fail.
+    useStore.setState({ ready: false, startError: null });
 
     const runtime = heldRuntime();
     const m = mount(runtime.transport);
     runtime.hello({ kind: "ready" });
     await m.ready;
     expect(useStore.getState().ready).toBe(true);
+    expect(useStore.getState().startError).toBeNull();
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // Value: protects=mounting again on the runtime of an earlier mount (the host keeps its Worker) connects, though the
+  // worker said its hello only once; fails_when=connect makes a new RuntimeClient per mount, which waits for a hello that
+  // never comes (ready never resolves); why_new=review finding (state-machines, mount.tsx); seam=none; no_claim=a real
+  // Worker's message timing.
+  it("connects again when mounted again on the same runtime", async () => {
+    const runtime = heldRuntime();
+    const first = mount(runtime.transport);
+    runtime.hello({ kind: "ready" });
+    await first.ready;
+    first.unmount();
+    const again = mount(runtime.transport);
+    const outcome = await Promise.race([again.ready.then(() => "ready"), new Promise((r) => setTimeout(() => r("hung"), 1000))]);
+    expect(outcome).toBe("ready");
+    expect(useStore.getState().ready).toBe(true);
+  });
+
+  // Value: protects=a connect whose mount was replaced writes nothing: the new mount's state (here its runtime's
+  // failure) stays; fails_when=connect reads the module's current client after its awaits instead of its own, so the old
+  // runtime's late hello marks the new mount ready; why_new=review finding (state-machines, store.ts connect);
+  // seam=none; no_claim=what the app draws meanwhile.
+  it("lets a connect from an earlier mount change nothing once the app is mounted again", async () => {
+    const early = heldRuntime();
+    const gone = mount(early.transport);
+    gone.unmount();
+    const later = heldRuntime();
+    const m = mount(later.transport);
+    later.hello({ kind: "failed", error: "no WebAssembly" });
+    await m.ready;
+    early.hello({ kind: "ready" });
+    await gone.ready;
+    expect(useStore.getState().startError).toBe("the CAD runtime did not start: no WebAssembly");
+    expect(useStore.getState().ready).toBe(false);
+  });
+
+  // Value: protects=unmount gives the host page its root element back: the inline style (NuoCAD's theme tokens) and
+  // data-theme as they were; fails_when=the saved values are not restored, so a host keeps NuoCAD's --accent and
+  // theme after removing it; why_new=review finding (red-team, mount.tsx); seam=none; no_claim=styles the host sets
+  // while NuoCAD is mounted (unmount restores the earlier ones).
+  it("restores the page root's style and theme on unmount", () => {
+    const page = document.documentElement;
+    page.setAttribute("style", "--accent: #123456");
+    page.dataset["theme"] = "host";
+    const m = mount(heldRuntime().transport, "light");
+    expect(page.dataset["theme"]).toBe("light");
+    m.unmount();
+    expect(page.getAttribute("style")).toBe("--accent: #123456");
+    expect(page.dataset["theme"]).toBe("host");
+    page.removeAttribute("style");
+    delete page.dataset["theme"];
   });
 });
