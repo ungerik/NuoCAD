@@ -71,6 +71,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
 - **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
+- **Taken 2026-11-22:** (6) by branch `ungerik/small-ui-ports`.
 - **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22, and what that round left of (1) is in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
@@ -207,6 +208,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Upstream changes found at 2741cd9a, not ported yet
 
+- **Taken 2026-11-22** (the "Small UI ports" bullet) by branch `ungerik/small-ui-ports`.
 - **What:** The `2741cd9a` triage (CHANGELOG "pin moved to 2741cd9a" and "UI changes ported from 2741cd9a") ported what changed in the commands and UI NuoCAD has. These remain, each for when it is next in line or the feature it waits for lands:
   - **Upstream behaviour NuoCAD's sketch tools lack (found by the 2026-10-25 review, older than this pin):** none left open. Landed 2026-11-18: the loose-end markers on the open sketch (package 6); (package 7) the Dimension tool's live dimension, the cursor ring and coordinates for every sketch tool and with no tool, one Dimension value widget.
   - **Small UI ports of what NuoCAD has:** Ctrl/Cmd+1…7 turn the view to Front … Isometric (8cbde001, #5058; `view.front` … `view.isometric` joined the scope; browser tab shortcuts may clash); a trackpad swipe pans and Shift+swipe orbits while wheel notches and pinch zoom (be873036 #4834, 04dc68d9 #3446); a "select…"/"pick…" refusal shown as a hint, not an error (eef9a688, #6101); tooltip help for Combine, Loft, Mirror, both patterns and Sweep (f11ad0ce, #4592); the palette's Finish Sketch spanning the footer inset, its label centred (2c9d0a28, #5387). Landed 2026-11-18 (package 7): the Dimension tool's click on a dimension's text, a line's midpoint selected without a tool (its context-menu half waits for constraint entries in the sketch menu), Create Sketch first in the empty-space menu, Esc ending a nav-bar mode.
@@ -525,6 +527,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P2 — Accessibility of the app shell
 
+- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
 - **What:** Toolbar buttons carry `aria-label` (from the command registry) and `aria-disabled`, and the tool and dialog buttons `aria-pressed`; menus, dialogs and the sketch overlay carry no ARIA roles or labels beyond tooltips, a disabled row's reason and help are a native `title` only, and menus and dialogs do not trap or return focus. Add roles (`menu`, `menuitem`, `dialog`), labels and descriptions, and focus handling.
 - **Why:** Screen readers and keyboard-only users cannot work the app; upstream egui has its own AccessKit tree to follow.
 - **Pros:** Mostly mechanical once the registry supplies labels.
@@ -559,6 +562,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Allowlist the vendored icon markup
 
+- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
 - **What:** `Icon.tsx` injects the upstream SVG masters as HTML; `renderIcon` recolours them and passes every other element and attribute through. Keep only geometry elements and paint/transform attributes (or fail `scripts/gen-ui-assets.ts` on anything else), so a future pin move cannot bring script into the app's origin.
 - **Why:** Defence in depth for content copied from another repository.
 - **Pros:** `tests/ui.test.ts` "render without active content" already guards today's masters.
@@ -568,6 +572,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Generate the icon palette from upstream's TOML
 
+- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
 - **What:** `src/ui/icons/render.ts` hand-copies `palette.toml`'s roles and accents and parses `aliases.toml` with a regex reader. Have `scripts/gen-ui-assets.ts` read both with `Bun.TOML.parse` and write JSON that `render.ts` imports.
 - **Why:** The copied colours go stale silently when the pin moves; the palette calls itself the single colour authority.
 - **Pros:** About 20 lines fewer.
@@ -577,6 +582,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Collapse toolbar panels as upstream does in a narrow window
 
+- **Taken 2026-11-22** by branch `ungerik/small-ui-ports`.
 - **What:** In a narrow window the toolbar's panel strip scrolls sideways (wheel or trackpad). Upstream instead moves promoted buttons into each panel's dropdown, drops the Sketch > Create labels, collapses panels to a caret, and finally adds a "»" menu of the remaining panels (`toolbar.rs:770-800, 1030-1056`). Port that.
 - **Why:** Scrolling hides SELECT and FINISH SKETCH without saying they are there.
 - **Pros:** Upstream parity; nothing is ever off-screen.
