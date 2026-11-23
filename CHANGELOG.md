@@ -53,6 +53,13 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   (`ellipseCentreHold` in `src/ops/sketchops.ts`). Not covered: without axes, a centre moved to within the minor radius
   of the major end still turns the axis. Tests: `tests/ellipse.test.ts`, and steps appended to the recorded session
   `ellipses`.
+- **Offset of an open chain after a mirroring Redefine: left as upstream has it.** An open chain has no inside, and
+  upstream's `OffsetChain` records only the walk-relative distance (`redefine_sketch` refreshes the projections and the
+  offsets with no side kept), so a copy of a projected edge keeps its walk's side when Redefine turns the sketch over,
+  in upstream and in NuoCAD (`tests/sketch-offset.test.ts` pins it). Upstream's closed loops do the same, which puts a
+  copy made inside a projected face outside it (NuoCAD's `keepSide` fixed that on 2026-11-22); filed in TODOS under
+  "File the solidcraft inconsistencies as upstream issues". The UI half of sketch axes and model edges as operands stays
+  open in TODOS.
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)

@@ -1374,6 +1374,39 @@ describe("sketch.offset on a sketch moved to another plane", () => {
     });
   }
 
+  // Value: protects=the decision on TODOS "Offset of an open chain after a mirroring Redefine": an open chain has no
+  // inside, and upstream's OffsetChain records only the walk-relative distance (crates/sketch/src/offset.rs at 578451de;
+  // its redefine_sketch refreshes the projections and the offsets with no side kept), so a copy of one projected edge
+  // keeps the side of its walk when Redefine turns the sketch over, as upstream's does, where a closed loop's copy keeps
+  // its inside (keepSide, NuoCAD's); fails_when=keepSide starts turning open chains (a divergence from upstream);
+  // why_new=that TODOS item; seam=offset.ts placeOffsets → keepSide; no_claim=upstream's own result, read not run.
+  it("keeps an open chain's copy on the side of its walk, as upstream, when Redefine turns the sketch over", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const face = must(ops.sketch.project({ refs: [{ face: { step: extrude.feature, role: "top" } }] }, meta(ops, "the top face")));
+    const edge = face.created!.curves[0]!;
+    const made = must(ops.sketch.offset({ curves: [edge], distance: 3, chain: false }, meta(ops, "one edge, 3 to its left"))).created!.curves;
+    /** The copy's start's signed distance to the left of its source's walk (start to end). */
+    const left = (v: SketchView) => {
+      const src = v.curves.find((c) => c.id === edge) as { start: string; end: string };
+      const cp = v.curves.find((c) => c.id === made[0]) as { start: string };
+      const [a, b, q] = [at(v, src.start), at(v, src.end), at(v, cp.start)];
+      const u: Vec2 = [b[0] - a[0], b[1] - a[1]];
+      return (u[0] * (q[1] - a[1]) - u[1] * (q[0] - a[0])) / Math.hypot(u[0], u[1]);
+    };
+    const before = left(view(ops));
+    expect(Math.abs(before)).toBeCloseTo(3, 6);
+    const src = view(ops).curves.find((c) => c.id === edge) as { start: string };
+    const was = at(view(ops), src.start);
+    must(ops.sketch.redefine({ sketch: sk.feature, plane: { face: { step: extrude.feature, role: "bottom" } } }, meta(ops, "onto the bottom face")));
+    const v = ops.sketches().find((k) => k.stepId === sk.feature)!;
+    expect(v.report.status).toBe("ok");
+    // The sketch is turned over: the projected edge is mirrored (y → −y) in the sketch's own coordinates.
+    expectClose([...at(v, src.start)], [was[0], -was[1]], 1e-6);
+    expect(left(v)).toBeCloseTo(before, 6);
+  });
+
   // Value: protects=a projected loop with arcs (stored anticlockwise, so a mirror swaps their ends) keeps its copy inside
   // too: a rounded rectangle (the convex outline's copy, whose corner arcs can retire) and a loop of three lines and an
   // arc; before, the turned plane was refused ("would over-constrain the sketch"); fails_when=the walk is not read again
