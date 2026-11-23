@@ -257,6 +257,23 @@ describe("batch", () => {
     expectClose(volumes(ops)["Tile"]!, 10 * 10 * 2);
   });
 
+  // Value: protects=a batch's own operationId stays spent once its result is no longer kept (the design opened again
+  // from its log): get_operation answers committed at the batch's last revision, and a resend under it is refused, so
+  // an agent that lost the answer never lands the batch twice; fails_when=only the entries' own ids
+  // (`<operationId>#<n>`) are found, so the batch reads as unknown, which get_operation's description says may be sent
+  // again; why_new=every batch test keeps the runtime that ran it; seam=PilotCadOps.fromEntries; no_claim=none beyond
+  // protects.
+  it("keeps a batch's operationId spent after the design is opened again", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const steps = [{ command: "sketch.create", params: { plane: "XY" } }, { command: "sketch.finish", params: {} }];
+    must(ops.batch(steps, { intent: "a sketch", expected_revision: 0, operationId: "tile" }));
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-11-23T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    expect(opened.getOperation("tile")).toEqual({ status: "committed", revision: 2 });
+    expect(refused(opened.batch(steps, { intent: "a sketch", expected_revision: 2, operationId: "tile" }), "BadParams").context["pointer"]).toBe("/operationId");
+  });
+
   // Value: protects=an extension step inside a batch shares the batch's unit, so the batch still undoes as one;
   // fails_when=the inner unit replaces the outer one; why_new=nested units are new; seam=PilotCadOps.batch.
   it("holds an extension step in the same unit", () => {

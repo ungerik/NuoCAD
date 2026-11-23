@@ -4,6 +4,7 @@
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
@@ -45,18 +46,25 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   const save: CommandHandler = async (params, ctx: ToolContext) => {
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
-    const target = inside(given, "/path", false);
-    if (typeof target !== "string") return target;
-    const ext = path.extname(target).toLowerCase();
+    const ext = path.extname(given).toLowerCase();
     if (ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad) or a bare log (.jsonl)`, "/path", given);
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
+    // Checked after the await, right before the write, so the directory is the one written in.
+    const target = inside(given, "/path", false);
+    if (typeof target !== "string") return target;
     const project = { ...(current.project ?? newProject(r.log)), log: r.log };
     const bytes = ext === ".nuocad" ? writeProject(project) : new TextEncoder().encode(r.log);
-    // Written beside the target and renamed over it, so a failed write never leaves half a design.
-    const tmp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, bytes);
-    fs.renameSync(tmp, target);
+    // Written beside the target under a fresh name (created, never followed if something is there) and renamed over it,
+    // so a failed write never leaves half a design.
+    const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+    try {
+      fs.writeFileSync(tmp, bytes, { flag: "wx" });
+      fs.renameSync(tmp, target);
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw e;
+    }
     current = { file: target, project };
     return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision }, revision: r.revision };
   };

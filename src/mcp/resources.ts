@@ -3,6 +3,7 @@
 // they are called with and import nothing of the MCP SDK; nuocad/mcp/server binds them.
 
 import type { ToolContext } from "./context.js";
+import { commandServed, type NuocadToolsOptions } from "./tools.js";
 
 /** What a resource reads as: text (JSON text for a value that is neither text nor bytes), or bytes. */
 export type ResourceContent = string | Uint8Array | { readonly json: unknown };
@@ -44,9 +45,17 @@ export function matchTemplate(template: string, uri: string): Record<string, str
   const m = new RegExp(`^${pattern}$`).exec(uri);
   if (!m) return null;
   const vars: Record<string, string> = {};
-  names.forEach((n, i) => {
-    vars[n] = decodeURIComponent(m[i + 1]!);
-  });
+  for (const [i, n] of names.entries()) {
+    let v: string;
+    try {
+      v = decodeURIComponent(m[i + 1]!);
+    } catch {
+      return null; // a malformed escape
+    }
+    // An escaped `/` (%2F) stays inside its segment only in the URI: decoded, a path made of it could leave a directory.
+    if (v.includes("/")) return null;
+    vars[n] = v;
+  }
   return vars;
 }
 
@@ -54,7 +63,8 @@ export function matchTemplate(template: string, uri: string): Record<string, str
 export const DEFAULT_RESOURCES = ["state", "log", "commands"] as const;
 export type DefaultResourceName = (typeof DEFAULT_RESOURCES)[number];
 
-export interface NuocadResourcesOptions {
+/** `commands`, `files` and `external` as given to nuocadTools: the commands resource then lists what the tools run. */
+export interface NuocadResourcesOptions extends Pick<NuocadToolsOptions, "commands" | "files" | "external"> {
   readonly exclude?: readonly DefaultResourceName[];
 }
 
@@ -92,11 +102,11 @@ export function nuocadResources(options: NuocadResourcesOptions = {}): Resource[
       uri: "nuocad://commands",
       name: "commands",
       title: "The commands",
-      description: "Every command with its effect class and a one-line signature (as list_commands without a filter).",
+      description: "Every command this server runs, with its effect class and a one-line signature (as list_commands without a filter).",
       mimeType: "application/json",
       changesWith: ["commands"],
       async read(_uri, _vars, ctx) {
-        return { json: { commands: await ctx.commands() } };
+        return { json: { commands: (await ctx.commands()).filter((c) => commandServed(options, c.id, c.effects)) } };
       },
     },
   };

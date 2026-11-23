@@ -100,13 +100,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     }
   }
   const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];
+  // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
+  const own = file !== null ? path.resolve(file) : null;
+  const files = nodeFileHandlers({ root: own !== null ? path.dirname(own) : process.cwd(), file: own, project });
   await serveStdio({
     name: "nuocad",
     version,
     context: toolContext(runtime),
     // Files are read and written in the design file's directory (else the working directory), and nowhere else.
-    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude, files: nodeFileHandlers({ root: file !== null ? path.dirname(path.resolve(file)) : process.cwd(), file, project }) }),
-    resources: nuocadResources(),
+    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude, files }),
+    resources: nuocadResources({ ...(commands ? { commands } : {}), files }),
     instructions: defaultInstructions(),
   });
   process.stderr.write(`nuocad-mcp ${version}: serving ${file ?? "an empty design"} over stdio\n`);

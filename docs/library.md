@@ -178,10 +178,11 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
 - **Server instructions:** `defaultInstructions({prefix, override})` is NuoCAD's text; extend or replace it.
 
 - **Resources and prompts:** `nuocadResources()` gives the design's state (`nuocad://design/state`), its log
-  (`nuocad://design/log`) and the command list (`nuocad://commands`); a client that subscribes is told when another
-  client of the runtime changes the design. `defineResource({uri | uriTemplate, name, mimeType, read})` adds one of
-  yours (a template's `{name}` segments reach `read`), `definePrompt({name, arguments, render})` a prompt; NuoCAD ships
-  none.
+  (`nuocad://design/log`) and the command list (`nuocad://commands`; give it the `commands`, `files` and `external`
+  you gave `nuocadTools` and it lists what the tools run); a client that subscribes is told when another client of the
+  runtime changes the design. `defineResource({uri | uriTemplate, name, mimeType, read})` adds one of yours (a
+  template's `{name}` segments reach `read`, each one segment decoded: a `/` in it matches nothing),
+  `definePrompt({name, arguments, render})` a prompt; NuoCAD ships none.
 
 Until stage 2 of the agent-interface plan moves NuoCAD's mutating commands into the registry, `describe_command` gives
 their param names without types (`registered: false`); an extension's commands are described in full.

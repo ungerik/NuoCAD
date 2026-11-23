@@ -119,6 +119,9 @@ describe("createServer: a host builds its server", () => {
     expect(JSON.parse((state.contents[0] as { text: string }).text)).toMatchObject({ revision: 4, bodies: [{ name: "Box" }] });
     expect((await client.readResource({ uri: "nuocad://design/log" })).contents[0]).toMatchObject({ mimeType: "application/jsonl", text: expect.stringContaining("solid.extrude") });
     expect((await client.readResource({ uri: "test://airfoils/naca2412" })).contents[0]).toMatchObject({ text: "airfoil naca2412" });
+    // A segment is one segment decoded too: an escaped slash or a malformed escape matches no template.
+    await expect(client.readResource({ uri: "test://airfoils/..%2F..%2Fsecret" })).rejects.toThrow(/no resource/);
+    await expect(client.readResource({ uri: "test://airfoils/%E0%A4%A" })).rejects.toThrow(/no resource/);
     await expect(client.readResource({ uri: "test://nothing" })).rejects.toThrow(/no resource/);
     expect((await client.getPrompt({ name: "design_box", arguments: { size: "40" } })).messages).toEqual([{ role: "user", content: { type: "text", text: "Build a box of 40 mm." } }]);
     await expect(client.getPrompt({ name: "design_box", arguments: {} })).rejects.toThrow(/needs the argument size/);

@@ -5,7 +5,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
 import { loadCadRuntime, RuntimeClient, type Transport } from "../src/lib/index.js";
-import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Pushed, type RuntimeEndpoint, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
+import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadResources, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Pushed, type RuntimeEndpoint, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
 
 /** A 40 × 30 × 20 box, as an agent builds it through execute. */
@@ -120,7 +120,8 @@ describe("nuocadTools over a runtime in process", () => {
 
 describe("picking, changing and extending the tools", () => {
   // Value: protects=a pick of commands holds at every door (the plan's "What `commands` limits holds at every door"):
-  // execute refuses a command outside it as unknown with the nearest inside, list_commands holds none outside,
+  // execute refuses a command outside it as unknown with the nearest inside, list_commands and the commands resource
+  // given the pick hold none outside,
   // describe_command refuses it, execute's description names only the commands inside, and amend refuses a step of a
   // command outside; fails_when=one door forgets the pick (an agent reaches solid.extrude through describe or amend);
   // why_new=picking is new; seam=callTool, listTools; no_claim=batch (not built yet).
@@ -136,6 +137,9 @@ describe("picking, changing and extending the tools", () => {
     const listed = (await callTool(tools, "list_commands", {}, ctx)).structured as { commands: { id: string }[] };
     expect(listed.commands.length).toBeGreaterThan(5);
     expect(listed.commands.filter((c) => !c.id.startsWith("sketch."))).toEqual([]);
+    // The commands resource, given the same pick, lists what list_commands lists (a client reads it as the catalogue).
+    const catalogue = nuocadResources({ commands: ["sketch.*"] }).find((r) => r.name === "commands")!;
+    expect((await catalogue.read("nuocad://commands", {}, ctx)) as { json: { commands: { id: string }[] } }).toEqual({ json: { commands: listed.commands } });
     expect((await callTool(tools, "describe_command", { id: "solid.extrude" }, ctx)).isError).toBe(true);
     expect((await callTool(tools, "read", { id: "inspect.measure" }, ctx)).isError).toBe(true);
     const described = await listTools(tools, ctx);

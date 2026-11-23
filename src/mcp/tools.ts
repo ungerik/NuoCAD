@@ -76,14 +76,20 @@ const META_PROPERTIES = {
   operationId: { type: "string", description: "Optional: an id for this call, so a retry after a lost answer returns the committed result instead of acting twice" },
 } as const;
 
+/** Whether a server built with these options runs the command: inside the pick, and a file-io or external one only
+ *  with a handler. The tools and the commands resource show the same commands. */
+export function commandServed(options: Pick<NuocadToolsOptions, "commands" | "files" | "external">, id: string, effects?: CommandSummary["effects"]): boolean {
+  const pick = options.commands;
+  if (pick && !matchesCommand(id, pick)) return false;
+  return effects === "file-io" ? Object.hasOwn(options.files ?? {}, id) : effects === "external" ? Object.hasOwn(options.external ?? {}, id) : true;
+}
+
 /** NuoCAD's default tools, picked and changed by `options`. Each runs in the context it is called with. */
 export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   const pick = options.commands;
   const files = options.files ?? {};
   const external = options.external ?? {};
-  /** Whether this server runs the command: inside the pick, and a file-io or external one only with a handler. */
-  const allowed = (id: string, effects?: CommandSummary["effects"]): boolean =>
-    (!pick || matchesCommand(id, pick)) && (effects === "file-io" ? Object.hasOwn(files, id) : effects === "external" ? Object.hasOwn(external, id) : true);
+  const allowed = (id: string, effects?: CommandSummary["effects"]): boolean => commandServed(options, id, effects);
   const nameOf = (t: DefaultToolName): string => options.override?.[t]?.name ?? `${options.prefix ?? ""}${t}`;
   const shown = (commands: readonly CommandSummary[]): CommandSummary[] => commands.filter((c) => allowed(c.id, c.effects));
   const has = (t: DefaultToolName): boolean =>

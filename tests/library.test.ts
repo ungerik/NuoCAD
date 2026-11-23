@@ -201,12 +201,10 @@ describe("nuocad/worker: further clients over a MessagePort", () => {
       if (seen.kind !== "snapshot") throw new Error("no snapshot");
       expect(Object.keys(seen.snapshot.meshes)).toEqual(Object.keys(opened.snapshot.meshes));
       const revision = seen.snapshot.state.revision;
-      await new Promise((r) => setTimeout(r, 10));
-      expect(pushedToAgent).toEqual([{ kind: "revision", revision, document: 1 }]);
+      await vi.waitFor(() => expect(pushedToAgent).toEqual([{ kind: "revision", revision, document: 1 }]));
       const r = await agent.request({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "a sketch", expectedRevision: revision } });
       expect(r.kind === "mutated" && r.ok).toBe(true);
-      await new Promise((r) => setTimeout(r, 10));
-      expect(pushedToUi).toEqual([{ kind: "revision", revision: revision + 1, document: 1 }]);
+      await vi.waitFor(() => expect(pushedToUi).toEqual([{ kind: "revision", revision: revision + 1, document: 1 }]));
       expect(pushedToAgent).toHaveLength(1); // not told of its own change
     } finally {
       port.close();

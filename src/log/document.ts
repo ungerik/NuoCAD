@@ -133,6 +133,8 @@ export class DocumentLog {
     const record: LogEntry = { index, parent: this._head, revision: this._revision + 1, entry };
     this.entries.push(record);
     this.byOperation.set(entry.operationId, record);
+    // A change of several entries is found by its own operationId too (each entry has one of its own): its last entry.
+    if (entry.unit !== undefined) this.byOperation.set(entry.unit, record);
     this._revision = record.revision;
     if (entry.kind !== "head") this.undone = [];
     // A move to where the last undo came from is a redo; any other move is an undo (or a jump back) whose origin a
@@ -181,7 +183,10 @@ export class DocumentLog {
   /** Puts the log back where `mark` found it: the entries appended since are dropped. Only for a change that has not
    *  been published (a batch or an extension step whose later part was refused): entries are otherwise never removed. */
   rollback(mark: LogMark): void {
-    for (const e of this.entries.splice(mark.length)) this.byOperation.delete(e.entry.operationId);
+    for (const e of this.entries.splice(mark.length)) {
+      this.byOperation.delete(e.entry.operationId);
+      if (e.entry.unit !== undefined && (this.byOperation.get(e.entry.unit)?.index ?? -1) >= mark.length) this.byOperation.delete(e.entry.unit);
+    }
     this._head = mark.head;
     this._revision = mark.revision;
     this.undone = [...mark.undone];

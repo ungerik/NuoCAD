@@ -313,12 +313,14 @@ describe("the file tool", () => {
   });
 
   // Value: protects=nuocad-mcp serves the file tool over stdio: an agent saves the plate it changed back to the file it
-  // was started with; fails_when=the command passes no file handlers or the wrong root; why_new=the command gained the
-  // tool; seam=a child process over stdio.
+  // was started with, named relative to the working directory with a directory in it (as a person types it);
+  // fails_when=the command passes no file handlers, the wrong root, or resolves the file's directory twice (the save
+  // is then refused, or writes another file); why_new=the command gained the tool; seam=a child process over stdio.
   it("lets an agent of nuocad-mcp save the design it changed", async () => {
-    const { file } = copyPlate();
+    const { dir, file } = copyPlate();
     const client = new Client({ name: "stdio-files", version: "0" });
-    await client.connect(new StdioClientTransport({ command: "bun", args: [path.join(ROOT, "src/lib/nuocad-mcp.ts"), file], cwd: ROOT, stderr: "ignore" }));
+    const typed = path.join(path.basename(dir), path.basename(file));
+    await client.connect(new StdioClientTransport({ command: "bun", args: [path.join(ROOT, "src/lib/nuocad-mcp.ts"), typed], cwd: path.dirname(dir), stderr: "ignore" }));
     cleanups.push(() => client.close());
     const before = fs.readFileSync(file);
     const r = await client.callTool({ name: "file", arguments: { id: "file.save", params: {} } });
