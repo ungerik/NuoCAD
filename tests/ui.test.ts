@@ -4545,6 +4545,8 @@ describe("the replay's presentation", () => {
     free.dispose();
     expect(dialogFields({ kind: "extrude", sketch: null, distance: "10 mm", direction: "symmetric", reverse: true, profiles: [{ curves: ["l1"] }] })).toEqual([["Distance", "10 mm"], ["Direction", "Symmetric"], ["Reverse", "yes"], ["Profiles", "1"]]);
     expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm" })).toEqual([["Radius", "2 mm"], ["Edges", "none"]]);
+    // Edit Fillet of an {all} fillet lists no edges: the card says what its chip says (/ship review, 2026-11-23).
+    expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm", editing: "F1", all: "E1" })).toEqual([["Radius", "2 mm"], ["Edges", "All edges"]]);
     expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");
   });
 

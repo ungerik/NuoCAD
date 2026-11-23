@@ -227,7 +227,8 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
-    s.setDialogError(typeof call === "string" && d.edges.length ? call : null);
+    // An {all} fillet lists no edges, so a bad radius is said there too.
+    s.setDialogError(typeof call === "string" && (d.edges.length || d.all !== undefined) ? call : null);
   }, [JSON.stringify(call), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;

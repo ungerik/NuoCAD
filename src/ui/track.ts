@@ -73,7 +73,7 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Profiles", String(d.profiles.length)],
       ];
     case "fillet":
-      return [["Radius", d.radius], ["Edges", d.edges.map((e) => e.label).join(", ") || "none"]];
+      return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
     case "sketchPattern":
