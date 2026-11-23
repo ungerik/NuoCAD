@@ -233,8 +233,9 @@ describe("the perspective camera", () => {
   });
 
   // Value: protects=picking's depth slack is 2% of the model's radius whatever the zoom (viewport.rs scene_pick_slack):
-  // zoomed out to 200 mm, the hidden vertical edge 1.7 mm behind a 2 mm plate's top face is not picked through it;
-  // fails_when=the slack takes the view's half-height again (3.2 mm at this zoom); why_new=review finding p1/red-team#1;
+  // zoomed out to 200 mm or panned 100 mm away, the hidden vertical edge 1.7 mm behind a 2 mm plate's top face is not
+  // picked through it; fails_when=the slack takes the view's half-height (3.2 mm at this zoom) or the target's offset
+  // (2.5 mm panned) again; why_new=review findings p1/red-team#1 and p2/red-team#1;
   // seam=an in-process runtime; no_claim=the slack in perspective at other zooms.
   it("never picks through a face when zoomed out", async () => {
     await connected();
@@ -254,8 +255,9 @@ describe("the perspective camera", () => {
       const a = at(e.start), b = at(e.start + e.count - 1);
       return Math.abs(a[0]!) < 1e-6 && Math.abs(b[0]!) < 1e-6 && Math.abs(a[1]! - 30) < 1e-6 && Math.abs(b[1]! - 30) < 1e-6;
     };
-    for (const distance of [60, 200]) {
-      camera.set({ ...DEFAULT_CAMERA, target: [20, 15, 1], distance });
+    // Zoomed out, and panned 100 mm to the side with the plate still in view (the target's offset is no part of the slack).
+    for (const [distance, target] of [[60, [20, 15, 1]], [200, [20, 15, 1]], [200, [20 + 100 / Math.SQRT2, 15 + 100 / Math.SQRT2, 1]]] as const) {
+      camera.set({ ...DEFAULT_CAMERA, target, distance });
       syncCamera(camera.get());
       expect(view.pickRadius, `distance ${distance}`).toBeCloseTo(Math.hypot(40, 30, 2) / 2, 9);
       const p = project([0, 30, 1]);

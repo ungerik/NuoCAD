@@ -4,8 +4,9 @@
 //
 // Upstream keeps these between runs in its preferences file (lib.rs prefs_with_panel_layout / load_prefs: `perspective`,
 // `auto_ortho_faces`, `visual_style`, `grid`) and the field of view as a preference (prefs.rs `perspective_fov`). NuoCAD
-// keeps them in memory for now: `storedViewSettings` and `loadViewSettings` are the seam persistent Preferences plug
-// into, under upstream's keys and with upstream's reading of a stored value.
+// keeps them in memory: they are not yet stored with the Preferences of src/ui/prefs.ts (TODOS.md). `storedViewSettings`
+// and `loadViewSettings` read and write them under upstream's keys, with upstream's reading of a stored value, for that
+// step.
 
 import { create } from "zustand";
 import { drawnWith, holdMinDistance, PERSPECTIVE_FOV, type OrbitCamera } from "./camera";
