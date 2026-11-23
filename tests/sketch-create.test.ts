@@ -227,7 +227,7 @@ describe("sketch.arc.tangent", () => {
     must(ops.sketch.arcTangent({ start: "a1.end", end: [10, 30] }, meta(ops, "second arc")));
     expect(refused(ops.sketch.arcTangent({ start: "mid:l1", end: [5, 5] }, meta(ops, "a midpoint")), "BadParams").what).toContain("end point of a line or arc");
     must(ops.sketch.point({ point: [50, 50] }, meta(ops, "a lone point")));
-    expect(refused(ops.sketch.arcTangent({ start: "p1", end: [60, 60] }, meta(ops, "from a lone point")), "BadParams").what).toContain("no line or arc ends at");
+    expect(refused(ops.sketch.arcTangent({ start: "p1", end: [60, 60] }, meta(ops, "from a lone point")), "BadParams").what).toContain("no line, arc or spline ends at");
   });
 });
 

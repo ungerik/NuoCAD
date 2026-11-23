@@ -357,9 +357,11 @@ export function addCircle(m: SketchModel, center: PointArg, r: number, id?: stri
 /** Counter-clockwise arc about `center` from `start` to `end`; a new end point is projected onto the circle through `start`. */
 export function addArc(m: SketchModel, center: PointArg, start: PointArg, end: PointArg, reversed = false, id?: string): SketchArc {
   checkSize(m);
-  const r = dist(center.pos, start.pos);
+  // Math.sqrt, not Math.hypot (dist): the end placed here is recorded to the last bit, which Math.hypot may round
+  // differently between JavaScript engines (curves.ts len).
+  const r = Math.sqrt((start.pos[0] - center.pos[0]) ** 2 + (start.pos[1] - center.pos[1]) ** 2);
   if (!radiusInRange(r)) throw new RangeError("degenerate arc");
-  const d = sub(end.pos, center.pos), len = Math.hypot(d[0], d[1]);
+  const d = sub(end.pos, center.pos), len = Math.sqrt(d[0] * d[0] + d[1] * d[1]);
   if (!(len > 1e-12)) throw new RangeError("degenerate arc");
   const endPos: Vec2 = end.ref !== undefined ? end.pos : [center.pos[0] + (d[0] / len) * r, center.pos[1] + (d[1] / len) * r];
   const aid = curveId(m, "a", id);

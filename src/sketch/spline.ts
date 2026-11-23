@@ -3,7 +3,7 @@
 // the checks upstream's add_curve makes. The curve maths are in curves.ts; this file knows the model's ids.
 
 import type { Vec2 } from "../kernel/types.js";
-import { MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splinePolyline, validatePeriodicPoints } from "./curves.js";
+import { fitSpans, len, MAX_BEZIER_DEGREE, MAX_SPLINE_POINTS, nearestOnPolyline, splineBeziers, splinePolyline, validatePeriodicPoints } from "./curves.js";
 import { coincidentGroups, curveEnds, pointById, type ConstraintKind, type SketchCurve, type SketchModel, type SketchSpline } from "./model.js";
 
 /** The fit point spline's degree; a control point spline is cubic too (`sketch.spline.control_point`). */
@@ -84,10 +84,27 @@ export function endLeg(s: SketchSpline, end: string): { end: string; next: strin
   return { end: pts[0]!, next: pts[1]!, ...(pts.length > 2 ? { after: pts[2]! } : {}) };
 }
 
+/** The unit direction a fit point spline (not periodic) leaves its end point `end` into its curve (upstream
+ *  spline_end_tangent_mode: the natural cubic's derivative there), or null at no end or a degenerate one. It depends on
+ *  every fit point (chord-length parameters), which planegcs cannot express: planegcs-freeform.ts holds a Tangent to it
+ *  at the direction a solve starts from and solves again until the direction stays. */
+export function fitEndDirection(m: SketchModel, s: SketchSpline, end: string): Vec2 | null {
+  if (s.control || s.periodic) return null;
+  const spans = fitSpans(splinePositions(m, s));
+  if (!spans.length) return null;
+  const d: Vec2 | null = end === s.points[0] ? spans[0]![2] : end === s.points.at(-1) ? [-spans.at(-1)![3][0], -spans.at(-1)![3][1]] : null;
+  // len, not Math.hypot: a recorded step keeps what this gives to the last bit, in every engine (curves.ts len).
+  const l = d ? len(d[0], d[1]) : 0;
+  return d && l > 1e-12 && Number.isFinite(l) ? [d[0] / l, d[1] / l] : null;
+}
+
 /** Why a constraint on a spline's curve is refused, or null. A spline's points are ordinary solver points and take every
  *  point constraint. Its curve is not in the solver (planegcs has no natural cubic through fit points), so what names
- *  the curve is refused, but where planegcs can be exact: a control point spline leaves its ends along its end legs, so
- *  Tangent to a line, an arc or another control spline at an end they share holds through its end leg. */
+ *  the curve is refused, but where planegcs can hold it: a control point spline leaves its ends along its end legs, so
+ *  Tangent to a line, an arc or another control spline at an end they share holds through its end leg; a fit point
+ *  spline (not periodic) leaves its ends along a direction the solve holds pass by pass (fitEndDirection), so Tangent to
+ *  a line, an arc or a control point spline at an end they share holds too, as upstream's does. Two fit point splines
+ *  have no direction the solve can turn, and take no Tangent yet. */
 export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null {
   const curve = (id: string) => m.curves.find((c) => c.id === id);
   const spline = (id: string) => curve(id)?.type === "spline";
@@ -96,11 +113,14 @@ export function splineRefusal(m: SketchModel, k: ConstraintKind): string | null 
     case "tangent": {
       if (!spline(k.a) && !spline(k.b)) return null;
       const a = curve(k.a)!, b = curve(k.b)!;
-      const fit = [a, b].find((c): c is SketchSpline => c.type === "spline" && !c.control);
-      if (fit) return `${fit.id} is a fit point spline: its direction at an end depends on all its points, so it takes no tangency yet`;
+      const fits = [a, b].filter((c): c is SketchSpline => c.type === "spline" && !c.control);
+      if (fits.length === 2) return `${fits[0]!.id} and ${fits[1]!.id} are fit point splines: their directions at an end depend on all their points, so two of them take no tangency yet`;
+      const kind = fits.length ? "a fit point spline" : "a control point spline";
+      const periodic = fits.find((c) => c.periodic);
+      if (periodic) return `${periodic.id} is a periodic spline: it has no end to be tangent at`;
       const other = [a, b].find((c) => c.type !== "spline");
-      if (other && other.type !== "line" && other.type !== "arc") return `a control point spline is held tangent to a line, an arc or another control point spline, not to ${other.type === "circle" ? "a circle" : "an ellipse"}`;
-      if (!sharedEnd(m, a, b)) return "a control point spline is held tangent only where it and the other curve share an end";
+      if (other && other.type !== "line" && other.type !== "arc") return `${kind} is held tangent to a line, an arc or ${fits.length ? "a" : "another"} control point spline, not to ${other.type === "circle" ? "a circle" : "an ellipse"}`;
+      if (!sharedEnd(m, a, b)) return `${kind} is held tangent only where it and the other curve share an end`;
       return null;
     }
     case "equal": return spline(k.a) || spline(k.b) ? "equal needs two lines or two circles/arcs" : null;

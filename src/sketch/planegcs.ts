@@ -10,7 +10,7 @@ import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimen
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
-import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
+import { smoothPrims, solveFollowingFitEnds, splineTangentPrims } from "./planegcs-freeform.js";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms } from "./offset.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
@@ -147,7 +147,12 @@ export class PlanegcsSolver implements SketchSolver {
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     return this.guarded(() => {
       prunePatterns(model);
-      return model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.solveOnce(m, o)) : this.solveOnce(model, options);
+      // A Tangent to a fit point spline holds the direction each solve starts from: solved again while it moves.
+      // Passes after the first hold the spline's points (planegcs-freeform.ts).
+      return solveFollowingFitEnds(model, (hold) => {
+        const o = hold.length ? { ...options, hold: [...(options.hold ?? []), ...hold] } : options;
+        return model.offsets?.length ? solveFollowingSources(model, o, (m, oo) => this.solveOnce(m, oo)) : this.solveOnce(model, o);
+      });
     });
   }
 

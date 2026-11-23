@@ -31,6 +31,18 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   person's own settings come back when the replay ends, before its state clears, so the session recorder does not log
   them as a change (`src/ui/replay.ts`). Tests: `tests/ui.test.ts`; tried in Chrome through File › Replay Construction,
   stepping back to the revision with the report open and ending the replay.
+- **Tangent to a fit point spline, and Tangent Arc from its end**, as upstream: `sketch.constraint.tangent` of a fit
+  point spline and a line, an arc or a control point spline at an end they share holds the other curve along the
+  spline's natural cubic end direction (`spline.ts` `fitEndDirection`, upstream `spline_end_tangent_mode`), and
+  `sketch.arc.tangent` leaves a fit point spline's end along it (upstream `leaving_dir`'s Spline arm). That direction
+  depends on every fit point, which no planegcs primitive expresses: each solve holds it as the solve starts (one
+  `p2p_angle`), and the solve runs again while it moves, as when a fit point is dragged, with the spline's points held
+  where the first pass put them so only the other curve turns (`planegcs-freeform.ts` `solveFollowingFitEnds`; left
+  free, the spline's end turned its direction back and forth and a drag was refused as held). Two fit point splines are still refused, and a periodic one has no end.
+  `addArc` places a new arc's end with `Math.sqrt` rather than `Math.hypot`, so the recorded end is the same in every
+  JavaScript engine (it differed in the last bit between Bun and Node). Tests: `tests/sketch-tangent-arc.test.ts`,
+  `tests/spline.test.ts`; the recorded session `sketch-dimension-orientation` draws the arc it refused (its later
+  entries move one revision).
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)

@@ -122,8 +122,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
     amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
     reply; the operand types in `spec/cad-api.ts`.
-  - **Tangent Arc from a fit point spline's end** is refused until a Tangent to a fit point spline holds (upstream
-    draws it; `splineRefusal` in `src/sketch/spline.ts`).
   - **An ellipse whose centre is dimensioned to fixed geometry shrinks** (`e1.center` to `y` or a model edge: the
     ellipse at [60, 32], major end [68, 32], minor radius 4, ends 3.16 × 3.01). Upstream moves only the dimensioned
     point too; keeping the ellipse's size would be NuoCAD's own.

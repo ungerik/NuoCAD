@@ -448,7 +448,12 @@ upstream refuses it, and Mirror ties a copied ellipse with it) → those two ter
 `radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius. A spline's curve has no primitive (planegcs has no natural
 cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
 spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
-on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Curvature
+on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Tangent
+with a fit point spline (not periodic) at a shared end (since 2026-11-23) → `p2p_angle` holding a line's direction, an
+arc's radius at the end (square) or a control point spline's end leg at the spline's natural cubic end direction as the
+solve starts, the solve repeated while that direction moves with the spline's points held where the first pass put
+them (at most 8 passes; `solveFollowingFitEnds`), since the
+direction depends on every fit point and no planegcs primitive expresses it; two fit point splines are refused; Curvature
 (`smooth`) → `parallel` for two lines, `p2p_coincident` of the centres for two arcs, the spline's next two control points
 on the line for a line and a control point spline (`src/sketch/planegcs-freeform.ts`). When DogLeg does not converge and nothing conflicts in a sketch without pattern copies and of at most
 150 points, Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does, and their answer stands only when

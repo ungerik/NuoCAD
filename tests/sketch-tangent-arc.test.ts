@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
-import { kernel, meta, must, refused, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { splinePolyline } from "../src/sketch/curves.js";
 
 function open(): PilotCadOps {
   const ops = new PilotCadOps(kernel, solver);
@@ -69,18 +70,65 @@ describe("a tangent arc from a spline's end (leaving_dir's Spline arm)", () => {
     }
   });
 
-  // Value: protects=a fit point spline's end is refused by what keeps it out (NuoCAD holds no tangency to a fit point
-  // spline: its end direction depends on all its points), not as "no line or arc ends at start"; fails_when=the arc lands
-  // untied, or the message hides the spline; why_new=same; seam=same; no_claim=upstream, which draws it (a deviation
-  // until fit point splines take Tangent).
-  it("refuses a fit point spline's end, naming why", () => {
+  // Value: protects=an arc leaves a fit point spline's end along its natural cubic's end tangent (upstream leaving_dir's
+  // Spline arm, spline_end_tangent_mode), starts on that end, and stays tangent when a fit point is dragged and the
+  // spline's end direction turns (planegcs-freeform.ts solves again while it moves); fails_when=the command refuses the
+  // fit spline (TODOS "Sketch: what the 2026-11-22 round left"), leaves the wrong way, or the arc keeps its old direction
+  // after the drag; why_new=Tangent to a fit point spline held; seam=sketchops leavingDir, spline.ts fitEndDirection,
+  // planegcs-freeform solveFollowingFitEnds; no_claim=two fit point splines tangent (refused).
+  it("leaves a fit point spline's end along its end tangent, held tangent as the spline bends", () => {
+    for (const which of ["end", "start"] as const) {
+      const ops = open();
+      const r = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0], [30, 10]] }, meta(ops, "a fit spline")));
+      const s = view(ops).curves.find((c) => c.id === r.created!.curves[0])!;
+      if (s.type !== "spline") throw new Error("no spline");
+      const q = which === "end" ? s.points.at(-1)! : s.points[0]!;
+      const leaving = (): Vec2 => {
+        // The natural cubic's direction at the end, from the curve itself: its last (first) piece's end tangent.
+        const sp = view(ops).curves.find((c) => c.id === s.id)!;
+        if (sp.type !== "spline") throw new Error("no spline");
+        const pts = sp.points.map((id) => at(ops, id));
+        const near = which === "end" ? pts.at(-1)! : pts[0]!;
+        // Sampled along the curve a hair from the end (the curve's own evaluation, curves.ts).
+        const poly = splinePolyline(pts, false, 3, false);
+        const inner = which === "end" ? poly.at(-2)! : poly[1]!;
+        return unit([near[0] - inner[0], near[1] - inner[1]]);
+      };
+      const arc = must(ops.sketch.arcTangent({ start: q, end: which === "end" ? [45, 25] : [-15, 10] }, meta(ops, `an arc from the spline's ${which}`))).created!.curves[0]!;
+      const a = arcLeaving(ops, arc);
+      expect(Math.hypot(a.start[0] - at(ops, q)[0], a.start[1] - at(ops, q)[1])).toBeLessThan(1e-9);
+      const w = leaving();
+      expect(Math.abs(a.dir[0] * w[1] - a.dir[1] * w[0]), which).toBeLessThan(1e-2); // sampled: one span's 1/24th
+      expect(a.dir[0] * w[0] + a.dir[1] * w[1], which).toBeGreaterThan(0); // onward, not back
+      expect(view(ops).constraints.some((k) => k.kind.kind === "tangent" && [k.kind.a, k.kind.b].sort().join() === [s.id, arc].sort().join())).toBe(true);
+      expect(view(ops).report).toMatchObject({ status: "ok", redundant: [] });
+      // A fit point dragged: the end direction turns, and the arc with it.
+      const inner = which === "end" ? s.points.at(-2)! : s.points[1]!;
+      must(ops.sketch.drag({ entity: inner, to: which === "end" ? [22, 8] : [8, 2] }, meta(ops, "bend the spline")));
+      expect(view(ops).report.status).toBe("ok");
+      const moved = arcLeaving(ops, arc), now = leaving();
+      expect(Math.abs(moved.dir[0] * now[1] - moved.dir[1] * now[0]), `${which} after the drag`).toBeLessThan(1e-2);
+      expect(Math.abs(moved.dir[0] * w[1] - moved.dir[1] * w[0]), `${which}: the direction did turn`).toBeGreaterThan(1e-2);
+      // A bend the other way, far enough that a pass which let the spline's end move turned its direction back and forth
+      // without settling (found in the app: the drag was refused as held).
+      must(ops.sketch.drag({ entity: inner, to: which === "end" ? [22, -6] : [8, 16] }, meta(ops, "bend it back")));
+      const back = arcLeaving(ops, arc), there = leaving();
+      expect(Math.abs(back.dir[0] * there[1] - back.dir[1] * there[0]), `${which} after the second drag`).toBeLessThan(1e-2);
+      expectClose(at(ops, inner), which === "end" ? [22, -6] : [8, 16], 1e-6);
+      // Undo and redo replay both steps: the arc lands tangent again.
+      must(ops.edit.undo(meta(ops, "back")));
+      must(ops.edit.redo(meta(ops, "forward")));
+      expect(view(ops).report.status).toBe("ok");
+    }
+  });
+
+  // Value: protects=a periodic fit spline has no end to leave, said as for any point no curve ends at; fails_when=a
+  // periodic spline's seam is taken for an end; why_new=the fit spline arm above; seam=leavingDir; no_claim=none.
+  it("refuses a periodic spline's seam: no end to leave", () => {
     const ops = open();
-    const r = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0], [30, 10]] }, meta(ops, "a fit spline")));
+    const r = must(ops.sketch.splineFitPoint({ points: [[0, 0], [10, 10], [20, 0], [10, -10], [0, 0]], periodic: true }, meta(ops, "a closed spline")));
     const s = view(ops).curves.find((c) => c.id === r.created!.curves[0])!;
     if (s.type !== "spline") throw new Error("no spline");
-    for (const params of [{ start: s.points.at(-1)!, end: [40, 30] }, { start: s.points.at(-1)!, end: [40, 30], curve: s.id }]) {
-      const e = refused(ops.sketch.arcTangent(params as never, meta(ops, "from the fit spline")), "BadParams");
-      expect(e.what).toContain(`${s.id} is a fit point spline`);
-    }
+    expect(refused(ops.sketch.arcTangent({ start: s.points[0]!, end: [-10, 10] }, meta(ops, "from its seam")), "BadParams").what).toContain("ends at `start`");
   });
 });
