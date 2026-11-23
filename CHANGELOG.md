@@ -35,7 +35,7 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   point spline and a line, an arc or a control point spline at an end they share holds the other curve along the
   spline's natural cubic end direction (`spline.ts` `fitEndDirection`, upstream `spline_end_tangent_mode`), and
   `sketch.arc.tangent` leaves a fit point spline's end along it (upstream `leaving_dir`'s Spline arm). That direction
-  depends on every fit point, which no planegcs primitive expresses: each solve holds it as the solve starts (one
+  depends on every fit point, which no planegcs primitive expresses. Each solve holds it as the solve starts (one
   `p2p_angle`), and the solve runs again while it moves, as when a fit point is dragged, with the spline's points held
   where the first pass put them so only the other curve turns (`planegcs-freeform.ts` `solveFollowingFitEnds`; left
   free, the spline's end turned its direction back and forth and a drag was refused as held). Two fit point splines are still refused, and a periodic one has no end.
@@ -67,7 +67,7 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
     value signed as whether that replay flips (`cadops.ts` `toggledValueOnAmend`); it was read against the side before
     the first flip (typing 9 after -14 jumped back to the right). The recorded session `dimension-edits` now amends to
     10 (stays left) and then to -10 (back to the right), recorded again for it.
-  - Tangent to a fit point spline: the solve's report is a pass's with nothing held (the held pass pinned every spline
+  - Tangent to a fit point spline. The solve's report is a pass's with nothing held (the held pass pinned every spline
     point, so the degrees of freedom dropped by two a point and a Fix could be named redundant); passes end with turn
     passes that hold the Tangent by the angle between the spline's end chord and the other curve, so when the other
     curve cannot turn (both ends fixed) the spline's end turns instead of the edit being refused; a solve that fails
@@ -76,13 +76,15 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
     Sketch Report's freedoms read the Tangent the same way (`planegcs-freeform.ts` `solveFollowingFitEnds`,
     `fitTurnAngles`; `planegcs.ts`). The arcs closing a cycle are computed once per solve or freedom probe rather than
     once per system built.
-  - A dimension from an ellipse's centre to its own major end (or an axis line's end) measures the ellipse's size: the
-    centre and the major end share the change and only the minor radius is held (`ellipseCentreHold`); the centre hold
-    slid the centre the whole way.
+  - A dimension from an ellipse's centre to its own major end (or an axis line's end, or a point Coincident with one)
+    measures the ellipse's size, so the centre and the major end share the change and only the minor radius is held
+    (`ellipseCentreHold`); the centre hold slid the centre the whole way.
   - The replay player: Esc while a replay begins ends it cleanly (the person's display settings were kept after an end
     that had already put them back), and a revision before the track's first display event shows the person's own
     settings rather than a later recorded one (`src/ui/replay.ts`).
-  Tests: `tests/sketcher-ui.test.ts`, `tests/spline.test.ts`, `tests/ellipse.test.ts`, `tests/ui.test.ts`.
+  Tests: `tests/sketcher-ui.test.ts`, `tests/spline.test.ts`, `tests/ellipse.test.ts`, `tests/ui.test.ts`; more from
+  the /ship coverage audit for toggle_driven at zero, a freed reference typed negative, a cycle of arcs a Concentric
+  joins, and the Tangents a fit point spline still refuses (`tests/sketch-create.test.ts`, `tests/sketch-faults.test.ts`).
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
