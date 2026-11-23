@@ -48,9 +48,9 @@ export function SketchReportWindow() {
   }, [sketch, revision]);
   if (!sketch) return null;
   return (
-    <div className="dialog report-window" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div className="dialog report-window" role="dialog" aria-label="Sketch Report" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
-        <button className="fold" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
+        <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
         <span>SKETCH REPORT</span>
       </div>
       {!collapsed && (

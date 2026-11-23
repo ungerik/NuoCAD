@@ -62,12 +62,15 @@ export function AppBar() {
     setMenu({ x: r.left, y: r.bottom + 2, items, anchor });
   };
   const fileOpen = useRef<HTMLButtonElement>(null);
+  /** A button that opens a menu says so, and whether its menu is open. */
+  const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
+  const help = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="appbar">
       <Brand />
       <span className="wordmark">NuoCAD</span>
-      <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} onClick={(e) => open(e, fileItems)}>
+      <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} {...opens(fileOpen.current)} onClick={(e) => open(e, fileItems)}>
         File
       </button>
       <button className="iconbtn" style={{ left: 172 }} title="Undo (Ctrl+Z)" disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
@@ -86,7 +89,7 @@ export function AppBar() {
       </div>
       <div className="right">
         <MicButton />
-        <button className="rbtn" title="Help" onClick={(e) => open(e, helpItems)}>
+        <button ref={help} className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, helpItems)}>
           <Icon id="help" size={16} dark />
         </button>
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
@@ -94,7 +97,7 @@ export function AppBar() {
         </button>
         <span className="version">solidcraft UI port</span>
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchor={menu.anchor} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>
   );
 }

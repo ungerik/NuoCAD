@@ -3,36 +3,37 @@
 // accent (sketch, constraint, construction, …) replaces the three active roles; `#ffffff` is the gap role, which
 // erases what was drawn before it (DestinationOut), done here with an SVG mask.
 
+import palette from "../generated/icon-palette.json";
+import { iconMarkupProblems } from "./allowlist";
+
 export type Accent = "sketch" | "constraint" | "construction" | "surface" | "form" | "mesh";
 
 type Pair = readonly [light: string, dark: string];
 
-/** Role source hex → [light, dark] (palette.toml [roles.*]). */
-const ROLES: Readonly<Record<string, Pair>> = {
-  "#34465b": ["#34465b", "#d8dfeb"], // ink
-  "#e2e8ef": ["#e2e8ef", "#8da3c3"], // passive-1
-  "#b8c3cf": ["#b8c3cf", "#6d81a2"], // passive-2
-  "#8e9faf": ["#8e9faf", "#546782"], // passive-3
-  "#6f879c": ["#6f879c", "#8093a4"], // guide
-  "#b9ddf8": ["#b9ddf8", "#4ea1dc"], // active-1
-  "#328bd3": ["#328bd3", "#3287d1"], // active-2
-  "#236ead": ["#236ead", "#2976b8"], // active-3
-};
+// The colour tables come from palette.toml and aliases.toml, generated into icon-palette.json by
+// scripts/gen-ui-assets.ts, so they move with the vendored palette (upstream's single colour authority).
+const pair = (r: { light: string; dark: string }): Pair => [r.light, r.dark];
+/** Role source hex → [light, dark]: every role drawn by its source hex (line is `currentColor`, gap erases). */
+const ROLES: Readonly<Record<string, Pair>> = Object.fromEntries(
+  Object.entries(palette.roles)
+    .filter(([name]) => name !== "line" && name !== "gap")
+    .map(([, r]) => [r.source, pair(r)]),
+);
 /** `currentColor` (line art on the UI background). */
-const LINE: Pair = ["#34465b", "#dbe4ee"];
-const ACTIVE = ["#b9ddf8", "#328bd3", "#236ead"] as const;
-const GUIDE = "#6f879c";
-const GAP = "#ffffff";
+const LINE: Pair = pair(palette.roles.line);
+const GUIDE = palette.roles.guide.source;
+const GAP = palette.roles.gap.source;
+/** The roles an accent replaces (the three active blues), by source hex. */
+const ACTIVE_ROLES = ["active-1", "active-2", "active-3"] as const;
+const ACTIVE = ACTIVE_ROLES.map((r) => palette.roles[r].source);
 
-/** Accent → [active-1, active-2, active-3] as [light, dark] (palette.toml [accents.*]). */
-const ACCENTS: Readonly<Record<Accent, readonly [Pair, Pair, Pair]>> = {
-  sketch: [["#bfe2cc", "#81a28e"], ["#439a65", "#459665"], ["#057f45", "#27864e"]],
-  constraint: [["#f0cfca", "#b98c88"], ["#c1685f", "#b66b61"], ["#af4038", "#a05c54"]],
-  construction: [["#ecd3b6", "#b19373"], ["#b8741f", "#b4711c"], ["#9c5600", "#a75d00"]],
-  surface: [["#f1d2af", "#ba8f6a"], ["#c06f00", "#b86f04"], ["#a45000", "#95682d"]],
-  form: [["#decff8", "#9c8dd2"], ["#9567e2", "#9066db"], ["#7349cd", "#7b63a6"]],
-  mesh: [["#e5d99b", "#a9985f"], ["#a28200", "#9a8100"], ["#826700", "#857100"]],
-};
+/** Accent → its colour for each role it replaces, by the role's source hex. */
+const ACCENTS: Readonly<Record<string, ReadonlyMap<string, Pair>>> = Object.fromEntries(
+  Object.entries(palette.accents as Record<string, Record<string, string[]>>).map(([name, roles]) => [
+    name,
+    new Map(Object.entries(roles).map(([role, p]): [string, Pair] => [palette.roles[role as keyof typeof palette.roles].source, [p[0]!, p[1]!]])),
+  ]),
+);
 
 export interface IconTables {
   /** alias id → master id and optional accent (aliases.toml). */
@@ -41,22 +42,11 @@ export interface IconTables {
   readonly accents: ReadonlyMap<string, Accent>;
 }
 
-/** Parses the two TOML tables icon rendering needs; both files use a small, fixed shape. */
-export function parseIconTables(aliasesToml: string, paletteToml: string): IconTables {
-  const aliases = new Map<string, { master: string; accent?: Accent }>();
-  for (const line of aliasesToml.split("\n")) {
-    const plain = /^\s*([a-z0-9_]+)\s*=\s*"([a-z0-9_]+)"/.exec(line);
-    if (plain) aliases.set(plain[1]!, { master: plain[2]! });
-    const rich = /^\s*([a-z0-9_]+)\s*=\s*\{\s*master\s*=\s*"([a-z0-9_]+)"\s*(?:,\s*accent\s*=\s*"([a-z-]+)")?\s*\}/.exec(line);
-    if (rich) aliases.set(rich[1]!, rich[3] ? { master: rich[2]!, accent: rich[3] as Accent } : { master: rich[2]! });
-  }
-  const accents = new Map<string, Accent>();
-  const section = paletteToml.split(/^\[icon-accents\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
-  for (const m of section.matchAll(/^\s*([a-z]+)\s*=\s*\[([^\]]*)\]/gm)) {
-    for (const id of m[2]!.matchAll(/"([a-z0-9_]+)"/g)) accents.set(id[1]!, m[1] as Accent);
-  }
-  return { aliases, accents };
-}
+/** The vendored alias and default-accent tables. */
+export const ICON_TABLES: IconTables = {
+  aliases: new Map(Object.entries(palette.aliases as Record<string, { master: string; accent?: Accent }>)),
+  accents: new Map(Object.entries(palette.iconAccents as Record<string, Accent>)),
+};
 
 /** The master to draw for an icon id, and its accent (an alias's own accent wins over the master's default). */
 export function resolveIcon(id: string, tables: IconTables): { master: string; accent?: Accent } {
@@ -71,9 +61,12 @@ export function resolveIcon(id: string, tables: IconTables): { master: string; a
  * Elements are drawn in order; a gap element masks out everything drawn before it.
  */
 export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; uid: string }): string {
+  // A master with markup beyond drawing is drawn as nothing (allowlist.ts); the vendoring script refuses it too.
+  if (!isDrawing(raw)) return EMPTY;
   const pick = (pair: Pair) => pair[opts.dark ? 1 : 0];
   const activeMap = new Map<string, string>();
-  ACTIVE.forEach((hex, i) => activeMap.set(hex, opts.accent ? pick(ACCENTS[opts.accent][i]!) : pick(ROLES[hex]!)));
+  const accent = opts.accent ? ACCENTS[opts.accent] : undefined;
+  for (const [hex, p] of accent ?? []) activeMap.set(hex, pick(p));
   const colour = (hex: string): string => {
     const h = hex.toLowerCase();
     return activeMap.get(h) ?? (ROLES[h] ? pick(ROLES[h]) : h === "currentcolor" ? pick(LINE) : hex);
@@ -87,7 +80,7 @@ export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; 
   for (let el of elements) {
     const isGap = new RegExp(`(fill|stroke)="${GAP}"`, "i").test(el);
     // A dashed visible stroke is a guide, unless it is drawn in an active role (icon_svg.rs:349-354).
-    if (/stroke-dasharray/.test(el) && !/stroke="#(b9ddf8|328bd3|236ead)"/i.test(el)) el = el.replace(/stroke="#[0-9a-fA-F]{6}"/, `stroke="${GUIDE}"`);
+    if (/stroke-dasharray/.test(el) && !ACTIVE.some((hex) => el.toLowerCase().includes(`stroke="${hex}"`))) el = el.replace(/stroke="#[0-9a-fA-F]{6}"/, `stroke="${GUIDE}"`);
     if (isGap) {
       const id = `${opts.uid}-gap${++masks}`;
       const cut = el.replace(new RegExp(GAP, "gi"), "#000000");
@@ -97,4 +90,14 @@ export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; 
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${drawn}</svg>`;
+}
+
+const EMPTY = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"></svg>';
+
+/** Each master checked once: an icon is rendered again for every theme, size and accent. */
+const DRAWING = new Map<string, boolean>();
+function isDrawing(raw: string): boolean {
+  let ok = DRAWING.get(raw);
+  if (ok === undefined) DRAWING.set(raw, (ok = iconMarkupProblems(raw).length === 0));
+  return ok;
 }

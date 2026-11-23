@@ -1,11 +1,16 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
 // shortcut, separators and headings; opens below-right of the anchor and flips to stay in the window; Up/Down and
 // Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys; Esc or a press
-// outside closes it (a press on the button that opened it is left to that button, which toggles it).
+// outside closes it (a press on a button that opens it is left to that button, which toggles it).
+// For assistive technology (upstream's AccessKit tree has the same roles): a `menu` of `menuitem` rows (a checked row
+// is a `menuitemcheckbox`), the lit row its active descendant. The menu takes the keyboard focus while open; Tab closes
+// it, as a menu does; closing gives the focus back to where it was. The buttons that open a menu say so themselves
+// (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
+import { focusToRestore } from "./focus";
 
 export type MenuItem =
   | "sep"
@@ -32,15 +37,25 @@ export function nextLit(enabled: readonly number[], lit: number, down: boolean):
   return enabled[(at + (down ? 1 : enabled.length - 1)) % enabled.length];
 }
 
-/** Whether a press on `target` closes the menu: outside it and outside the button that opened it, which toggles it. */
-export function pressClosesMenu(target: Node, menu: Element | null, anchor: Element | null | undefined): boolean {
-  return !menu?.contains(target) && !anchor?.contains(target);
+/** Whether a press on `target` closes the menu: outside it and outside every button that opens it (each toggles it). */
+export function pressClosesMenu(target: Node, menu: Element | null, anchors: readonly (Element | null | undefined)[] = []): boolean {
+  return !menu?.contains(target) && !anchors.some((a) => a?.contains(target));
 }
 
-export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchor?: Element | null }) {
+/** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. */
+export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
+  const id = useId();
+
+  // The menu has the focus while open, and gives it back when it closes.
+  useEffect(() => {
+    const before = document.activeElement;
+    ref.current?.focus({ preventScroll: true });
+    const menu = ref.current;
+    return () => focusToRestore(before, document.activeElement, menu)?.focus({ preventScroll: true });
+  }, []);
 
   // While open the menu has the keyboard: a held arrow stops turning the view (keys.ts).
   useEffect(() => useStore.getState().claimViewKeys(), []);
@@ -55,9 +70,10 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
   useEffect(() => {
     const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled ? i : -1)).filter((i) => i >= 0);
     const down = (e: PointerEvent) => {
-      if (pressClosesMenu(e.target as Node, ref.current, anchor)) onClose();
+      if (pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
     };
     const key = (e: KeyboardEvent) => {
+      if (e.key === "Tab") return e.preventDefault(), e.stopPropagation(), onClose();
       if (!MENU_KEYS.has(e.key)) return;
       e.stopPropagation();
       if (e.key === "Escape") onClose();
@@ -79,17 +95,21 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
       removeEventListener("pointerdown", down, true);
       removeEventListener("keydown", key, true);
     };
-  }, [items, lit, onClose, anchor]);
+  }, [items, lit, onClose, anchors]);
 
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
     // menu before the row's click lands).
-    <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onPointerLeave={() => setLit(-1)}>
+    <div ref={ref} className="menu" role="menu" tabIndex={-1} aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onPointerLeave={() => setLit(-1)}>
       {items.map((it, i) => {
-        if (it === "sep") return <div key={i} className="sep" />;
-        if ("heading" in it) return <div key={i} className="heading">{it.heading}</div>;
+        if (it === "sep") return <div key={i} className="sep" role="separator" />;
+        if ("heading" in it) return <div key={i} className="heading" role="presentation">{it.heading}</div>;
         return (
           <div key={i}
+            id={`${id}-${i}`}
+            role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={it.checked}
+            aria-disabled={it.disabled ? true : undefined}
             className={`row ${it.disabled ? "disabled" : ""}`}
             style={lit === i ? { background: "var(--hover)" } : undefined}
             title={it.tip ?? it.disabled ?? undefined}
@@ -100,7 +120,7 @@ export function Menu({ x, y, items, onClose, anchor }: { x: number; y: number; i
               it.run?.();
             }}
           >
-            <span style={{ width: 16, display: "flex" }}>{it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
+            <span style={{ width: 16, display: "flex" }} aria-hidden="true">{it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
             <span>{it.label}</span>
             {it.key && <span className="key">{it.key}</span>}
           </div>

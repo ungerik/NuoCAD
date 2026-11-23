@@ -14,7 +14,7 @@ import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searc
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
-import { parseIconTables, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
+import { ICON_TABLES, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { exportSketchDxf } from "../src/ui/dxfExport.js";
@@ -574,7 +574,7 @@ describe("orbit camera", () => {
 });
 
 describe("icons", () => {
-  const tables = parseIconTables(fs.readFileSync(path.join(ICONS, "aliases.toml"), "utf8"), fs.readFileSync(path.join(ICONS, "palette.toml"), "utf8"));
+  const tables = ICON_TABLES;
   // Value: protects=icon roles become theme colours, accents replace the active roles, aliases resolve, and the gap
   // role erases through a mask; and every toolbar command's icon exists in the vendored set; fails_when=a role table
   // or the vendored icons drift from the commands; why_new=icons are vendored with the UI; seam=none; no_claim=pixel
@@ -1124,9 +1124,15 @@ describe("app state and sketch tools", () => {
       g.document = saved;
     }
     const button = { contains: (n: unknown) => n === button }, menu = { contains: (n: unknown) => n === menu };
-    expect(pressClosesMenu(button as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
-    expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
-    expect(pressClosesMenu({} as Node, menu as unknown as Element, button as unknown as Element)).toBe(true);
+    // A collapsed panel's drop-down has two buttons that open it (the panel's button and its label): a press on either
+    // is left to it, which toggles the menu closed rather than closing it here and opening it again on the click.
+    const label = { contains: (n: unknown) => n === label };
+    const anchors = [button, null, label] as unknown as Element[];
+    expect(pressClosesMenu(button as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu(label as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu({} as Node, menu as unknown as Element, anchors)).toBe(true);
+    expect(pressClosesMenu({} as Node, menu as unknown as Element)).toBe(true);
     expect(["Escape", "Enter", "ArrowUp", "ArrowDown"].every((k) => MENU_KEYS.has(k))).toBe(true);
     expect(MENU_KEYS.has("l")).toBe(false);
     expect([nextLit([1, 3, 4], -1, true), nextLit([1, 3, 4], -1, false), nextLit([1, 3, 4], 1, false), nextLit([1, 3, 4], 4, true)]).toEqual([1, 4, 4, 1]);
