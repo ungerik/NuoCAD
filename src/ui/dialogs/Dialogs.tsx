@@ -181,10 +181,10 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={ok}>
       <span className="lbl">Profiles</span>
       <Chip
-        text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
-        filled={d.profiles.length > 0}
+        text={d.all ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select"}
+        filled={d.all === true || d.profiles.length > 0}
         active
-        title="click closed regions of the sketch in the viewport (click again to remove)"
+        title={d.all ? "every profile of the sketch as it stands when the extrude runs (clear or click a region to pick profiles instead)" : "click closed regions of the sketch in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ profiles: [] })}
       />
       <span className="lbl">Start</span>
