@@ -141,10 +141,41 @@ describe("extrude arrow: dragged in the app", () => {
     useStore.getState().patchDialog({ distance: "0.5 mm" });
     const { bs, ts } = arrowOnScreen(arrow());
     expect(Math.hypot(ts!.x - bs.x, ts!.y - bs.y)).toBeGreaterThan(30);
+    // Value: protects=a short negative distance's 40 px stub pointing the way the extrude goes (drag_arrow_to's tip keeps
+    // the sign); fails_when=drawnLength drops the sign, so the stub points up and a press at its tip jumps the value
+    // positive; seam=none; no_claim=none beyond protects.
+    useStore.getState().patchDialog({ distance: "-0.5 mm" });
+    const short = arrowOnScreen(arrow());
+    const up = onArrow(1);
+    expect(Math.hypot(short.ts!.x - short.bs.x, short.ts!.y - short.bs.y)).toBeGreaterThan(30);
+    expect((short.ts!.x - short.bs.x) * (up.x - short.bs.x) + (short.ts!.y - short.bs.y) * (up.y - short.bs.y)).toBeLessThan(0);
     // Straight down the arrow (a top view) there is nothing to drag.
     camera.set({ ...DEFAULT_CAMERA, distance: 60, yaw: 0, pitch: Math.PI / 2 });
     syncCamera(camera.get());
     expect(dragTo(arrow(), 0, { x: 400, y: 300 }, false)).toBeNull();
+  });
+
+  // Value: protects=the arrow standing on the picked regions only, and no arrow before a pick (canvas.rs anchor);
+  // fails_when=the pick filter goes, so the arrow stands between all the sketch's regions or shows with none picked;
+  // seam=none; no_claim=regions sharing an edge (each corner once; upstream merges them first).
+  it("stands the arrow on the middle of the picked regions only", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [20, 0], p1: [30, 10] } }, "a second square");
+    await start("solid.extrude");
+    const s = useStore.getState();
+    const sk = extrudeDialogSketch(dialog(), s.snapshot!.sketches, s.snapshot!.steps)!;
+    expect(sk.profiles.length).toBe(2);
+    // Two regions: none is picked by default, and there is no arrow until one is.
+    expect(dialog().profiles).toEqual([]);
+    expect(extrudeArrow(dialog(), sk, parseLength)).toBeNull();
+    const right = sk.profiles.find((p) => p.outer.every(([x]) => x >= 20))!;
+    const round = (v: readonly number[]) => v.map((x) => Math.round(x * 1e9) / 1e9);
+    useStore.getState().patchDialog({ profiles: [right.pick] });
+    expect(round(arrow().base)).toEqual([25, 5, 0]);
+    useStore.getState().patchDialog({ profiles: sk.profiles.map((p) => p.pick) });
+    expect(round(arrow().base)).toEqual([15, 5, 0]);
   });
 
   // Value: protects=the whole flow a person has with the arrow, each extrude it makes being what the recorded session
@@ -195,6 +226,11 @@ describe("extrude arrow: dragged in the app", () => {
     expect(Math.hypot(back!.x - below.x, back!.y - below.y)).toBeLessThan(1e-6);
     expect(bs).toEqual(onArrow(0));
     expect(reversedByDoubleClick(dialog())).toBeNull(); // Symmetric has no direction to reverse
+    // Value: protects=a free Symmetric drag writing its doubled half as a snapped-format length, as upstream's draw does
+    // (format_len_drag either way); fails_when=the free path writes formatModelLength's every digit for Symmetric too;
+    // seam=none; no_claim=the free value's own precision (the next drag overwrites it).
+    expect(dragArrow(onArrow(5), onArrow(6.123), true)).toMatch(/^12\.2[45] mm$/);
+    useStore.getState().patchDialog({ distance: "10 mm" });
     expect(dragArrow(onArrow(5), onArrow(6))).toBe("12.00 mm");
     await ok(11);
 

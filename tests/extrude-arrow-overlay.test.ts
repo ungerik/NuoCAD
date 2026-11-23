@@ -77,4 +77,65 @@ describe("extrude arrow overlay", () => {
     pointer("pointermove", onArrow(20));
     expect(distanceText()).toBe(opened);
   });
+
+  /** A square on XY, the Extrude dialog open on it and the overlay rendered in a viewport host. */
+  async function overlayOnASquare(): Promise<HTMLElement> {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "a square");
+    await act(() => start("solid.extrude"));
+    const host = document.createElement("div");
+    host.className = "viewport";
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(ExtrudeArrow)));
+    return host;
+  }
+
+  // Value: protects=the value box taking the keyboard as the dialog opens (canvas.rs take_focus), its text selected whole
+  // after a drag so typing replaces it (value_box's select_all), and a release ending the drag; fails_when=typing after
+  // opening goes nowhere, typing after a drag appends to the dragged text, or a move after the release still drags;
+  // seam=none; no_claim=a real browser's focus rules (happy-dom stands in).
+  it("gives the value box the keyboard, selects it whole after a drag and ends the drag at the release", async () => {
+    const host = await overlayOnASquare();
+    const input = host.querySelector<HTMLInputElement>(".canvas-value input")!;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+
+    input.setSelectionRange(2, 2); // the caret put inside the text, as a click there does
+    const grip = host.querySelector(".extrude-grip rect")!;
+    const pointer = (type: string, at: { clientX: number; clientY: number }) =>
+      act(() => void grip.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons: type === "pointerup" ? 0 : 1, ...at })));
+    pointer("pointerdown", onArrow(10));
+    pointer("pointermove", onArrow(14));
+    expect(input.value).toBe("14.00 mm");
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+
+    pointer("pointerup", onArrow(14));
+    pointer("pointermove", onArrow(18));
+    expect(distanceText()).toBe("14.00 mm");
+  });
+
+  // Value: protects=the value box staying while the typed distance does not read (cleared, or a lone "-"), with only the
+  // arrow gone, and neither shown while OK computes (canvas.rs show); fails_when=the box unmounts mid-typing and takes
+  // the keyboard with it, or the arrow stays draggable while busy; seam=none; no_claim=none beyond protects.
+  it("keeps the value box while the distance does not read, and shows nothing while OK computes", async () => {
+    const host = await overlayOnASquare();
+    const input = host.querySelector<HTMLInputElement>(".canvas-value input")!;
+    for (const text of ["", "-"]) {
+      act(() => useStore.getState().patchDialog({ distance: text }));
+      expect(host.querySelector(".canvas-value input"), JSON.stringify(text)).toBe(input);
+      expect(document.activeElement).toBe(input);
+      expect(host.querySelector(".extrude-grip")).toBeNull();
+    }
+    act(() => useStore.getState().patchDialog({ distance: "8 mm" }));
+    expect(host.querySelector(".extrude-grip")).not.toBeNull();
+
+    act(() => useStore.setState({ busy: true }));
+    expect(host.querySelector(".canvas-value")).toBeNull();
+    expect(host.querySelector(".extrude-grip")).toBeNull();
+    act(() => useStore.setState({ busy: false }));
+    expect(host.querySelector(".canvas-value input")).not.toBeNull();
+  });
 });
