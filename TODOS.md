@@ -314,9 +314,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **The UI triage for this pin is not done:** 1,465 commits touched `crates/ui-egui/src` since `ui.baseline`
   `2741cd9a`, so `ui.baseline` stays there; triage them with the `22aa00d0` and `122f1135` windows', after the shell
   redesign decision ("Upstream's shell redesign" above). The sketch-tool commits go to package 7.
-- **Upstream's roadmap moved** (taken 2026-11-23, branch `ungerik/roadmap-detail-pointer`)**:** `ROADMAP.md` is now the short user page; the milestone status is in
-  `docs/roadmap-detail.md` (#16369). AGENTS.md, guide §13.3 and §13.4 step 1, and the `solidcraft-sync` skill's step 1
-  still say to diff `ROADMAP.md`; point them at both files, or the next sync's roadmap step reads nothing.
 - **Sketch names:** a duplicate name is refused at `sketch.create` from this pin on (ASCII case ignored, as upstream),
   but `sketch.edit` still finds a sketch by its name matching case exactly, and `solid.extrude` takes a step id only;
   upstream ignores ASCII case and extrudes by name too.

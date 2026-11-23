@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the roadmap step reads both upstream roadmap files (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
+
+- **Roadmap step:** `AGENTS.md`, the porting guide §13.3 and §13.4 step 1, and the `solidcraft-sync` skill's step 1
+  diff `ROADMAP.md` and `docs/roadmap-detail.md` from the pin, where they diffed `ROADMAP.md` alone. Upstream split
+  its roadmap on 2026-10-26 (e53390ea1, #6797): `ROADMAP.md` became a short user page and the developer detail moved
+  to `docs/roadmap-detail.md`; e6dc10513 (#5381, 2026-10-28) brought the detail back under the short page, and
+  66f97b3ca (#16369, 2026-11-18, inside the pin) left one copy of it, in `docs/roadmap-detail.md`. The milestone table and status now
+  move only there. `ROADMAP.md` still lists what works today and each feature milestone's progress count, so its
+  diff names the features that shipped or advanced; the step reads both.
+
 ## Unreleased: Preferences that persist (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the pin; read there, not moved). Item (5) of "Continue

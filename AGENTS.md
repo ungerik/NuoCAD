@@ -2,8 +2,9 @@
 
 # Porting solidcraft
 
-Start every port iteration with upstream's `ROADMAP.md` diff since the ledger pin for a first impression
-of what moved, then follow `docs/solidcraft-porting-guide.md` §13.3–13.4.
+Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and
+`docs/roadmap-detail.md`) for a first impression of what moved, then follow
+`docs/solidcraft-porting-guide.md` §13.3–13.4.
 
 For every port iteration of solidcraft to NuoCAD note the solidcraft git commit hash in the CHANGELOG.md
 to mark what version was ported and what needs to be ported when a newer solidcraft version is pulled.
