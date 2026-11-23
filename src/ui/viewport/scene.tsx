@@ -267,6 +267,15 @@ export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; m
   );
 }
 
+/** A committed body's face hovered while a preview stands in for that body (hover.ts): lit as Body lights a hovered face,
+ *  in the colour of the body drawn there, over the preview. */
+export function FaceHover({ mesh, index, tint }: { mesh: BodyMesh; index: number; tint: BodyTint }) {
+  const t = useTokens();
+  const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
+  const color = useMemo(() => lifted(baseCss, FIXED.hover_face_lift), [baseCss]);
+  return <FaceHighlight mesh={mesh} index={index} color={color} lit />;
+}
+
 function FaceHighlight({ mesh, index, color, lit }: { mesh: BodyMesh; index: number; color: THREE.Vector3; lit: boolean }) {
   const geometry = useMemo(() => faceGeometry(mesh, index), [mesh, index]);
   // Pulled toward the eye so it wins over the body's own face (gpu/view.rs:1172-1184: bias -8, slope -1).

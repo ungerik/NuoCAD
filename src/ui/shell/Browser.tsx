@@ -13,6 +13,7 @@ import { camera, HOME, lookFrom } from "../viewport/camera";
 import { featureFolder } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
+import { parseFilletEdges } from "../../ops/replay";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -287,12 +288,12 @@ export async function editFeature(step: string): Promise<void> {
     // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
     // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
     const meant = params.picks as readonly EdgePick["ref"][] | undefined;
-    // An {all: <step>} fillet lists the edges that step made, by their roles, so they light and a click takes one out.
-    const all = p["edges"] !== null && typeof p["edges"] === "object" && !Array.isArray(p["edges"]) && typeof (p["edges"] as { all?: unknown }).all === "string" ? (p["edges"] as { all: string }).all : undefined;
-    if (all !== undefined) {
-      const made = s.snapshot?.state.steps.find((x) => x.stepId === all)?.topology?.edges ?? [];
-      const edges = made.map((e): EdgePick => ({ body: "", index: -1, ref: { step: all, role: e.role }, label: e.role }));
-      s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step, all });
+    // An {all: <step>} fillet rounds every edge of its body as it stands when the fillet runs, earlier fillets' edges too
+    // (replay.ts solid.fillet), which no list of the extrude's edges names: the dialog shows "All edges" and OK sends
+    // {all} back as it is (a rebind answering it stays keyed to it). Clear makes the selection explicit.
+    const parsed = parseFilletEdges(p["edges"]);
+    if (parsed?.all) {
+      s.openDialog({ kind: "fillet", edges: [], radius: `${Number(p["radius"])} mm`, editing: step, all: parsed.refs[0]!.step });
       return;
     }
     const edges = Array.isArray(p["edges"])

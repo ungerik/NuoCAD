@@ -460,6 +460,17 @@ export interface OpsOptions {
 /** The commands a log may name, as the pilot implements them: a loaded op entry naming another is refused. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
 
+/**
+ * Whether an extrude amend sends a default step back as the default (profiles: null, as Edit Extrude's OK does) while
+ * the step recorded regions instead of the default rule: a log written before 2026-11-16, when defaults began recording
+ * NESTED. Such a step decides afresh, so it records the rule and follows Edit Sketch from then on. It is upgraded only
+ * when an amend asks for the default, never on Open or replay: the rule can take other regions than the ones recorded
+ * (a loop inside a region is its hole), and opening a file must not change what it builds.
+ */
+function reaffirmsOlderDefault(step: FoldedStep, params: Record<string, unknown>): boolean {
+  return params["profiles"] === null && step.params["profiles"] === undefined && step.decided?.["profiles"] !== NESTED;
+}
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -1336,11 +1347,7 @@ export class PilotCadOps implements CadOps {
     const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
       case "solid.extrude":
-        // profiles: null sends a step that names none back as the default: one that recorded regions instead of the rule
-        // (a log written before defaults recorded "nested") decides afresh, so it records the rule and follows Edit Sketch.
-        return changed("profiles") || changed("sketch") || (params["profiles"] === null && step.params["profiles"] === undefined && step.decided?.["profiles"] !== NESTED)
-          ? this.extrudeDecision(merged)
-          : step.decided;
+        return changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {

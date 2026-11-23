@@ -92,8 +92,9 @@ export type Dialog =
       readonly edges: readonly EdgePick[];
       readonly radius: string;
       readonly editing?: string;
-      /** Edit Fillet of an {all: <step>} fillet: the step whose body's edges it rounds. OK sends {all} back while the edges
-       *  are left alone; a pick or a clear drops it (patchDialog), as Extrude's `all`. */
+      /** Edit Fillet of an {all: <step>} fillet: the step whose body's edges it rounds (`edges` is then empty: the set is
+       *  every edge of the body when the fillet runs, which no list names). OK sends {all} back while the selection is left
+       *  alone; a pick or a clear drops it (patchDialog), as Extrude's `all`. */
       readonly all?: string;
     }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }

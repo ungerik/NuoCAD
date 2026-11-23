@@ -240,10 +240,10 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
     <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={ok}>
       <span className="lbl">Edges</span>
       <Chip
-        text={d.edges.length ? `${d.edges.length} selected` : "Select"}
-        filled={d.edges.length > 0}
+        text={d.all !== undefined ? "All edges" : d.edges.length ? `${d.edges.length} selected` : "Select"}
+        filled={d.all !== undefined || d.edges.length > 0}
         active
-        title="click edges in the viewport (click again to remove)"
+        title={d.all !== undefined ? "every edge of the body as it stands when the fillet runs (clear to pick edges instead)" : "click edges in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ edges: [] })}
       />
       <span className="lbl">Radius Type</span>
