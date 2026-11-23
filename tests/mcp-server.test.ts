@@ -2,19 +2,21 @@
 // server a host built with createServer (in memory), to the Streamable HTTP handler on a loopback port, and to the
 // nuocad-mcp command over stdio with the plate of tests/sessions/plate.nuocad.
 
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CadRuntime, loadCadRuntime } from "../src/lib/index.js";
-import { answer, defaultInstructions, definePrompt, defineResource, defineTool, nuocadResources, nuocadTools, toolContext, type RuntimeEndpoint } from "../src/lib/mcp.js";
+import { answer, defaultInstructions, definePrompt, defineResource, defineTool, nuocadResources, nuocadTools, toolContext, type RuntimeEndpoint, type ToolContext } from "../src/lib/mcp.js";
 import { createServer, streamableHttpHandler } from "../src/lib/mcp-server.js";
-import { parseArgs } from "../src/mcp/cli.js";
+import { main, parseArgs, USAGE } from "../src/mcp/cli.js";
 import type { Pushed } from "../src/runtime/protocol.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -159,15 +161,35 @@ describe("streamableHttpHandler", () => {
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
   }
 
-  function post(url: string, headers: Record<string, string>): Promise<number> {
+  const INITIALIZE = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "0" } } };
+
+  function post(url: string, headers: Record<string, string>, body: unknown = INITIALIZE): Promise<number> {
     return new Promise((resolve, reject) => {
       const req = http.request(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers } }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
       req.on("error", reject);
-      req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "0" } } }));
+      req.end(JSON.stringify(body));
     });
+  }
+
+  /** The context with a count of the push listeners still registered: a server the handler forgot to close keeps one. */
+  function counted(ctx: ToolContext): { ctx: ToolContext; live(): number } {
+    let live = 0;
+    const wrapped = Object.create(ctx, {
+      onPush: {
+        value: (listen: Parameters<ToolContext["onPush"]>[0]) => {
+          live++;
+          const stop = ctx.onPush(listen);
+          return () => {
+            live--;
+            stop();
+          };
+        },
+      },
+    }) as ToolContext;
+    return { ctx: wrapped, live: () => live };
   }
 
   // Value: protects=the transport a host mounts (Studio's Electron main process): two clients get a session each over
@@ -200,6 +222,72 @@ describe("streamableHttpHandler", () => {
     expect(await post(url, { origin: `http://localhost:${port}` })).toBe(200);
     expect(await post(url.replace("127.0.0.1", "localhost"), {})).toBe(200);
   });
+
+  // Value: protects=the DNS rebinding check on the header shapes a browser or proxy really sends: a bracketed IPv6
+  // loopback Host with its port and an upper-case Host are this server, while an Origin of "null" (a sandboxed iframe,
+  // a file: page), an Origin that is no URL, two Origins, or no Host at all are refused; a host's own allowedHosts
+  // replaces the loopback names, and `false` checks nothing; fails_when=the Host is split at its first colon (`[::1]:8765`
+  // reads as `[`, refusing the IPv6 loopback), names are compared case-sensitively, "null" or an unparsable Origin is let
+  // through, or allowedHosts is ignored; why_new=only a foreign Host and Origin were covered; seam=a loopback listener,
+  // and the handler called with a request object for headers Node's client cannot send; no_claim=what a proxy forwards.
+  it("reads Host and Origin as browsers send them, and takes the host's own allowed names", async () => {
+    const ctx = toolContext(await loadCadRuntime());
+    const handler = streamableHttpHandler({ name: "nuocad-http", version: "0", context: ctx, tools: nuocadTools() });
+    cleanups.push(() => handler.close());
+    const url = await listen(handler);
+    const port = new URL(url).port;
+    expect(await post(url, { host: `[::1]:${port}` })).toBe(200);
+    expect(await post(url, { host: `LOCALHOST:${port}` })).toBe(200);
+    expect(await post(url, { origin: "null" })).toBe(403);
+    expect(await post(url, { origin: "not a url" })).toBe(403);
+    const refused = async (headers: Record<string, string | string[] | undefined>): Promise<number> => {
+      let status = 0;
+      await handler({ headers }, { writeHead: (s) => (status = s), end: () => undefined });
+      return status;
+    };
+    expect(await refused({ host: `localhost:${port}`, origin: [`http://localhost:${port}`, "http://evil.example"] })).toBe(403);
+    expect(await refused({})).toBe(403);
+
+    const own = streamableHttpHandler({ name: "studio", version: "0", context: ctx, tools: nuocadTools(), allowedHosts: ["studio.local"] });
+    cleanups.push(() => own.close());
+    const ownUrl = await listen(own);
+    expect(await post(ownUrl, {})).toBe(403); // 127.0.0.1 is not among the host's names
+    expect(await post(ownUrl, { host: `studio.local:${new URL(ownUrl).port}` })).toBe(200);
+    const open = streamableHttpHandler({ name: "behind-a-proxy", version: "0", context: ctx, tools: nuocadTools(), allowedHosts: false });
+    cleanups.push(() => open.close());
+    const openUrl = await listen(open);
+    expect(await post(openUrl, { host: "evil.example", origin: "http://evil.example" })).toBe(200);
+  });
+
+  // Value: protects=the handler's session bookkeeping: a request naming a session it does not hold is told to initialize
+  // anew (404), a request without a session that is no initialize is refused and leaves no server listening to the
+  // runtime, and past maxSessions the oldest session is closed (its client's next call fails) and its server stops
+  // listening; fails_when=a stray request leaks a server per probe (each one still subscribed to the runtime's pushes),
+  // eviction drops the session from the map without closing its server, or an unknown session id starts a new one;
+  // why_new=only sessions opened and closed by their clients were covered; seam=a loopback listener, the context's
+  // onPush counted; no_claim=resumability of SSE streams (the handler keeps no event store).
+  it("refuses unknown sessions and stray requests, and closes the oldest session past maxSessions", async () => {
+    const { ctx, live } = counted(toolContext(await loadCadRuntime()));
+    const handler = streamableHttpHandler({ name: "nuocad-http", version: "0", context: ctx, tools: nuocadTools(), maxSessions: 1 });
+    cleanups.push(() => handler.close());
+    const url = await listen(handler);
+    expect(await post(url, { "mcp-session-id": "no-such-session" })).toBe(404);
+    expect(await post(url, {}, { jsonrpc: "2.0", id: 1, method: "tools/list" })).toBe(400);
+    expect(handler.sessions).toBe(0);
+    expect(live()).toBe(0);
+
+    const a = new Client({ name: "a", version: "0" });
+    await a.connect(new StreamableHTTPClientTransport(new URL(url)));
+    cleanups.push(() => a.close());
+    expect((await a.listTools()).tools.length).toBe(8);
+    const b = new Client({ name: "b", version: "0" });
+    await b.connect(new StreamableHTTPClientTransport(new URL(url)));
+    cleanups.push(() => b.close());
+    expect(handler.sessions).toBe(1);
+    await expect.poll(() => live()).toBe(1);
+    await expect(a.listTools()).rejects.toThrow();
+    expect((await b.listTools()).tools.length).toBe(8);
+  });
 });
 
 describe("nuocad-mcp", () => {
@@ -217,6 +305,40 @@ describe("nuocad-mcp", () => {
   // writes anything but the protocol to stdout (the client fails to parse), the file is not opened, or --tools is
   // ignored; why_new=the command is new; seam=a child process over stdio; no_claim=the built bin under Node
   // (scripts/package-check.sh runs that).
+  // Value: protects=the exit codes and messages a client that starts the command shows its user when it cannot serve
+  // (2 bad usage, 0 help, 1 a file it cannot read or open), all before anything is served on stdout; fails_when=a
+  // refused file falls through to serving an empty design (the agent edits nothing the user opened), usage errors exit
+  // 1 or 0, or the reason is not written to stderr; why_new=only parseArgs and the served plate were covered;
+  // seam=main() in process, stderr spied, and a temp file of bytes that are no UTF-8; no_claim=the runtime failing to
+  // load (the WebAssembly loads in every test process).
+  it("exits with a code and a reason when it cannot serve", async () => {
+    const stderr: string[] = [];
+    const write = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (stderr.push(String(chunk)), true));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-mcp-"));
+    try {
+      expect(await main(["--nope"])).toBe(2);
+      expect(stderr.join("")).toBe(`unknown flag --nope\n${USAGE}\n`);
+      stderr.length = 0;
+      expect(await main(["--help"])).toBe(0);
+      expect(stderr.join("")).toBe(`${USAGE}\n`);
+      stderr.length = 0;
+      expect(await main([path.join(dir, "missing.nuocad")])).toBe(1);
+      expect(stderr.join("")).toMatch(/^cannot read .*missing\.nuocad: /);
+      stderr.length = 0;
+      const binary = path.join(dir, "binary.nuocad");
+      fs.writeFileSync(binary, new Uint8Array([0xff, 0xfe, 0x00, 0x81]));
+      expect(await main([binary])).toBe(1);
+      expect(stderr.join("")).toMatch(/^E_PROJECT_FORMAT: .*not UTF-8/);
+      stderr.length = 0;
+      const notALog = path.join(ROOT, "package.json"); // UTF-8 text the log loader refuses
+      expect(await main([notALog])).toBe(1);
+      expect(stderr.join("").startsWith(`${notALog}: `), stderr.join("")).toBe(true);
+    } finally {
+      write.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("serves the plate over stdio", async () => {
     const client = new Client({ name: "stdio-test", version: "0" });
     await client.connect(new StdioClientTransport({ command: "bun", args: [path.join(ROOT, "src/lib/nuocad-mcp.ts"), path.join(ROOT, "tests/sessions/plate.nuocad"), "--tools", "read,get_state"], cwd: ROOT, stderr: "ignore" }));

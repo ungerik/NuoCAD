@@ -5,7 +5,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
 import { loadCadRuntime, RuntimeClient, type Transport } from "../src/lib/index.js";
-import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
+import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Pushed, type RuntimeEndpoint, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
 
 /** A 40 × 30 × 20 box, as an agent builds it through execute. */
@@ -188,6 +188,49 @@ describe("picking, changing and extending the tools", () => {
     expect(r.ok && r.value.revision).toBe(1);
     ctx.dispose();
     expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  // Value: protects=the revision a context offers after another client replaced the document (the user's New or Open
+  // in the app beside the agent) drops to the new document's, while within one document a late push of an older
+  // revision never moves it back; and a commands.changed push makes the next list ask the runtime again;
+  // fails_when=the context keeps the highest revision across documents (after the user's New every agent mutation is a
+  // Conflict until the new design passes the old count), takes every push as is (a late push makes the agent's next call
+  // stale), or keeps a command list a registration made stale; why_new=only the context's own New and a push within one
+  // document were covered; seam=an endpoint over a CadRuntime session whose pushes the test can add to;
+  // no_claim=registrations at run time (step E2), stood in for by the pushed commands.changed.
+  it("follows another client's New, ignores a late push of an older revision, and drops its command list on commands.changed", async () => {
+    const runtime = await loadCadRuntime();
+    const listeners = new Set<(p: Pushed) => void>();
+    const push = (p: Pushed): void => listeners.forEach((l) => l(p));
+    const session = runtime.connect(push);
+    let listed = 0;
+    const endpoint: RuntimeEndpoint = {
+      request: async (req) => {
+        if (req.kind === "commands") listed++;
+        return runtime.handle(req, session);
+      },
+      onPush: (l) => (listeners.add(l), () => void listeners.delete(l)),
+    };
+    const ctx = toolContext(endpoint);
+    const tools = nuocadTools();
+    await buildBox(tools, ctx);
+    expect(ctx.revision).toBe(4);
+    const ui = runtime.connect();
+    expect(runtime.handle({ kind: "new" }, ui).kind).toBe("snapshot");
+    expect(ctx.revision).toBe(0);
+    const first = await callTool(tools, "execute", { id: "sketch.create", params: { plane: "XY" }, intent: "after the user's New", expected_revision: ctx.revision }, ctx);
+    expect(first.isError, first.text).toBeUndefined();
+    expect(ctx.revision).toBe(1);
+    push({ kind: "revision", revision: 0, document: runtime.changeKey.document }); // late: from before the sketch
+    expect(ctx.revision).toBe(1);
+
+    expect(listed).toBe(1);
+    await callTool(tools, "list_commands", {}, ctx);
+    expect(listed).toBe(1);
+    push({ kind: "commands.changed", registry: 99 });
+    await callTool(tools, "list_commands", {}, ctx);
+    expect(listed).toBe(2);
+    ctx.dispose();
   });
 
   // Value: protects=what a host changes shows where a client looks (a prefix, a rename, a description edited from the

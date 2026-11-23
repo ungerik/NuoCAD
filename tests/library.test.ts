@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CadRuntime, loadCadRuntime, readProject, RuntimeClient, type Transport } from "../src/lib/index.js";
 import type { Envelope, Request, Response } from "../src/lib/sdk.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
@@ -211,6 +211,23 @@ describe("nuocad/worker: further clients over a MessagePort", () => {
     } finally {
       port.close();
     }
+  });
+
+  // Value: protects=a client gone without a goodbye (the agent's process crashed, its window closed) ends the replay it
+  // began, through the port's close event: until then the UI's change is refused with a fix that says to wait, after
+  // it the UI's change runs again; fails_when=serve.ts stops listening for the port's close (the design stays locked
+  // until the worker restarts, every edit refused), or the UI is refused as the replay's owner (told to end a replay it
+  // cannot end); why_new=only RuntimeClient's own close event and the in-process disconnect were covered; seam=a
+  // MessageChannel whose agent end closes; no_claim=engines that never fire the close event (RuntimeClient.close covers them).
+  it("ends the replay a client began when its port closes", async () => {
+    const { ui, agent, port } = await twoClients();
+    expect(await agent.request({ kind: "replay.begin" })).toMatchObject({ kind: "replay.begun", ok: true });
+    const sketch = { kind: "preview", call: { op: "sketch.create", params: { plane: "XY" } } } as const;
+    expect(await ui.request(sketch)).toMatchObject({ kind: "preview", ok: false, error: { code: "Disabled", fix: expect.stringMatching(/^wait/) } });
+    port.close(); // no disconnect request first
+    await vi.waitFor(async () => expect(await ui.request(sketch)).toMatchObject({ kind: "preview", ok: true }));
+    const landed = await ui.request({ kind: "mutate", mutation: { call: sketch.call, intent: "a sketch", expectedRevision: 0 } });
+    expect(landed).toMatchObject({ kind: "mutated", ok: true });
   });
 
   it("pushes nothing for a request that changes nothing", async () => {
