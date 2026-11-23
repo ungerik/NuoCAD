@@ -4,6 +4,48 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui` navigation_bar_view.rs,
+lib.rs, viewport.rs, `crates/viewport` camera.rs, `crates/render` silhouette.rs). Item (4) of the UI port (TODOS.md).
+The bar keeps the ten buttons of `e9b1a077`, as the shell does until the shell redesign; what its last three do is
+upstream's at the pin.
+
+- **Perspective:** the projection button and the View menu's Orthographic and Perspective rows switch it. The view is
+  drawn in perspective at the `perspective_fov` setting (0.6 rad) with the distance kept, so the view's scale changes
+  on a switch, as upstream. A sketch is always orthographic: the button and rows are disabled with upstream's message
+  while one is open (#2144). "Perspective while orbiting, ortho on faces" (#2682) draws the six axis views
+  orthographic, within 1°. The camera follows upstream's perspective maths: half-height `d·tan(fov/2)`, a zoom that
+  moves the eye toward the cursor, a least eye distance of 2% of the model's radius (#16628), and near and far planes
+  from the model's box. Picking, the grid and the sketch overlays work through either camera.
+- **Orthographic zoom (#16601):** a zoom at a point nearer or farther than the target now moves the target only within
+  the view plane, as upstream's.
+- **Visual styles** from the style button's menu: Shaded with edges, Shaded, Wireframe and Shaded with hidden edges
+  (Translucent listed for later). Wireframe draws the edges and the outlines of curved faces in `text`, no faces, and
+  nothing hides an edge or a corner from a pick. Shaded with hidden edges draws the edges behind the model, 1 px.
+- **The View menu** (the settings button): the Grid switch (an open sketch keeps its grid), the projection, and the auto
+  ortho mode. Graphics preset, ground shadow, ambient occlusion, origin axes across the view, the tool at the cursor,
+  view angles and the agent cursor are listed, disabled, as not ported.
+- **Settings in memory:** `src/ui/viewport/viewSettings.ts` holds them; `storedViewSettings` and `loadViewSettings` read
+  and write upstream's preference keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`)
+  for persistent Preferences to use.
+- **Differences from upstream:** the style menu's rows have no icons (upstream's `style_*` icons are newer than the
+  vendored set); the hidden edges are opaque, `text` blended 35% over the body's colour, where upstream blends a
+  translucent line over what it crosses (a translucent fat line beads along a circle's short segments); a projection
+  switch snaps where upstream blends the field of view in a running animation.
+- **Review fixes:** the camera carries its field of view (camera.rs `fov`), so the camera maths read no global
+  settings; a replay keeps following a recorded camera that the perspective rule holds back from the target;
+  the origin planes are picked at the size they are drawn (`origin_size` of the half-height); corners and edges
+  behind a perspective eye are never picked, and an edge's picked point is the one nearest the pick ray
+  (`ray_segment_closest`); the bar's menus open above it; Wireframe outlines are worked out at most once a frame and
+  only when the view direction or eye moved, into one reused line object.
+- **Checks:** `tests/ui-view-settings.test.ts` (the projection rule with upstream's alignment cases, the perspective
+  camera's arithmetic, near planes, zoom anchors and least distance, a pick through a perspective camera, the outline
+  test on an octagonal prism, both menus and the bar's menu placement, the stored keys, a replay that follows a held-back
+  camera, the origin plane size, picks behind the eye and upstream's `ray_segment_closest` cases) and the Wireframe case in `tests/ui.test.ts`'s pick test.
+  No recorded session: no command of the design log changed. Checked in Chrome on a plate with a boss: each style, the
+  View menu, perspective with and without Wireframe, and the lock in an open sketch.
+
 ## Unreleased: the extrude arrow on the canvas and its value box (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui/src/canvas.rs` draw,

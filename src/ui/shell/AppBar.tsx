@@ -9,7 +9,7 @@ import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecord
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
-import { Menu, type MenuItem } from "./Menu";
+import { Menu, NOT_YET, type MenuItem } from "./Menu";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
 
@@ -24,8 +24,6 @@ function Brand() {
     </svg>
   );
 }
-
-const NOT_YET = "not ported to NuoCAD yet";
 
 export function AppBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);

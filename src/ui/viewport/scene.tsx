@@ -2,7 +2,7 @@
 // theme.ts). Objects are built imperatively and handed to react-three-fiber as primitives.
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { BodyMesh, Frame } from "../../kernel/types";
@@ -10,13 +10,15 @@ import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
 import { FIXED, THEMES, type Tokens } from "../theme";
-import { back, camera, gridStep, halfHeight } from "./camera";
-import { cssColor, disposeLine, lineSegments } from "./lines";
+import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
+import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
+import { candidatesOf, silhouetteSegments } from "./silhouette";
+import { styleDraws, type VisualStyle } from "./viewSettings";
 import { bodyMaterial, lifted, srgb } from "./materials";
 import { curvePolyline } from "../sketch/geom";
 import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
-import { pixelSize } from "./view";
+import { pixelSize, view } from "./view";
 
 /** Every body material, so a camera move updates the view direction the lighting uses. */
 const shaded = new Set<THREE.ShaderMaterial>();
@@ -110,6 +112,17 @@ export function Grid({ frame }: { frame: Frame | null }) {
     keyRef.current = "";
     rebuild();
   }, [rebuild]);
+  // The Grid switch unmounts it: free its lines then, as a rebuild does.
+  useEffect(() => {
+    const g = group.current;
+    return () => {
+      for (const child of [...(g?.children ?? [])]) {
+        g!.remove(child);
+        (child as THREE.LineSegments).geometry.dispose();
+        ((child as THREE.LineSegments).material as THREE.Material).dispose();
+      }
+    };
+  }, []);
   useCameraTick(rebuild);
   return <group ref={group} />;
 }
@@ -172,9 +185,10 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
   const scale = useMemo(
     () => () => {
       const c = camera.get();
-      const size = 0.15 * halfHeight(c); // origin_size: 7.5% of the view height
-      group.current?.scale.setScalar(size);
-      dot.current?.scale.setScalar(9 * pixelSize(c));
+      group.current?.scale.setScalar(originSize(c));
+      // 9 px on screen: in perspective at the origin's depth, which is not the target's.
+      const depth = Math.max(1e-9, dotV(eye(c), back(c)));
+      dot.current?.scale.setScalar(9 * (c.perspective ? (2 * depth * Math.tan(fovOf(c) / 2)) / Math.max(1, view.height) : pixelSize(c)));
     },
     [],
   );
@@ -230,9 +244,16 @@ function faceGeometry(mesh: BodyMesh, k: number): THREE.BufferGeometry {
 
 export type BodyTint = "normal" | "preview_new" | "preview_add";
 
-/** One body: shaded faces and 1.3 px edges in `body_edge`, plus face and edge highlights for hover and selection. */
-export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; mesh: BodyMesh; tint: BodyTint; hover: Sel | null; selection: readonly Sel[] }) {
+/**
+ * One body in a visual style (viewport.rs body_scene), plus face and edge highlights for hover and selection:
+ * shaded faces with 1.3 px edges in `body_edge` (Shaded with edges); the faces alone (Shaded); the edges and the
+ * outlines of curved faces in `text`, no faces (Wireframe: a lit body still shows, as upstream draws a whole lit body
+ * from its faces); or shaded with edges, and the edges behind the model 1 px in `text` at 35% (Shaded with hidden
+ * edges).
+ */
+export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: BodyView; mesh: BodyMesh; tint: BodyTint; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
+  const draws = styleDraws(style);
   const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
   const bodyHover = hover?.kind === "body" && hover.body === view.name;
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
@@ -242,10 +263,29 @@ export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; m
     // Selected body: lit fill (110,170,235); hovered body: +40 per channel (viewport.rs:2062-2069).
     material.uniforms["base"]!.value = bodySelected ? srgb(FIXED.body_selected) : bodyHover ? lifted(baseCss, FIXED.hover_face_lift) : srgb(baseCss);
   }, [material, bodySelected, bodyHover, baseCss]);
-  const edges = useMemo(() => lineSegments(edgePositions(mesh), { color: t.body_edge, width: 1.3 }), [mesh, t.body_edge]);
+  const edgeColor = draws.faces ? t.body_edge : t.text;
+  // The edges' segment pairs, shared by the visible and the hidden pass.
+  const edgePos = useMemo(() => (draws.edges ? edgePositions(mesh) : null), [mesh, draws.edges]);
+  const edges = useMemo(() => (edgePos ? lineSegments(edgePos, { color: edgeColor, width: 1.3 }) : null), [edgePos, edgeColor]);
+  // Behind the model only: the depth test passes where a face is nearer than the edge. Pulled toward the eye by more
+  // than the faces are pushed back, so a visible edge (at its own depth, or its face's) never passes by roundoff. Opaque,
+  // `text` at 35% over the body's colour (upstream blends it translucent over the faces it shows through): a translucent
+  // fat line doubles its alpha where a curve's short segments overlap, beading every circle.
+  const hiddenEdges = useMemo(() => {
+    if (!draws.hiddenEdges || !edgePos) return null;
+    const c = srgb(baseCss).lerp(srgb(t.text), 0.35).multiplyScalar(255).round();
+    const l = lineSegments(edgePos, { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
+    l.material.depthFunc = THREE.GreaterDepth;
+    l.material.depthWrite = false;
+    l.material.polygonOffset = true;
+    l.material.polygonOffsetFactor = -2;
+    l.material.polygonOffsetUnits = -16;
+    return l;
+  }, [edgePos, t.text, baseCss, draws.hiddenEdges]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
-  useEffect(() => () => disposeLine(edges), [edges]);
+  useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
+  useEffect(() => () => void (hiddenEdges && disposeLine(hiddenEdges)), [hiddenEdges]);
 
   const faceSel = selection.filter((s) => s.kind === "face" && s.body === view.name).map((s) => (s as { index: number }).index);
   const faceHover = hover?.kind === "face" && hover.body === view.name ? hover.index : -1;
@@ -253,8 +293,13 @@ export function Body({ view, mesh, tint, hover, selection }: { view: BodyView; m
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
     <group>
-      <mesh geometry={geometry} material={material} />
-      <primitive object={edges} />
+      {(draws.faces || bodySelected || bodyHover) && <mesh geometry={geometry} material={material} />}
+      {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
+          tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}
+      {edges && <primitive object={edges} renderOrder={hiddenEdges ? 2 : 0} />}
+      {/* After the face highlights (renderOrder 1), which hide nothing behind them from it either. */}
+      {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1.5} />}
+      {!draws.faces && <Silhouettes mesh={mesh} color={t.text} />}
       {faceSel.map((k) => (
         <FaceHighlight key={`fs${k}`} mesh={mesh} index={k} color={srgb(FIXED.sel_face)} lit={false} />
       ))}
@@ -274,6 +319,51 @@ export function FaceHover({ mesh, index, tint }: { mesh: BodyMesh; index: number
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
   const color = useMemo(() => lifted(baseCss, FIXED.hover_face_lift), [baseCss]);
   return <FaceHighlight mesh={mesh} index={index} color={color} lit />;
+}
+
+/** The Wireframe outlines of a body's curved faces from where the camera is (viewport.rs refresh_wireframe): worked out
+ *  at most once a drawn frame, and only when the view they depend on moved (an orthographic pan or zoom keeps them), into
+ *  one line object whose geometry is swapped and whose material is kept. */
+function Silhouettes({ mesh, color }: { mesh: BodyMesh; color: string }) {
+  const group = useRef<THREE.Group>(null);
+  const invalidate = useThree((s) => s.invalidate);
+  const material = useMemo(() => lineMaterial({ color, width: 1.3 }), [color]);
+  const drawn = useRef<{ key: string; line: LineSegments2 | null }>({ key: "", line: null });
+  const dirty = useRef(true);
+  const markDirty = useCallback(() => void (dirty.current = true), []);
+  const drop = useCallback(() => {
+    const d = drawn.current;
+    if (d.line) {
+      d.line.removeFromParent();
+      d.line.geometry.dispose();
+    }
+    drawn.current = { key: "", line: null };
+  }, []);
+  useEffect(() => {
+    dirty.current = true;
+    invalidate();
+    return drop;
+  }, [mesh, material, invalidate, drop]);
+  useEffect(() => () => disposeMaterial(material), [material]);
+  useCameraTick(markDirty);
+  useFrame(() => {
+    const g = group.current;
+    if (!dirty.current || !g) return;
+    dirty.current = false;
+    const c = camera.get();
+    const v = c.perspective ? { eye: eye(c) } : { towardEye: back(c) };
+    const key = "eye" in v ? `e${v.eye.join(",")}` : `d${v.towardEye.join(",")}`;
+    if (key === drawn.current.key) return;
+    drop();
+    drawn.current.key = key;
+    const segs = silhouetteSegments(candidatesOf(mesh), v);
+    if (!segs.length) return;
+    const l = segmentsWith(segs, material);
+    l.frustumCulled = false;
+    g.add(l);
+    drawn.current.line = l;
+  });
+  return <group ref={group} />;
 }
 
 function FaceHighlight({ mesh, index, color, lit }: { mesh: BodyMesh; index: number; color: THREE.Vector3; lit: boolean }) {

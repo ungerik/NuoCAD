@@ -69,13 +69,16 @@ export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
   return e ? e.index + 1 : 0;
 }
 
-/** The camera the player last put on the view; another one there means the person moved it. */
+/** The camera the player last put on the view, as the projection rule showed it; another one there means the person
+ *  moved it. */
 let placed: OrbitCamera | null = null;
 
-function near(a: OrbitCamera, b: OrbitCamera): boolean {
+/** Whether two cameras stand in the same place. The projection is left out: the view settings decide it
+ *  (viewSettings.ts), so a recorded camera drawn the other way is still reached. */
+export function near(a: OrbitCamera, b: OrbitCamera): boolean {
   const d = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x));
   const turn = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y))) <= 1e-6;
-  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance) && a.perspective === b.perspective;
+  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance);
 }
 
 /** Puts the recorded view of the revision shown on the screen: its camera (gliding there, or at once when the pace is
@@ -84,8 +87,11 @@ export function applyTrack(): void {
   const rp = useStore.getState().replay;
   if (!rp?.follow || !rp.track.length) return;
   const at = stateAt(rp.track, shownRevision(rp));
-  if (at.camera) placed = at.camera.camera;
-  if (at.camera && !near(at.camera.camera, camera.goal())) {
+  // Compared as the projection rule shows it: in perspective the rule may hold the eye back (holdMinDistance), and the
+  // recorded camera would never match the one placed.
+  const want = at.camera ? camera.projected(at.camera.camera) : null;
+  if (want) placed = want;
+  if (at.camera && want && !near(want, camera.goal())) {
     if (usePace.getState().mode === "fast") camera.set(at.camera.camera);
     else camera.animateTo(at.camera.camera);
   }
@@ -120,10 +126,13 @@ useStore.subscribe((n, p) => {
 camera.subscribe(() => {
   const rp = useStore.getState().replay;
   if (!rp?.follow || !placed) return;
-  if (!near(camera.goal(), placed)) {
-    placed = null;
-    useStore.getState().setReplayTrack(null, false);
-  }
+  const goal = camera.goal();
+  if (near(goal, placed)) return;
+  // The projection rule moved it (a setting, a sketch or the design's bounds changed; CameraController.reproject), not
+  // the person: follow it.
+  if (near(goal, camera.projected(placed))) return void (placed = goal);
+  placed = null;
+  useStore.getState().setReplayTrack(null, false);
 });
 
 /** Follow the recorded view again, or let go of it. */

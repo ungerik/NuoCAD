@@ -1,7 +1,10 @@
-// The orbit camera, ported from solidcraft's crates/render/src/camera.rs: a target, yaw about +Z, pitch, distance and
-// projection; yaw 0 looks along +Y (the Front view's eye is at -Y). Orthographic by default, half-height 0.4 × distance
-// (camera.rs:281-283). Pure functions plus a small controller with listeners, so overlays (the axis compass) follow
-// the camera without going through React state.
+// The orbit camera, ported from solidcraft's crates/render/src/camera.rs (crates/viewport/src/camera.rs at 578451de): a
+// target, yaw about +Z, pitch, distance and projection; yaw 0 looks along +Y (the Front view's eye is at -Y).
+// Orthographic by default, half-height 0.4 × distance; in perspective the half-height at the target is
+// distance · tan(fov / 2) (camera.rs half_height), so switching projection keeps the distance and the view's scale
+// changes, as upstream. The camera carries its field of view, as upstream's (camera.rs fov), so the maths below depend on
+// the camera alone. Pure functions plus a small controller with listeners, so overlays (the axis compass) follow the
+// camera without going through React state.
 
 export type V3 = readonly [number, number, number];
 
@@ -10,14 +13,30 @@ export interface OrbitCamera {
   readonly yaw: number;
   readonly pitch: number;
   readonly distance: number;
+  /** Drawn in perspective: the controller's projection rule decides it (viewSettings.ts perspectiveView). */
   readonly perspective: boolean;
+  /** The vertical field of view in perspective, radians: the rule sets it from the `perspective_fov` setting; absent,
+   *  PERSPECTIVE_FOV (a camera recorded before the setting existed). */
+  readonly fov?: number;
 }
+
+/** The default perspective field of view in radians (prefs.rs PERSPECTIVE_FOV). */
+export const PERSPECTIVE_FOV = 0.6;
 
 /** Home is the iso view from the front-right-top corner (camera.rs:59-70). */
 export const HOME = { yaw: -Math.PI / 4, pitch: 0.61548 } as const;
 export const DEFAULT_CAMERA: OrbitCamera = { target: [0, 0, 0], ...HOME, distance: 200, perspective: false };
-/** Vertical field of view in perspective (viewport.rs:280). */
-export const FOV = 0.6;
+/** The vertical field of view a camera is drawn with: its own in perspective, else 0 (parallel; lib.rs view_fov). */
+export const fovOf = (c: Pick<OrbitCamera, "perspective" | "fov">): number => (c.perspective ? (c.fov ?? PERSPECTIVE_FOV) : 0);
+
+/** `c` drawn with the field of view `fov`, 0 for orthographic (lib.rs sets cam.fov to view_fov each frame); `c` itself
+ *  when it is drawn so already. */
+export function drawnWith(c: OrbitCamera, fov: number): OrbitCamera {
+  if (fov > 0) return c.perspective && c.fov === fov ? c : { ...c, perspective: true, fov };
+  if (!c.perspective && c.fov === undefined) return c;
+  const { fov: _, ...rest } = c;
+  return { ...rest, perspective: false };
+}
 const PITCH_LIMIT = Math.PI / 2 - 1e-4;
 
 export const add = (a: V3, b: V3, s = 1): V3 => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
@@ -42,8 +61,15 @@ export function axes(c: Pick<OrbitCamera, "yaw" | "pitch">): { right: V3; up: V3
   return { right, up: cross(b, right), back: b };
 }
 
-export const halfHeight = (c: OrbitCamera): number => 0.4 * c.distance;
+/** Half the visible height at the target's depth (camera.rs half_height). */
+export const halfHeight = (c: OrbitCamera): number => {
+  const fov = fovOf(c);
+  return fov > 0 ? c.distance * Math.tan(fov / 2) : 0.4 * c.distance;
+};
 export const eye = (c: OrbitCamera): V3 => add(c.target, back(c), c.distance);
+/** Side of the origin plane squares (selection.rs origin_size): 7.5% of the view height, so they are drawn and picked
+ *  at the same size in either projection. */
+export const originSize = (c: OrbitCamera): number => Math.max(0.15 * halfHeight(c), 1e-6);
 
 /** Yaw and pitch that look from direction `d` (the camera's back vector) toward the target. */
 export function lookFrom(d: V3, keepYaw?: number): { yaw: number; pitch: number } {
@@ -54,12 +80,26 @@ export function lookFrom(d: V3, keepYaw?: number): { yaw: number; pitch: number 
   return { yaw: Math.atan2(-b[0], -b[1]), pitch };
 }
 
-/** Scales the view about `anchor`, which stays put on screen (camera.rs:335-342). */
+/** Scales the view about `anchor`, which stays put on screen (camera.rs zoom_at). In perspective the eye moves toward
+ *  the anchor; orthographic changes the scale, not the depth, so the target moves only within the view plane and a
+ *  zoom at a point nearer or farther than the target never drifts it along the view (#16601). */
 export function zoomAt(c: OrbitCamera, factor: number, anchor: V3): OrbitCamera {
-  const f = Math.max(0.05, Math.min(20, factor));
+  const f = Number.isFinite(factor) ? Math.max(0.05, Math.min(20, factor)) : 1;
   const distance = Math.max(1e-3, Math.min(1e7, c.distance * f));
   const k = distance / c.distance;
-  return { ...c, distance, target: add(anchor, sub(c.target, anchor), k) };
+  if (c.perspective) return { ...c, distance, target: add(anchor, sub(c.target, anchor), k) };
+  const b = back(c);
+  const d = sub(anchor, c.target);
+  const inPlane = add(d, b, -dot(d, b));
+  return { ...c, distance, target: add(c.target, inPlane, 1 - k) };
+}
+
+/** Keeps a perspective eye at least `min` from the target (camera.rs hold_min_distance, #16628): zooming in shrinks the
+ *  distance geometrically, and left alone the near plane would clip the model. At the bound the target is dollied
+ *  forward along the view instead, so the user can still fly close. Orthographic views have no eye. */
+export function holdMinDistance(c: OrbitCamera, min: number): OrbitCamera {
+  if (!c.perspective || !(min > 0) || !Number.isFinite(min) || !(c.distance < min)) return c;
+  return { ...c, target: add(c.target, back(c), -(min - c.distance)), distance: min };
 }
 
 /** Moves the view 1:1 with a drag of (dx, dy) pixels at the target's depth (camera.rs:344-348). */
@@ -88,7 +128,8 @@ export function fit(c: OrbitCamera, min: V3, max: V3, aspect: number, margin = 0
     hy = Math.max(hy, Math.abs(dot(d, up)));
   }
   const hh = Math.max(hx / Math.max(aspect, 1e-3), hy, 0.5) / margin;
-  const distance = c.perspective ? hh / Math.tan(FOV / 2) + Math.hypot(...sub(max, min)) / 2 : hh / 0.4;
+  const fov = fovOf(c);
+  const distance = fov > 0 ? hh / Math.tan(fov / 2) + Math.hypot(...sub(max, min)) / 2 : hh / 0.4;
   return { ...c, target: center, distance };
 }
 
@@ -137,12 +178,18 @@ export function interpolate(a: OrbitCamera, b: OrbitCamera, t: number, sweep = s
     pitch: a.pitch + (b.pitch - a.pitch) * s,
     distance: a.distance + (b.distance - a.distance) * s,
     perspective: b.perspective,
+    ...(b.fov === undefined ? {} : { fov: b.fov }),
   };
 }
+
+/** The rule that decides how a camera is drawn (its `perspective` and `fov`, and the perspective eye's minimum
+ *  distance). */
+export type Projection = (c: OrbitCamera) => OrbitCamera;
 
 /** Holds the live camera; viewport, compass and navigation read and write it without React re-renders. */
 export class CameraController {
   private cam: OrbitCamera = DEFAULT_CAMERA;
+  private projection: Projection = (c) => c;
   /** An animation in flight; `sweep` is the yaw it turns, fixed when it starts and moved with its end by retarget. */
   private anim: { from: OrbitCamera; to: OrbitCamera; start: number; seconds: number; sweep: number } | null = null;
   private readonly listeners = new Set<() => void>();
@@ -153,7 +200,25 @@ export class CameraController {
 
   set(c: OrbitCamera): void {
     this.anim = null; // user navigation cancels an animation (lib.rs:1288-1291)
-    this.cam = c;
+    this.cam = this.projection(c);
+    this.emit();
+  }
+
+  /** Installs the projection rule (the viewport's view settings) and applies it at once. */
+  setProjection(p: Projection): void {
+    this.projection = p;
+    this.reproject();
+  }
+
+  /** `c` as the projection rule would show it now (where `set(c)` puts the camera). */
+  projected(c: OrbitCamera): OrbitCamera {
+    return this.projection(c);
+  }
+
+  /** Applies the projection rule again (a setting changed, a sketch opened or closed), keeping an animation running. */
+  reproject(): void {
+    if (this.anim) this.anim = { ...this.anim, to: this.projection(this.anim.to) };
+    this.cam = this.projection(this.cam);
     this.emit();
   }
 
@@ -172,12 +237,12 @@ export class CameraController {
    *  there at once. */
   retarget(to: OrbitCamera): void {
     if (!this.anim) return this.set(to);
-    this.anim = { ...this.anim, to, sweep: this.anim.sweep + (to.yaw - this.anim.to.yaw) };
+    this.anim = { ...this.anim, to: this.projection(to), sweep: this.anim.sweep + (to.yaw - this.anim.to.yaw) };
     this.emit();
   }
 
   animateTo(to: OrbitCamera, now = performance.now()): void {
-    this.anim = { from: this.cam, to, start: now, seconds: animationSeconds(this.cam, to), sweep: shortTurn(this.cam.yaw, to.yaw) };
+    this.anim = { from: this.cam, to: this.projection(to), start: now, seconds: animationSeconds(this.cam, to), sweep: shortTurn(this.cam.yaw, to.yaw) };
     this.emit();
   }
 
@@ -185,7 +250,7 @@ export class CameraController {
   tick(now = performance.now()): boolean {
     if (!this.anim) return false;
     const t = Math.min(1, (now - this.anim.start) / 1000 / this.anim.seconds);
-    this.cam = interpolate(this.anim.from, this.anim.to, t, this.anim.sweep);
+    this.cam = this.projection(interpolate(this.anim.from, this.anim.to, t, this.anim.sweep));
     if (t >= 1) this.anim = null;
     this.emit();
     return this.anim !== null;

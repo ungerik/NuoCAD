@@ -379,11 +379,13 @@ export class TrackRecorder {
 
   private push(e: EventBody): void {
     if (this.events.length >= MAX_TRACK_EVENTS) return;
-    const last = this.events.at(-1);
     const rev = this.revision();
     if (rev < this.header.from) return; // not this sitting's design
     const event = { rev, t: this.now() - this.t0, ...e } as TrackEvent;
-    // A camera that did not move since its last event is not worth a line.
+    // A camera that did not move since the last camera event of this revision is not worth a line, whatever was recorded
+    // in between (a commit's selection, a View-menu setting that drew the camera again).
+    let last: TrackEvent | undefined;
+    for (let i = this.events.length - 1; i >= 0 && !last; i--) if (this.events[i]!.kind === "camera") last = this.events[i];
     if (e.kind === "camera" && last?.kind === "camera" && last.rev === rev && JSON.stringify(last.camera) === JSON.stringify((e as { camera: OrbitCamera }).camera)) return;
     this.maxRev = Math.max(this.maxRev, rev);
     this.events.push(event);

@@ -539,7 +539,8 @@ describe("command model", () => {
 describe("orbit camera", () => {
   // Value: protects=the camera conventions of render/camera.rs (Z up, home from the front-right-top corner, a right-
   // handed screen basis, zoom about a fixed anchor, 1:1 pan, adaptive grid steps, short-way yaw interpolation);
-  // fails_when=a sign or factor changes; why_new=the viewport is new; seam=none; no_claim=perspective (not ported).
+  // fails_when=a sign or factor changes; why_new=the viewport is new; seam=none; no_claim=perspective
+  // (tests/ui-view-settings.test.ts).
   it("keeps upstream's conventions", () => {
     const b = back(HOME);
     expect(b[0]).toBeCloseTo(1 / Math.sqrt(3), 4);
@@ -1649,7 +1650,7 @@ describe("app state and sketch tools", () => {
   });
 
   // Value: protects=viewport picking (viewport.rs pick): an edge within 6 px is picked before the face around it, an
-  // edge behind the nearest face is never picked through it, a face in front of an origin plane wins unless Create
+  // edge behind the nearest face is never picked through it except in Wireframe, a face in front of an origin plane wins unless Create
   // Sketch shows the planes through bodies, and hidden bodies and a dialog's accepted kinds filter the pick;
   // fails_when=the depth check goes (a click on the top face selects the hidden back edge for a fillet), planes win
   // through bodies outside Create Sketch, or hidden bodies (their faces or their edges) or the accepted kinds are
@@ -1679,6 +1680,9 @@ describe("app state and sketch tools", () => {
     // Upstream's 6 px: 5 px off the edge still picks it, 8 px off picks the face beside it.
     expect(pickAt(front.x - 5, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("edge");
     expect(pickAt(front.x - 8, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("face");
+    // Wireframe draws no faces, so nothing hides the back edge (viewport.rs:4124); the face is still picked off edges.
+    expect(pickAt(behind.x, behind.y, { ...input, wireframe: true })?.sel.kind).toBe("edge");
+    expect(pickAt(front.x - 8, front.y, { ...input, planeSize: 0, wireframe: true })?.sel.kind).toBe("face");
   });
 
   // Value: protects=TODOS "Fillet hover and clicks pick against the committed bodies while a preview is drawn": with a
