@@ -4512,7 +4512,8 @@ describe("the session track", () => {
 
   // Value: protects=the player shows each revision's recorded display settings (hidden bodies, the origin, the Projected
   // Geometries switch, the construction drawing mode, the Sketch Report window), a track older than a field shows its
-  // default, and the person's own settings come back when the replay ends without the recorder taking them for a change;
+  // default, a revision before the track's first display event shows the person's own, and the person's own settings
+  // come back when the replay ends (also one ended while it begins) without the recorder taking them for a change;
   // fails_when=applyTrack ignores the display event (TODOS "Sketch: what the 2026-11-22 round left": replaying them
   // changed nothing on screen), or the replay's settings stay after it ends; why_new=the display event was recorded but
   // never played; seam=src/ui/replay.ts applyTrack, startReplay, stopReplay; no_claim=the theme and snapping (the
@@ -4556,6 +4557,25 @@ describe("the session track", () => {
     await seek(2);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
     expect(drawingLineType()).toBe(0);
+    // A revision before the track's first display event shows the person's own settings, not the later recorded ones.
+    useStore.getState().setReplayTrack([d(3, { hidden: ["Body1"], report: sketch })], true);
+    await seek(4);
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
+    await seek(1);
+    expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    await stopReplay();
+    expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    // Ended (Esc) while it begins: the start gives up, no replay stands, and the next replay still gives the person's back.
+    const starting = startReplay();
+    await stopReplay();
+    expect(await starting).toBe(false);
+    expect(useStore.getState().replay).toBeNull();
+    expect(await startReplay()).toBe(true);
+    useStore.getState().setReplayTrack([d(0, { origin: true, hidden: ["Body1"] })], true);
+    await seek(1);
+    expect(useStore.getState().showOrigin).toBe(true);
     await stopReplay();
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
     expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);

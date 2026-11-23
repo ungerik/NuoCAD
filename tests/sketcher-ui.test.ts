@@ -1394,7 +1394,8 @@ describe("fixes from the package 7 /ship review", () => {
   });
 
   // Value: protects=a negative value typed into a dimension whose step holds no value (AutoConstrain's) flips its free side
-  // through sketch.toggle_driven, and a second edit (an amend of that toggle step) flips back; a negative size is still
+  // through sketch.toggle_driven, and a later edit (an amend of that toggle step) reads its sign from the side the point is
+  // on now, as upstream's parameters.change: negative flips back, positive keeps the side; a negative size is still
   // refused by the editor; fails_when=the editor asks for a length above zero on the toggle_driven path (TODOS "Sketch:
   // what the 2026-11-22 round left"), or the amend of the toggle step is not counted as flipping; why_new=the core flip
   // (sketch-create.test.ts); seam=dimensionEditCall's flips, applyDimensionEdit.
@@ -1415,8 +1416,17 @@ describe("fixes from the package 7 /ship review", () => {
     useDimEdit.setState({ text: "-9" });
     await applyDimensionEdit();
     await useStore.getState().settled();
-    expect(rt.ops.foldedSteps().length).toBe(steps); // an amend of the toggle step, replayed from the circle on the right
-    expect(centre()[0]).toBeCloseTo(-9, 6);
+    // An amend of the toggle step: read from the side the centre is on now, so -9 turns it back to the right.
+    expect(rt.ops.foldedSteps().length).toBe(steps);
+    expect(centre()[0]).toBeCloseTo(9, 6);
+    // A positive value keeps the side, from the left as from the right.
+    for (const [typed, x] of [["4", 4], ["-6", -6], ["11", -11]] as const) {
+      startDimensionEdit(kinds.get("distance_x")!);
+      useDimEdit.setState({ text: typed });
+      await applyDimensionEdit();
+      await useStore.getState().settled();
+      expect(centre()[0], typed).toBeCloseTo(x, 6);
+    }
     startDimensionEdit(kinds.get("diameter")!);
     useDimEdit.setState({ text: "-6" });
     await applyDimensionEdit();

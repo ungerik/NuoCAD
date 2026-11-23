@@ -22,6 +22,8 @@ export const usePace = create<Pace>()(() => DEFAULT_PACE);
 
 /** Bumped by every play, pause and end: a play loop that sees another number stops. */
 let run = 0;
+/** Bumped by every end (stopReplay): a start that sees another number was ended while it began. */
+let ends = 0;
 
 const now = (): number => (globalThis.performance?.now() ?? Date.now());
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -33,6 +35,7 @@ const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ?
 export async function startReplay(log?: { text: string; source: string; tracks?: readonly string[]; project?: Project }): Promise<boolean> {
   const s = useStore.getState();
   if (s.replay) await stopReplay();
+  const ended = ends;
   endTool();
   // The session tracks: a watched file's own; for the open design, its file's and this sitting's so far.
   let tracks: TrackEvent[] = [];
@@ -47,12 +50,28 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
       tracks = mergeTracks([...saved, ...(live ? [live.text] : [])], id);
     }
   }
+  // Kept before the replay begins, so an end while it begins (Esc once the store holds the replay) puts it back.
   const own = ownDisplay();
-  const r = await s.beginReplay(log);
-  if (!r.ok) return s.say(`Replay: ${r.error.what}`, true), false;
   kept = own;
+  recordedShown = false;
+  const r = await s.beginReplay(log);
+  if (ends !== ended) {
+    // Ended while it began: this call stops rather than keep a snapshot no later end would match, and a replay the store
+    // took up after that end is ended here, the person's display put back.
+    if (useStore.getState().replay) {
+      kept ??= own;
+      await stopReplay();
+    } else kept = null;
+    return false;
+  }
+  if (!r.ok) {
+    kept = null;
+    return s.say(`Replay: ${r.error.what}`, true), false;
+  }
+  const rp = useStore.getState().replay;
+  if (!rp) return (kept = null), false;
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
-  const n = useStore.getState().replay!.histories.everything.length;
+  const n = rp.histories.everything.length;
   // The voice notes: a watched file's own; the open design's, this sitting's included (src/ui/voice.ts adds them there).
   const notes = replayAudio(log ? (log.project ?? null) : useStore.getState().doc.project, n);
   s.say(`Replaying ${log ? log.source : useStore.getState().doc.name}: ${n} ${n === 1 ? "entry" : "entries"}${tracks.length ? ", following the recorded view" : ""}${notes}; the design is locked until the replay ends (Esc)${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
@@ -80,6 +99,16 @@ type Display = { hiddenBodies: ReadonlySet<string>; showOrigin: boolean; hiddenP
 
 /** The person's own display settings while a replay shows the recorded ones; put back when it ends. */
 let kept: Display | null = null;
+/** Whether the display on the screen is a recorded one (showDisplay), which a revision before the track's first display
+ *  event replaces by the person's own. */
+let recordedShown = false;
+
+/** Puts display settings `d` on the screen. */
+function showOwn(d: Display): void {
+  const { mode, ...display } = d;
+  useStore.setState(display);
+  setDrawingMode(mode);
+}
 
 function ownDisplay(): Display {
   const s = useStore.getState();
@@ -130,7 +159,14 @@ export function applyTrack(): void {
     else camera.animateTo(at.camera.camera);
   }
   if (at.selection) useStore.setState({ selection: at.selection.selection });
-  if (at.display) showDisplay(at.display);
+  // A revision before the track's first display event shows the person's own settings, not a later recorded one.
+  if (at.display) {
+    showDisplay(at.display);
+    recordedShown = true;
+  } else if (recordedShown && kept) {
+    showOwn(kept);
+    recordedShown = false;
+  }
 }
 
 /** What the view should turn to after a step when no camera was recorded: a sketch that opened, else the bodies the
@@ -178,15 +214,13 @@ export function setFollow(follow: boolean): void {
 /** Ends the replay and shows the open design again. */
 export async function stopReplay(): Promise<void> {
   run++;
+  ends++;
   clearReplayAudio();
   // The person's own display comes back while the replay still stands, so the session recorder (which ignores what
   // happens during a replay) does not take it for a change of theirs.
-  if (kept && useStore.getState().replay) {
-    const { mode, ...display } = kept;
-    useStore.setState(display);
-    setDrawingMode(mode);
-  }
+  if (kept && useStore.getState().replay) showOwn(kept);
   kept = null;
+  recordedShown = false;
   await useStore.getState().endReplay();
 }
 

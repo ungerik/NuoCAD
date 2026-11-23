@@ -445,15 +445,18 @@ collapses the axis; a failed solve tries the other layout of up to eight ellipse
 radius (the minor radius, upstream's) → `equal` on `radmin`, or `p2p_distance` from the major end to a focus (the drawn
 major end is then planegcs's minor vertex, as far from each focus as the major radius); Equal of two ellipses (NuoCAD's:
 upstream refuses it, and Mirror ties a copied ellipse with it) → those two terms equal, as `equal`, a `p2p_distance` to
-`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius, and a dimension naming its centre (since 2026-11-23) moves an ellipse with its major axis line whole and one without it by its centre alone, its major end and radius held (upstream's least-change solve keeps the size in its own variables; planegcs's focus encoding would reshape it). A spline's curve has no primitive (planegcs has no natural
+`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius, and a dimension naming its centre (since 2026-11-23) moves an ellipse with its major axis line whole and one without it by its centre alone, its major end and radius held (one that also names its major end or an axis line's end measures its size: only the radius is held) (upstream's least-change solve keeps the size in its own variables; planegcs's focus encoding would reshape it). A spline's curve has no primitive (planegcs has no natural
 cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
 spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
 on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Tangent
 with a fit point spline (not periodic) at a shared end (since 2026-11-23) → `p2p_angle` holding a line's direction, an
 arc's radius at the end (square) or a control point spline's end leg at the spline's natural cubic end direction as the
-solve starts, the solve repeated while that direction moves with the spline's points held where the first pass put
-them (at most 8 passes; `solveFollowingFitEnds`), since the
-direction depends on every fit point and no planegcs primitive expresses it; two fit point splines are refused; Curvature
+solve starts, a pass that moved the spline followed by one with the spline's points held where it left them, then
+turn passes with nothing held that hold the Tangent by `l2l_angle_pppp` between the spline's end chord and that vector,
+its angle corrected by the secant of the Tangent's error, which either curve may meet (so a fixed line turns the
+spline) and whose report is the sketch's own (at most 16; `solveFollowingFitEnds`; the freedom probes read the Tangent
+by its chord angle too, `fitTurnAngles`), since the direction depends on every fit point and no planegcs primitive
+expresses it; two fit point splines are refused; Curvature
 (`smooth`) → `parallel` for two lines, `p2p_coincident` of the centres for two arcs, the spline's next two control points
 on the line for a line and a control point spline (`src/sketch/planegcs-freeform.ts`). When DogLeg does not converge and nothing conflicts in a sketch without pattern copies and of at most
 150 points, Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does, and their answer stands only when

@@ -2065,14 +2065,24 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
  * when the dimension names no ellipse's centre; a try that does not solve falls back to the ordinary solve.
  */
 function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
-  const named = new Set(constraintRefs(k).points);
+  const refs = constraintRefs(k);
+  const named = new Set(refs.points);
+  // A dimension that also names the ellipse itself, a point of it or of its axis lines (the centre to its own major end)
+  // measures its size: the centre and the major end share the change, and only the minor radius is held, which nothing
+  // asks to change (holding the major end too met the value by sliding the centre the whole way).
+  const ownSize = (e: SketchEllipse) => {
+    const axes = ellipseAxisLines(m, e);
+    const own = [e.major, ...[axes.major, axes.minor].flatMap((l) => (l ? curvePoints(curveById(m, l)) : []))];
+    return refs.curves.includes(e.id) || own.some((q) => q !== e.center && named.has(q));
+  };
   const ellipses = m.curves.filter((c): c is SketchEllipse => c.type === "ellipse" && c.link === undefined && named.has(c.center));
   if (!ellipses.length) return undefined;
-  const whole = ellipses.filter((e) => ellipseAxisLines(m, e).major !== undefined);
-  const alone = ellipses.filter((e) => !whole.includes(e));
+  const sized = ellipses.filter(ownSize);
+  const whole = ellipses.filter((e) => !sized.includes(e) && ellipseAxisLines(m, e).major !== undefined);
+  const alone = ellipses.filter((e) => !sized.includes(e) && !whole.includes(e));
   return {
     points: alone.map((e) => e.major),
-    radii: alone.map((e) => e.id),
+    radii: [...alone, ...sized].map((e) => e.id),
     ...(whole.length ? { mover: holdOf(m, whole.map((e) => ({ curve: e.id }))) } : {}),
   };
 }

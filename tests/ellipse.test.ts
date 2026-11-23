@@ -432,4 +432,24 @@ describe("an ellipse whose centre is dimensioned", () => {
       expect(ellipse(ops).r).toBeCloseTo(4, 9);
     }
   });
+
+  // Value: protects=a dimension from an ellipse's centre to its own major end measures the ellipse's size: the centre and
+  // the major end share the change and the minor radius stays, as upstream's least-change solve; fails_when=
+  // ellipseCentreHold holds the major end too (the centre slid the whole way, keeping the size), or holds nothing
+  // (planegcs reshaped the minor radius to 4.28); why_new=/code-review of the ellipse-centre fix; seam=sketchops
+  // ellipseCentreHold.
+  it("resizes an ellipse when its centre is dimensioned to its own major end", () => {
+    for (const axes of [false, true]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes }, meta(ops, "an ellipse")));
+      must(ops.sketch.dimension({ entities: ["e1.center", "e1.major"], value: 10 }, meta(ops, "its major radius 10")));
+      expect(view(ops).report.status, String(axes)).toBe("ok");
+      const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+      expect(Math.hypot(mj[0] - c[0], mj[1] - c[1])).toBeCloseTo(10, 9);
+      // The least change splits the 2 mm between the centre and the major end (planegcs moves the end about 0.4 mm),
+      // where the hold slid the centre the whole way from a major end that stayed put.
+      expect(Math.hypot(mj[0] - 68, mj[1] - 32), `${axes}: the major end moved`).toBeGreaterThan(0.1);
+      expect(ellipse(ops).r).toBeCloseTo(4, 6);
+    }
+  });
 });

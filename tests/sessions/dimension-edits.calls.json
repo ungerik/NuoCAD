@@ -19,7 +19,8 @@
     { "intent": "cut the source, releasing the offset", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$10.created.curves.0", "at": [100, 0] } } },
     { "intent": "edit a released dimension to 5: the offset's distance", "call": { "op": "amend", "stepId": "$13", "params": { "distance": 5 } } },
     { "intent": "edit AutoConstrain's horizontal distance to -12: the circle goes to the other side of the origin", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.1", "driven": false, "value": -12 } } },
-    { "intent": "and again to -10, flipped again from where the circle was", "call": { "op": "amend", "stepId": "$17", "params": { "value": -10 } } },
+    { "intent": "and again to 10: a positive value keeps the side the circle is on now, left of the origin", "call": { "op": "amend", "stepId": "$17", "params": { "value": 10 } } },
+    { "intent": "and to -10: a negative value turns it over again, back to the right", "call": { "op": "amend", "stepId": "$17", "params": { "value": -10 } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

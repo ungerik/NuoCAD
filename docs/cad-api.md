@@ -290,7 +290,8 @@ an angle; NuoCAD's, where upstream's dimension editor follows the switch with `p
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
 refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
 (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,
-which the dimension keeps, as upstream's `parameters.change` does (2026-11-23), and is refused when both sides are fixed
+which the dimension keeps, as upstream's `parameters.change` does (2026-11-23), an amend of the step reading its sign
+from the side the point is on now (a positive value keeps it, a negative one turns it over), and is refused when both sides are fixed
 (2026-11-18, 2026-11-21 and 2026-11-23, `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt

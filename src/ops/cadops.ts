@@ -888,6 +888,7 @@ export class PilotCadOps implements CadOps {
         step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
         : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
         : step.command === "sketch.dimension" ? this.flippedValueOnReDecide(step, params)
+        : step.command === "sketch.toggle_driven" ? this.toggledValueOnAmend(step, params)
         : params;
       const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
       // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
@@ -1676,6 +1677,20 @@ export class PilotCadOps implements CadOps {
     if ((params["type"] ?? step.params["type"] ?? "auto") === "auto" && moved("text_at", null)) return params;
     const flip = (d.flip === true) !== v < 0;
     return { ...params, value: flip ? -Math.abs(v) : Math.abs(v) };
+  }
+
+  /**
+   * A toggle_driven amend's value read as a value edit reads it: from the side the point is on now, a negative value
+   * turning it over and a positive one keeping it (upstream's parameters.change after the step's flip). The step replays
+   * from the sketch before it, so its value is recorded signed as whether that replay flips: the recorded flip, turned
+   * over by a negative value. Only for a sided distance: a size is never negative, and an angle's sign is its own.
+   */
+  private toggledValueOnAmend(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
+    const v = params["value"], was = step.params["value"];
+    if (typeof v !== "number" || typeof was !== "number" || !(was < 0)) return params;
+    const k = this.sketches().find((s) => s.stepId === step.params["sketch"])?.constraints.find((c) => c.id === step.params["constraint"])?.kind;
+    if (!k || !isDimension(k) || isAngle(k) || !flipsWhenNegative(k)) return params;
+    return { ...params, value: -v };
   }
 
   /**

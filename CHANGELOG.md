@@ -21,7 +21,7 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   magnitude, which the dimension keeps, as upstream's `parameters.change` does (`parameters.rs`
   `normalize_negative_dimension`, the same `flip_for_negative_dimension` that `sketch.dimension` ports); a size typed
   negative is refused naming why, and so is a distance whose two sides are fixed. The step records no decision, so a
-  replay or an amend flips again from the sketch as it then stands. The inline editor takes the negative value there
+  replay flips again from the sketch as it then stands. The inline editor takes the negative value there
   (it asked for a length above zero). Tests: `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`, and the steps
   appended to the recorded session `dimension-edits`.
 - **The replay player shows the recorded display settings**: each revision shown puts the session track's `display`
@@ -60,6 +60,29 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   copy made inside a projected face outside it (NuoCAD's `keepSide` fixed that on 2026-11-22); filed in TODOS under
   "File the solidcraft inconsistencies as upstream issues". The UI half of sketch axes and model edges as operands stays
   open in TODOS.
+- **Fixes from the code review of this round:**
+  - A later value edit of a dimension made driving by `sketch.toggle_driven` (an amend of that step) reads its sign from
+    the side the point is on now, as upstream's `parameters.change` and `sketch.dimension`'s amend do: a positive value
+    keeps the side, a negative one turns it over. The step replays from the sketch before it, so the amend records its
+    value signed as whether that replay flips (`cadops.ts` `toggledValueOnAmend`); it was read against the side before
+    the first flip (typing 9 after -14 jumped back to the right). The recorded session `dimension-edits` now amends to
+    10 (stays left) and then to -10 (back to the right), recorded again for it.
+  - Tangent to a fit point spline: the solve's report is a pass's with nothing held (the held pass pinned every spline
+    point, so the degrees of freedom dropped by two a point and a Fix could be named redundant); passes end with turn
+    passes that hold the Tangent by the angle between the spline's end chord and the other curve, so when the other
+    curve cannot turn (both ends fixed) the spline's end turns instead of the edit being refused; a solve that fails
+    puts back the driven values, offsets and id counters as well as the points; the passes' own holds no longer turn
+    off the mirror axis's hold, nor does the solve after the axis-held try re-read the direction and turn the axis. The
+    Sketch Report's freedoms read the Tangent the same way (`planegcs-freeform.ts` `solveFollowingFitEnds`,
+    `fitTurnAngles`; `planegcs.ts`). The arcs closing a cycle are computed once per solve or freedom probe rather than
+    once per system built.
+  - A dimension from an ellipse's centre to its own major end (or an axis line's end) measures the ellipse's size: the
+    centre and the major end share the change and only the minor radius is held (`ellipseCentreHold`); the centre hold
+    slid the centre the whole way.
+  - The replay player: Esc while a replay begins ends it cleanly (the person's display settings were kept after an end
+    that had already put them back), and a revision before the track's first display event shows the person's own
+    settings rather than a later recorded one (`src/ui/replay.ts`).
+  Tests: `tests/sketcher-ui.test.ts`, `tests/spline.test.ts`, `tests/ellipse.test.ts`, `tests/ui.test.ts`.
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)

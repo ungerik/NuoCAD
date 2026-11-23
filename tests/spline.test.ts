@@ -355,6 +355,111 @@ describe("sketch.constraint.curvature and Tangent through a control spline's end
     holds("after the drag");
   });
 
+  /** The fit spline's unit direction into its curve at its start, from its first Bézier piece. */
+  const startDir = (ops: PilotCadOps, id: string) => {
+    const [a, b] = [splinePieces(model(ops), spline(ops, id))[0]![0]!, splinePieces(model(ops), spline(ops, id))[0]![1]!];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as const;
+  };
+  /** The sine of the angle between the fit spline's start direction and line `l`. */
+  const offLine = (ops: PilotCadOps, s: string, l: string) => {
+    const line = view(ops).curves.find((c) => c.id === l) as { start: string; end: string };
+    const [p, q] = [pos(ops, line.start), pos(ops, line.end)], d = startDir(ops, s);
+    return Math.abs(d[0] * (q[1] - p[1]) - d[1] * (q[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+  };
+
+  // Value: protects=the report of a fit point spline Tangent's solve is the sketch's own: the degrees of freedom and the
+  // redundant constraints of a pass with nothing held, also with a Fix on a fit point; fails_when=the report is the held
+  // pass's (planegcs-freeform solveFollowingFitEnds: every spline point pinned, two freedoms fewer per point, the Fix
+  // named redundant beside the pin); why_new=/code-review of the fit spline Tangent; seam=solveFollowingFitEnds.
+  it("a fit spline Tangent's solve reports the sketch's own freedoms after a drag", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 8], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
+    must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
+    const before = view(ops).report.dof;
+    expect(before).toBeGreaterThan(0);
+    must(ops.sketch.drag({ entity: spline(ops, "s1").points[2]!, to: [22, -6] }, meta(ops, "bend it")));
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [], dof: before });
+    expect(offLine(ops, "s1", "l1")).toBeLessThan(1e-9);
+    must(ops.sketch.constraintFix({ entity: spline(ops, "s1").points[3]! }, meta(ops, "its last point held")));
+    const fixed = view(ops).report.dof;
+    must(ops.sketch.drag({ entity: spline(ops, "s1").points[1]!, to: [12, 12] }, meta(ops, "bend it again")));
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [], dof: fixed });
+    expect(offLine(ops, "s1", "l1")).toBeLessThan(1e-9);
+    // The drag step's own solve reports so too (the view's report above is read again at rest).
+    const m = structuredClone(model(ops)) as import("../src/sketch/model.js").SketchModel;
+    const r = solver.solve(m, { toward: { points: [[spline(ops, "s1").points[2]!, [24, -9]]] } });
+    expect(r).toMatchObject({ status: "ok", redundant: [], dof: fixed });
+  });
+
+  // Value: protects=a fit spline Tangent to a line that cannot turn (both ends fixed): a drag or dimension of a fit point
+  // turns the spline's end to the line, as upstream's residual moves the spline's points; fails_when=the passes only turn
+  // the other curve (solveFollowingFitEnds held the spline's points), so the edit is refused and rolled back;
+  // why_new=/code-review of the fit spline Tangent; seam=solveFollowingFitEnds turn passes, fitTangentPrims' chord angle.
+  it("a fit spline Tangent to a fixed line turns the spline when a fit point moves", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 3], [0, 3]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "both ends held")));
+    must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 8], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
+    must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
+    const dof = view(ops).report.dof;
+    must(ops.sketch.drag({ entity: spline(ops, "s1").points[2]!, to: [22, -6] }, meta(ops, "bend it")));
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [], dof });
+    expect(offLine(ops, "s1", "l1")).toBeLessThan(1e-9);
+    expectClose(pos(ops, "l1.start"), [-10, 3], 1e-12);
+    must(ops.sketch.dimension({ entities: [spline(ops, "s1").points[3]!, "y"], value: 40 }, meta(ops, "its end 40 from y")));
+    expect(view(ops).report.status).toBe("ok");
+    expect(pos(ops, spline(ops, "s1").points[3]!)[0]).toBeCloseTo(40, 9);
+    expect(offLine(ops, "s1", "l1")).toBeLessThan(1e-9);
+  });
+
+  // Value: protects=a fit spline Tangent's solve that fails leaves the sketch as it was: its points, and the driven
+  // (reference) values the first pass rewrote; fails_when=only points and curves go back (solveFollowingFitEnds), so a
+  // reference dimension reads the abandoned pass's geometry; why_new=/code-review of the fit spline Tangent;
+  // seam=solveFollowingFitEnds restore.
+  it("a fit spline Tangent's solve that fails puts the reference values back too", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 3], [0, 3]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.constraintHorizontalVertical({ line: "l1" }, meta(ops, "horizontal")));
+    must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 3], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
+    must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
+    const pts = spline(ops, "s1").points;
+    // The first pass solves (the line's direction is the spline's as it starts), and nothing can turn after it: the
+    // line stays horizontal, and the spline's first chord is held.
+    must(ops.sketch.constraintFix({ entities: ["l1.end", pts[1]!] }, meta(ops, "the line's end and the next fit point held")));
+    const ref = must(ops.sketch.dimension({ entities: [pts[3]!, "y"], driven: true }, meta(ops, "a reference"))).created!.dimensions[0]!;
+    const m = structuredClone(model(ops)) as import("../src/sketch/model.js").SketchModel;
+    const was = structuredClone({ points: m.points, constraints: m.constraints });
+    const r = solver.solve(m, { toward: { points: [[pts[2]!, [22, -6]]] } });
+    expect(r.status).toBe("failed");
+    expect(m.points).toEqual(was.points);
+    expect(m.constraints.find((c) => c.id === ref)).toEqual(was.constraints.find((c) => c.id === ref));
+  });
+
+  // Value: protects=a mirror axis resists moving (upstream #17852) also in the passes of a fit spline Tangent's solve
+  // that hold the spline's points; fails_when=those holds count as the caller's (options.hold), which turns off the
+  // axis's own hold (planegcs.ts mirrorAxisEnds); why_new=/code-review of the fit spline Tangent; seam=PlanegcsSolver
+  // solve, solveOnce's pass.
+  it("a mirror axis stays put while a fit spline Tangent follows a dimensioned fit point", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[-10, 0], [0, 0]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.splineFitPoint({ points: ["l1.end", [10, 8], [20, 0], [30, 5]] }, meta(ops, "a fit spline from its end")));
+    must(ops.sketch.constraintTangent({ a: "s1", b: "l1" }, meta(ops, "tangent")));
+    must(ops.sketch.line({ points: [[-20, -30], [-20, 30]], infer: false }, meta(ops, "an axis")));
+    must(ops.sketch.mirror({ entities: ["l1"], line: "l2" }, meta(ops, "the line mirrored")));
+    const k = must(ops.sketch.dimension({ entities: [spline(ops, "s1").points[1]!, "x"], value: 8 }, meta(ops, "a fit point 8 up"))).created!.dimensions[0]!;
+    // A solve as a new value asks it, with nothing held by the caller (a dimension step or a drag turns the axis's hold
+    // off on its own).
+    const m = structuredClone(model(ops)) as import("../src/sketch/model.js").SketchModel;
+    m.constraints = m.constraints.map((c) => (c.id === k ? { ...c, kind: { ...c.kind, value: 14 } as typeof c.kind } : c));
+    const axis = (["l2.start", "l2.end"] as const).map((id) => m.points.find((p) => p.id === id)!.pos);
+    expect(solver.solve(m).status).toBe("ok");
+    expect(m.points.find((p) => p.id === spline(ops, "s1").points[1])!.pos[1]).toBeCloseTo(14, 9);
+    expectClose(m.points.find((p) => p.id === "l2.start")!.pos, axis[0]!, 1e-9);
+    expectClose(m.points.find((p) => p.id === "l2.end")!.pos, axis[1]!, 1e-9);
+  });
+
   it("curvature holds two lines collinear and two arcs on one circle where they meet", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [10, 0], [20, 3]] }, meta(ops, "two lines")));
