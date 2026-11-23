@@ -4020,12 +4020,13 @@ describe("Edit Extrude of an older extrude that recorded no default", () => {
 
 describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
   // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections": Edit Extrude of an extrude made
-  // with profiles: "all" sends "all" back while its selection is left alone, so a distance edit keeps it following the
-  // sketch (a region drawn later is extruded too, as upstream's unchanged_all_profiles_includes_profiles_added_after_edit),
-  // and never the default; a pick or a clear makes the selection explicit (upstream profile_selection_changed);
-  // fails_when=the dialog sends today's regions as {curves} picks (the later region is left out) or the default
-  // ("nested"); why_new=/ship Codex outside review found the conversion, the "all" half from the 2026-10-22 Red Team
-  // (D3 item 9); seam=an in-process runtime; no_claim=the dialog's rendering.
+  // with profiles: "all" sends "all" back while its selection is left alone (edits of the Distance, Direction and Reverse
+  // fields included), so a distance edit keeps it following the sketch (a region drawn later is extruded too, as
+  // upstream's unchanged_all_profiles_includes_profiles_added_after_edit), and never the default; a pick or a clear makes
+  // the selection explicit (upstream profile_selection_changed); fails_when=the dialog sends today's regions as {curves}
+  // picks (the later region is left out) or the default ("nested"), or patchDialog drops "all" on a field edit that is
+  // not a pick; why_new=/ship Codex outside review found the conversion, the "all" half from the 2026-10-22 Red Team
+  // (D3 item 9), the field edits from the /ship coverage audit; seam=an in-process runtime; no_claim=the dialog's rendering.
   it("sends an 'all' extrude back as 'all' after a distance edit, and picks once the selection changes", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -4036,7 +4037,12 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
     expect(e.defaults).toBeUndefined();
     expect(e.profiles).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]); // every region lit
-    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
+    // The fields as the dialog edits them: a direction tried and put back, then the distance typed.
+    useStore.getState().patchDialog({ direction: "symmetric" });
+    useStore.getState().patchDialog({ direction: "one", reverse: false });
+    useStore.getState().patchDialog({ distance: "12 mm" });
+    expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).all).toBe(true);
+    const amend = extrudeCall(useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>) as { op: string; params: Record<string, unknown> };
     expect(amend.params["profiles"]).toBe("all");
     await mutated(amend as OpCall, "thicker, from the dialog");
     useStore.getState().openDialog(null);
@@ -4060,11 +4066,13 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
   });
 
   // Value: protects=Edit Fillet of an {all: <step>} fillet opens as "All edges" and sends {all} back while the selection
-  // is left alone, so its radius can be changed in the dialog and it keeps rounding the edges an earlier fillet made;
+  // is left alone (typing the Radius field included), so its radius can be changed in the dialog and it keeps rounding
+  // the edges an earlier fillet made, and a radius that is not a positive length is refused before {all} is sent;
   // Clear makes the selection explicit; fails_when=the dialog opens with no edges and OK asks to select edges first, or
   // lists the extrude's edges (a list {all} does not mean: it misses an earlier fillet's edges and names one that fillet
-  // took away), or sends a list although none was changed; why_new=2026-10-22 Red Team (D3 item 9) and the 2026-11-22
-  // code review; seam=an in-process runtime; no_claim=the chip's drawing.
+  // took away), or sends a list although none was changed, or patchDialog drops all on a radius edit, or filletCall sends
+  // {all} with an unparsed radius; why_new=2026-10-22 Red Team (D3 item 9) and the 2026-11-22 code review, the radius
+  // field and refusal from the /ship coverage audit; seam=an in-process runtime; no_claim=the chip's drawing.
   it("edits an {all} fillet's radius and keeps it rounding every edge", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -4077,7 +4085,9 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
     await editFeature(f.feature);
     const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
     expect(fd).toMatchObject({ edges: [], all: e.feature, editing: f.feature });
-    const amend = filletCall({ ...fd, radius: "0.5 mm" });
+    expect(filletCall({ ...fd, radius: "0" })).toMatch(/^Radius must be a positive length/);
+    useStore.getState().patchDialog({ radius: "0.5 mm" }); // typed into the Radius field
+    const amend = filletCall(useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>);
     expect(amend).toEqual({ op: "amend", stepId: f.feature, params: { edges: { all: e.feature }, radius: 0.5 } });
     await mutated(amend as OpCall, "less round, from the dialog");
     const after = useStore.getState().snapshot!;
