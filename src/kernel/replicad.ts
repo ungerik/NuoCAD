@@ -478,6 +478,10 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("tessellate", e, `${purpose}, tolerance ${tolerance}`);
     }
     if (purpose === "print") {
+      // No triangles count no open edge, yet enclose nothing: a body far smaller than the weld gap welds to a point.
+      if (!mesh.indices.length) {
+        throw new KernelFailure("tessellate", "the print mesh is empty: welding left no triangles", `print, tolerance ${tolerance}`);
+      }
       const { open, overShared } = edgeDefects(mesh.indices);
       if (open || overShared) {
         throw new KernelFailure("tessellate", `the print mesh is not closed: ${open} open edges, ${overShared} edges run twice the same way`, `print, tolerance ${tolerance}`);

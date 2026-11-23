@@ -86,6 +86,16 @@ describe("tessellate for print", () => {
     expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
   });
 
+  // Value: protects=a body welding collapses to a point (5 µm, far from the origin, where the gap grows with the
+  // coordinate) is refused, not handed out as an empty print mesh that M4 would write as a solid; fails_when=the print
+  // check counts open edges only, and no triangles have none; why_new=/ship review of M1 (red-team finding, QA
+  // probes 002/003); seam=a replicad box handed to the kernel as a body; no_claim=where the weld gap should stop.
+  it("refuses a print mesh that welding leaves empty", () => {
+    const speck = { __brand: "Body", shape: makeBox([1000, 0, 0], [1000.005, 0.005, 0.005]) } as unknown as Body;
+    expect(kernel.tessellate(speck, "display").indices.length).toBe(36);
+    expect(() => kernel.tessellate(speck, "print")).toThrow(/the print mesh is empty/);
+  });
+
   // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
   // mesh at the default tolerance with a number as its purpose; fails_when=any purpose other than "print" falls
   // through to display; why_new=the purpose parameter of M1 (review finding); seam=the kernel itself; no_claim=none.
