@@ -20,9 +20,10 @@ report, §13.3 the checklist, §13.4 the pin move; `scripts/solidcraft-sync.sh -
 
 0. **Pull.** `git -C ~/Projects/solidcraft fetch -q && git -C ~/Projects/solidcraft merge --ff-only -q`, then
    `bun install --frozen-lockfile` in a fresh workspace. Done when you can name the full SHA you pulled to.
-1. **Roadmap.** `git -C ~/Projects/solidcraft diff <pin>..HEAD -- ROADMAP.md` (pin: `bun scripts/ledger.ts
-   status`). Done when you can name each milestone that moved and say whether it touches the scope (guide §1);
-   an in-scope feature it names is a scope-block candidate for step 3.
+1. **Roadmap.** `git -C ~/Projects/solidcraft diff <pin>..HEAD -- ROADMAP.md docs/roadmap-detail.md` (pin:
+   `bun scripts/ledger.ts status`; guide §13.3 says what each file holds). Done when you can name each
+   milestone and feature that moved and say whether it touches the scope (guide §1); an in-scope feature it
+   names is a scope-block candidate for step 3.
 2. **Run.** With `K=.context/sync-<head12>`: `mkdir -p $K && scripts/solidcraft-sync.sh --repo
    ~/Projects/solidcraft --keep $K > $K/report.md 2> $K/stderr.log`, in the background. The git-only
    sections reach `report.md` in seconds; the head-side build follows (minutes after upstream moved, reused by

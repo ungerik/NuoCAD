@@ -756,8 +756,11 @@ environment; zero units checked is exit 1; "no structural difference detected" i
 
 ### 13.3 The weekly triage checklist
 
-Start with upstream's roadmap diff, `git -C <path> diff <pin>..<head> -- ROADMAP.md`: it names the
-milestones that moved, and a feature it names inside the scope (§1) is a candidate for step 1 below.
+Start with upstream's roadmap diff, `git -C <path> diff <pin>..<head> -- ROADMAP.md docs/roadmap-detail.md`.
+`docs/roadmap-detail.md` holds the milestone table and status: its diff names the milestones that moved.
+`ROADMAP.md` is the short user page (what works today, each feature milestone's progress count): its diff names
+the features that shipped or advanced. A feature either names inside the scope (§1) is a candidate for step 1
+below.
 Fixes to ported commands rarely reach the roadmap, so the script's report stays the authority on what
 changed. Then run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`)
 or the script by hand, and for every reported item:
@@ -796,8 +799,8 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 
 ### 13.4 Move-the-pin runbook
 
-1. Read upstream's `ROADMAP.md` diff between the pin and the new rev first (the milestones that
-   moved, §13.3).
+1. Read upstream's roadmap diff (`ROADMAP.md` and `docs/roadmap-detail.md`) between the pin and the
+   new rev first (the milestones and features that moved, §13.3).
 2. `scripts/solidcraft-sync.sh --repo <path> --head <new> --keep .context/sync-<new12>`; read its
    build inputs section **before** the build starts (toolchain, `rust-version`, `build.rs` files, new
    external crates: the extractor runs them), then the rest of the markdown.
