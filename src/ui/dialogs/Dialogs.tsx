@@ -185,10 +185,10 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
     <Frame title={d.editing ? "EDIT EXTRUDE" : "EXTRUDE"} ok={ok}>
       <span className="lbl">Profiles</span>
       <Chip
-        text={d.profiles.length ? `${d.profiles.length} selected` : "Select"}
-        filled={d.profiles.length > 0}
+        text={d.all ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select"}
+        filled={d.all === true || d.profiles.length > 0}
         active
-        title="click closed regions of the sketch in the viewport (click again to remove)"
+        title={d.all ? "every profile of the sketch as it stands when the extrude runs (clear or click a region to pick profiles instead)" : "click closed regions of the sketch in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ profiles: [] })}
       />
       <span className="lbl">Start</span>
@@ -231,7 +231,8 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
-    s.setDialogError(typeof call === "string" && d.edges.length ? call : null);
+    // An {all} fillet lists no edges, so a bad radius is said there too.
+    s.setDialogError(typeof call === "string" && (d.edges.length || d.all !== undefined) ? call : null);
   }, [JSON.stringify(call), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
@@ -244,10 +245,10 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
     <Frame title={d.editing ? "EDIT FILLET" : "FILLET"} ok={ok}>
       <span className="lbl">Edges</span>
       <Chip
-        text={d.edges.length ? `${d.edges.length} selected` : "Select"}
-        filled={d.edges.length > 0}
+        text={d.all !== undefined ? "All edges" : d.edges.length ? `${d.edges.length} selected` : "Select"}
+        filled={d.all !== undefined || d.edges.length > 0}
         active
-        title="click edges in the viewport (click again to remove)"
+        title={d.all !== undefined ? "every edge of the body as it stands when the fillet runs (clear to pick edges instead)" : "click edges in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ edges: [] })}
       />
       <span className="lbl">Radius Type</span>

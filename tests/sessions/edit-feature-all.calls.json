@@ -1,0 +1,18 @@
+{
+  "description": "Edit Feature of whole-sketch and whole-body selections: an extrude of \"all\" profiles amended as Edit Extrude's OK sends it (profiles \"all\" kept), Edit Sketch adding a region the extrude then takes too, a fillet of one corner, a fillet of {all} edges after it, amended as Edit Fillet's OK sends it ({all} kept), undo and redo.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done with the outline", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "every profile 10 mm", "call": { "op": "solid.extrude", "params": { "distance": 10, "profiles": "all", "name": "Plate" } } },
+    { "intent": "thicker, from Edit Extrude", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 12, "extent": null, "direction": null, "profiles": "all" } } },
+    { "intent": "edit the sketch", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "$0" } } },
+    { "intent": "a second plate beside it", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [100, 0], "p1": [110, 10] } } },
+    { "intent": "done, the extrude takes it too", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "round one corner first", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|side:l2" }], "radius": 2 } } },
+    { "intent": "round every edge", "call": { "op": "solid.fillet", "params": { "edges": { "all": "$3" }, "radius": 1 } } },
+    { "intent": "less round, from Edit Fillet", "call": { "op": "amend", "stepId": "$9", "params": { "edges": { "all": "$3" }, "radius": 0.5 } } },
+    { "intent": "undo the radius", "call": { "op": "undo" } },
+    { "intent": "redo the radius", "call": { "op": "redo" } }
+  ]
+}
