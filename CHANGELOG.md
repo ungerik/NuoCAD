@@ -13,10 +13,12 @@ committed bodies while a preview is drawn"), each matching upstream's `crates/ui
 - **Edit Extrude of a `profiles: "all"` step** sent the regions of the day back as `{curves}` picks, so a region the
   sketch gained later was left out. The dialog now carries an `all` flag: OK sends `"all"` back while the selection is
   left alone, and any pick or clear makes it explicit, as upstream's `profile_selection_changed` (`dialogs.rs` apply).
-  It does so even while the sketch lists no closed region, where OK used to ask for a profile first.
+  It does so even while the sketch lists no closed region, where OK used to ask for a profile first. Its Profiles
+  field and the replay's card read "All profiles" while it does.
 - **Edit Fillet of an `{all: <step>}` fillet** opened with no edges and OK asked to select edges first. It now shows
   its selection as "All edges" and sends `{all}` back while it is left alone, so its radius can be changed in the
-  dialog; Clear makes the selection explicit. It does not list the extrude's edges: `{all}` rounds every edge of the
+  dialog; Clear makes the selection explicit, and a radius that is not a length says so. The replay's card reads "All
+  edges" too. It does not list the extrude's edges: `{all}` rounds every edge of the
   body as it stands when the fillet runs (an earlier fillet's edges too), which no such list names, and the body drawn
   has rounded them all, so none of them could light or be clicked out.
 - **An amend with `profiles: null`** of an extrude that names no profiles but recorded regions (a log written before
