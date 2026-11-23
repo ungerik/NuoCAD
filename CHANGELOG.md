@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: `Tessellation`, made for display or for print (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step
+M1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 13: meshes made for display and print output are
+a product of their own).
+
+- **`BodyMesh` is renamed `Tessellation`** (`src/kernel/types.ts`, exported from `nuocad/sdk` with
+  `TessellationPurpose`, `TessellationFor`, `DisplayTessellation` and `PrintTessellation`). No alias is kept: no
+  version of the package is tagged yet. `Tessellation` is the union of the two kinds, told apart by a new `purpose`
+  field; a snapshot's `meshes` and everything the viewport draws or picks take `DisplayTessellation`, so a print mesh
+  (no normals or edge lines) cannot reach them and still typecheck.
+- **`tessellate(body, purpose, tolerance?)`** takes its purpose, required, and returns the kind it names. `display` is
+  what the viewport drew before (each face with vertices of its own, normals, edge lines, per-face ranges). `print` is
+  one closed mesh: points closer than a tiny gap welded where faces meet (`weldWithin` and `weldGap`,
+  `src/kernel/tessellation.ts`: a thousandth of the tolerance, at least 4 float32 steps at the largest coordinate, so
+  rounding never keeps a shared edge open), triangles that collapse dropped, every triangle facing out, and checked
+  before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`), an empty mesh,
+  and a body so far from the origin that its weld gap passes the tolerance (about 21 m at 0.01 mm) are a
+  `KernelFailure`, never print output. It has positions, indices and face ranges only. A purpose other than `display`
+  or `print`, or a tolerance that is not a positive number, is a `KernelFailure` too, for plain-JS callers of the old
+  `tessellate(body, tolerance)`. Mesh export (step M4) writes the print mesh; mesh bodies (step M2) can check their
+  kind with `edgeDefects`. `spec/cad-api.ts` declares the same signature.
+
 ## Unreleased: the app bar shows the version (2026-11-23)
 
 - The right end of the app bar read "solidcraft UI port", a placeholder from the first port. It now shows `v` and the

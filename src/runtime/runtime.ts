@@ -2,7 +2,7 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, GeometryKernel, DisplayTessellation, Topology, Vec3 } from "../kernel/types.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
@@ -16,7 +16,7 @@ const MESH_TOLERANCE = 0.01;
 
 export class CadRuntime {
   private _ops: PilotCadOps;
-  private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
+  private readonly meshes = new WeakMap<Body, { id: string; mesh: DisplayTessellation }>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] }>();
   /** Mesh ids the client holds: those of the last committed snapshot (the client drops the rest). */
@@ -209,9 +209,9 @@ export class CadRuntime {
   }
 
   /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the client's held set. */
-  private views(display: readonly DisplayBody[], commit: boolean): { bodies: BodyView[]; meshes: Record<string, BodyMesh> } {
+  private views(display: readonly DisplayBody[], commit: boolean): { bodies: BodyView[]; meshes: Record<string, DisplayTessellation> } {
     const steps = this.view.getState().steps;
-    const meshes: Record<string, BodyMesh> = {};
+    const meshes: Record<string, DisplayTessellation> = {};
     const ids = new Set<string>();
     const bodies = display.map((b) => {
       const { id, mesh } = this.meshOf(b.body);
@@ -231,7 +231,7 @@ export class CadRuntime {
    *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
    *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
    *  reuses the preview's Body. */
-  private refsOf(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined, commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
+  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
@@ -240,15 +240,15 @@ export class CadRuntime {
     return refs;
   }
 
-  private meshOf(body: Body): { id: string; mesh: BodyMesh } {
+  private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
     let m = this.meshes.get(body);
     if (!m) {
-      let mesh: BodyMesh;
+      let mesh: DisplayTessellation;
       try {
-        mesh = this.kernel.tessellate(body, MESH_TOLERANCE);
+        mesh = this.kernel.tessellate(body, "display", MESH_TOLERANCE);
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
-        mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
+        mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
       }
       m = { id: `m${++this.nextMesh}`, mesh };
       this.meshes.set(body, m);
@@ -277,7 +277,7 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-function faceRefs(b: DisplayBody, mesh: BodyMesh): PickRef[] {
+function faceRefs(b: DisplayBody, mesh: DisplayTessellation): PickRef[] {
   return mesh.faces.map((f, k) => {
     const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
@@ -289,7 +289,7 @@ function faceRefs(b: DisplayBody, mesh: BodyMesh): PickRef[] {
  * Edge `k` of the current body refers to the extrude edge whose midpoint lies on it: the rule the replayer uses to find
  * a role on a later (filleted) body. An edge the extrude did not make (a fillet's own edge) has no stable reference yet.
  */
-function edgeRefs(b: DisplayBody, mesh: BodyMesh, extrudeStep: string | undefined, topology: Topology | undefined): PickRef[] {
+function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined): PickRef[] {
   return mesh.edges.map((e, k) => {
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };

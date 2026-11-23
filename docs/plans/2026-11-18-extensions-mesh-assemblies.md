@@ -3,7 +3,7 @@
 Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
-2026-11-22 (`docs/library.md`), the rest not built. Three of its parts are port units seen in one picture: solids (milestone 2
+2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, the rest not built. Three of its parts are port units seen in one picture: solids (milestone 2
 of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
 are outside the ledger's scope today. The rest is NuoCAD's own.
 
@@ -55,7 +55,8 @@ assemblies, and parameters.
 - **A UI that is one app.** The viewport and the sketch tools read NuoCAD's own store
   (`src/ui/store.ts`) and carry solidcraft's look.
 - **`BodyMesh`** (`src/kernel/types.ts`): what `tessellate` returns for display, with normals,
-  per-face triangle ranges and edge lines. A body is always an exact OCCT solid.
+  per-face triangle ranges and edge lines. A body is always an exact OCCT solid. (As of 2026-11-18; M1
+  renamed it `Tessellation` and gave `tessellate` a purpose.)
 - **No parameters and no assemblies.** `parameters.*` and `expr.evaluate` are `not_started`.
   `docs/design.md` lists assemblies under "not in v1" and how assemblies reference across parts as
   open question 2. The ledger's scope holds none of upstream's `component.*` (32 commands at the
@@ -441,7 +442,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
 | **E8** | NuoCAD's viewport and tools as components a host places in its own shell (only if "whose app shell" is answered that way) | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
-| **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose | nothing | S |
+| **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation` | M1 | S |

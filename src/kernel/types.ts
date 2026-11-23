@@ -104,22 +104,47 @@ export interface Measures {
   readonly edges: number;
 }
 
-/** A body's display mesh. `faces[k]` and `edges[k]` follow the body's own face and edge order (the order
- *  `topology(body)` indexes); `center` and `midpoint` are computed as the topology computes them, so a caller
- *  can map a picked triangle or segment to a role. */
-export interface BodyMesh {
+/** What a tessellation is made for (decision 13 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
+ *  - `display`: triangles with normals per vertex, edge lines and per-face ranges, for drawing and picking. Each face
+ *    has vertices of its own, so a sharp edge stays sharp in the shading.
+ *  - `print`: a closed triangle mesh for 3D print output, checked before it is returned: every point once, shared by
+ *    the faces that meet there, every triangle facing out, none collapsed. */
+export type TessellationPurpose = "display" | "print";
+
+/** What every tessellation carries. `faces[k]` follows the body's own face order (the order `topology(body)`
+ *  indexes); `center` is computed as the topology computes it, so a caller can map a picked triangle to a role. */
+interface TessellationBase {
   /** xyz per vertex. */
   readonly positions: Float32Array;
-  readonly normals: Float32Array;
-  /** Three vertex indices per triangle. */
+  /** Three vertex indices per triangle, counter-clockwise seen from outside. */
   readonly indices: Uint32Array;
   /** Per face: the range of `indices` (start, count) its triangles occupy. */
   readonly faces: readonly { readonly start: number; readonly count: number; readonly center: Vec3 }[];
+}
+
+/** A body's triangles for drawing and picking. `edges[k]` follows the body's own edge order (the order
+ *  `topology(body)` indexes); `midpoint` is computed as the topology computes it. */
+export interface DisplayTessellation extends TessellationBase {
+  readonly purpose: "display";
+  /** xyz per vertex. */
+  readonly normals: Float32Array;
   /** Edge polylines as segment pairs (xyz, xyz), ready for line-segment rendering. */
   readonly lines: Float32Array;
   /** Per edge: the range of points in `lines` (start, count) its segments occupy. */
   readonly edges: readonly { readonly start: number; readonly count: number; readonly midpoint: Vec3 }[];
 }
+
+/** A body's triangles as one closed mesh for print output. It has no normals or edge lines, so the type keeps it out
+ *  of what the viewport draws. */
+export interface PrintTessellation extends TessellationBase {
+  readonly purpose: "print";
+}
+
+/** A body's triangles, made for one purpose; `purpose` tells the two apart. */
+export type Tessellation = DisplayTessellation | PrintTessellation;
+
+/** The tessellation `tessellate` returns for `P`. */
+export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellation, { readonly purpose: P }>;
 
 export class KernelFailure extends Error {
   constructor(
@@ -141,8 +166,10 @@ export interface GeometryKernel {
   measure(body: Body): Measures;
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
-  /** Triangles and edge polylines for display, within `tolerance` mm of the exact surface. */
-  tessellate(body: Body, tolerance?: number): BodyMesh;
+  /** The body's triangles for `purpose`, within `tolerance` mm of the exact surface. A `print` tessellation that is
+   *  not closed, is empty, or whose weld gap (src/kernel/tessellation.ts weldGap) passes `tolerance` is refused (a
+   *  KernelFailure), never returned. */
+  tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find
