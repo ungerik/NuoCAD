@@ -173,6 +173,9 @@ describe("the perspective camera", () => {
   // no_claim=wheel factors.
   it("zooms about an anchor that stays put on the screen", () => {
     const anchor: V3 = [30, -10, 25];
+    // A wheel or pinch delta that is not a number zooms nowhere (camera.rs zoom_at): a NaN camera would blank the view.
+    expect(zoomAt(ortho, NaN, anchor)).toEqual(ortho);
+    expect(zoomAt(persp, Infinity, anchor)).toEqual(persp);
     const zp = zoomAt(persp, 0.5, anchor);
     for (let i = 0; i < 3; i++) expect(zp.target[i]!).toBeCloseTo(anchor[i]! + (persp.target[i]! - anchor[i]!) * 0.5, 9);
     const zo = zoomAt(ortho, 0.5, anchor);
@@ -227,6 +230,40 @@ describe("the perspective camera", () => {
     // 30 out the box reaches past the eye (the corner is behind it): the least positive near plane, 1e-3 at this distance.
     expect(nearestAt(30)).toBeLessThan(0);
     expect(clipPlanes({ ...persp, target: [0, 0, 0], distance: 30 }, bounds).near).toBe(1e-3);
+  });
+
+  // Value: protects=picking's depth slack is 2% of the model's radius whatever the zoom (viewport.rs scene_pick_slack):
+  // zoomed out to 200 mm, the hidden vertical edge 1.7 mm behind a 2 mm plate's top face is not picked through it;
+  // fails_when=the slack takes the view's half-height again (3.2 mm at this zoom); why_new=review finding p1/red-team#1;
+  // seam=an in-process runtime; no_claim=the slack in perspective at other zooms.
+  it("never picks through a face when zoomed out", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 2 } }, "a thin plate");
+    const s = useStore.getState();
+    const body = s.snapshot!.bodies[0]!;
+    const mesh = s.meshes.get(body.meshId)!;
+    view.bounds = { min: [0, 0, 0], max: [40, 30, 2] };
+    const input: PickInput = { bodies: s.snapshot!.bodies, meshes: s.meshes, hidden: new Set(), planeSize: 0, accept: new Set(["edge", "face"]), planesXray: false };
+    /** Whether the picked edge is the back-left vertical one, which the top face hides from the home view. */
+    const hiddenEdge = (sel: unknown): boolean => {
+      const e = mesh.edges[(sel as { index: number }).index]!;
+      const at = (i: number) => [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!];
+      const a = at(e.start), b = at(e.start + e.count - 1);
+      return Math.abs(a[0]!) < 1e-6 && Math.abs(b[0]!) < 1e-6 && Math.abs(a[1]! - 30) < 1e-6 && Math.abs(b[1]! - 30) < 1e-6;
+    };
+    for (const distance of [60, 200]) {
+      camera.set({ ...DEFAULT_CAMERA, target: [20, 15, 1], distance });
+      syncCamera(camera.get());
+      expect(view.pickRadius, `distance ${distance}`).toBeCloseTo(Math.hypot(40, 30, 2) / 2, 9);
+      const p = project([0, 30, 1]);
+      const sel = pickAt(p.x, p.y, input)?.sel;
+      expect(sel, `distance ${distance}`).toBeDefined();
+      expect(sel!.kind === "edge" && hiddenEdge(sel), `distance ${distance}: picked the hidden edge`).toBe(false);
+    }
+    view.bounds = null;
   });
 
   // Value: protects=the drawn camera follows the camera's projection (a perspective three.js camera of the setting's

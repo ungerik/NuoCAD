@@ -23,12 +23,22 @@ export const view = {
   bounds: null as Bounds | null,
   /** Bounding radius of what is drawn about the target, at least twice the half-height (viewport.rs scene_radius). */
   sceneRadius: 50,
+  /** Bounding radius of what is drawn about the target, whatever the zoom: picking's depth slack is 2% of it
+   *  (viewport.rs scene_pick_slack depends on the model alone), so zooming out never lets a pick reach through a face. */
+  pickRadius: 50,
 };
+
+/** The radius about the camera's target that holds `b`, at least 10 (50 for an empty design): the model's part of
+ *  viewport.rs scene_radius, without the half-height. */
+export function modelRadius(c: OrbitCamera, b: Bounds | null): number {
+  if (!b) return 50;
+  const r = Math.hypot(...sub(b.max, b.min)) / 2 + Math.hypot(...sub(c.target, [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]));
+  return Math.max(r, 10);
+}
 
 /** The radius about the camera's target that keeps `b` in view (viewport.rs scene_radius). */
 export function sceneRadius(c: OrbitCamera, b: Bounds | null): number {
-  const r = b ? Math.hypot(...sub(b.max, b.min)) / 2 + Math.hypot(...sub(c.target, [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2])) : 50;
-  return Math.max(r, 2 * halfHeight(c), 10);
+  return Math.max(modelRadius(c, b), 2 * halfHeight(c));
 }
 
 /** Near and far planes (camera.rs clip and clip_bounds): orthographic keeps 4 radii either side of the target;
@@ -59,6 +69,7 @@ export function syncCamera(c: OrbitCamera): void {
   const hh = halfHeight(c);
   const aspect = view.width / Math.max(1, view.height);
   view.sceneRadius = sceneRadius(c, view.bounds);
+  view.pickRadius = modelRadius(c, view.bounds);
   const { near, far } = clipPlanes(c, view.bounds);
   const cam = c.perspective ? persp : ortho;
   if (cam instanceof THREE.PerspectiveCamera) {

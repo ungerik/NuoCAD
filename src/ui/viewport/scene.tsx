@@ -10,7 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
 import { FIXED, THEMES, type Tokens } from "../theme";
-import { back, camera, eye, gridStep, halfHeight, originSize } from "./camera";
+import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
 import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
@@ -18,7 +18,7 @@ import { bodyMaterial, lifted, srgb } from "./materials";
 import { curvePolyline } from "../sketch/geom";
 import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
-import { pixelSize } from "./view";
+import { pixelSize, view } from "./view";
 
 /** Every body material, so a camera move updates the view direction the lighting uses. */
 const shaded = new Set<THREE.ShaderMaterial>();
@@ -112,6 +112,17 @@ export function Grid({ frame }: { frame: Frame | null }) {
     keyRef.current = "";
     rebuild();
   }, [rebuild]);
+  // The Grid switch unmounts it: free its lines then, as a rebuild does.
+  useEffect(() => {
+    const g = group.current;
+    return () => {
+      for (const child of [...(g?.children ?? [])]) {
+        g!.remove(child);
+        (child as THREE.LineSegments).geometry.dispose();
+        ((child as THREE.LineSegments).material as THREE.Material).dispose();
+      }
+    };
+  }, []);
   useCameraTick(rebuild);
   return <group ref={group} />;
 }
@@ -175,7 +186,9 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
     () => () => {
       const c = camera.get();
       group.current?.scale.setScalar(originSize(c));
-      dot.current?.scale.setScalar(9 * pixelSize(c));
+      // 9 px on screen: in perspective at the origin's depth, which is not the target's.
+      const depth = Math.max(1e-9, dotV(eye(c), back(c)));
+      dot.current?.scale.setScalar(9 * (c.perspective ? (2 * depth * Math.tan(fovOf(c) / 2)) / Math.max(1, view.height) : pixelSize(c)));
     },
     [],
   );
@@ -284,7 +297,8 @@ export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: 
       {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
           tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}
       {edges && <primitive object={edges} renderOrder={hiddenEdges ? 2 : 0} />}
-      {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1} />}
+      {/* After the face highlights (renderOrder 1), which hide nothing behind them from it either. */}
+      {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1.5} />}
       {!draws.faces && <Silhouettes mesh={mesh} color={t.text} />}
       {faceSel.map((k) => (
         <FaceHighlight key={`fs${k}`} mesh={mesh} index={k} color={srgb(FIXED.sel_face)} lit={false} />

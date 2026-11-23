@@ -85,7 +85,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point };
     }
   }
-  const slack = 0.02 * view.sceneRadius;
+  const slack = 0.02 * view.pickRadius;
   // Planes during Create Sketch win over everything.
   if (input.planesXray && input.planeSize > 0 && input.accept.has("plane")) {
     const plane = pickPlane(raycaster, input.planeSize);
