@@ -5,7 +5,7 @@
 
 export { toolContext, type InProcessRuntime, type ReadAnswer, type RuntimeEndpoint, type ToolContext, type ToolContextOptions, type ToolMeta } from "../mcp/context.js";
 export { answer, callTool, defineTool, listTools, looserAnnotations, refusal, wrapTools, type Description, type Tool, type ToolAnnotations, type ToolCall, type ToolDef, type ToolResult, type Wrapper } from "../mcp/tool.js";
-export { DEFAULT_TOOLS, defaultInstructions, nuocadTools, type DefaultToolName, type NuocadToolsOptions, type ToolOverride } from "../mcp/tools.js";
+export { DEFAULT_TOOLS, defaultInstructions, nuocadTools, type CommandHandler, type DefaultToolName, type HandlerResult, type NuocadToolsOptions, type ToolOverride } from "../mcp/tools.js";
 export {
   DEFAULT_RESOURCES,
   defineResource,

@@ -29,8 +29,8 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | Entry | What | Loads a DOM? |
 |---|---|---|
 | `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), the log file (`parseLog`, `serializeLog`) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
-| `nuocad/sdk` | Types only: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors | no |
-| `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort` | no (a worker) |
+| `nuocad/sdk` | The protocol's types (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
+| `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler` ("An MCP server of your own"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad` ("An MCP server of your own") | no |
@@ -151,9 +151,19 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
 // r.structured: the result as JSON; r.text: the compact rendering; r.isError: a refusal (never a throw)
 ```
 
-- **The tools:** `read` (read-only commands), `execute` (mutating ones), `list_commands`, `describe_command`,
-  `get_state`, `amend`, `retract`, `resolve`. A mutation carries `intent` and `expected_revision`, and optionally an
+- **The tools:** `read` (read-only commands), `execute` (mutating ones), `batch` (several mutations as one change,
+  all or none; `"$0"` names what step 0 made, `"$0.created.curves.1"` a value of its result; one undo takes it back),
+  `list_commands`, `describe_command`, `get_state`, `get_history` (the log's entries, each with its unit and whether it
+  is on the design's path), `get_operation` (whether a change sent with an `operationId` landed), `amend`, `retract`,
+  `resolve`, and `file` and `external` (below). A mutation carries `intent` and `expected_revision`, and optionally an
   `operationId` (a retry with the same one returns the committed result). Exclude any with `exclude`.
+- **File and external commands run in the host:** the runtime holds no files and runs no external command, so the host
+  passes handlers by command id: `nuocadTools({files: {"file.save": save, "doc.open": open}, external: {"my.ext/analyse":
+  analyse}})`. A handler gets the params the runtime checked against the command's schema and the context, and answers
+  `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
+  tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
+  and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project})` from
+  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root`.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.
@@ -173,9 +183,52 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   yours (a template's `{name}` segments reach `read`), `definePrompt({name, arguments, render})` a prompt; NuoCAD ships
   none.
 
-Not built yet: `batch`, `get_history`, `get_operation`, the file and external tools. Until stage 2 of the
-agent-interface plan moves the mutating commands into the registry, `describe_command` gives their param names without
-types (`registered: false`).
+Until stage 2 of the agent-interface plan moves NuoCAD's mutating commands into the registry, `describe_command` gives
+their param names without types (`registered: false`); an extension's commands are described in full.
+
+## Extensions: commands of your own
+
+An embedding app adds commands to the runtime it serves (step E2 of
+[the extensions plan](plans/2026-11-18-extensions-mesh-assemblies.md)): an extension with a reverse-domain id, a semantic
+version and its commands, each `<extension id>/<name>`, defined with `defineCommand` and the schema builder of
+`nuocad/sdk`, as NuoCAD defines its own. Register it in the process the runtime runs in (the worker, before
+`serveRuntime`), so the first document can use it:
+
+```ts
+// cad.worker.ts
+import { defineCommand, length, object, text, number } from "nuocad/sdk";
+import { registerExtension, serveRuntime } from "nuocad/worker";
+
+const plate = defineCommand({
+  id: "my.parts/plate", effects: "mutating", summary: "A plate from its width, depth and thickness.",
+  params: object({ width: length(), depth: length(), thickness: length() }), result: object({}),
+  build: (v) => [ // NuoCAD steps under stable local names; the same values give the same list
+    { local: "sketch", command: "sketch.create", params: { plane: "XY" } },
+    { local: "outline", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.width, v.depth] } },
+    { local: "finish", command: "sketch.finish", params: {} },
+    { local: "body", command: "solid.extrude", params: { distance: v.thickness, name: "Plate" } },
+  ],
+});
+const area = defineCommand({ id: "my.parts/area", effects: "read-only", summary: "A plate's area.", params: object({ step: text() }),
+  result: object({ area_mm2: number() }), read: (p, doc) => {
+    const v = doc.folded.steps.find((s) => s.stepId === p.step)?.params; // the step's values, as amended
+    return v ? { ok: true, value: { area_mm2: (v.width as number) * (v.depth as number) } } : { ok: false, error: notAPlate(p.step) };
+  } });
+const analyse = defineCommand({ id: "my.parts/analyse", effects: "external", summary: "An analysis the host runs.", params: object({ step: text() }), result: object({}) });
+
+registerExtension({ id: "my.parts", version: "1.0.0", commands: [plate, area, analyse] });
+void serveRuntime({ occt, planegcs });
+```
+
+- **A step** (`mutating`, with `build`): `execute` lands each generated step as an ordinary step owned by it, then the
+  step itself, as one change (one undo; a generated step refused or not built lands nothing). An `amend` of its values
+  rebuilds by difference by local name (a changed step amended in place, keeping its id, a new one landed, a vanished
+  one retracted) and reports `changed.values`, JSON Pointers into the values. The steps it owns are locked: amend its
+  values instead. Opening a design never runs a builder.
+- **A read** (`read-only`, with `read`) answers through `read`. **An external command** has schemas only: the host's
+  handler runs it through the `external` tool, after the runtime checked its params.
+- A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends
+  `tools/list_changed`. A design file holding an extension's steps opens only where that extension is registered.
 
 ## An MCP server of your own (`nuocad/mcp/server`)
 
@@ -212,7 +265,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
   [--tools read,execute,…]`. It opens the file in a headless runtime and serves NuoCAD's tools and resources over
-  stdio; the design stays in memory (no file tool writes it back yet). For Claude Code:
+  stdio, with the `file` tool: `file.save` writes the design back (or to another `.nuocad` or `.jsonl` path) and
+  `doc.open` opens another, both only inside the design file's directory. For Claude Code:
   `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
 
 ## Building and checking the package

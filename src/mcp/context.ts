@@ -50,8 +50,9 @@ export interface ToolContext {
   mutate(call: OpCall, meta: ToolMeta): Promise<Result<OpResult>>;
   /** The document's state. */
   state(): Promise<Result<State>>;
-  /** The commands the runtime lists, kept per registration count (a push of a new count drops them). */
-  commands(): Promise<readonly CommandSummary[]>;
+  /** The commands the runtime lists, kept per registration count (a push of a new count drops them); `fresh` asks the
+   *  runtime again (a tool does, before refusing an id it does not find: the push may not have arrived yet). */
+  commands(fresh?: boolean): Promise<readonly CommandSummary[]>;
   describe(id: string): Promise<Result<CommandDescription>>;
   check(id: string, params: unknown): Promise<Result<unknown>>;
   /** Meta for a mutation of a host tool: the revision this context saw last, and a fresh operationId. */
@@ -132,8 +133,8 @@ export function toolContext(runtime: InProcessRuntime | RuntimeEndpoint, options
       seen(r.state.revision);
       return { ok: true, value: r.state };
     },
-    async commands() {
-      if (cached) return cached.list;
+    async commands(fresh = false) {
+      if (cached && !fresh) return cached.list;
       const r = await endpoint.request({ kind: "commands" });
       if (r.kind !== "commands") throw new Error(failed(r).what);
       cached = { registry: r.registry, list: r.list };

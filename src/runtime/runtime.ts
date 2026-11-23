@@ -3,12 +3,13 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, BodyMesh, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { COMMAND_IDS, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import type { Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
+import { onRegistered } from "../ops/commands/index.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
@@ -49,6 +50,20 @@ export class CadRuntime {
   ) {
     this._ops = new PilotCadOps(kernel, solver, options);
     this.opPrefix = (options.random ?? Math.random)().toString(36).slice(2, 8);
+    // An extension registered in this process (after the runtime started) is told to every client, so a server's tool
+    // descriptions refresh. Held weakly: the registry outlives runtimes a host drops, and must not keep them alive.
+    const self = new WeakRef(this);
+    const stop = onRegistered((registry) => {
+      const rt = self.deref();
+      if (!rt) return stop();
+      for (const s of rt.sessions) {
+        try {
+          s.push?.({ kind: "commands.changed", registry });
+        } catch {
+          // a client gone
+        }
+      }
+    });
   }
 
   /** The open document (Open and New Design replace it). */
@@ -130,6 +145,12 @@ export class CadRuntime {
         return { kind: "snapshot", snapshot: this.snapshot(session) };
       case "state":
         return { kind: "state", state: this.viewFor(session).getState() };
+      case "history": {
+        const h = this.viewFor(session).history(typeof req.since === "number" ? req.since : 0, typeof req.limit === "number" ? req.limit : undefined);
+        return { kind: "history", ...h };
+      }
+      case "operation":
+        return { kind: "operation", operation: typeof req.operationId === "string" ? this._ops.getOperation(req.operationId) : { status: "unknown" } };
       case "mutate": {
         const r = this.mutation(req.mutation);
         const snapshot = this.snapshot(session);
@@ -172,7 +193,7 @@ export class CadRuntime {
       case "log":
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
       case "open": {
-        const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
+        const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
@@ -190,7 +211,7 @@ export class CadRuntime {
         let entries = this._ops.entries();
         let warnings: readonly string[] = [];
         if (req.log !== undefined) {
-          const parsed = parseLog(req.log, COMMAND_IDS, loadedParamsError);
+          const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
           if (!parsed.ok) return { kind: "replay.begun", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
           entries = parsed.log.entries;
           warnings = parsed.log.warnings;
@@ -231,7 +252,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, mutate, apply, preview, measure, read, commands, describe, check, log, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -268,6 +289,7 @@ export class CadRuntime {
       case "solid.extrude": return ops.solid.extrude(call.params, meta);
       case "solid.fillet": return ops.solid.fillet(call.params, meta);
       case "execute": return ops.execute(call.id, call.params, meta);
+      case "batch": return ops.batch(call.steps, meta);
       case "amend": return ops.amend(call.stepId, call.params, meta);
       case "retract": return ops.retract(call.stepId, meta);
       case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);

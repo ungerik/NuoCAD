@@ -26,7 +26,24 @@ agent-interface plan.
   change; `serveStdio`; `streamableHttpHandler`, a Node request handler with a session per client over one design and
   a Host and Origin check against loopback names (DNS rebinding).
 - **The `nuocad-mcp` command** (`package.json` `bin`): NuoCAD's own server over stdio, opening a `.nuocad` or a
-  log in a headless runtime; `--commands` and `--tools` pick as `nuocadTools` does. The design stays in memory.
+  log in a headless runtime; `--commands` and `--tools` pick as `nuocadTools` does. Its `file` tool saves the design
+  back (`file.save`) and opens another (`doc.open`), inside the design file's directory only (`nodeFileHandlers`).
+- **More tools:** `batch` (several mutations as one change, all or none, `$<n>` naming what an earlier step made; the
+  first refused or unbuildable step rolls the rest back and names its index), `get_history` (the log's entries, with
+  their unit and whether they are on the path), `get_operation`, and `file` and `external`, which run file-io and
+  external commands through handlers the host passes, after the runtime checked their params. A command of those
+  classes without a handler is hidden and refused as `Unavailable`, a new error code (`docs/cad-api.md` §3).
+- **Extensions (steps E2 and E3 of the extensions plan, as far as the MCP library needs them):** `registerExtension`
+  (from `nuocad` and `nuocad/worker`) adds an extension's commands to the one registry at run time: steps with a
+  builder, reads and external commands, each `<extension id>/<name>`, defined with `defineCommand` and the schema
+  builder, which `nuocad/sdk` now exports. An extension step lands the NuoCAD steps its builder generates as ordinary
+  steps it owns, then itself, as one change; an amend rebuilds by difference by local name and reports
+  `changed.values`; the steps it owns are locked. The runtime pushes `commands.changed` on each registration, and an
+  MCP server sends `tools/list_changed`. A design file holding an extension's steps opens where that extension is
+  registered; `requires`, `release` and opening without the extension are still to come.
+- **The log:** entries may carry `unit` (the change several entries make; undo and redo move over the whole unit) and
+  an op `owner` and `local` (a step an extension step generated). `file.save` and `doc.open` are registry definitions
+  with effects `file-io` (`src/ops/commands/file.ts`); the catalogue overlay carries their schemas.
 - **Further clients of one runtime:** a worker serving the runtime answers a `connect` message carrying a
   `MessagePort` (an agent's server beside the page), with its own hello there. Each client is a `RuntimeSession` with
   its own held meshes; a change through one is pushed to the others (`RuntimeClient.onPush`, `{kind: "revision"}`),
@@ -55,6 +72,10 @@ agent-interface plan.
   over Streamable HTTP sharing a design, foreign Host and Origin refused; `nuocad-mcp` over stdio measuring the
   plate); a UI test shows the app adopting another client's change. `scripts/package-check.sh` measures the plate
   through the installed `nuocad-mcp` with an SDK client under Node, and type-checks a host against `nuocad/mcp/server`.
+  `tests/extensions.test.ts` (registration, an extension step's unit, rebuild, lock, retract, reads, a saved log
+  opened again; batch and its rollback) and `tests/mcp-extensions.test.ts` (an embedding app's server over a runtime
+  in a worker reaching an extension's step, read and external command, and a command registered later; batch,
+  history and operations as tools; the file tool, its confinement, and `nuocad-mcp` saving over stdio).
 
 ## Unreleased: the app bar shows the version (2026-11-23)
 

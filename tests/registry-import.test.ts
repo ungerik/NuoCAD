@@ -12,10 +12,11 @@ describe("the command definitions", () => {
   // touches the DOM at import, an id is listed twice (the map would hide one), or a definition loses its summary;
   // why_new=the registry is new; seam=none; no_claim=that a bundler tree-shakes them.
   it("import and emit schemas without the kernel or the solver", () => {
-    expect(DEFINITIONS.map((d) => d.id)).toEqual(["sketch.inspect", "sketch.solve", "inspect.measure", "sketch.export_dxf"]);
+    expect(DEFINITIONS.map((d) => d.id)).toEqual(["sketch.inspect", "sketch.solve", "inspect.measure", "sketch.export_dxf", "file.save", "doc.open"]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
-      expect(d.effects).toBe("read-only");
+      // The reads, and the file-io commands the host runs (src/ops/commands/file.ts).
+      expect(d.effects).toBe(d.id === "file.save" || d.id === "doc.open" ? "file-io" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);
       expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });
       expect(toJsonSchema(d.result)).toMatchObject({ type: "object" });

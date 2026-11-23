@@ -95,11 +95,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — The MCP support as a library (the plan; in progress)
 
-- **Taken (2026-11-22):** branch `ungerik/mcp-library-tools` builds the runtime side, the `nuocad/mcp` tools layer,
-  and (2026-11-23) the server layer and the `nuocad-mcp` command (the plan's "Built so far"), ahead of stage 2. Next:
-  `batch`, `get_history`, `get_operation`, a file tool (so `nuocad-mcp` can save), the external tool with host
-  handlers (needs E2 for external commands). Known gap: the app does not notice when another client opens a different
-  file (it adopts the new design but keeps the old file name).
+- **Taken (2026-11-22):** branch `ungerik/mcp-library-tools` builds the plan's NuoCAD side (the plan's "Built so
+  far"): the runtime side, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp` with the file tool, `batch`,
+  `get_history`, `get_operation`, the external tool, and the parts of E2 and E3 the plan names (registration,
+  extension steps, reads and external commands, `defineCommand` in `nuocad/sdk`). Left: Studio's W11 in its own
+  repository; from E2 and E3, `requires`, `release`, opening without the extension and the builder worker. Known gap:
+  the app does not notice when another client opens a different file (it adopts the new design but keeps the old
+  file name).
 - **What:** `docs/plans/2026-11-22-mcp-library.md`: stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` built as parts a host picks from, changes and extends: `nuocad/mcp` (the tools as values, the context they run in, the renderer, wrappers; no MCP SDK), `nuocad/mcp/server` (an MCP server and transports over a tool list) and the `nuocad-mcp` command as their default assembly.
 - **Why:** The owner wants the MCP functionality usable as a library (2026-11-22): Wingwright Studio and other hosts serve NuoCAD's tools beside their own, limit them to some commands, and agent harnesses without MCP call the same tools.
 - **Pros:** One tool list for NuoCAD's server, a host's server and harnesses without MCP; commands registered by extensions reach agents without new tools.

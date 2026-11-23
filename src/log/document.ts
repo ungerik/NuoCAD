@@ -15,6 +15,17 @@ export interface EntryMeta {
   readonly intent: string;
   readonly operationId: string;
   readonly at: string; // ISO timestamp
+  /** The change this entry is part of, when one change lands as several entries (a batch, an extension step and the
+   *  steps it generated): the operationId of that change. Entries of one unit follow each other on the path, and undo
+   *  and redo move over them together. */
+  readonly unit?: string;
+}
+
+/** What an extension step generated (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Extension steps in the
+ *  log"): the extension step that owns this op, and the local name its builder gave it, stable across rebuilds. */
+export interface Owned {
+  readonly owner: string;
+  readonly local: string;
 }
 
 /**
@@ -26,7 +37,7 @@ export interface EntryMeta {
 export type Decided = Readonly<Record<string, unknown>>;
 
 export type Entry =
-  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
   /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
   | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
   | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
@@ -54,6 +65,17 @@ export interface FoldedStep {
   readonly prior?: Decided;
   /** An amend changed the step: what it decides afresh may meet ids later steps recorded. */
   readonly amended?: true;
+  /** A step an extension step generated: its owner and local name. */
+  readonly owner?: string;
+  readonly local?: string;
+}
+
+/** Where a log stood, to put it back there (DocumentLog.rollback). */
+export interface LogMark {
+  readonly length: number;
+  readonly head: number;
+  readonly revision: number;
+  readonly undone: readonly number[];
 }
 
 export interface Folded {
@@ -141,10 +163,28 @@ export class DocumentLog {
     return out.reverse();
   }
 
-  /** The op entry index before the one at the current head, for undo (`head` entry target). */
+  /** The op entry index before the one at the current head, for undo (`head` entry target): before the whole unit when
+   *  the head's entry is part of one. */
   previousOnPath(): number {
     if (this._head < 0) return -1;
-    return this.entries[this._head]!.parent;
+    const unit = this.entries[this._head]!.entry.unit;
+    let p = this.entries[this._head]!.parent;
+    while (unit !== undefined && p >= 0 && this.entries[p]!.entry.unit === unit) p = this.entries[p]!.parent;
+    return p;
+  }
+
+  /** Where the log stands now. */
+  mark(): LogMark {
+    return { length: this.entries.length, head: this._head, revision: this._revision, undone: [...this.undone] };
+  }
+
+  /** Puts the log back where `mark` found it: the entries appended since are dropped. Only for a change that has not
+   *  been published (a batch or an extension step whose later part was refused): entries are otherwise never removed. */
+  rollback(mark: LogMark): void {
+    for (const e of this.entries.splice(mark.length)) this.byOperation.delete(e.entry.operationId);
+    this._head = mark.head;
+    this._revision = mark.revision;
+    this.undone = [...mark.undone];
   }
 
   /** Entries appended after `revision`, for the changelog in a Conflict error. */
@@ -163,7 +203,7 @@ export class DocumentLog {
         case "op":
           byStep.set(e.stepId, steps.length);
           // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
+          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}) });
           break;
         case "amend": {
           const i = byStep.get(e.stepId);

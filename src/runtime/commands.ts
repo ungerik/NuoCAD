@@ -8,18 +8,15 @@
 // mutating with its keys only (`registered: false`).
 
 import { commandKeys, COMMAND_IDS, nearestCommand } from "../ops/cadops.js";
-import { DEFINITIONS, REGISTRY } from "../ops/commands/index.js";
+import { REGISTRY } from "../ops/commands/index.js";
 import { matchesCommand } from "../ops/ids.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
 import type { AnyCommandDef } from "../ops/registry.js";
 import { toJsonSchema, validate } from "../ops/schema.js";
 import type { CommandDescription, CommandSummary } from "./protocol.js";
 
-/** How many commands were registered: a client keeps the list it got per count. Registration at run time comes with
- *  the step registry (step E2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
-export function registryCount(): number {
-  return DEFINITIONS.length;
-}
+/** How many commands were registered (extensions included): a client keeps the list it got per count. */
+export { registryCount } from "../ops/commands/index.js";
 
 /** Every command id: the registry's, then the implemented ones it does not hold yet. */
 function allIds(): string[] {

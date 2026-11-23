@@ -2,7 +2,7 @@
 
 Written 2026-11-22 on the branch that packages NuoCAD (step E1 of
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `docs/library.md`). Status: **decided** (owner,
-2026-11-22, "Decisions"); the tools layer and the runtime side are being built ("Built so far"). It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
+2026-11-22, "Decisions"); built on this repository's side except Studio's W11 ("Built so far"). It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
 entries to the package of `docs/library.md`. Nothing below depends on whether NuoCAD is open-sourced.
 
 "What an embedding app needs (Wingwright Studio)" was added later on 2026-11-22, from Studio's requirements for its
@@ -80,9 +80,22 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
 - **Also changed:** `streamableHttpHandler` takes the server's options, not a built server: an SDK server holds one
   transport, so the handler builds one per client session. zod is not a peer of NuoCAD's: the SDK depends on it and
   declares it as its own peer, and NuoCAD imports none of it.
-- **Not built yet:** `batch`, `get_history`, `get_operation`, the file and external tools and their handlers, the
-  runtime pushing `commands.changed` (registration comes with E2; the server already acts on the push), and the
-  extension half of "Testing" (a fixture with a step, a read and an external command).
+- **Built 2026-11-23, after the owner chose to build the rest before shipping:** `batch`, `get_history`,
+  `get_operation`; the `file` tool with `file.save` and `doc.open` (registry definitions with effects `file-io`) and
+  `nodeFileHandlers`, which `nuocad-mcp` serves; the `external` tool with host handlers (`nuocadTools({external})`), the
+  runtime's `check` before each, an unhandled command hidden and refused as `Unavailable` (a new error code); one
+  registry with `registerExtension` (steps, reads and external commands), its counter pushed as `commands.changed`;
+  `defineCommand` and the schema builder in `nuocad/sdk`; an extension step as a `CommandDef` whose `build` generates
+  ordinary owned steps, rebuilt by difference, locked, with `changed.values`; the log's `unit` (several entries undone
+  as one) and `owner`/`local`. The tests: `tests/extensions.test.ts`, `tests/mcp-extensions.test.ts` (the extension half
+  of "Testing").
+- **Changed from the extensions plan:** a generated step keeps the step id its command minted (the extension step
+  records `{local: stepId}` in `decided.generated`), not an id derived from the owner's and the local name; an amend in
+  place keeps it all the same. A builder runs in the runtime's process, not a worker of its own (that plan's open
+  point "Where a builder runs"). Units advance the revision once per entry, and are undone as one.
+- **Not built:** Studio's W11 (its own repository). From the extensions plan's E2 and E3, beyond what this plan needs:
+  the log header's `requires` and a file opening "without the extension", `release` of owned steps, the builder
+  worker and the lock file, versions checked against a file.
 
 ## The surface, sketched
 
@@ -322,7 +335,7 @@ zod is shared too ("To check when stage 4 is specified").
 | External handlers passed to `nuocadTools`; the `check` message | stage 4 |
 | The `commands` and `describe` messages, the counter, the pushed `commands.changed`, `tools/list_changed` | stage 4 (the counter with E2) |
 | Further clients of a worker's runtime over a `MessagePort`; the pushed revision notice | stage 4 |
-| One registry; reads and external commands in the registry and the manifest; `defineCommand` and the schema builder in `nuocad/sdk` | E2 |
+| One registry; reads and external commands in the registry and the manifest; `defineCommand` and the schema builder in `nuocad/sdk` | E2 (built 2026-11-23 for what this plan needs; the zip manifest is E5) |
 | An extension step as a `CommandDef` whose `build` is its builder; extension reads run with builders; `changed.values` | E3 |
 | Studio's server: `wingwright-studio` over the window's runtime, the airfoil resource, the analysis handler | Studio's W11, waiting for stage 4, E2 and E3 |
 

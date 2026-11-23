@@ -69,6 +69,9 @@ export interface Changed {
    *  order; at most CHANGED_LIMIT, the rest counted in `steps_omitted`. */
   readonly steps?: StepChange[];
   readonly steps_omitted?: number;
+  /** An extension step's amend: which of its values changed, each a JSON Pointer below the values with what it was and
+   *  is (the steps it generated are reported through the fields above). At most 100. */
+  readonly values?: readonly { readonly path: string; readonly from?: unknown; readonly to?: unknown }[];
 }
 
 /** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a

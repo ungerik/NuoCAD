@@ -100,7 +100,7 @@ describe("createServer: a host builds its server", () => {
     expect(client.getInstructions()).toMatch(/^NuoCAD:.*The host's own notes\.$/s);
     expect(client.getServerCapabilities()).toMatchObject({ tools: { listChanged: true }, resources: { subscribe: true }, prompts: {} });
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["read", "execute", "list_commands", "describe_command", "get_state", "amend", "retract", "resolve", "bodies"]);
+    expect(tools.map((t) => t.name)).toEqual(["read", "execute", "batch", "list_commands", "describe_command", "get_state", "get_history", "get_operation", "amend", "retract", "resolve", "bodies"]);
     expect(tools.find((t) => t.name === "read")!.annotations).toMatchObject({ readOnlyHint: true });
     expect(tools.find((t) => t.name === "execute")!.inputSchema).toMatchObject({ type: "object", required: ["id", "intent", "expected_revision"] });
 
@@ -279,14 +279,14 @@ describe("streamableHttpHandler", () => {
     const a = new Client({ name: "a", version: "0" });
     await a.connect(new StreamableHTTPClientTransport(new URL(url)));
     cleanups.push(() => a.close());
-    expect((await a.listTools()).tools.length).toBe(8);
+    expect((await a.listTools()).tools.length).toBe(11);
     const b = new Client({ name: "b", version: "0" });
     await b.connect(new StreamableHTTPClientTransport(new URL(url)));
     cleanups.push(() => b.close());
     expect(handler.sessions).toBe(1);
     await expect.poll(() => live()).toBe(1);
     await expect(a.listTools()).rejects.toThrow();
-    expect((await b.listTools()).tools.length).toBe(8);
+    expect((await b.listTools()).tools.length).toBe(11);
   });
 });
 

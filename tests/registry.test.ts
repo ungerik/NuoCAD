@@ -46,7 +46,8 @@ describe("read(id, params)", () => {
       expect(e.context).toMatchObject({ pointer: "/", expected: "a read: call read(id, params); it takes no meta" });
     }
     const ids = ops.listCommands().map((c) => c.id);
-    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(1);
+    // The file-io commands are the host's to run, so the ops list none of them.
+    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(d.effects === "read-only" ? 1 : 0);
     expect(ops.listCommands().find((c) => c.id === "sketch.solve")).toEqual({ id: "sketch.solve", method: "ops.sketch.solve", toolName: "sketch_solve" });
   });
 

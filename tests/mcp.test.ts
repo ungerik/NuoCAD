@@ -39,7 +39,8 @@ describe("nuocadTools over a runtime in process", () => {
     const runtime = await loadCadRuntime();
     const ctx = toolContext(runtime);
     const tools = nuocadTools();
-    expect(tools.map((t) => t.name)).toEqual([...DEFAULT_TOOLS]);
+    // file and external come only with handlers for their commands.
+    expect(tools.map((t) => t.name)).toEqual(DEFAULT_TOOLS.filter((t) => t !== "file" && t !== "external"));
     const ajv = new Ajv2020({ strict: false });
     for (const t of await listTools(tools, ctx)) {
       expect(() => ajv.compile(t.inputSchema), t.name).not.toThrow();
@@ -245,7 +246,7 @@ describe("picking, changing and extending the tools", () => {
       override: { execute: { description: (d) => `${d}\nPrefer whole millimetres.` }, get_state: { name: "design_state", annotations: { openWorldHint: false } } },
     });
     const listed = await listTools(tools, ctx);
-    expect(listed.map((t) => t.name)).toEqual(["cad_read", "cad_execute", "cad_list_commands", "cad_describe_command", "design_state", "cad_amend"]);
+    expect(listed.map((t) => t.name)).toEqual(["cad_read", "cad_execute", "cad_batch", "cad_list_commands", "cad_describe_command", "design_state", "cad_get_history", "cad_get_operation", "cad_amend"]);
     expect(listed.find((t) => t.name === "cad_execute")!.description).toMatch(/solid\.extrude.*\nPrefer whole millimetres\.$/s);
     expect(listed.find((t) => t.name === "cad_read")!.annotations).toMatchObject({ readOnlyHint: true });
     expect(defaultInstructions({ prefix: "cad_", override: { get_state: { name: "design_state" } } })).toContain("design_state");

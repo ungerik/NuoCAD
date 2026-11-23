@@ -85,8 +85,9 @@ node plate.mjs
 
 step "build a box through the agent tools (nuocad/mcp) under Node"
 cat >"$HOST/tools.mjs" <<'EOF'
-import { loadCadRuntime } from "nuocad";
+import { loadCadRuntime, registerExtension } from "nuocad";
 import { callTool, nuocadTools, toolContext } from "nuocad/mcp";
+import { defineCommand, length, object } from "nuocad/sdk";
 
 const ctx = toolContext(await loadCadRuntime());
 const tools = nuocadTools();
@@ -98,6 +99,21 @@ const m = await callTool(tools, "read", { id: "inspect.measure" }, ctx);
 const volume = m.structured?.value?.bodies?.[0]?.measures.volume_mm3 ?? NaN;
 if (Math.abs(volume - 24000) > 1e-6) throw new Error(`box volume ${volume}: ${m.text}`);
 console.log(`tools: a box of ${volume.toFixed(3)} mm³`);
+
+// An extension defined with nuocad/sdk and registered in this process, its step run through the same tools.
+const plate = defineCommand({
+  id: "check.parts/plate", effects: "mutating", summary: "A plate.", params: object({ size: length() }), result: object({}),
+  build: (v) => [
+    { local: "s", command: "sketch.create", params: { plane: "XY" } },
+    { local: "r", command: "sketch.rectangle.two_point", params: { p0: [100, 0], p1: [100 + v.size, v.size] } },
+    { local: "f", command: "sketch.finish", params: {} },
+    { local: "b", command: "solid.extrude", params: { distance: 1, name: "Plate" } },
+  ],
+});
+registerExtension({ id: "check.parts", version: "1.0.0", commands: [plate] });
+const ext = await callTool(tools, "execute", { id: "check.parts/plate", params: { size: 10 }, intent: "a plate", expected_revision: ctx.revision }, ctx);
+if (ext.isError) throw new Error(`extension step: ${ext.text}`);
+console.log(`extension: ${Object.keys(ext.structured.generated).length} steps generated`);
 EOF
 node tools.mjs
 

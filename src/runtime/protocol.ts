@@ -4,7 +4,7 @@
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { BodyMesh, Measures, Vec3 } from "../kernel/types.js";
-import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { BatchStep, HistoryLine, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
@@ -23,6 +23,8 @@ export type OpCall =
   | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
+  /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
+  | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
   | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }
   | { readonly op: "retract"; readonly stepId: string }
   | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }
@@ -94,6 +96,10 @@ export type Request =
   | { readonly kind: "snapshot"; readonly refresh?: boolean }
   /** The document's state alone (getState): what a snapshot holds without the sketches, bodies and meshes drawn. */
   | { readonly kind: "state" }
+  /** The log's entries after revision `since` (default 0), at most `limit` (PilotCadOps.history). */
+  | { readonly kind: "history"; readonly since?: number; readonly limit?: number }
+  /** What became of a mutation sent with `operationId`: committed (with its result while it is kept), or unknown. */
+  | { readonly kind: "operation"; readonly operationId: string }
   | { readonly kind: "mutate"; readonly mutation: Mutation }
   /** A mutation answered with its result and the revision after it, without a snapshot: for a client that draws nothing
    *  (an agent's tools), so no body is meshed or sent for it. */
@@ -171,6 +177,8 @@ export interface ReplayEntry {
 export type Response =
   | { readonly kind: "snapshot"; readonly snapshot: Snapshot }
   | { readonly kind: "state"; readonly state: State }
+  | { readonly kind: "history"; readonly revision: number; readonly head: number; readonly entries: readonly HistoryLine[]; readonly omitted: number }
+  | { readonly kind: "operation"; readonly operation: OperationStatus }
   | { readonly kind: "mutated"; readonly ok: true; readonly result: OpResult; readonly snapshot: Snapshot }
   | { readonly kind: "mutated"; readonly ok: false; readonly error: ErrorBase; readonly snapshot: Snapshot }
   /** `revision`: the open document's revision after the mutation, landed or refused. */

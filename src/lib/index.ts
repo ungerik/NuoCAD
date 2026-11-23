@@ -9,6 +9,9 @@ export { CadRuntime } from "../runtime/runtime.js";
 export { loadCadRuntime, type WasmLocations } from "../runtime/load.js";
 export { RuntimeClient, type Transport } from "../runtime/client.js";
 
+// Extensions registered in this process (in a host's worker: before serving the runtime). nuocad/sdk defines them.
+export { registerExtension, registeredExtensions } from "../ops/commands/index.js";
+
 // The operations under the runtime, called directly (as tests and agents do).
 export { COMMAND_IDS, PilotCadOps, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 export { initReplicadKernel } from "../kernel/replicad.js";

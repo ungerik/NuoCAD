@@ -1,6 +1,41 @@
-// The package's SDK entry (`nuocad/sdk`): types only, for code that talks to a NuoCAD runtime without loading one (an
-// embedding app's UI, an extension, a remote client). The registration call for extensions comes with steps E2 and E3
-// of docs/plans/2026-11-18-extensions-mesh-assemblies.md (the step registry and the builder contract).
+// The package's SDK entry (`nuocad/sdk`): what code needs that talks to a NuoCAD runtime without loading one (an
+// embedding app's UI, an extension, a remote client): the protocol's types, and how an extension defines its commands,
+// with the schema builder NuoCAD's own commands use (step E2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md), so
+// an extension's params are checked and described as NuoCAD's are. It loads no kernel and no DOM. Registering the
+// extension is the runtime's: `registerExtension` from `nuocad` (or `nuocad/worker`, in the worker that serves it).
+
+export { defineCommand, type BuildContext, type CommandDef, type Effects, type ExtensionDef, type GeneratedStep, type ReadContext } from "../ops/registry.js";
+export {
+  angle,
+  array,
+  bodyRef,
+  coordinate,
+  count,
+  describe,
+  flag,
+  integer,
+  length,
+  literal,
+  nullable,
+  number,
+  object,
+  oneOf,
+  optional,
+  point2,
+  point3,
+  sketchRef,
+  string,
+  text,
+  toJsonSchema,
+  tuple,
+  union,
+  validate,
+  type Infer,
+  type ObjectSchema,
+  type Schema,
+} from "../ops/schema.js";
+export type { BatchStep, OpResult, State } from "../ops/cadops.js";
+export type { CommandDescription, CommandSummary, Connect, Pushed } from "../runtime/protocol.js";
 
 export type { BodyView, Envelope, Hello, Mutation, OpCall, PickRef, PreviewSnapshot, ReplayEntry, Request, Response, Snapshot, StepParams } from "../runtime/protocol.js";
 export type { ErrorBase, ErrorCode, Result, SideEffects } from "../ops/errors.js";

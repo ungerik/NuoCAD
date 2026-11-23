@@ -123,6 +123,7 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
+| `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
 The four failure outcomes and their next safe actions are in the guide, §7.
 
@@ -163,6 +164,12 @@ The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
   failures included, aborts it with the failing step's `index` and `command`, `completed`,
   `rolled_back: true`, and `revision` unchanged.
 - One `operationId` for the whole batch.
+
+**Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
+recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result. The `$ref` form of the example file below is not
+accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
+its own `intent`.
 
 `spec/examples/plate.batch.json` is the example in this form; `scripts/lib/validate-batch.ts`
 checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).

@@ -7,13 +7,15 @@
 //   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
 //   --tools read,execute,get_state  the tools served, by their default names; default all
 //
-// The design is opened from the file when one is given, else it starts empty; it lives in memory and is not written
-// back (a file tool is not built yet). Exit 0 when the client leaves · 1 the file is refused or the runtime does not
-// start · 2 usage.
+// The design is opened from the file when one is given, else it starts empty. The file tool saves it (file.save, by
+// default to that file) and opens another (doc.open), in the file's directory (else the working directory) only.
+// Exit 0 when the client leaves · 1 the file is refused or the runtime does not start · 2 usage.
 
 import fs from "node:fs";
 import { version } from "../../package.json";
-import { readDesignFile } from "../project/container.js";
+import path from "node:path";
+import { readDesignFile, type Project } from "../project/container.js";
+import { nodeFileHandlers } from "./files.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
@@ -66,6 +68,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   }
   const { file, commands, tools } = parsed.args;
   let log: string | null = null;
+  let project: Project | null = null;
   if (file !== null) {
     let bytes: Uint8Array;
     try {
@@ -80,6 +83,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       return 1;
     }
     log = read.project.log;
+    project = read.zip ? read.project : null;
   }
   let runtime;
   try {
@@ -100,7 +104,8 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     name: "nuocad",
     version,
     context: toolContext(runtime),
-    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude }),
+    // Files are read and written in the design file's directory (else the working directory), and nowhere else.
+    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude, files: nodeFileHandlers({ root: file !== null ? path.dirname(path.resolve(file)) : process.cwd(), file, project }) }),
     resources: nuocadResources(),
     instructions: defaultInstructions(),
   });
