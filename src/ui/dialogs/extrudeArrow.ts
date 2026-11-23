@@ -12,8 +12,10 @@
 // Not ported: To Object and All (the extents are not ported), Two Sides' second arrow, the taper handle, the start
 // offset, the stops at flat faces a drag passes (#2398, extrude_face_snap.rs), wheel stepping over the box
 // (value_step.rs) and its step note, and the Preferences switch that hides the boxes (#9479). The arrow's base is the
-// mean of the picked regions' outline points (upstream merges the regions first, merge_regions, and samples their
-// outline at 0.01 mm): the same point for one region, close to it for regions that share an edge.
+// mean of the picked regions' outline points, each corner once (upstream merges the regions first, merge_regions, and
+// takes the mean of their outline as a polyline within 0.01 mm): the same point for one region, close to it for regions
+// that share an edge. Like upstream's, it is a mean of vertices, not an area centroid: a line gives one point and an arc
+// many, so a filleted corner or a D shape pulls the arrow towards its arcs.
 
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
@@ -87,7 +89,8 @@ export function extrudeArrow(d: ExtrudeDialog, sk: SketchView | null, parse: (te
   const picked = new Set(d.profiles.map(pickKey));
   const regions = sk.profiles.filter((p) => picked.has(pickKey(p.pick)));
   if (!regions.length) return null;
-  // The mean of the outline points, each corner once: two regions that share an edge meet at its corners.
+  // The mean of the outline points (each piece within 0.01 mm, profiles.ts SAG, as upstream's polyline(1e-2)), each
+  // corner once: two regions that share an edge meet at its corners.
   const seen = new Set<string>();
   let sx = 0, sy = 0, count = 0;
   for (const r of regions) {
@@ -135,8 +138,11 @@ export function onStem(p: { x: number; y: number }, bs: { x: number; y: number }
 
 /**
  * The Distance a drag writes (drag_arrow_to and draw): `along` is where the pointer is along the arrow's line, less
- * the gap a stem press keeps; snapped to `step` unless `free`. The value goes either way (extrudes are signed). For
- * Symmetric the arrow shows half the distance, so the dragged half is doubled and written as a snapped length.
+ * the gap a stem press keeps; snapped to `step` unless `free`. The value goes either way (extrudes are signed): a
+ * snapped drag across the profile plane passes through 0, which the preview refuses ("extrude distance is zero") until
+ * the pointer moves on, as upstream's does (extrude_preview.rs, #3254). For Symmetric the arrow shows half the
+ * distance, so the dragged half is doubled and written as a snapped length, a free drag's too: upstream's draw writes
+ * the doubled `shown_value` with format_len_drag either way.
  */
 export function draggedDistance(geom: Pick<ArrowGeometry, "symmetric">, along: number, step: number, free: boolean): string {
   const v = free ? along : Math.round(along / step) * step;

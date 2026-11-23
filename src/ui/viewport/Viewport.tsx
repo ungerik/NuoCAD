@@ -23,6 +23,7 @@ import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity 
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
+import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
@@ -156,10 +157,8 @@ function faceRef(body: string, index: number): { ref: { step: string; role: stri
 function extrudeSketch(): SketchView | null {
   const s = useStore.getState();
   const d = s.dialog;
-  if (d?.kind !== "extrude") return null;
-  const id = d.sketch ?? (d.editing ? String(s.snapshot?.steps.find((x) => x.stepId === d.editing)?.params["sketch"]) : null);
-  const all = s.preview?.snapshot.sketches ?? s.snapshot?.sketches ?? [];
-  return all.find((k) => k.stepId === id) ?? null;
+  if (d?.kind !== "extrude" || !s.snapshot) return null;
+  return extrudeDialogSketch(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, s.snapshot.steps);
 }
 
 /** The profile of the Extrude dialog's sketch under (x, y). */
@@ -418,9 +417,11 @@ export function Viewport() {
     }
     if (s.tool) return toolMove(x, y, mods);
     if (s.dialog?.kind === "extrude") {
-      const p = profileUnder(x, y);
+      // Over the extrude's arrow or its value box (ExtrudeArrow.tsx), nothing under them is hovered.
+      const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .canvas-value"));
+      const p = onArrow ? null : profileUnder(x, y);
       setProfileHover(p?.index ?? null);
-      if (p) return s.setHover(null);
+      if (p || onArrow) return s.setHover(null);
     }
     const sk = activeSketch();
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
