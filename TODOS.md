@@ -30,8 +30,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Preferences").
     **Done 2026-11-22** on branch `ungerik/persistent-preferences`: the Preferences window, its storage
     (`src/ui/prefs.ts`; a host's storage through `mountNuoCAD`), twelve parked items; what is left is listed in "With
-    Preferences". The nav-bar settings (perspective, visual style) can persist with `setStoredValue` beside the
-    preferences. Upstream's `LICENSE-BRAND` (2026-11-10) puts `crates/ui-kit` (the Preferences window's design among
+    Preferences". The nav-bar settings (perspective, visual style) can persist as top-level keys beside
+    `preferences` in the same stored object (upstream's place for them); `parseStored` already keeps such keys. Upstream's `LICENSE-BRAND` (2026-11-10) puts `crates/ui-kit` (the Preferences window's design among
     it), `crates/look` (icons) and `crates/theme` under permission: the window takes behaviour from `ui-egui` (MIT)
     only, and later UI ports should check what they take against it.
   - "Continue the UI port" (6): styled tooltips and the Ubuntu font, S.

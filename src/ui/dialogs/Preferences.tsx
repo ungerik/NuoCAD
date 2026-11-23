@@ -134,7 +134,21 @@ export function PreferencesWindow() {
   const w = usePrefsWindow();
   const p = usePrefs((s) => s.prefs);
   const search = useRef<HTMLInputElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   const pending = applyPending(w);
+  // Modal: the rest of the app is inert while the window is open, so Tab and Shift+Tab stay in it and nothing behind it
+  // can be focused or pressed; the focus goes back where it was when the window closes.
+  useEffect(() => {
+    const own = backdrop.current;
+    if (!w.open || !own?.parentElement) return;
+    const before = document.activeElement;
+    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
+    for (const c of others) c.setAttribute("inert", "");
+    return () => {
+      for (const c of others) c.removeAttribute("inert");
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [w.open]);
   useEffect(() => {
     if (!w.open) return;
     // The keyboard goes into the window (the gear that opened it keeps no focus behind it).
@@ -168,7 +182,7 @@ export function PreferencesWindow() {
     ? PAGES.map((pg, i) => ({ pg, i, sections: pg.sections.map((s) => ({ ...s, rows: s.rows.filter((r) => rowMatches(r, w.filter)) })).filter((s) => s.rows.length) })).filter((x) => x.sections.length)
     : [{ pg: page, i: w.page, sections: page.sections }];
   return (
-    <div className="prefs-backdrop">
+    <div ref={backdrop} className="prefs-backdrop">
       <div className="prefs" role="dialog" aria-modal="true" aria-label="Preferences">
         <div className="prefs-title">
           <span>Preferences</span>

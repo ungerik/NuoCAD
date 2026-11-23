@@ -23,8 +23,9 @@ the UI port" (Preferences), and twelve of the parked "With Preferences" commits 
   another tab writes it. Only the settings the user chose are written (upstream writes every field), so a setting left
   alone, cancelled or restored to its page's defaults follows the defaults in force, a host's included. A host gives its own storage, key and defaults with `mountNuoCAD`'s `preferences` option
   (`docs/library.md`); the voice note keys follow the same storage. The mount's `theme` is now the default a stored
-  choice overrides. `storedValue`/`setStoredValue` keep top-level values beside the preferences, for the view's
-  settings (perspective, visual style) when those are made to persist.
+  choice overrides. Top-level keys beside `preferences` are kept, so the view's settings (perspective, visual style)
+  can be stored there as upstream does once they persist; a value a newer NuoCAD wrote that this one does not accept is
+  kept too, until the user chooses that setting here.
 - **What the settings do:** the "Hold to stop snapping" keys; centre and midpoint guides, and guides from sketch points;
   the idle cursor coordinates; Length and Angle decimals in the readout and the dimension texts (9c891e89e); the
   centre-point arc following the cursor; Mirror taking a preselected construction line; a tool's key or button ending

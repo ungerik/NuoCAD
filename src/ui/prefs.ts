@@ -91,9 +91,10 @@ const numberIn =
   (lo: number, hi: number): Check<number> =>
   (v): v is number =>
     typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+/** One of the "Hold to stop snapping" choices (the window offers no other, and a combo of no key would never stop it). */
 const combo: Check<ModifierCombo> = (v): v is ModifierCombo => {
   const o = v as Record<string, unknown> | null;
-  return typeof o === "object" && o !== null && !Array.isArray(o) && bool(o["shift"]) && bool(o["ctrl"]) && bool(o["alt"]);
+  return typeof o === "object" && o !== null && !Array.isArray(o) && bool(o["shift"]) && bool(o["ctrl"]) && bool(o["alt"]) && SNAP_SUPPRESS_CHOICES.some((c) => c.shift === o["shift"] && c.ctrl === o["ctrl"] && c.alt === o["alt"]);
 };
 const rgbOrNull: Check<Rgb | null> = (v): v is Rgb | null => v === null || (Array.isArray(v) && v.length === 3 && v.every((c) => wholeIn(0, 255)(c)));
 
@@ -144,6 +145,9 @@ export interface Stored {
   readonly prefs: Prefs;
   /** The settings the user chose (stored, or set since): only these are written, the rest follow the defaults. */
   readonly chosen: ReadonlySet<keyof Prefs>;
+  /** Known fields whose stored value this version does not accept (a newer NuoCAD's wider range or new option): written
+   *  back as they were until the user chooses that setting here. */
+  readonly kept: Readonly<Record<string, unknown>>;
   readonly unknownPrefs: Readonly<Record<string, unknown>>;
   readonly rest: Readonly<Record<string, unknown>>;
 }
@@ -163,17 +167,21 @@ export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS
   const p = isObject(top["preferences"]) ? top["preferences"] : {};
   const chosen = new Set(KEYS.filter((k) => (FIELDS[k].check as Check<unknown>)(p[k])));
   const prefs = Object.fromEntries(KEYS.map((k) => [k, chosen.has(k) ? p[k] : defaults[k]])) as unknown as Prefs;
-  const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !(k in FIELDS)));
+  const known = (k: string) => Object.hasOwn(FIELDS, k);
+  const kept = Object.fromEntries(Object.entries(p).filter(([k]) => known(k) && !chosen.has(k as keyof Prefs)));
+  const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !known(k)));
   const rest = Object.fromEntries(Object.entries(top).filter(([k]) => k !== "preferences"));
-  return { prefs, chosen, unknownPrefs, rest };
+  return { prefs, chosen, kept, unknownPrefs, rest };
 }
 
-/** The text stored for `s`: the chosen known fields in table order, then the unknown ones as they were read. */
+/** The text stored for `s`: values kept from a newer version, the chosen known fields in table order, then the unknown
+ *  ones as they were read. */
 export function storedText(s: Stored): string {
-  return JSON.stringify({ ...s.rest, preferences: { ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
+  const kept = Object.fromEntries(Object.entries(s.kept).filter(([k]) => !s.chosen.has(k as keyof Prefs)));
+  return JSON.stringify({ ...s.rest, preferences: { ...kept, ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
 }
 
-export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, chosen: new Set(), unknownPrefs: {}, rest: {} }));
+export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, chosen: new Set(), kept: {}, unknownPrefs: {}, rest: {} }));
 
 /** The settings the user chose now (the Preferences window keeps them with its snapshot, for Cancel). */
 export function chosenPrefs(): ReadonlySet<keyof Prefs> {
@@ -200,18 +208,37 @@ let target: { storage: PrefsStorage | null; key: string; defaults: Prefs } = { s
  *  another tab wrote is not written back. */
 let written: string | null = null;
 let unwatch: (() => void) | null = null;
+/** configurePrefsStorage has run (a later one with no storage keeps what this page holds). */
+let configured = false;
 const reloaders = new Set<() => void>();
+const otherTab = new Set<(before: Stored, after: Stored) => void>();
 
 /** Takes up text another tab wrote under the key. A key taken away (the site's data cleared) leaves this tab's settings
  *  (settings_written). */
 function heard(value: string | null): void {
   if (value === null || value === written) return;
   written = value;
+  const before = usePrefs.getState();
   usePrefs.setState(parseStored(value, target.defaults));
+  for (const l of otherTab) l(before, usePrefs.getState());
+}
+
+/** Runs `listener` after another tab's settings were taken up (the Preferences window moves its Cancel snapshot along,
+ *  so Cancel does not undo them); returns the unsubscribe. */
+export function onOtherTab(listener: (before: Stored, after: Stored) => void): () => void {
+  otherTab.add(listener);
+  return () => otherTab.delete(listener);
 }
 
 function watch(storage: PrefsStorage, key: string): () => void {
-  if (storage.subscribe) return storage.subscribe(key, heard);
+  if (storage.subscribe) {
+    // A host's subscribe that throws leaves the storage unwatched, not the app unmounted.
+    try {
+      return storage.subscribe(key, heard);
+    } catch {
+      return () => {};
+    }
+  }
   const w = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
   if (!w.addEventListener || !w.removeEventListener) return () => {};
   const on = (e: Event) => {
@@ -246,10 +273,14 @@ export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
   unwatch?.();
   unwatch = null;
   const storage = options.storage === undefined ? browserStorage() : options.storage;
+  const moved = !configured || storage !== target.storage || (options.key ?? STORAGE_KEY) !== target.key;
+  // With no storage the settings last as long as the page: mounted again without one, it keeps those it holds.
+  const held = configured && storage === null && target.storage === null ? storedText(usePrefs.getState()) : null;
   target = { storage, key: options.key ?? STORAGE_KEY, defaults: withDefaults(options.defaults) };
-  let text: string | null = null;
+  configured = true;
+  let text: string | null = held;
   try {
-    text = storage?.getItem(target.key) ?? null;
+    if (storage) text = storage.getItem(target.key);
   } catch {
     text = null; // a storage that cannot be read starts from the defaults
   }
@@ -257,7 +288,7 @@ export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
   usePrefs.setState(parseStored(text, target.defaults));
   const stop = storage ? watch(storage, target.key) : () => {};
   unwatch = stop;
-  for (const r of reloaders) r();
+  if (moved) for (const r of reloaders) r();
   return () => {
     if (unwatch !== stop) return; // configured again since: that watch is not this one's to stop
     stop();
@@ -270,7 +301,7 @@ export function appStorage(): PrefsStorage | null {
   return target.storage;
 }
 
-/** Runs `reload` whenever configurePrefsStorage points the app at another storage; returns the unsubscribe. */
+/** Runs `reload` whenever configurePrefsStorage points the app at another storage or key; returns the unsubscribe. */
 export function onStorageChanged(reload: () => void): () => void {
   reloaders.add(reload);
   return () => reloaders.delete(reload);
@@ -300,7 +331,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
   const next = { ...s.prefs } as Record<string, unknown>;
   const chosen = new Set(s.chosen);
   for (const [k, v] of Object.entries(patch)) {
-    const f = FIELDS[k as keyof Prefs] as Field<unknown> | undefined;
+    const f = Object.hasOwn(FIELDS, k) ? (FIELDS[k as keyof Prefs] as Field<unknown>) : undefined;
     if (f && f.check(v)) next[k] = v, chosen.add(k as keyof Prefs);
   }
   usePrefs.setState({ prefs: next as unknown as Prefs, chosen });
@@ -317,7 +348,7 @@ export function restorePrefs(saved: Prefs, chosen: ReadonlySet<keyof Prefs>): vo
 /** `base` with the valid fields of `over`. */
 function withValid(base: Prefs, over: Partial<Prefs>): Prefs {
   const next = { ...base } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(over)) if (k in FIELDS && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) next[k] = v;
+  for (const [k, v] of Object.entries(over)) if (Object.hasOwn(FIELDS, k) && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) next[k] = v;
   return next as unknown as Prefs;
 }
 
@@ -328,19 +359,9 @@ export function resetPage(page: PageId): void {
   const keys = KEYS.filter((k) => FIELDS[k].page === page);
   const chosen = new Set(s.chosen);
   for (const k of keys) chosen.delete(k);
-  usePrefs.setState({ prefs: withValid(s.prefs, Object.fromEntries(keys.map((k) => [k, target.defaults[k]])) as Partial<Prefs>), chosen });
-  persist();
-}
-
-/** A top-level value kept beside the preferences (upstream keeps the view's settings there: `perspective`,
- *  `visual_style`, `grid`, lib.rs load_prefs), for settings the nav bar and other places own. */
-export function storedValue(key: string): unknown {
-  return usePrefs.getState().rest[key];
-}
-
-export function setStoredValue(key: string, value: unknown): void {
-  if (key === "preferences") return;
-  usePrefs.setState((s) => ({ rest: { ...s.rest, [key]: value } }));
+  // A newer version's value for them goes too: the page follows the defaults now.
+  const kept = Object.fromEntries(Object.entries(s.kept).filter(([k]) => !keys.includes(k as keyof Prefs)));
+  usePrefs.setState({ prefs: withValid(s.prefs, Object.fromEntries(keys.map((k) => [k, target.defaults[k]])) as Partial<Prefs>), chosen, kept });
   persist();
 }
 

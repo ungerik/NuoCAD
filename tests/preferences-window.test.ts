@@ -155,6 +155,68 @@ describe("Preferences in the mounted app", () => {
     expect(prefsModule.prefs().length_decimals).toBe(4);
   });
 
+  // Value: protects=the default storage's watch (prefs.ts watch without a subscribe: the browser's `storage` event on
+  // the page's localStorage): another tab's write under the key is taken up, while another key, the same key in
+  // sessionStorage, or the key removed (the site's data cleared) leave this tab's settings; stopped, it hears nothing;
+  // fails_when=the listener is never added, drops its key or storageArea check (another app's or sessionStorage's
+  // writes change NuoCAD's settings), takes a removal as "all defaults", or outlives its stop; why_new=coverage audit
+  // (only a host's subscribe() was driven); seam=none (a real StorageEvent on the window); no_claim=cross-tab delivery
+  // by a real browser.
+  it("takes up another tab's write to localStorage through the storage event", () => {
+    localStorage.clear();
+    const stop = prefsModule.configurePrefsStorage();
+    const send = (key: string, value: string | null, area: Storage = localStorage) => window.dispatchEvent(new StorageEvent("storage", { key, newValue: value, storageArea: area }));
+    const written = (v: Partial<import("../src/ui/prefs.js").Prefs>) => JSON.stringify({ preferences: v });
+    send("nuocad.prefs", written({ angle_decimals: 4 }));
+    expect(prefsModule.prefs().angle_decimals).toBe(4);
+    send("other.app", written({ angle_decimals: 5 }));
+    send("nuocad.prefs", written({ angle_decimals: 6 }), sessionStorage);
+    send("nuocad.prefs", null);
+    expect(prefsModule.prefs().angle_decimals).toBe(4);
+    stop();
+    send("nuocad.prefs", written({ angle_decimals: 0 }));
+    expect(prefsModule.prefs().angle_decimals).toBe(4);
+    localStorage.clear();
+  });
+
+  // Value: protects=Esc in the window while searching (prefs_window.rs drive_search): the first Esc clears the search
+  // and keeps the window and the change made in it; the next Esc cancels; Up and Down move through the results and
+  // Enter opens the one under the cursor; fails_when=the window's key handler cancels on the first Esc (losing the
+  // change with the search), or the arrows do not reach the results; why_new=coverage audit (searchKey's Escape and
+  // the window's key order were not driven); seam=real keyboard events on the mounted app.
+  it("clears a search with the first Esc and cancels with the next", async () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: storage() } });
+    live.push(m);
+    await m.ready;
+    await until(() => document.querySelector(".appbar") !== null);
+    const { PAGES, usePrefsWindow } = await import("../src/ui/dialogs/prefsPages.js");
+    await openWithCtrlComma();
+    prefsModule.setPref("angle_decimals", 3);
+    const search = document.querySelector<HTMLInputElement>(".prefs-search")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "decimals");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => document.querySelector(".prefs-path") !== null);
+    const press = (key: string) => search.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    press("ArrowDown");
+    press("ArrowDown");
+    press("ArrowUp");
+    expect(usePrefsWindow.getState().cursor).toBe(0);
+    press("Escape");
+    await until(() => document.querySelector(".prefs-path") === null);
+    expect(usePrefsWindow.getState().filter).toBe("");
+    expect(document.querySelector(".prefs")).not.toBeNull();
+    expect(prefsModule.prefs().angle_decimals).toBe(3);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "angle");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    press("Enter");
+    expect([PAGES[usePrefsWindow.getState().page]!.id, usePrefsWindow.getState().reveal?.label]).toEqual(["Design", "Angle decimals"]);
+    press("Escape");
+    await until(() => document.querySelector(".prefs") === null);
+    expect(document.querySelector(".prefs")).toBeNull();
+    expect(prefsModule.prefs().angle_decimals).toBe(1);
+  });
+
   // Value: protects=unmount taking the preferences' storage watcher with it; fails_when=a host's subscribe() is never
   // unsubscribed, so other tabs' writes keep reaching an app that is gone; why_new=review finding; seam=mountNuoCAD.
   it("stops watching the host's storage when unmounted", async () => {
@@ -173,6 +235,33 @@ describe("Preferences in the mounted app", () => {
     expect(listening).toBe(1);
     m.unmount();
     expect(listening).toBe(0);
+  });
+  // Value: protects=the window being modal for the keyboard and over menus: while it is open every other part of the
+  // app is inert (no Tab or Shift+Tab into it, no button pressed behind it), an open menu closes when it opens, and the
+  // focus goes back when it closes; fails_when=a background control stays focusable or a menu keeps taking Esc and Enter
+  // behind the window; why_new=review findings p1/outside-voice#1 and p1/red-team#1; seam=real DOM on the mounted app;
+  // no_claim=a real browser's Tab order (happy-dom does not move focus on Tab).
+  it("makes the rest of the app inert while open, and closes an open menu", async () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: storage() } });
+    live.push(m);
+    await m.ready;
+    await until(() => document.querySelector(".appbar") !== null);
+    const file = document.querySelector<HTMLButtonElement>(".appbar .file")!;
+    file.click();
+    await until(() => document.querySelector(".menu") !== null);
+    expect(document.querySelector(".menu")).not.toBeNull();
+    await openWithCtrlComma();
+    await until(() => document.querySelector(".menu") === null);
+    expect(document.querySelector(".menu")).toBeNull();
+    const app = document.querySelector(".app")!;
+    const behind = [...app.children].filter((c) => !c.classList.contains("prefs-backdrop"));
+    expect(behind.length).toBeGreaterThan(0);
+    expect(behind.every((c) => c.hasAttribute("inert"))).toBe(true);
+    expect(document.querySelector(".prefs-backdrop")!.hasAttribute("inert")).toBe(false);
+    document.querySelector<HTMLButtonElement>(".prefs-footer .btn.ok")!.click();
+    await until(() => document.querySelector(".prefs") === null);
+    expect(behind.some((c) => c.isConnected && c.hasAttribute("inert"))).toBe(false);
   });
 });
 

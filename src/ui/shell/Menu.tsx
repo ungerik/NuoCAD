@@ -11,6 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
+import { usePrefsWindow } from "../dialogs/prefsPages";
 
 export type MenuItem =
   | "sep"
@@ -59,6 +60,10 @@ export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; 
 
   // While open the menu has the keyboard: a held arrow stops turning the view (keys.ts).
   useEffect(() => useStore.getState().claimViewKeys(), []);
+
+  // Preferences opening (Ctrl+, or a menu item) closes the menu: it would go on taking Esc, the arrows and Enter behind
+  // the modal window.
+  useEffect(() => usePrefsWindow.subscribe((s) => s.open && onClose()), [onClose]);
 
   useLayoutEffect(() => {
     const el = ref.current;

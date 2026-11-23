@@ -11,16 +11,19 @@ import {
   prefs,
   setPref,
   setPrefs,
-  setStoredValue,
   snapSuppressed,
-  storedValue,
   STORAGE_KEY,
   usePrefs,
   type PrefsStorage,
 } from "../src/ui/prefs.js";
 import { applyPending, openPreferences, PAGES, pressPrefsButton, searchHits, searchKey, setSearch, usePrefsWindow, wholeTyped } from "../src/ui/dialogs/prefsPages.js";
 import { useStore } from "../src/ui/store.js";
-import { activeSketch, commitDimension, endTool, preselectionCall, scaleParams, setDimensionText, startTool, toolClick, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, preselectionCall, projector, scaleParams, setDimensionText, startTool, toolClick, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
+import { EMPTY_TRACKING, useTracking } from "../src/ui/sketch/tracking.js";
+import { dragSnapAt } from "../src/ui/sketch/drag.js";
+import { pixelSize } from "../src/ui/viewport/view.js";
+import { DEFAULT_VOICE, setVoiceSettings, useVoice } from "../src/ui/voice.js";
 import { cachedSketchSpanPx, dimensionText, glyphsVisibleAtScale, layoutDimensions, MIN_GLYPH_PX_PER_MM, MIN_GLYPH_SPAN_PX, sketchSpanPx } from "../src/ui/sketch/annotate.js";
 import { dimensionColour } from "../src/ui/sketch/SketchOverlay.js";
 import { readoutText } from "../src/ui/sketch/readout.js";
@@ -59,6 +62,8 @@ function memoryStorage(initial: Record<string, string> = {}): PrefsStorage & { d
 }
 
 beforeEach(() => {
+  // A storage first, then none: none after none would keep the last test's settings (a remount keeps the page's).
+  configurePrefsStorage({ storage: memoryStorage() });
   configurePrefsStorage({ storage: null });
   usePrefsWindow.setState({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set() });
 });
@@ -89,9 +94,6 @@ describe("where preferences are kept", () => {
     expect(s.writes).toBe(1);
     setPrefs({ angle_decimals: 9 as never, length_decimals: 4 }); // out of range: ignored; the other lands
     expect([prefs().angle_decimals, prefs().length_decimals]).toEqual([3, 4]);
-    setStoredValue("visual_style", 2);
-    expect(storedValue("visual_style")).toBe(2);
-    expect(JSON.parse(s.data.get(STORAGE_KEY)!).visual_style).toBe(2);
   });
 
   it("takes up another tab's settings, and a host's storage, key and defaults", () => {
@@ -154,6 +156,23 @@ describe("where preferences are kept", () => {
     expect(prefs().sketch_keys_only).toBe(true);
   });
 
+  // Value: protects=the voice note bindings following the storage the host gave (voice.ts appStorage, onStorageChanged):
+  // read from it when mountNuoCAD points the app there, and written to it, under their own key beside the preferences;
+  // fails_when=voice.ts still reads or writes the page's localStorage, or does not reload when the storage changes, so
+  // a host's storage (or storage: null) is bypassed for the bindings; why_new=coverage audit (no test drove voice.ts
+  // through a configured storage); seam=none; no_claim=the Voice Notes panel's capture of a key.
+  it("keeps the voice note bindings in the same storage as the preferences", () => {
+    const bound = { key: { code: "KeyJ", mode: "toggle" as const }, mouse: { button: null, mode: "hold" as const } };
+    const s = memoryStorage({ "nuocad.voice": JSON.stringify(bound) });
+    configurePrefsStorage({ storage: s });
+    expect(useVoice.getState().settings).toEqual(bound);
+    const next = { ...bound, key: { code: "KeyK", mode: "hold" as const } };
+    setVoiceSettings(next);
+    expect(JSON.parse(s.data.get("nuocad.voice")!)).toEqual(next);
+    configurePrefsStorage({ storage: null }); // no storage: the bindings go back to the defaults, and nothing is read
+    expect(useVoice.getState().settings).toEqual(DEFAULT_VOICE);
+  });
+
   it("keeps them in memory with no storage, and survives a storage that throws", () => {
     configurePrefsStorage({ storage: null });
     setPref("angle_decimals", 4);
@@ -210,6 +229,22 @@ describe("the Preferences window", () => {
     expect(prefs().escape_twice_finishes_sketch).toBe(true);
   });
 
+  // Value: protects=the Shortcuts page's Voice notes button (which replaced the gear menu's Voice Notes… entry): it
+  // closes Preferences keeping what was changed (as OK) and opens the Voice Notes panel; fails_when=the button cancels
+  // the window (a change made before it is lost) or leaves the window open over the panel; why_new=coverage audit;
+  // seam=none (the row's own run, as the button calls it); no_claim=the panel's contents.
+  it("opens Voice Notes from the Shortcuts page, keeping the changes made", () => {
+    useVoice.setState({ panel: false });
+    openPreferences("Shortcuts");
+    setPref("sketch_keys_only", true);
+    const row = PAGES.find((p) => p.id === "Shortcuts")!.sections.flatMap((s) => s.rows).find((r) => r.kind === "action")!;
+    expect(row.kind === "action" && row.button).toBe("Voice Notes…");
+    if (row.kind === "action") row.run();
+    expect(usePrefsWindow.getState().open).toBe(false);
+    expect(prefs().sketch_keys_only).toBe(true);
+    expect(useVoice.getState().panel).toBe(true);
+  });
+
   it("searches every page and opens a result with its row outlined", () => {
     openPreferences("Appearance");
     expect(searchHits("decimals").map((h) => [PAGES[h.page]!.id, h.label])).toEqual([
@@ -259,6 +294,59 @@ describe("snapping, guides, readout and decimals", () => {
     setPref("angle_decimals", 3);
     expect(dimensionText(sixty, false)).toBe("60.000°");
     expect(dimensionText({ kind: "radius", curve: "c", value: 2.5 }, true)).toBe("(R2.500 mm)");
+  });
+});
+
+describe("the snapping and guide preferences in a sketch", () => {
+  // Value: protects=the places that stop snapping reading "Hold to stop snapping" (TrackingOverlay trackPointer and
+  // drag.ts dragSnapAt through snapSuppressed: with Shift chosen, Ctrl no longer stops them and Shift does) and the
+  // guide preferences (inference.rs track_and_show: "Center and midpoint guides" off shows none; "Guides from sketch
+  // points too" off keeps a drawing tool from waking a free point); fails_when=either place still tests Ctrl/Alt
+  // directly, or a guide preference is not read; why_new=coverage audit (snapSuppressed was tested alone, not where it
+  // is used); seam=none (trackPointer and dragSnapAt as the viewport calls them); no_claim=the SVG of the guides.
+  it("reach the guides and the drag's snap", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 20], radius: 4 } }, "a circle");
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [-20, -20] } }, "a point");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[30, -10], [40, 0]], infer: false } }, "a line");
+    const sk = activeSketch()!, p = projector(sk);
+    const at = (q: readonly [number, number]) => p(q)!;
+    const guides = (mods: typeof NO_MODS) => {
+      useTracking.setState({ tracking: EMPTY_TRACKING, guides: [] });
+      for (const q of [[0.2, 20.1], [25, 20.05]] as const) trackPointer(at(q).x, at(q).y, mods, false); // the centre, then along its horizontal
+      return useTracking.getState().guides.length;
+    };
+    const ctrl = { ...NO_MODS, ctrl: true }, shift = { ...NO_MODS, shift: true };
+    expect([guides(NO_MODS) > 0, guides(ctrl)]).toEqual([true, 0]);
+    const free = sk.points.find((q) => q.pos[0] === -20 && q.pos[1] === -20)!;
+    const px = pixelSize(camera.get());
+    const grab = { entity: (sk.curves.find((c) => c.type === "line") as { start: string }).start, from: [30, -10] as [number, number], with: [] };
+    const near: [number, number] = [-20 + 2 * px, -20];
+    expect(dragSnapAt(grab, near, px, NO_MODS)?.target).toEqual({ kind: "point", id: free.id });
+    expect(dragSnapAt(grab, near, px, ctrl)).toBeNull();
+
+    setPref("suppress_sketch_snap", { shift: true, ctrl: false, alt: false });
+    expect(guides(ctrl)).toBeGreaterThan(0); // Ctrl no longer stops them
+    expect(guides(shift)).toBe(0);
+    expect(dragSnapAt(grab, near, px, ctrl)?.target).toEqual({ kind: "point", id: free.id });
+    expect(dragSnapAt(grab, near, px, shift)).toBeNull();
+    setPref("suppress_sketch_snap", CTRL_ALT);
+
+    setPref("sketch_tracking_guides", false);
+    expect(guides(NO_MODS)).toBe(0);
+    setPref("sketch_tracking_guides", true);
+
+    // A drawing tool waiting for a point: the free point wakes a reference only with "Guides from sketch points too".
+    startTool("sketch.line");
+    const wakeFree = () => {
+      useTracking.setState({ tracking: EMPTY_TRACKING, guides: [] });
+      trackPointer(at(free.pos).x, at(free.pos).y, NO_MODS, false);
+      return useTracking.getState().tracking.anchor;
+    };
+    expect(wakeFree()).toEqual({ kind: "point", id: free.id });
+    setPref("sketch_tracking_points", false);
+    expect(wakeFree()).toBeNull();
+    endTool();
   });
 });
 
@@ -533,5 +621,62 @@ describe("the theme preference", () => {
     expect(prefs().theme).toBe("dark");
     setPref("theme", "system");
     expect(usePrefs.getState().prefs.theme).toBe("system");
+  });
+});
+
+describe("what the pre-landing review found", () => {
+  // Value: protects=the review fixes in prefs.ts and prefsPages.ts: a "Hold to stop snapping" combo outside its four
+  // choices falls back to the default; a value a newer NuoCAD stored that this one refuses survives this one's writes
+  // until the user chooses that setting or restores its page; mounting again without storage keeps the page's settings;
+  // a host subscribe that throws does not break configuring; Cancel keeps another tab's change taken up meanwhile;
+  // fails_when=any of these regress (the snap can never be stopped, a newer setting is erased, a remount resets the
+  // settings, a mount throws, Cancel undoes the other tab); why_new=review findings p1/red-team#2,#3,
+  // p1/outside-voice#2,#3,#4; seam=none; no_claim=the browser's storage event (happy-dom lane covers it).
+  it("keeps the snap combo to its choices and a newer version's values", () => {
+    const none = JSON.stringify({ preferences: { suppress_sketch_snap: { shift: false, ctrl: false, alt: false }, length_decimals: 8, theme: "high_contrast" } });
+    const s = memoryStorage({ [STORAGE_KEY]: none });
+    configurePrefsStorage({ storage: s });
+    expect(prefs().suppress_sketch_snap).toEqual(CTRL_ALT);
+    expect([prefs().length_decimals, prefs().theme]).toEqual([2, "dark"]);
+    setPref("sketch_keys_only", true);
+    const written = () => JSON.parse(s.data.get(STORAGE_KEY)!).preferences;
+    expect(written()).toMatchObject({ length_decimals: 8, theme: "high_contrast", sketch_keys_only: true });
+    setPref("length_decimals", 3);
+    expect(written().length_decimals).toBe(3);
+    openPreferences("Appearance");
+    pressPrefsButton("defaults");
+    pressPrefsButton("ok");
+    expect(written()).not.toHaveProperty("theme");
+  });
+
+  it("keeps the page's settings over a remount without storage, and survives a subscribe that throws", () => {
+    configurePrefsStorage({ storage: null });
+    setPref("angle_decimals", 4);
+    configurePrefsStorage({ storage: null, defaults: { length_decimals: 3 } });
+    expect([prefs().angle_decimals, prefs().length_decimals]).toEqual([4, 3]);
+    const throwing: PrefsStorage = {
+      getItem: () => null,
+      setItem: () => undefined,
+      subscribe: () => {
+        throw new Error("no listeners here");
+      },
+    };
+    expect(() => configurePrefsStorage({ storage: throwing })).not.toThrow();
+    setPref("angle_decimals", 2);
+    expect(prefs().angle_decimals).toBe(2);
+  });
+
+  it("keeps another tab's change when the window is cancelled", () => {
+    const s = memoryStorage();
+    configurePrefsStorage({ storage: s });
+    openPreferences("Sketch");
+    setPref("escape_twice_finishes_sketch", false); // changed here, in the window
+    const mine = JSON.parse(s.data.get(STORAGE_KEY)!);
+    s.other(STORAGE_KEY, JSON.stringify({ ...mine, preferences: { ...mine.preferences, angle_decimals: 5 } })); // another tab
+    expect(prefs().angle_decimals).toBe(5);
+    pressPrefsButton("cancel");
+    expect(prefs().escape_twice_finishes_sketch).toBe(true); // this window's change goes
+    expect(prefs().angle_decimals).toBe(5); // the other tab's stays
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ angle_decimals: 5 });
   });
 });

@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { useVoice } from "../voice";
-import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
+import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
 type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
@@ -241,6 +241,22 @@ export function openPreferences(page: PageId | number = 0): void {
   const keep = s.open && s.snapshot;
   usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs() });
 }
+
+// Another tab's settings taken up while the window is open become part of its snapshot, so Cancel puts back only what
+// was changed here (it would otherwise write the opening snapshot over the other tab's change, in both tabs).
+onOtherTab((before, after) => {
+  const w = usePrefsWindow.getState();
+  if (!w.open || !w.snapshot) return;
+  const snapshot = { ...w.snapshot } as Record<string, unknown>;
+  const chosen = new Set(w.chosen);
+  for (const k of Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) {
+    if (JSON.stringify(before.prefs[k]) === JSON.stringify(after.prefs[k]) && before.chosen.has(k) === after.chosen.has(k)) continue;
+    snapshot[k] = after.prefs[k];
+    if (after.chosen.has(k)) chosen.add(k);
+    else chosen.delete(k);
+  }
+  usePrefsWindow.setState({ snapshot: snapshot as unknown as Prefs, chosen });
+});
 
 const samePrefs = (a: Prefs, b: Prefs): boolean =>
   (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]).every((k) => {
