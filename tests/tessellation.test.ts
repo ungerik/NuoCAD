@@ -86,14 +86,28 @@ describe("tessellate for print", () => {
     expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
   });
 
-  // Value: protects=a body welding collapses to a point (5 µm, far from the origin, where the gap grows with the
-  // coordinate) is refused, not handed out as an empty print mesh that M4 would write as a solid; fails_when=the print
-  // check counts open edges only, and no triangles have none; why_new=/ship review of M1 (red-team finding, QA
+  // Value: protects=a body welding collapses to a point (0.1 µm at 1 m, below the 0.48 µm gap there) is refused,
+  // not handed out as an empty print mesh that M4 would write as a solid; fails_when=the print check counts open
+  // edges only, and no triangles have none; why_new=/ship review of M1 (red-team finding, QA
   // probes 002/003); seam=a replicad box handed to the kernel as a body; no_claim=where the weld gap should stop.
   it("refuses a print mesh that welding leaves empty", () => {
-    const speck = { __brand: "Body", shape: makeBox([1000, 0, 0], [1000.005, 0.005, 0.005]) } as unknown as Body;
+    const speck = { __brand: "Body", shape: makeBox([1000, 0, 0], [1000.0001, 0.0001, 0.0001]) } as unknown as Body;
     expect(kernel.tessellate(speck, "display").indices.length).toBe(36);
     expect(() => kernel.tessellate(speck, "print")).toThrow(/the print mesh is empty/);
+  });
+
+  // Value: protects=a 0.3 mm boss on a plate 10 m out keeps its triangles in the print mesh, and a plate 100 m out,
+  // where the weld gap would pass the tolerance and weld the boss away unseen, is refused; fails_when=the gap widens
+  // past a few float32 steps again, or the gap check is dropped; why_new=/ship adversarial finding (D1: A) on the
+  // 64-step gap; seam=replicad shapes handed to the kernel as bodies; no_claim=OCCT twin points more than 4 steps apart.
+  it("keeps small features far from the origin, and refuses a body whose weld gap passes the tolerance", () => {
+    const bossed = (x: number) => ({ __brand: "Body", shape: makeBox([x, 0, 0], [x + 100, 100, 10]).fuse(makeBox([x + 40, 40, 10], [x + 60, 60, 10.3])) }) as unknown as Body;
+    const near = kernel.tessellate(bossed(0), "print");
+    const far = kernel.tessellate(bossed(1e4), "print");
+    expect(far.positions.length).toBe(near.positions.length); // the boss's corners survive at 10 m
+    expect(far.indices.length).toBe(near.indices.length);
+    expect(near.positions.length / 3).toBe(16);
+    expect(() => kernel.tessellate(bossed(1e5), "print")).toThrow(/too far from the origin to print within 0.01 mm/);
   });
 
   // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
@@ -147,7 +161,7 @@ describe("weldWithin", () => {
   // kernel's tolerance needs beyond rounding.
   it("joins points closer than the gap, across a cell border, and keeps points farther apart", () => {
     const gap = weldGap([1000, 0, 0], 0.01);
-    expect(gap).toBeCloseTo(1000 * 2 ** -17, 12); // rounding at 1000 mm outweighs a thousandth of 0.01
+    expect(gap).toBeCloseTo(1000 * 2 ** -21, 12); // rounding at 1000 mm outweighs a thousandth of 0.01
     const cell = 8 * gap;
     const near = cell * 5; // a cell border: one point just below it, its twin just above
     const positions = [near - gap / 4, 0, 0, near + gap / 4, 1e-9, 0, near + 2 * gap, 0, 0];
@@ -163,8 +177,8 @@ describe("weldWithin", () => {
   // the abs is dropped so a part at negative coordinates welds only bit-equal points; why_new=the test above reaches
   // only the rounding branch at a positive coordinate; seam=none; no_claim=the gap a printer needs.
   it("widens the gap to a thousandth of the tolerance, and to rounding at negative coordinates", () => {
-    expect(weldGap([1, 0, 0], 0.01)).toBeCloseTo(0.01 * 1e-3, 12); // 2^-17 at 1 mm is smaller
-    expect(weldGap([0, -1000, 0], 0.01)).toBeCloseTo(1000 * 2 ** -17, 12);
+    expect(weldGap([1, 0, 0], 0.01)).toBeCloseTo(0.01 * 1e-3, 12); // 2^-21 at 1 mm is smaller
+    expect(weldGap([0, -1000, 0], 0.01)).toBeCloseTo(1000 * 2 ** -21, 12);
   });
 
   // Value: protects=twins that straddle a grid cell's corner (apart on all three axes, so in a diagonal neighbour

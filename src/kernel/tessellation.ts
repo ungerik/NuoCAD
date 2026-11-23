@@ -5,12 +5,14 @@
 import type { Tessellation } from "./types.js";
 
 /** The gap within which two points of a tessellation made at `tolerance` are one point: a thousandth of the
- *  tolerance, widened to 64 float32 steps at the largest coordinate so rounding (a face's node moved by its own
- *  location) never keeps apart what a kernel meshed once for both faces of an edge. */
+ *  tolerance, widened to 4 float32 steps at the largest coordinate so rounding (a face's node moved by its own
+ *  location) never keeps apart what a kernel meshed once for both faces of an edge. The gap grows with the distance
+ *  from the origin; the print tessellation refuses a body whose gap passes its tolerance rather than weld away
+ *  features smaller than the gap. */
 export function weldGap(positions: ArrayLike<number>, tolerance: number): number {
   let largest = 0;
   for (let i = 0; i < positions.length; i++) largest = Math.max(largest, Math.abs(positions[i]!));
-  return Math.max(tolerance * 1e-3, largest * 2 ** -17);
+  return Math.max(tolerance * 1e-3, largest * 2 ** -21);
 }
 
 /** One vertex per cluster of points closer than `gap` on every axis, and the triangles indexed onto them. A triangle

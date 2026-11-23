@@ -443,6 +443,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
     const { shape } = body as ReplicadBody;
     let mesh: Tessellation;
+    let gap = 0;
     try {
       // replicad tags each mesh group with its face's or edge's hash code; the topology order is shape.faces/edges.
       const faces = shape.faces;
@@ -454,7 +455,8 @@ export class ReplicadKernel implements GeometryKernel {
         if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
       }
       if (purpose === "print") {
-        mesh = { purpose: "print", ...weldWithin(m.vertices, m.triangles, faceRanges, weldGap(m.vertices, tolerance)) };
+        gap = weldGap(m.vertices, tolerance);
+        mesh = { purpose: "print", ...weldWithin(m.vertices, m.triangles, faceRanges, gap) };
       } else {
         const edges = shape.edges;
         const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
@@ -478,6 +480,10 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("tessellate", e, `${purpose}, tolerance ${tolerance}`);
     }
     if (purpose === "print") {
+      // Points closer than the gap become one: past the tolerance, features smaller than the gap would vanish unseen.
+      if (gap > tolerance) {
+        throw new KernelFailure("tessellate", `the body lies too far from the origin to print within ${tolerance} mm: its weld gap is ${gap.toPrecision(3)} mm; move it nearer the origin or ask for a coarser tolerance`, `print, tolerance ${tolerance}`);
+      }
       // No triangles count no open edge, yet enclose nothing: a body far smaller than the weld gap welds to a point.
       if (!mesh.indices.length) {
         throw new KernelFailure("tessellate", "the print mesh is empty: welding left no triangles", `print, tolerance ${tolerance}`);

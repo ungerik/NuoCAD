@@ -18,9 +18,10 @@ a product of their own).
 - **`tessellate(body, purpose, tolerance?)`** takes its purpose, required, and returns the kind it names. `display` is
   what the viewport drew before (each face with vertices of its own, normals, edge lines, per-face ranges). `print` is
   one closed mesh: points closer than a tiny gap welded where faces meet (`weldWithin` and `weldGap`,
-  `src/kernel/tessellation.ts`: a thousandth of the tolerance, at least 64 float32 steps at the largest coordinate, so
+  `src/kernel/tessellation.ts`: a thousandth of the tolerance, at least 4 float32 steps at the largest coordinate, so
   rounding never keeps a shared edge open), triangles that collapse dropped, every triangle facing out, and checked
-  before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`) is a
+  before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`), an empty mesh,
+  and a body so far from the origin that its weld gap passes the tolerance (about 21 m at 0.01 mm) are a
   `KernelFailure`, never print output. It has positions, indices and face ranges only. A purpose other than `display`
   or `print`, or a tolerance that is not a positive number, is a `KernelFailure` too, for plain-JS callers of the old
   `tessellate(body, tolerance)`. Mesh export (step M4) writes the print mesh; mesh bodies (step M2) can check their

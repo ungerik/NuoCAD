@@ -167,7 +167,8 @@ export interface GeometryKernel {
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
   /** The body's triangles for `purpose`, within `tolerance` mm of the exact surface. A `print` tessellation that is
-   *  not closed is refused (a KernelFailure), never returned. */
+   *  not closed, is empty, or whose weld gap (src/kernel/tessellation.ts weldGap) passes `tolerance` is refused (a
+   *  KernelFailure), never returned. */
   tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance?: number): TessellationFor<P>;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
